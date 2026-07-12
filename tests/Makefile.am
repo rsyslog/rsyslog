@@ -600,6 +600,9 @@ TESTS_DEFAULT = \
 	omfwd-tls-invalid-permitExpiredCerts.sh \
 	omfwd-keepalive.sh \
 	omfwd-tcp-user-timeout.sh \
+	omfwd-source-address-tcp.sh \
+	omfwd-source-address-udp.sh \
+	yaml-omfwd-source-address-tcp.sh \
 	yaml-omfwd-tcp-user-timeout.sh \
 	omfwd-subtree-tpl.sh \
 	omfwd-errfile-maxsize.sh \
@@ -1592,7 +1595,12 @@ TESTS_ROOT = \
 	imklog_permitnonkernelfacility_root.sh
 
 TESTS_ROOT_IP = \
-	tcp_forwarding_ns_tpl.sh
+	tcp_forwarding_ns_tpl.sh \
+	udp_forwarding_ns.sh
+
+TESTS_ROOT_IP_NSGAI = \
+	omfwd-nsgai-netns-dns.sh \
+	omfwd-nsgai-netns-hosts.sh
 
 TESTS_ROOT_VALGRIND = \
 	mmexternal-SegFault-empty-jroot-vg.sh
@@ -3163,6 +3171,7 @@ EXTRA_DIST += $(TESTS_FMHTTP)
 EXTRA_DIST += $(TESTS_FMHTTP_VALGRIND)
 EXTRA_DIST += $(TESTS_ROOT)
 EXTRA_DIST += $(TESTS_ROOT_IP)
+EXTRA_DIST += $(TESTS_ROOT_IP_NSGAI)
 EXTRA_DIST += $(TESTS_ROOT_VALGRIND)
 EXTRA_DIST += $(TESTS_OMHTTP_FLAKY)
 EXTRA_DIST += $(TESTS_OMHTTP_FLAKY_VALGRIND)
@@ -3339,18 +3348,20 @@ EXTRA_DIST += $(TESTS_OMAMQP1_VALGRIND)
 EXTRA_DIST += $(TESTS_SRV_DISCOVERY)
 
 
+# A focused TESTS list can pull in other tests through .log dependencies.
+# Clean their .trs results as well as the results Automake tracks in TESTS.
 CLEANFILES=\
 	*_*.conf \
 	rsyslog*.started work-*.conf rsyslog.random.data \
 	rsyslog*.pid.save xlate*.lkp_tbl \
-	log log* *.log \
+	log log* *.log *.trs \
 	work \
 	test-spool test-logdir stat-file1 \
 	rsyslog.pipe rsyslog.input.* \
 	rsyslog.input rsyslog.input.* imfile-state:* omkafka-failed.data \
 	rsyslog.input-symlink.log rsyslog-link.*.log targets \
 	HOSTNAME \
-	rstb_* *.test_policy_hup.yaml \
+	*.test_policy_hup.yaml \
 	zookeeper.pid \
 	tmp.qi nocert
 
@@ -3393,12 +3404,14 @@ check_PROGRAMS = runtime_unit_linkedlist runtime_unit_stringbuf runtime_unit_par
 	runtime_unit_ommongodb_date runtime_unit_segdisk_state runtime_unit_queue_da runtime_unit_omazuredce_utils \
 	runtime_unit_wtp_wakeup runtime_unit_queue_lease runtime_unit_queue_spsc runtime_unit_perctile_ringbuf runtime_unit_imudp_buffer \
 	runtime_unit_iminternal_lock runtime_unit_imfile_path runtime_unit_iminternal_contention \
-	runtime_unit_cfgfiles
+	runtime_unit_cfgfiles \
+	runtime_unit_net_source
 TESTS = $(TESTS_OMJOURNAL_INDEPENDENT) runtime_unit_linkedlist runtime_unit_stringbuf runtime_unit_parser_pri runtime_unit_msg_replace \
 	runtime_unit_ommongodb_date runtime_unit_segdisk_state runtime_unit_queue_da runtime_unit_omazuredce_utils \
 	runtime_unit_wtp_wakeup runtime_unit_queue_lease runtime_unit_queue_spsc runtime_unit_perctile_ringbuf runtime_unit_imudp_buffer \
 	runtime_unit_iminternal_lock runtime_unit_imfile_path runtime_unit_iminternal_contention \
-	runtime_unit_cfgfiles
+	runtime_unit_cfgfiles \
+	runtime_unit_net_source
 
 check_PROGRAMS += runtime_unit_mmexternal_retry
 TESTS += runtime_unit_mmexternal_retry
@@ -3464,6 +3477,9 @@ runtime_unit_imudp_buffer_SOURCES = \
 
 runtime_unit_imfile_path_SOURCES = \
 	unit/imfile_path_test.c
+
+runtime_unit_net_source_SOURCES = \
+	unit/net_source_test.c
 
 runtime_unit_omazuredce_utils_CPPFLAGS = \
 	$(runtime_unit_linkedlist_CPPFLAGS)
@@ -3630,6 +3646,8 @@ runtime_unit_imudp_buffer_CPPFLAGS = \
 runtime_unit_imfile_path_CPPFLAGS = \
 	$(runtime_unit_linkedlist_CPPFLAGS) \
 	-I$(top_srcdir)/plugins/imfile
+runtime_unit_net_source_CPPFLAGS = \
+	$(runtime_unit_linkedlist_CPPFLAGS)
 
 runtime_unit_linkedlist_LDADD = $(RSRT_LIBS) $(PTHREADS_LIBS) $(SOL_LIBS)
 runtime_unit_stringbuf_LDADD = $(LIBESTR_LIBS) $(LIBFASTJSON_LIBS) $(LIBSYSTEMD_LIBS) $(PTHREADS_LIBS) $(SOL_LIBS)
@@ -4441,6 +4459,9 @@ TESTS += $(TESTS_ROOT)
 if ENABLE_IP
 TESTS += $(TESTS_ROOT_IP)
 endif
+if ENABLE_NSGAI
+TESTS += $(TESTS_ROOT_IP_NSGAI)
+endif
 if HAVE_VALGRIND
 TESTS += $(TESTS_ROOT_VALGRIND)
 endif
@@ -5226,6 +5247,10 @@ endif # if ENABLE_TESTBENCH
 
 TESTS_ENVIRONMENT+= TESTTOOL_DIR='$(abs_top_builddir)/tests'
 DISTCLEANFILES=rsyslog.pid testbench_test_failed_rsyslog
+
+# PKCS#11 tests create directory trees; CLEANFILES only removes files.
+clean-local:
+	rm -rf rstb_*
 
 distclean-local:
 	rm -rf .dep_cache .dep_wrk

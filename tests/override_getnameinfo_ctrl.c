@@ -38,3 +38,15 @@ int getnameinfo(const struct sockaddr *sa,
     }
     return real_getnameinfo(sa, salen, host, hostlen, serv, servlen, flags);
 }
+
+int nsgai_getnameinfo_ns(const char *ns,
+                         const struct sockaddr *sa,
+                         socklen_t salen,
+                         char *host,
+                         socklen_t hostlen,
+                         char *serv,
+                         socklen_t servlen,
+                         int flags) {
+    if (ns != NULL) return EAI_NONAME;
+    return getnameinfo(sa, salen, host, hostlen, serv, servlen, flags);
+}

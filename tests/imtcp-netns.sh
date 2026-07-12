@@ -1,6 +1,10 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# This test tests listening on ports in another network namespace.
+# Verify that imtcp receives traffic in its default namespace and in explicitly
+# selected namespaces, including the daemon's own namespace. Listeners with a
+# missing namespace must log a listener creation failure. The test waits for
+# each received record before sending the next so the exact output proves both
+# delivery and ordering across listeners.
 echo ===============================================================================
 echo \[imtcp-netns.sh\]: test for listening in another network namespace
 echo This test must be run with CAP_SYS_ADMIN capabilities [network namespace creation/change required]
@@ -10,6 +14,7 @@ fi
 
 . ${srcdir:=.}/diag.sh init
 require_netns_capable
+check_command_available nsenter
 generate_conf
 
 NS_PREFIX=$(basename ${RSYSLOG_DYNNAME})
@@ -71,16 +76,23 @@ NS=(
     "${NS_DEFAULT}"
     "${NS_GOOD[@]}"
 )
+cleanup_namespaces() {
+    local ns
+    for ns in "${NS[@]}"; do
+        ip netns delete "${ns}" >/dev/null 2>&1 || :
+    done
+}
+trap cleanup_namespaces EXIT
+
 for ns in "${NS[@]}"; do
-    ip netns add "${ns}"
-    ip netns exec "${ns}" ip link set dev lo up
+    ip netns add "${ns}" || error_exit 1
+    nsenter --net="/var/run/netns/${ns}" -- ip link set dev lo up || error_exit 1
 done
 for ns in "${NS_FAIL[@]}"; do
     ip netns delete "${ns}" > /dev/null 2>&1
 done
 
 # now do the usual run
-RS_REDIR="> ${RSYSLOG_DYNNAME}.log 2>&1"
 startup
 wait_file_exists "${RSYSLOG_DYNNAME}.port"
 for ns in "${NS[@]}"; do
@@ -95,7 +107,7 @@ function logmsg() {
     local port_file=${RSYSLOG_DYNNAME}.port
 
     if [[ -n "${ns}" ]]; then
-        logger_cmd+=(ip netns exec "${ns}")
+        logger_cmd+=(nsenter --net="/var/run/netns/${ns}" --)
         port_file="${ns}.port"
     fi
     logger_cmd+=(
@@ -108,35 +120,25 @@ function logmsg() {
         --
         "imtcp-netns: ${msg}"
     )
-    "${logger_cmd[@]}"
+    "${logger_cmd[@]}" || error_exit 1
     MSGS+=("imtcp-netns: ${msg}")
+    wait_file_lines --abort-on-oversize "$RSYSLOG_OUT_LOG" "${#MSGS[@]}"
 }
 
 # Inject a few messages
 logmsg "" "start message from local namespace"
 for ns in "${NS[@]}"; do
     logmsg "${ns}" "test message from namespace ${ns}"
-    # Try to keep them ordered
-    sleep 1
 done
 logmsg "" "end message from local namespace"
 
 shutdown_when_empty
 wait_shutdown
 
-# remove network namespaces
-for ns in "${NS[@]}"; do
-    ip netns delete "${ns}"
+EXPECTED=$(printf '%s\n' "${MSGS[@]}") cmp_exact
+
+for ns in "${NS_FAIL[@]}"; do
+    content_check "Could not create tcp listener for port 0 bind-address 127.0.0.1 namespace ${ns}." \
+        "${RSYSLOG_DYNNAME}.started"
 done
-
-EXPECTED=$(printf "%s\n" "${MSGS[@]}")
-cmp_exact
-
-# Verify we have error messages for the missing namespaces
-# We don't redirect with valgrind, so skip this check with valgrind
-if [[ "${USE_VALGRIND}" != "YES" ]]; then
-    for ns in "${NS_FAIL[@]}"; do
-        content_check "netns_switch: could not open namespace '${ns}':" ${RSYSLOG_DYNNAME}.log
-    done
-fi
 exit_test
