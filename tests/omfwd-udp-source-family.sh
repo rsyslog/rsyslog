@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # An explicit IPv4 UDP source must use a compatible DNS target even when IPv6
 # comes first. The preload fixes target DNS ordering; numeric source lookups
-# use libc. The optional dual-local case also controls source DNS, observes real
-# binds, and checks each socket family. Run IPv4-first delivery and IPv6-
+# use libc. The optional dual-local case also controls source DNS and checks the
+# family and blocking mode of each bound sender socket. Run IPv4-first delivery and IPv6-
 # only suspension controls before the mixed-family regression. Exact received
 # payload and source address prove delivery in both sendToAll modes. YAML uses
 # action mappings so Address and udp.sendToAll exercise its parameter decoder.
@@ -114,7 +114,7 @@ wait_shutdown
 printf '127.0.0.1 v4-first\n127.0.0.1 %s\n' "$final_order" > "${RSYSLOG_DYNNAME}.expected"
 cmp_exact_file "${RSYSLOG_DYNNAME}.expected" "$RSYSLOG_OUT_LOG"
 if [ "${OMFWD_FAMILY_DUAL_SOURCE:-0}" = 1 ]; then
-    printf 'AF_INET6\nAF_INET\n' > "${RSYSLOG_DYNNAME}.expected-families"
+    printf 'AF_INET6 blocking\nAF_INET blocking\n' > "${RSYSLOG_DYNNAME}.expected-families"
     cmp_exact_file "${RSYSLOG_DYNNAME}.expected-families" "$RSYSLOG_UDP_FAMILY_BIND_MARKER"
 fi
 exit_test

@@ -184,6 +184,7 @@ AS_IF([test "x$enable_libyaml" = "xyes"], [
 ])
 AM_CONDITIONAL(HAVE_LIBYAML, test x$have_libyaml = xyes)
 AC_MSG_NOTICE([YAML configuration support: $have_libyaml])
+
 save_LIBS=$LIBS
 LIBS=
 AC_SEARCH_LIBS(clock_gettime, rt)
@@ -193,11 +194,88 @@ RT_LIBS="$RT_LIBS $LIBS"
 LIBS=
 AC_SEARCH_LIBS(dlopen, dl)
 DL_LIBS=$LIBS
-LIBS=
-AC_SEARCH_LIBS(gai_error, anl)
-GAI_LIBS=$LIBS
 LIBS=$save_LIBS
 
+AC_ARG_VAR([GAI_LIBS], [Linker flags for the system gai_* resolver APIs])
+AC_ARG_VAR([NSGAI_CFLAGS], [C compiler flags for libnsgai, e.g. -I/path/include])
+AC_ARG_VAR([NSGAI_LIBS], [Linker flags for libnsgai, e.g. -L/path/lib -lnsgai])
+AC_ARG_ENABLE([nsgai],
+        [AS_HELP_STRING([--enable-nsgai], [Enable libnsgai support for namespace-aware resolution @<:@default=no@:>@])],
+        [case "${enableval}" in
+                yes) enable_nsgai="yes" ;;
+                no) enable_nsgai="no" ;;
+                *) AC_MSG_ERROR([bad value ${enableval} for --enable-nsgai]) ;;
+        esac],
+        [enable_nsgai="no"])
+AM_CONDITIONAL([ENABLE_NSGAI], [test x$enable_nsgai = xyes])
+if test "$enable_nsgai" = "yes"; then
+        PKG_CHECK_MODULES([NSGAI], [nsgai >= 0.2.1], [:], [
+                NSGAI_LIBS=${NSGAI_LIBS:--lnsgai}
+        ])
+        save_CPPFLAGS=$CPPFLAGS
+        save_LIBS=$LIBS
+        CPPFLAGS="$CPPFLAGS $NSGAI_CFLAGS"
+        LIBS="$NSGAI_LIBS $LIBS"
+        AC_LINK_IFELSE(
+                [AC_LANG_PROGRAM([[#include <nsgai.h>]], [[
+                        struct addrinfo *res = 0;
+                        int err = nsgai_getaddrinfo_ns(0, "localhost", 0, 0, &res);
+                        nsgai_freeaddrinfo(res);
+                        return err;
+                ]])], [],
+                [AC_MSG_FAILURE([libnsgai support requested, but nsgai.h and the namespace-aware resolver could not be linked. Check NSGAI_CFLAGS and NSGAI_LIBS.])])
+        CPPFLAGS=$save_CPPFLAGS
+        LIBS=$save_LIBS
+        if test -n "$GAI_LIBS"; then
+                AC_MSG_WARN([ignoring GAI_LIBS because libnsgai replaces the system resolver])
+        fi
+        GAI_LIBS=
+        AC_DEFINE([HAVE_LIBNSGAI], [1], [libnsgai support is integrated.])
+else
+        NSGAI_CFLAGS=
+        NSGAI_LIBS=
+        if test -z "$GAI_LIBS"; then
+                save_LIBS=$LIBS
+                LIBS=
+                AC_SEARCH_LIBS(getaddrinfo_a, anl)
+                GAI_LIBS=$LIBS
+                LIBS=$save_LIBS
+        fi
+fi
+
+save_CPPFLAGS=$CPPFLAGS
+save_LIBS=$LIBS
+CPPFLAGS="$CPPFLAGS $NSGAI_CFLAGS"
+LIBS="$NSGAI_LIBS $GAI_LIBS $LIBS"
+AC_LINK_IFELSE(
+        [AC_LANG_PROGRAM([[
+#define _GNU_SOURCE 1
+#include <netdb.h>
+#include <signal.h>
+#include <time.h>
+#ifdef HAVE_LIBNSGAI
+#include <nsgai.h>
+#endif
+        ]], [[
+                struct gaicb req = {0};
+                struct gaicb *request = &req;
+                const struct gaicb *pending = &req;
+                struct timespec timeout = {0};
+#ifdef HAVE_LIBNSGAI
+                return nsgai_getaddrinfo_a_ns(0, GAI_NOWAIT, &request, 1, 0) +
+                        nsgai_suspend(&pending, 1, &timeout) + nsgai_error(&req) + nsgai_cancel(&req);
+#else
+                return getaddrinfo_a(GAI_NOWAIT, &request, 1, 0) +
+                        gai_suspend(&pending, 1, &timeout) + gai_error(&req) + gai_cancel(&req);
+#endif
+        ]])],
+        [AC_DEFINE([HAVE_GNU_GETADDRINFO_A], [1],
+                [Define if GNU getaddrinfo_a and gai_* APIs are available])])
+LIBS=$save_LIBS
+CPPFLAGS=$save_CPPFLAGS
+
+AC_SUBST([NSGAI_CFLAGS])
+AC_SUBST([NSGAI_LIBS])
 AC_SUBST(RT_LIBS)
 AC_SUBST(DL_LIBS)
 AC_SUBST(GAI_LIBS)
@@ -281,7 +359,7 @@ AC_TYPE_SIGNAL
 AC_FUNC_STAT
 AC_FUNC_STRERROR_R
 AC_FUNC_VPRINTF
-AC_CHECK_FUNCS([flock recvmmsg basename alarm clock_gettime gethostbyname gethostname gettimeofday localtime_r memset mkdir regcomp select setsid socket strcasecmp strchr strdup strerror strndup strnlen strrchr strstr strtol strtoul uname ttyname_r getline malloc_trim prctl epoll_create epoll_create1 fdatasync syscall lseek64 asprintf vasprintf close_range pthread_setname_np])
+AC_CHECK_FUNCS([flock recvmmsg basename alarm clock_gettime gethostbyname gethostname gettimeofday localtime_r memset mkdir ppoll regcomp select setsid socket strcasecmp strchr strdup strerror strndup strnlen strrchr strstr strtol strtoul uname ttyname_r getline malloc_trim prctl epoll_create epoll_create1 fdatasync syscall lseek64 asprintf vasprintf close_range pthread_setname_np])
 AC_CHECK_DECLS([asprintf, vasprintf], [], [], [[#include <stdio.h>]])
 AC_CHECK_FUNC([setns], [AC_DEFINE([HAVE_SETNS], [1], [Define if setns exists.])])
 AC_CHECK_TYPES([off64_t])

@@ -31,6 +31,36 @@
 
 enum nsdsel_waitOp_e { NSDSEL_RD = 1, NSDSEL_WR = 2, NSDSEL_RDWR = 3 }; /**< the operation we wait for */
 
+#define NSD_CONNECT_PARAMS_VERSION 2
+/**
+ * @brief Versioned parameters for an outbound network-stream connection.
+ * @var nsd_connect_params_s::version Must equal NSD_CONNECT_PARAMS_VERSION.
+ * @var nsd_connect_params_s::family Address family passed to the resolver.
+ * @var nsd_connect_params_s::port Borrowed service name or numeric port.
+ * @var nsd_connect_params_s::host Borrowed destination host name or address.
+ * @var nsd_connect_params_s::device Borrowed optional SO_BINDTODEVICE name.
+ * @var nsd_connect_params_s::network_namespace Borrowed optional network
+ *      namespace name.
+ * @var nsd_connect_params_s::source_policy Borrowed immutable source-address
+ *      policy, or NULL for operating-system source selection.
+ * @var nsd_connect_params_s::ipfreebind IPFREEBIND_* mode used when binding a
+ *      configured source address.
+ * @details All pointers remain owned by the caller. Device, namespace, and
+ *      source policy must remain valid until the connection is destroyed so
+ *      that deferred TLS handshakes can use them for revocation checks. Host
+ *      and port are borrowed only until Connect2() returns.
+ */
+typedef struct nsd_connect_params_s {
+    unsigned version;
+    int family;
+    uchar *port;
+    uchar *host;
+    char *device;
+    const char *network_namespace;
+    const net_source_policy_t *source_policy;
+    int ipfreebind;
+} nsd_connect_params_t;
+
 /* nsd_t is actually obj_t (which is somewhat better than void* but in essence
  * much the same).
  */
@@ -106,8 +136,17 @@ BEGINinterface(nsd) /* name must also be changed in ENDinterface macro! */
     rsRetVal (*SetGSSParameters)(nsd_t *pThis, const char *service, unsigned timeout_secs, int allowGSS,
                                  int allowPlain);
     int (*IsGSSPlain)(nsd_t *pThis);
+    /**
+     * @brief Open an outbound connection using versioned parameters.
+     * @param pThis Driver instance that will own the connected socket/session.
+     * @param params Borrowed parameters with lifetimes defined by nsd_connect_params_t.
+     * @return RS_RET_OK on success, RS_RET_PARAM_ERROR for invalid parameters,
+     *         or a driver-specific connection or TLS error.
+     */
+    rsRetVal (*Connect2)(nsd_t *pThis, const nsd_connect_params_t *params);
+
 ENDinterface(nsd)
-#define nsdCURR_IF_VERSION 23
+#define nsdCURR_IF_VERSION 24
     /* interface version 4 added GetRemAddr()
      * interface version 5 added EnableKeepAlive() -- rgerhards, 2009-06-02
      * interface version 6 changed return of CheckConnection from void to rsRetVal -- alorbach, 2012-09-06
@@ -121,6 +160,7 @@ ENDinterface(nsd)
      * interface version 21 added SetTlsCAExtraFiles
      * interface version 22 added GetIoTimeoutMs
      * interface version 23 added SetGSSParameters and IsGSSPlain
+     * interface version 24 added Connect2
      */
 
 #endif /* #ifndef INCLUDED_NSD_H */

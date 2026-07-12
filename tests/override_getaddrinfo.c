@@ -17,8 +17,6 @@
 #include <unistd.h>
 
 static int make_passive_ipv4(const char *service, struct addrinfo **res) {
-    struct addrinfo *ai = NULL;
-    struct sockaddr_in *sa = NULL;
     char *endptr = NULL;
     const long port = (service == NULL) ? 0 : strtol(service, &endptr, 10);
 
@@ -26,13 +24,15 @@ static int make_passive_ipv4(const char *service, struct addrinfo **res) {
         return EAI_NONAME;
     }
 
-    ai = calloc(1, sizeof(*ai));
-    sa = calloc(1, sizeof(*sa));
-    if (ai == NULL || sa == NULL) {
-        free(ai);
-        free(sa);
+    struct {
+        struct addrinfo ai;
+        struct sockaddr_in address;
+    } *result = calloc(1, sizeof(*result));
+    if (result == NULL) {
         return EAI_MEMORY;
     }
+    struct addrinfo *ai = &result->ai;
+    struct sockaddr_in *sa = &result->address;
 
     sa->sin_family = AF_INET;
     sa->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -73,4 +73,14 @@ int getaddrinfo(const char *node,
         *res = NULL;
     }
     return EAI_NONAME;
+}
+
+int nsgai_getaddrinfo_ns(
+    const char *ns, const char *node, const char *service, const struct addrinfo *hints, struct addrinfo **result) {
+    if (ns != NULL) return EAI_NONAME;
+    return getaddrinfo(node, service, hints, result);
+}
+
+void nsgai_freeaddrinfo(struct addrinfo *result) {
+    free(result);
 }

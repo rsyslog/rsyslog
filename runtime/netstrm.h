@@ -99,8 +99,16 @@ BEGINinterface(netstrm) /* name must also be changed in ENDinterface macro! */
     /* v18 -- allow remote server's TLS SNI to be set manually */
     rsRetVal (*SetDrvrRemoteSNI)(netstrm_t *pThis, uchar *pszRemoteSNI);
     rsRetVal (*SetGSSOptions)(netstrm_t *pThis, const uchar *service, unsigned timeout_secs);
+    /**
+     * @brief Open an outbound stream using versioned connection parameters.
+     * @param pThis Network-stream instance containing the active driver.
+     * @param params Borrowed parameters with lifetimes defined by nsd_connect_params_t.
+     * @return RS_RET_OK on success, RS_RET_PARAM_ERROR for invalid parameters,
+     *         or the active driver's connection or TLS error.
+     */
+    rsRetVal (*Connect2)(netstrm_t *pThis, const nsd_connect_params_t *params);
 ENDinterface(netstrm)
-#define netstrmCURR_IF_VERSION 21 /* increment whenever you change the interface structure! */
+#define netstrmCURR_IF_VERSION 22 /* increment whenever you change the interface structure! */
 /* interface version 3 added GetRemAddr()
  * interface version 4 added EnableKeepAlive() -- rgerhards, 2009-06-02
  * interface version 5 changed return of CheckConnection from void to rsRetVal -- alorbach, 2012-09-06
@@ -115,6 +123,7 @@ ENDinterface(netstrm)
  * interface version 19 added SetTcpUserTimeout
  * interface version 20 added SetDrvrTlsCAExtraFiles
  * interface version 21 added SetGSSOptions
+ * interface version 22 added Connect2
  * */
 
 /* prototypes */
