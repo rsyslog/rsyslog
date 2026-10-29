@@ -1630,6 +1630,7 @@ TESTS_LIBYAML_PGSQL = \
 	yaml-pgsql-large-result.sh
 
 TESTS_PGSQL = \
+	pgsql-stats.sh \
 	pgsql-basic.sh \
 	pgsql-long-syslogtag.sh \
 	pgsql-basic-cnf6.sh \
@@ -4647,7 +4648,8 @@ if HAVE_LIBYAML
 TESTS += $(TESTS_LIBYAML_PGSQL)
 endif # HAVE_LIBYAML
 
-pgsql-long-syslogtag.log: pgsql-basic.log
+pgsql-stats.log: pgsql-basic.log
+pgsql-long-syslogtag.log: pgsql-stats.log
 pgsql-basic-cnf6.log: pgsql-long-syslogtag.log
 pgsql-basic-threads-cnf6.log: pgsql-basic-cnf6.log
 pgsql-template.log: pgsql-basic-threads-cnf6.log
