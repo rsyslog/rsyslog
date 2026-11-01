@@ -36,6 +36,9 @@
 #include <stdint.h>
 #include <inttypes.h>
 #include <pthread.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
 #include "conf.h"
 #include "syslogd-types.h"
 #include "srUtils.h"
@@ -508,6 +511,24 @@ static MMDB_entry_data_list_s *entry_data_list_to_json(MMDB_entry_data_list_s *n
     }
 }
 
+// inet_pton() parses into the caller's buffer, where getaddrinfo(), used
+// by MMDB_lookup_string(), allocates its result for every lookup.
+static int parse_ip(const char *const ip, struct sockaddr_storage *const ss) {
+    struct sockaddr_in *const sin = (struct sockaddr_in *)ss;
+    struct sockaddr_in6 *const sin6 = (struct sockaddr_in6 *)ss;
+
+    memset(ss, 0, sizeof(*ss));
+    if (inet_pton(AF_INET, ip, &sin->sin_addr) == 1) {
+        sin->sin_family = AF_INET;
+        return 1;
+    }
+    if (inet_pton(AF_INET6, ip, &sin6->sin6_addr) == 1) {
+        sin6->sin6_family = AF_INET6;
+        return 1;
+    }
+    return 0;
+}
+
 BEGINdoAction_NoStrings
     smsg_t **ppMsg = (smsg_t **)pMsgData;
     smsg_t *pMsg = ppMsg[0];
@@ -534,13 +555,13 @@ BEGINdoAction_NoStrings
         pszValue = "";
     }
 
-    int gai_err, mmdb_err;
-    MMDB_lookup_result_s result = MMDB_lookup_string(&pWrkrData->mmdb, pszValue, &gai_err, &mmdb_err);
-
-    if (0 != gai_err) {
-        dbgprintf("Error from call to getaddrinfo for %s - %s\n", pszValue, gai_strerror(gai_err));
+    struct sockaddr_storage ss;
+    if (!parse_ip(pszValue, &ss)) {
+        dbgprintf("'%s' is not an IPv4 or IPv6 address\n", pszValue);
         ABORT_FINALIZE(RS_RET_OK);
     }
+    int mmdb_err;
+    MMDB_lookup_result_s result = MMDB_lookup_sockaddr(&pWrkrData->mmdb, (struct sockaddr *)&ss, &mmdb_err);
     if (MMDB_IPV6_LOOKUP_IN_IPV4_DATABASE_ERROR == mmdb_err) {
         LogMsg(0, NO_ERRCODE, LOG_INFO,
                "mmdblookup: Tried to search for an IPv6 address in an IPv4-only DB"
