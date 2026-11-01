@@ -59,6 +59,7 @@ DEF_OMOD_STATIC_DATA;
 /* config variables */
 typedef struct _instanceData {
     char *pszKey;
+    msgPropDescr_t *keyDescr;
     char *pszMmdbFile;
     struct {
         int nmemb;
@@ -204,6 +205,8 @@ BEGINfreeInstance
         free(pData->fieldList.varname);
     }
     free(pData->pszKey);
+    msgPropDescrDestruct(pData->keyDescr);
+    free(pData->keyDescr);
     free(pData->pszMmdbFile);
 ENDfreeInstance
 
@@ -259,6 +262,7 @@ ENDsetModCnf
 
 static inline void setInstParamDefaults(instanceData *pData) {
     pData->pszKey = NULL;
+    pData->keyDescr = NULL;
     pData->pszMmdbFile = NULL;
     pData->fieldList.nmemb = 0;
     pData->reloadOnHup = 1;
@@ -282,6 +286,8 @@ BEGINnewActInst
         if (!pvals[i].bUsed) continue;
         if (!strcmp(actpblk.descr[i].name, "key")) {
             CHKmalloc(pData->pszKey = es_str2cstr(pvals[i].val.d.estr, NULL));
+            CHKmalloc(pData->keyDescr = calloc(1, sizeof(msgPropDescr_t)));
+            CHKiRet(msgPropDescrFill(pData->keyDescr, (uchar *)pData->pszKey, strlen(pData->pszKey)));
         } else if (!strcmp(actpblk.descr[i].name, "mmdbfile")) {
             CHKmalloc(pData->pszMmdbFile = es_str2cstr(pvals[i].val.d.estr, NULL));
         } else if (!strcmp(actpblk.descr[i].name, "fields")) {
@@ -479,10 +485,7 @@ BEGINdoAction_NoStrings
     }
 
     /* key is given, so get the property json */
-    msgPropDescr_t pProp;
-    msgPropDescrFill(&pProp, (uchar *)pData->pszKey, strlen(pData->pszKey));
-    rsRetVal localRet = msgGetJSONPropJSON(pMsg, &pProp, &keyjson);
-    msgPropDescrDestruct(&pProp);
+    rsRetVal localRet = msgGetJSONPropJSON(pMsg, pData->keyDescr, &keyjson);
 
     pthread_mutex_lock(&pWrkrData->mmdbMutex);
     if (localRet != RS_RET_OK) {
