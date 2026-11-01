@@ -56,6 +56,13 @@ MODULE_CNFNAME("mmdblookup")
 
 DEF_OMOD_STATIC_DATA;
 
+/* field name split on '!' at config load, path[] points into buf;
+ * path[0] is NULL when the name has too many components */
+typedef struct {
+    char *buf;
+    const char *path[MAX_MMDB_FIELD_DEPTH + 1];
+} fieldPath_t;
+
 /* config variables */
 typedef struct _instanceData {
     char *pszKey;
@@ -65,6 +72,7 @@ typedef struct _instanceData {
         int nmemb;
         char **name;
         char **varname;
+        fieldPath_t *path;
     } fieldList;
     sbool reloadOnHup;
 } instanceData;
@@ -200,9 +208,11 @@ BEGINfreeInstance
         for (int i = 0; i < pData->fieldList.nmemb; ++i) {
             free(pData->fieldList.name[i]);
             free(pData->fieldList.varname[i]);
+            if (pData->fieldList.path != NULL) free(pData->fieldList.path[i].buf);
         }
         free(pData->fieldList.name);
         free(pData->fieldList.varname);
+        free(pData->fieldList.path);
     }
     free(pData->pszKey);
     msgPropDescrDestruct(pData->keyDescr);
@@ -265,7 +275,31 @@ static inline void setInstParamDefaults(instanceData *pData) {
     pData->keyDescr = NULL;
     pData->pszMmdbFile = NULL;
     pData->fieldList.nmemb = 0;
+    pData->fieldList.path = NULL;
     pData->reloadOnHup = 1;
+}
+
+// Split "continent!code" into ["continent","code",NULL] once, at config load.
+static rsRetVal splitFieldPath(const char *name, fieldPath_t *fp) {
+    int c = 0;
+    DEFiRet;
+    CHKmalloc(fp->buf = strdup(name));
+    fp->path[c++] = fp->buf;
+    for (char *p = fp->buf; *p; p++) {
+        if (*p == '!') {
+            *p = '\0';
+            if (c >= MAX_MMDB_FIELD_DEPTH) {
+                parser_warnmsg("mmdblookup: field path '%s' exceeds %d components, ignored", name,
+                               MAX_MMDB_FIELD_DEPTH);
+                c = 0;
+                break;
+            }
+            fp->path[c++] = p + 1;
+        }
+    }
+    fp->path[c] = NULL;
+finalize_it:
+    RETiRet;
 }
 
 BEGINnewActInst
@@ -294,6 +328,7 @@ BEGINnewActInst
             pData->fieldList.nmemb = pvals[i].val.d.ar->nmemb;
             CHKmalloc(pData->fieldList.name = calloc(pData->fieldList.nmemb, sizeof(char *)));
             CHKmalloc(pData->fieldList.varname = calloc(pData->fieldList.nmemb, sizeof(char *)));
+            CHKmalloc(pData->fieldList.path = calloc(pData->fieldList.nmemb, sizeof(fieldPath_t)));
             for (int j = 0; j < pvals[i].val.d.ar->nmemb; ++j) {
                 char *param;
                 CHKmalloc(param = es_str2cstr(pvals[i].val.d.ar->arr[j], NULL));
@@ -313,6 +348,7 @@ BEGINnewActInst
                 }
                 if (*name == '!') ++name;
                 CHKmalloc(pData->fieldList.name[j] = strdup(name));
+                CHKiRet(splitFieldPath(name, &pData->fieldList.path[j]));
                 char vnamebuf[1024];
                 snprintf(vnamebuf, sizeof(vnamebuf), "%s!%s", loadModConf->container,
                          (varname == NULL) ? name : varname);
@@ -526,37 +562,14 @@ BEGINdoAction_NoStrings
     // Leaf values are converted without any intermediate data structures.
     // Map/Array fall back to walking the sub-entry list.
     for (int i = 0; i < pData->fieldList.nmemb; ++i) {
-        char *name_copy = strdup(pData->fieldList.name[i]);
-        if (name_copy == NULL) {
-            continue;
-        }
-
-        // Split "continent!code" into ["continent","code",NULL].
-        const char *path[MAX_MMDB_FIELD_DEPTH + 1];
-        int c = 0;
-        int is_truncated = 0;
-        path[c++] = name_copy;
-        for (char *p = name_copy; *p; p++) {
-            if (*p == '!') {
-                *p = '\0';
-                if (c >= MAX_MMDB_FIELD_DEPTH) {
-                    dbgprintf("mmdblookup: field path exceeds %d components\n", MAX_MMDB_FIELD_DEPTH);
-                    is_truncated = 1;
-                    break;
-                }
-                path[c++] = p + 1;
-            }
-        }
-        path[c] = NULL;
-        if (is_truncated) {
-            free(name_copy);
+        const char *const *path = pData->fieldList.path[i].path;
+        if (path[0] == NULL) {
             continue;
         }
 
         MMDB_entry_data_s entry_data;
         int status = MMDB_aget_value(&result.entry, &entry_data, path);
         if (status != MMDB_SUCCESS || !entry_data.has_data) {
-            free(name_copy);
             continue;
         }
 
@@ -579,8 +592,6 @@ BEGINdoAction_NoStrings
         if (field_json != NULL) {
             msgAddJSON(pMsg, (uchar *)pData->fieldList.varname[i], field_json, 0, 0);
         }
-
-        free(name_copy);
     }
 
 finalize_it:
