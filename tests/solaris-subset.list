@@ -82,6 +82,10 @@ skip mysql-connect-parallel.sh
 skip mmcount-*
 skip yaml-mmcount-*
 
+# unflatten() leaf sharing: platform-independent contrib-function behavior,
+# covered on Linux.
+skip rscript_unflatten_shared*
+
 # mmfields numbered-field naming: platform-independent string split, covered
 # on Linux.
 skip mmfields-numbered.sh
