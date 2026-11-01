@@ -862,6 +862,7 @@ TESTS_DEFAULT = \
 	rscript_set_unset_invalid_var.sh \
 	rscript_set_modify.sh \
 	rscript_set_root_type.sh \
+	rscript_reset_root.sh \
 	rscript_unaffected_reset.sh \
 	rscript_replace_complex.sh \
 	$(TESTS_RSCRIPT_REPLACE_OVERLAP) \
@@ -1050,6 +1051,7 @@ TESTS_DEFAULT_VALGRIND = \
 	rscript_b64_decode-vg.sh \
 	rscript-json-var-eval-semantics-vg.sh \
 	rscript-if-chain-snapshot-vg.sh \
+	rscript_reset_root-vg.sh \
 	rscript_parse_json-vg.sh \
 	rscript_backticks-vg.sh \
 	rscript_backticks_empty_envvar.sh \
@@ -2241,6 +2243,7 @@ TESTS_MMNORMALIZE_TURBO = \
 	mmnormalize-turbo-exists.sh \
 	mmnormalize-turbo-jsonmesg.sh \
 	mmnormalize-turbo-unset.sh \
+	mmnormalize-turbo-reset.sh \
 	mmnormalize-turbo-second-normalize.sh \
 	mmnormalize-turbo-subtree-template.sh \
 	mmnormalize-turbo-segdisk-lifecycle.sh
