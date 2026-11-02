@@ -42,6 +42,10 @@ processes the next messages, when any of the following occur:
   example, ``{"a": 1}`` combined with ``{"a.b": 2}``).
 * The output cannot be stored, because one of its parents is not an object.
 
+With :ref:`overwriteOnConflict <param-mmjsontransform-overwriteonconflict>`
+enabled, an output that already exists and an incompatible value are
+replaced instead.
+
 The reason is logged as an error, unless
 :ref:`reportFailures <param-mmjsontransform-reportfailures>` is off. A
 missing input property also leaves the message unchanged, without any error.
@@ -101,6 +105,10 @@ Action Parameters
      - .. include:: ../../reference/parameters/mmjsontransform-mode.rst
         :start-after: .. summary-start
         :end-before: .. summary-end
+   * - :ref:`param-mmjsontransform-overwriteonconflict`
+     - .. include:: ../../reference/parameters/mmjsontransform-overwriteonconflict.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
    * - :ref:`param-mmjsontransform-policy`
      - .. include:: ../../reference/parameters/mmjsontransform-policy.rst
         :start-after: .. summary-start
@@ -137,7 +145,8 @@ Unflatten dotted keys
 For example ``{"a.b": 1, "a.c": 2}`` becomes ``{"a": {"b": 1, "c": 2}}``.
 When the module encounters a dotted path that points to an existing
 non-object value, it stops processing, leaves the output unset, and reports the
-conflicting path.
+conflicting path. With ``overwriteOnConflict="on"`` the later value replaces the
+earlier one instead.
 
 .. _mmjsontransform-mode-flatten:
 
@@ -148,7 +157,8 @@ Flatten nested containers
 key paths (``{"nested": {"value": 1}}`` is rewritten to
 ``{"nested.value": 1}``), while arrays are preserved with their elements
 recursively flattened. If flattening would overwrite an existing scalar with a
-different value, the message is left unchanged and the mismatch is reported.
+different value, the message is left unchanged and the mismatch is reported,
+unless ``overwriteOnConflict="on"`` lets the later value replace it.
 
 .. _mmjsontransform-policy-reload:
 
@@ -215,6 +225,7 @@ input property needs to be renamed or moved before retrying the transformation.
    ../../reference/parameters/mmjsontransform-input
    ../../reference/parameters/mmjsontransform-output
    ../../reference/parameters/mmjsontransform-mode
+   ../../reference/parameters/mmjsontransform-overwriteonconflict
    ../../reference/parameters/mmjsontransform-policy
    ../../reference/parameters/mmjsontransform-policywatch
    ../../reference/parameters/mmjsontransform-policywatchdebounce

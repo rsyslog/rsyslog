@@ -385,7 +385,8 @@ mmjsontransform:
   paths: ["plugins/mmjsontransform/"]
   requires_serialization: false
   notes:
-    - Rewrites JSON trees per message without shared mutable state.
+    - Rewrites JSON trees per message. An output in $/ (overwriteOnConflict
+      only) is replaced by one msgAddJSON() call under the global lock.
 
 mmdblookup:
   paths: ["plugins/mmdblookup/"]

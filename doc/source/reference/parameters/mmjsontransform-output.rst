@@ -34,14 +34,19 @@ When the configuration uses a leading ``$`` symbol, it is stripped
 automatically before validation. The module rejects other prefixes during
 configuration.
 
-A global variable (``$/``) is refused as output. The module only writes an
-output that does not exist yet, and it cannot guarantee that for a variable
-shared by all messages: two messages handled at the same time could both
-find it missing.
+A global variable (``$/``) is accepted as output only with
+:ref:`overwriteOnConflict <param-mmjsontransform-overwriteonconflict>`
+enabled. Without it, the module only writes an output that does not exist
+yet, and it cannot guarantee that for a variable shared by all messages: two
+messages handled at the same time could both find it missing. With it, each
+message replaces the output, and the last one wins.
 
 At runtime ``mmjsontransform`` verifies that the destination property does not
 already exist. Attempting to overwrite an existing value leaves the message
-unchanged.
+unchanged, unless
+:ref:`overwriteOnConflict <param-mmjsontransform-overwriteonconflict>` is
+enabled: the transformed tree then replaces it, and the output can be the input
+property itself.
 
 Input usage
 -----------

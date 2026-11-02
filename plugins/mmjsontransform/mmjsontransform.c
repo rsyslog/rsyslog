@@ -7,6 +7,8 @@
  * - Input/output descriptors and mode are immutable after instantiation.
  * - Optional YAML policy state is shared across workers and protected by
  *   ``policyLock`` whenever policy rules are read or reloaded.
+ * - An output in $/, only allowed with overwriteOnConflict, is replaced by
+ *   one msgAddJSON() call under the global variables lock.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -70,6 +72,7 @@ typedef enum mmjsontransformMode {
 typedef struct jsontransformConflict {
     sbool occurred; /**< Whether a hierarchy conflict was detected. */
     char *detail; /**< Human-readable description of the conflict. */
+    sbool overwrite; /**< Whether a later value replaces an incompatible one. */
 } jsontransformConflict_t;
 
 typedef struct renameRule {
@@ -81,6 +84,7 @@ typedef struct _instanceData {
     msgPropDescr_t *inputProp;
     msgPropDescr_t *outputProp;
     mmjsontransformMode_t mode;
+    sbool overwrite;
     char *policyPath;
     sbool hasPolicyMode;
     mmjsontransformMode_t policyMode;
@@ -193,6 +197,12 @@ static rsRetVal jsontransformConflictSet(jsontransformConflict_t *conflict, cons
  */
 static void jsontransformConflictCleanup(jsontransformConflict_t *conflict);
 /**
+ * @brief Whether a later value replaces an incompatible one, see overwriteOnConflict.
+ */
+static inline sbool jsontransformOverwrite(const jsontransformConflict_t *conflict) {
+    return conflict != NULL && conflict->overwrite;
+}
+/**
  * @brief Allocate a dotted path string combining prefix and segment.
  */
 static rsRetVal jsontransformBuildPath(char **out, const char *prefix, const char *segment);
@@ -214,7 +224,7 @@ static struct cnfparamdescr actpdescr[] = {
     {"input", eCmdHdlrString, 0},          {"output", eCmdHdlrString, 0},
     {"mode", eCmdHdlrString, 0},           {"policy", eCmdHdlrString, 0},
     {"policyWatch", eCmdHdlrBinary, 0},    {"policyWatchDebounce", eCmdHdlrString, 0},
-    {"reportFailures", eCmdHdlrBinary, 0},
+    {"reportFailures", eCmdHdlrBinary, 0}, {"overwriteOnConflict", eCmdHdlrBinary, 0},
 };
 static struct cnfparamblk actpblk = {CNFPARAMBLK_VERSION, sizeof(actpdescr) / sizeof(struct cnfparamdescr), actpdescr};
 
@@ -258,6 +268,7 @@ BEGINcreateInstance
     pData->inputProp = NULL;
     pData->outputProp = NULL;
     pData->mode = MMJSONTRANSFORM_MODE_UNFLATTEN;
+    pData->overwrite = 0;
     pData->policyPath = NULL;
     pData->hasPolicyMode = 0;
     pData->policyMode = MMJSONTRANSFORM_MODE_UNFLATTEN;
@@ -386,6 +397,18 @@ static sbool jsontransformValuesEqual(struct json_object *lhs, struct json_objec
     }
 }
 
+/* Whether the last component of a property name is an array subscript, such
+ * as "!list[0]". msg.c reads that element, but writes a member "list[0]". */
+static int jsontransformEndsWithSubscript(const char *const name) {
+    const char *const lastSep = strrchr(name, '!');
+    const char *const bracket = strchr(lastSep == NULL ? name : lastSep, '[');
+    size_t digits;
+
+    if (bracket == NULL) return 0;
+    digits = strspn(bracket + 1, "0123456789");
+    return digits > 0 && !strcmp(bracket + 1 + digits, "]");
+}
+
 BEGINnewActInst
     struct cnfparamvals *pvals;
     int i;
@@ -445,6 +468,8 @@ BEGINnewActInst
                 ABORT_FINALIZE(RS_RET_INVALID_PARAMS);
             }
             free(mode);
+        } else if (!strcmp(actpblk.descr[i].name, "overwriteOnConflict")) {
+            pData->overwrite = (sbool)pvals[i].val.d.n;
         } else if (!strcmp(actpblk.descr[i].name, "policy")) {
             char *policyPath = es_str2cstr(pvals[i].val.d.estr, NULL);
             if (policyPath == NULL) {
@@ -479,11 +504,21 @@ BEGINnewActInst
         parser_errmsg("mmjsontransform: both 'input' and 'output' parameters are required");
         ABORT_FINALIZE(RS_RET_MISSING_CNFPARAMS);
     }
-    /* The output must not exist yet, and that check is not made with the
-     * store: workers sharing a $/ output could all find it missing. */
-    if (pData->outputProp->id == PROP_GLOBAL_VAR) {
-        parser_errmsg("mmjsontransform: output '$%s' is a global variable, which is not supported; use '$!' or '$.'",
-                      pData->outputProp->name);
+    /* Without overwriteOnConflict the output must not exist yet, and that
+     * check is not made with the store: workers sharing a $/ output could
+     * all find it missing. With it, the output is replaced in one store. */
+    if (pData->outputProp->id == PROP_GLOBAL_VAR && !pData->overwrite) {
+        parser_errmsg(
+            "mmjsontransform: output '$%s' is a global variable, which is only supported with "
+            "overwriteOnConflict=\"on\"",
+            pData->outputProp->name);
+        ABORT_FINALIZE(RS_RET_INVALID_VAR);
+    }
+    if (pData->overwrite && jsontransformEndsWithSubscript((char *)pData->outputProp->name)) {
+        parser_errmsg(
+            "mmjsontransform: output '$%s' is an array element, which is not supported with "
+            "overwriteOnConflict=\"on\"",
+            pData->outputProp->name);
         ABORT_FINALIZE(RS_RET_INVALID_VAR);
     }
 
@@ -535,7 +570,7 @@ BEGINdoAction_NoStrings
     struct json_object *activeInput = NULL;
     struct json_object *policyAdjusted = NULL;
     struct json_object *rewritten = NULL;
-    jsontransformConflict_t conflict = {0, NULL};
+    jsontransformConflict_t conflict = {0, NULL, pData->overwrite};
     mmjsontransformMode_t effectiveMode;
     rsRetVal localRet;
     int bReported = 0;
@@ -557,16 +592,19 @@ BEGINdoAction_NoStrings
         ABORT_FINALIZE(RS_RET_INVLD_PROP);
     }
 
-    /* a missing parent (RS_RET_JNAME_INVALID) also means a missing output:
+    /* without overwriteOnConflict the output must not exist; a missing
+     * parent (RS_RET_JNAME_INVALID) also means a missing output:
      * msgAddJSON() creates the parent */
-    localRet = msgCheckVarExists(pMsg, pData->outputProp);
-    if (localRet == RS_RET_OK) {
-        jsontransformReportFailure(pData, RS_RET_INVLD_SETOP, "mmjsontransform: output '$%s' already exists",
-                                   pData->outputProp->name);
-        bReported = 1;
-        ABORT_FINALIZE(RS_RET_INVLD_SETOP);
-    } else if (localRet != RS_RET_NOT_FOUND && localRet != RS_RET_JNAME_INVALID) {
-        ABORT_FINALIZE(localRet);
+    if (!pData->overwrite) {
+        localRet = msgCheckVarExists(pMsg, pData->outputProp);
+        if (localRet == RS_RET_OK) {
+            jsontransformReportFailure(pData, RS_RET_INVLD_SETOP, "mmjsontransform: output '$%s' already exists",
+                                       pData->outputProp->name);
+            bReported = 1;
+            ABORT_FINALIZE(RS_RET_INVLD_SETOP);
+        } else if (localRet != RS_RET_NOT_FOUND && localRet != RS_RET_JNAME_INVALID) {
+            ABORT_FINALIZE(localRet);
+        }
     }
 
     activeInput = input;
@@ -602,7 +640,7 @@ BEGINdoAction_NoStrings
 
     struct json_object *const toAdd = rewritten;
     rewritten = NULL;
-    localRet = msgAddJSON(pMsg, pData->outputProp->name, toAdd, 0, 0);
+    localRet = msgAddJSON(pMsg, pData->outputProp->name, toAdd, pData->overwrite, 0);
     if (localRet == RS_RET_INVLD_SETOP) {
         jsontransformReportFailure(pData, RS_RET_INVLD_SETOP,
                                    "mmjsontransform: output '$%s' cannot be stored, a parent is not an object",
@@ -1008,7 +1046,7 @@ static rsRetVal jsontransformApplyPolicyRules(struct json_object *src,
             } else {
                 rewrittenValue = json_object_get(value);
             }
-            jsontransformConflict_t insertConflict = {0, NULL};
+            jsontransformConflict_t insertConflict = {0, NULL, jsontransformOverwrite(conflict)};
             iRet = jsontransformInsertDotted(dest, targetKey, rewrittenValue, &insertConflict);
             rewrittenValue = NULL;
             if (iRet != RS_RET_OK) {
@@ -1088,7 +1126,8 @@ static rsRetVal jsontransformInsertDotted(struct json_object *dest,
                 ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
             }
             struct json_object *child;
-            if (json_object_object_get_ex(current, segment, &child)) {
+            if (json_object_object_get_ex(current, segment, &child) &&
+                (json_object_is_type(child, json_type_object) || !jsontransformOverwrite(conflict))) {
                 if (!json_object_is_type(child, json_type_object)) {
                     CHKiRet(jsontransformConflictSet(
                         conflict, "dotted path '%s' collides with existing non-object value at '%s'", path, segment));
@@ -1097,6 +1136,7 @@ static rsRetVal jsontransformInsertDotted(struct json_object *dest,
                 free(segment);
                 segment = NULL;
             } else {
+                /* missing, or a non-object value replaced */
                 child = json_object_new_object();
                 if (child == NULL) {
                     free(segment);
@@ -1126,15 +1166,17 @@ static rsRetVal jsontransformInsertDotted(struct json_object *dest,
     }
     struct json_object *existing;
     if (json_object_object_get_ex(current, leaf, &existing)) {
-        if (!json_object_is_type(existing, json_type_object) || !json_object_is_type(value, json_type_object)) {
+        if (json_object_is_type(existing, json_type_object) && json_object_is_type(value, json_type_object)) {
+            CHKiRet(jsontransformMergeObjects(existing, value, conflict, path));
+            json_object_put(value);
+            valueOwned = 0;
+            goto finalize_it;
+        }
+        if (!jsontransformOverwrite(conflict)) {
             CHKiRet(
                 jsontransformConflictSet(conflict, "dotted path '%s' collides with existing non-object value", path));
             goto finalize_it;
         }
-        CHKiRet(jsontransformMergeObjects(existing, value, conflict, path));
-        json_object_put(value);
-        valueOwned = 0;
-        goto finalize_it;
     }
     json_object_object_add(current, leaf, value);
     valueOwned = 0;
@@ -1263,9 +1305,11 @@ static rsRetVal jsontransformRewriteObject(struct json_object *src,
                     valueContext = NULL;
                     continue;
                 }
-                CHKiRet(jsontransformConflictSet(conflict, "object key '%s' collides with an incompatible value",
-                                                 valueContext != NULL ? valueContext : key));
-                goto conflict;
+                if (!jsontransformOverwrite(conflict)) {
+                    CHKiRet(jsontransformConflictSet(conflict, "object key '%s' collides with an incompatible value",
+                                                     valueContext != NULL ? valueContext : key));
+                    goto conflict;
+                }
             }
             char *dupKey = strdup(key);
             if (dupKey == NULL) {
@@ -1327,9 +1371,11 @@ static rsRetVal jsontransformMergeObjects(struct json_object *dest,
                 childPath = NULL;
                 continue;
             }
-            CHKiRet(jsontransformConflictSet(conflict, "object key '%s' collides with an incompatible value",
-                                             childPath != NULL ? childPath : name));
-            goto finalize_it;
+            if (!jsontransformOverwrite(conflict)) {
+                CHKiRet(jsontransformConflictSet(conflict, "object key '%s' collides with an incompatible value",
+                                                 childPath != NULL ? childPath : name));
+                goto finalize_it;
+            }
         }
         char *dupKey = strdup(name);
         if (dupKey == NULL) {
@@ -1436,9 +1482,11 @@ static rsRetVal jsontransformFlattenInto(struct json_object *src,
                 childPath = NULL;
                 continue;
             }
-            CHKiRet(
-                jsontransformConflictSet(conflict, "flattened key '%s' collides with an existing value", childPath));
-            goto finalize_it;
+            if (!jsontransformOverwrite(conflict)) {
+                CHKiRet(jsontransformConflictSet(conflict, "flattened key '%s' collides with an existing value",
+                                                 childPath));
+                goto finalize_it;
+            }
         }
 
         json_object_object_add(dest, childPath, flattened);

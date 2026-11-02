@@ -110,9 +110,10 @@ skip yaml-mmjsonparse-find-json-scan-stats-yamlonly.sh
 skip mmjsonparse-find-json-budget.sh
 skip yaml-mmjsonparse-find-json-budget.sh
 
-# mmjsontransform output trees and parents: platform-independent JSON
-# handling, covered on Linux for both configuration frontends.
+# mmjsontransform outputs and overwriteOnConflict: platform-independent
+# JSON handling, covered on Linux for both configuration frontends.
 skip *mmjsontransform-output*
+skip *mmjsontransform-overwriteonconflict*
 
 # Debian archive publication is covered in the package test lane.
 skip daily-stable-archive-publication.sh
