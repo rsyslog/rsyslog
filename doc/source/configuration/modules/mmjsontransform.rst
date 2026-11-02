@@ -43,8 +43,9 @@ processes the next messages, when any of the following occur:
 * The output cannot be stored, because one of its parents is not an object.
 
 With :ref:`overwriteOnConflict <param-mmjsontransform-overwriteonconflict>`
-enabled, an output that already exists and an incompatible value are
-replaced instead.
+enabled, the last three replace the existing value instead. A parent that is
+the whole tree, after ``reset $! = 1`` for example, or an array element is not
+replaced: the message is still left unchanged.
 
 The reason is logged as an error, unless
 :ref:`reportFailures <param-mmjsontransform-reportfailures>` is off. A

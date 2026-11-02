@@ -38,9 +38,11 @@ value, for example ``{"a": 1}`` combined with ``{"a.b": 2}``.
 
 When enabled:
 
-* The transformed tree replaces an existing output property. The output can
-  then be the input property itself, for an in-place transformation, or a
-  global variable (``$/``), which is refused without this option.
+* The transformed tree replaces an existing output property, and the parents
+  of the output that are not objects, except the whole tree and array
+  elements. The output can then be the input property itself, for an in-place
+  transformation, or a global variable (``$/``), which is refused without this
+  option.
 * The value that comes later in the input replaces the earlier one, in both
   modes. Objects are still merged. In ``unflatten`` mode,
   ``{"a": 1, "a.b": 2}`` becomes ``{"a": {"b": 2}}`` and

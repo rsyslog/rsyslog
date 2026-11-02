@@ -4912,6 +4912,7 @@ static rsRetVal jsonPathFindNext(
     struct json_object *root, uchar *namestart, uchar **name, uchar *leaf, struct json_object **found, int bCreate) {
     uchar namebuf[MAX_VARIABLE_NAME_LEN];
     struct json_object *json;
+    struct json_object *member = NULL;
     size_t i;
     uchar *p = *name;
     DEFiRet;
@@ -4932,7 +4933,10 @@ static rsRetVal jsonPathFindNext(
         }
     } else
         json = root;
-    if (json == NULL) {
+    /* bCreate 2 (reset) also replaces a member that is not an object, not
+     * an array element, even if a member is really named "name[N]" */
+    if (json == NULL || (bCreate == 2 && !json_object_is_type(json, json_type_object) &&
+                         json_object_object_get_ex(root, (char *)namebuf, &member) && member == json)) {
         if (!bCreate) {
             ABORT_FINALIZE(RS_RET_JNAME_INVALID);
         } else {
@@ -5126,7 +5130,7 @@ rsRetVal msgAddJSON(smsg_t *const pM, uchar *name, struct json_object *json, int
             *jroot = json_object_new_object();
         }
         leaf = jsonPathGetLeaf(name, ustrlen(name));
-        iRet = jsonPathFindParent(*jroot, name, leaf, &parent, 1);
+        iRet = jsonPathFindParent(*jroot, name, leaf, &parent, force_reset ? 2 : 1);
         if (iRet == RS_RET_OK && !json_object_is_type(parent, json_type_object)) {
             DBGPRINTF("msgAddJSON: '%s': path does not lead to an object\n", name);
             iRet = RS_RET_INVLD_SETOP;
