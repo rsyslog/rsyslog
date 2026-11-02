@@ -81,6 +81,10 @@ skip omhiredis-*
 skip mmjsonparse-find-json-scan-stats.sh
 skip yaml-mmjsonparse-find-json-scan-stats-yamlonly.sh
 
+# mmjsontransform output trees and parents: platform-independent JSON
+# handling, covered on Linux for both configuration frontends.
+skip *mmjsontransform-output*
+
 # Debian archive publication is covered in the package test lane.
 skip daily-stable-archive-publication.sh
 skip daily-stable-rpm-metadata-fetch.sh
