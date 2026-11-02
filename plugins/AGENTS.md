@@ -113,7 +113,10 @@ support expectations change.
   `tests/yaml-mmleefparse-delimiter-backslash.sh`; these check explicit
   backslash separators, recognised escapes, and ordinary-delimiter controls.
 - mmjsontransform output coverage: `tests/mmjsontransform-output-global.sh`
-  checks that an output in `$/` is refused at configuration.
+  checks that an output in `$/` is refused at configuration, and
+  `tests/mmjsontransform-output-parent.sh` that the missing parents of an
+  output are created. `tests/yaml-mmjsontransform-output.sh` checks both,
+  and an output in `$.`, through the YAML frontend.
 - When a module requires external services (databases, message queues, etc.),
   document setup steps in the module metadata and reference any helper scripts
   placed under `tests/`.
