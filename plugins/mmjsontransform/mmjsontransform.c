@@ -551,7 +551,7 @@ BEGINdoAction_NoStrings
 
     if (!json_object_is_type(input, json_type_object)) {
         jsontransformReportFailure(pData, RS_RET_INVLD_PROP,
-                                   "mmjsontransform: input '%s' does not reference a JSON object",
+                                   "mmjsontransform: input '$%s' does not reference a JSON object",
                                    pData->inputProp->name);
         bReported = 1;
         ABORT_FINALIZE(RS_RET_INVLD_PROP);
@@ -561,7 +561,7 @@ BEGINdoAction_NoStrings
      * msgAddJSON() creates the parent */
     localRet = msgCheckVarExists(pMsg, pData->outputProp);
     if (localRet == RS_RET_OK) {
-        jsontransformReportFailure(pData, RS_RET_INVLD_SETOP, "mmjsontransform: output '%s' already exists",
+        jsontransformReportFailure(pData, RS_RET_INVLD_SETOP, "mmjsontransform: output '$%s' already exists",
                                    pData->outputProp->name);
         bReported = 1;
         ABORT_FINALIZE(RS_RET_INVLD_SETOP);
@@ -593,7 +593,7 @@ BEGINdoAction_NoStrings
             jsontransformReportFailure(pData, RS_RET_INVLD_SETOP, "mmjsontransform: %s", conflict.detail);
         } else {
             jsontransformReportFailure(pData, RS_RET_INVLD_SETOP,
-                                       "mmjsontransform: JSON hierarchy conflict while processing '%s'",
+                                       "mmjsontransform: JSON hierarchy conflict while processing '$%s'",
                                        pData->inputProp->name);
         }
         bReported = 1;
@@ -605,7 +605,7 @@ BEGINdoAction_NoStrings
     localRet = msgAddJSON(pMsg, pData->outputProp->name, toAdd, 0, 0);
     if (localRet == RS_RET_INVLD_SETOP) {
         jsontransformReportFailure(pData, RS_RET_INVLD_SETOP,
-                                   "mmjsontransform: output '%s' cannot be stored, a parent is not an object",
+                                   "mmjsontransform: output '$%s' cannot be stored, a parent is not an object",
                                    pData->outputProp->name);
         bReported = 1;
     }
