@@ -132,6 +132,9 @@ collection, and process orchestration).
 - The root character of JSON property descriptor names (`!`, `.` or `/`),
   from which `msgAddJSON()` takes the tree, is covered by
   `tests/mmjsontransform-output-tree.sh`.
+- `msgRewriteJSON()`, which rewrites a JSON variable in place under its tree
+  mutex, is covered by `tests/mmjsontransform-inplace.sh`, its `-vg` wrapper
+  and `tests/mmjsontransform-inplace-shared-tsan.sh`.
 - `msg.c` property name resolution (aliases, case-insensitive names, `!`/`$!`
   JSON references), `pri-text` and the `date.inUTC` option are covered by
   `tests/property-name-aliases.sh` and its YAML twin

@@ -387,6 +387,7 @@ mmjsontransform:
   notes:
     - Rewrites JSON trees per message. An output in $/ (overwriteOnConflict
       only) is replaced by one msgAddJSON() call under the global lock.
+    - A property rewritten in place (output equal to input, overwriteOnConflict on) is changed by msgRewriteJSON() under the mutex of its tree; for $/ that mutex is shared by all workers.
 
 mmdblookup:
   paths: ["plugins/mmdblookup/"]

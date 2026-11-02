@@ -9,6 +9,8 @@
  *   ``policyLock`` whenever policy rules are read or reloaded.
  * - An output in $/, only allowed with overwriteOnConflict, is replaced by
  *   one msgAddJSON() call under the global variables lock.
+ * - A property transformed in place is rewritten by msgRewriteJSON() under
+ *   the mutex of its tree, so jsontransformApply() logs nothing.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -85,6 +87,7 @@ typedef struct _instanceData {
     msgPropDescr_t *outputProp;
     mmjsontransformMode_t mode;
     sbool overwrite;
+    sbool inPlace;
     char *policyPath;
     sbool hasPolicyMode;
     mmjsontransformMode_t policyMode;
@@ -269,6 +272,7 @@ BEGINcreateInstance
     pData->outputProp = NULL;
     pData->mode = MMJSONTRANSFORM_MODE_UNFLATTEN;
     pData->overwrite = 0;
+    pData->inPlace = 0;
     pData->policyPath = NULL;
     pData->hasPolicyMode = 0;
     pData->policyMode = MMJSONTRANSFORM_MODE_UNFLATTEN;
@@ -521,6 +525,7 @@ BEGINnewActInst
             pData->outputProp->name);
         ABORT_FINALIZE(RS_RET_INVALID_VAR);
     }
+    pData->inPlace = pData->overwrite && !strcmp((char *)pData->inputProp->name, (char *)pData->outputProp->name);
 
     if (pData->policyPath != NULL) {
         CHKiRet(jsontransformLoadPolicy(pData, pData->policyPath));
@@ -562,34 +567,84 @@ ENDnewActInst
         }                                                    \
     } while (0)
 
+/* what jsontransformApply() needs, also when called by msgRewriteJSON() */
+typedef struct jsontransformApplyCtx {
+    instanceData *pData;
+    jsontransformConflict_t conflict;
+} jsontransformApplyCtx_t;
+
+/* Transform input into *out. In place, msgRewriteJSON() calls it under the
+ * mutex of the property tree: errors are only recorded, doAction logs them. */
+static rsRetVal jsontransformApply(struct json_object *input, struct json_object **out, void *ctx) {
+    jsontransformApplyCtx_t *const applyCtx = (jsontransformApplyCtx_t *)ctx;
+    instanceData *const pData = applyCtx->pData;
+    struct json_object *activeInput = input;
+    struct json_object *policyAdjusted = NULL;
+    struct json_object *rewritten = NULL;
+    mmjsontransformMode_t effectiveMode = pData->mode;
+    rsRetVal localRet;
+    DEFiRet;
+
+    if (!json_object_is_type(input, json_type_object)) {
+        CHKiRet(jsontransformConflictSet(&applyCtx->conflict, "input '$%s' does not reference a JSON object",
+                                         pData->inputProp->name));
+        ABORT_FINALIZE(RS_RET_INVLD_PROP);
+    }
+
+    if (pData->policyPath != NULL) {
+        pthread_mutex_lock(&pData->policyLock);
+        localRet = jsontransformApplyPolicyRules(activeInput, &policyAdjusted, pData, &applyCtx->conflict, NULL);
+        if (localRet == RS_RET_OK && pData->hasPolicyMode) {
+            effectiveMode = pData->policyMode;
+        }
+        pthread_mutex_unlock(&pData->policyLock);
+        CHKiRet(localRet);
+        activeInput = policyAdjusted;
+    }
+
+    if (effectiveMode == MMJSONTRANSFORM_MODE_UNFLATTEN) {
+        CHKiRet(jsontransformRewriteObject(activeInput, &rewritten, &applyCtx->conflict, NULL));
+    } else {
+        CHKiRet(jsontransformFlattenObject(activeInput, &rewritten, &applyCtx->conflict));
+    }
+    if (applyCtx->conflict.occurred) {
+        ABORT_FINALIZE(RS_RET_INVLD_SETOP);
+    }
+    *out = rewritten;
+    rewritten = NULL;
+
+finalize_it:
+    if (policyAdjusted != NULL) json_object_put(policyAdjusted);
+    if (rewritten != NULL) json_object_put(rewritten);
+    RETiRet;
+}
+
 BEGINdoAction_NoStrings
     smsg_t **ppMsg = (smsg_t **)pMsgData;
     smsg_t *pMsg = ppMsg[0];
     instanceData *pData = pWrkrData->pData;
     struct json_object *input = NULL;
-    struct json_object *activeInput = NULL;
-    struct json_object *policyAdjusted = NULL;
     struct json_object *rewritten = NULL;
-    jsontransformConflict_t conflict = {0, NULL, pData->overwrite};
-    mmjsontransformMode_t effectiveMode;
+    jsontransformApplyCtx_t applyCtx = {pData, {0, NULL, pData->overwrite}};
     rsRetVal localRet;
     int bReported = 0;
     int bSuccess = 0;
     CODESTARTdoAction;
+
+    if (pData->inPlace) {
+        localRet = msgRewriteJSON(pMsg, pData->inputProp, jsontransformApply, &applyCtx);
+        if (localRet != RS_RET_NOT_FOUND) {
+            CHKiRet(localRet);
+            bSuccess = 1;
+        }
+        FINALIZE;
+    }
 
     localRet = msgGetJSONPropJSON(pMsg, pData->inputProp, &input);
     if (localRet == RS_RET_NOT_FOUND) {
         FINALIZE;
     } else if (localRet != RS_RET_OK) {
         ABORT_FINALIZE(localRet);
-    }
-
-    if (!json_object_is_type(input, json_type_object)) {
-        jsontransformReportFailure(pData, RS_RET_INVLD_PROP,
-                                   "mmjsontransform: input '$%s' does not reference a JSON object",
-                                   pData->inputProp->name);
-        bReported = 1;
-        ABORT_FINALIZE(RS_RET_INVLD_PROP);
     }
 
     /* without overwriteOnConflict the output must not exist; a missing
@@ -607,44 +662,11 @@ BEGINdoAction_NoStrings
         }
     }
 
-    activeInput = input;
-    effectiveMode = pData->mode;
-
-    if (pData->policyPath != NULL) {
-        pthread_mutex_lock(&pData->policyLock);
-        localRet = jsontransformApplyPolicyRules(activeInput, &policyAdjusted, pData, &conflict, NULL);
-        if (localRet == RS_RET_OK && pData->hasPolicyMode) {
-            effectiveMode = pData->policyMode;
-        }
-        pthread_mutex_unlock(&pData->policyLock);
-        CHKiRet(localRet);
-        activeInput = policyAdjusted;
-    }
-
-    if (effectiveMode == MMJSONTRANSFORM_MODE_UNFLATTEN) {
-        CHKiRet(jsontransformRewriteObject(activeInput, &rewritten, &conflict, NULL));
-    } else {
-        CHKiRet(jsontransformFlattenObject(activeInput, &rewritten, &conflict));
-    }
-    if (conflict.occurred) {
-        if (conflict.detail != NULL) {
-            jsontransformReportFailure(pData, RS_RET_INVLD_SETOP, "mmjsontransform: %s", conflict.detail);
-        } else {
-            jsontransformReportFailure(pData, RS_RET_INVLD_SETOP,
-                                       "mmjsontransform: JSON hierarchy conflict while processing '$%s'",
-                                       pData->inputProp->name);
-        }
-        bReported = 1;
-        ABORT_FINALIZE(RS_RET_INVLD_SETOP);
-    }
-    /* the result shares values with these private copies: drop them first,
-     * so that the stored result is their only owner, also in $/ */
+    CHKiRet(jsontransformApply(input, &rewritten, &applyCtx));
+    /* the result shares values with this private copy: drop it first, so that
+     * the stored result is their only owner, also in $/ */
     json_object_put(input);
     input = NULL;
-    if (policyAdjusted != NULL) {
-        json_object_put(policyAdjusted);
-        policyAdjusted = NULL;
-    }
 
     struct json_object *const toAdd = rewritten;
     rewritten = NULL;
@@ -660,10 +682,18 @@ BEGINdoAction_NoStrings
 
 finalize_it:
     MsgSetParseSuccess(pMsg, bSuccess);
+    if (applyCtx.conflict.occurred) {
+        if (applyCtx.conflict.detail != NULL) {
+            jsontransformReportFailure(pData, iRet, "mmjsontransform: %s", applyCtx.conflict.detail);
+        } else {
+            jsontransformReportFailure(pData, iRet, "mmjsontransform: JSON hierarchy conflict while processing '$%s'",
+                                       pData->inputProp->name);
+        }
+        bReported = 1;
+    }
     if (input != NULL) json_object_put(input);
-    if (policyAdjusted != NULL) json_object_put(policyAdjusted);
     if (rewritten != NULL) json_object_put(rewritten);
-    jsontransformConflictCleanup(&conflict);
+    jsontransformConflictCleanup(&applyCtx.conflict);
     /* An error would put the action in the datafail state, where it stays
      * on this worker: leave the message as it is, whatever happened, an out
      * of memory included, as mmnormalize does. An error not reported yet

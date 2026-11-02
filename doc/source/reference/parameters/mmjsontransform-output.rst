@@ -46,7 +46,8 @@ already exist. Attempting to overwrite an existing value leaves the message
 unchanged, unless
 :ref:`overwriteOnConflict <param-mmjsontransform-overwriteonconflict>` is
 enabled: the transformed tree then replaces it, and the output can be the input
-property itself.
+property itself. A property transformed in place is rewritten without a
+copy.
 
 Input usage
 -----------
