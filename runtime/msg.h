@@ -326,6 +326,10 @@ rsRetVal msgGetJSONPropJSONorString(smsg_t *const pMsg,
                                     struct json_object **pjson,
                                     uchar **pcstr);
 rsRetVal msgGetJSONPropSVar(smsg_t *const pMsg, msgPropDescr_t *pProp, struct svar *out);
+rsRetVal msgRewriteJSON(smsg_t *const pMsg,
+                        msgPropDescr_t *const pProp,
+                        rsRetVal (*const rewrite)(struct json_object *, struct json_object **, void *),
+                        void *const ctx);
 rsRetVal getJSONPropVal(
     smsg_t *pMsg, msgPropDescr_t *pProp, uchar **pRes, rs_size_t *buflen, unsigned short *pbMustBeFreed);
 rsRetVal msgSetJSONFromVar(smsg_t *pMsg, uchar *varname, struct svar *var, int force_reset);
