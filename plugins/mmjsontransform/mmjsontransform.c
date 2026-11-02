@@ -557,13 +557,15 @@ BEGINdoAction_NoStrings
         ABORT_FINALIZE(RS_RET_INVLD_PROP);
     }
 
+    /* a missing parent (RS_RET_JNAME_INVALID) also means a missing output:
+     * msgAddJSON() creates the parent */
     localRet = msgCheckVarExists(pMsg, pData->outputProp);
     if (localRet == RS_RET_OK) {
         jsontransformReportFailure(pData, RS_RET_INVLD_SETOP, "mmjsontransform: output '%s' already exists",
                                    pData->outputProp->name);
         bReported = 1;
         ABORT_FINALIZE(RS_RET_INVLD_SETOP);
-    } else if (localRet != RS_RET_NOT_FOUND) {
+    } else if (localRet != RS_RET_NOT_FOUND && localRet != RS_RET_JNAME_INVALID) {
         ABORT_FINALIZE(localRet);
     }
 
