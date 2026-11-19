@@ -2325,7 +2325,8 @@ TESTS_MMJSONPARSE_PART2 = \
         json_var_case.sh
 
 TESTS_MMJSONTRANSFORM = \
-        mmjsontransform-invalid-input.sh
+        mmjsontransform-invalid-input.sh \
+        mmjsontransform-parsesuccess.sh
 
 TESTS_MMJSONTRANSFORM_IMTCP = \
         mmjsontransform-basic.sh

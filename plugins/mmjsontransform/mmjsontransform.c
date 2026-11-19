@@ -515,6 +515,7 @@ BEGINdoAction_NoStrings
     mmjsontransformMode_t effectiveMode;
     rsRetVal localRet;
     int bReported = 0;
+    int bSuccess = 0;
     CODESTARTdoAction;
 
     localRet = msgGetJSONPropJSON(pMsg, pData->inputProp, &input);
@@ -579,8 +580,10 @@ BEGINdoAction_NoStrings
         bReported = 1;
     }
     CHKiRet(localRet);
+    bSuccess = 1;
 
 finalize_it:
+    MsgSetParseSuccess(pMsg, bSuccess);
     if (input != NULL) json_object_put(input);
     if (policyAdjusted != NULL) json_object_put(policyAdjusted);
     if (rewritten != NULL) json_object_put(rewritten);

@@ -45,6 +45,17 @@ processes the next messages, when any of the following occur:
 Any other error, such as an out of memory, also leaves the message unchanged
 and is logged.
 
+Each action sets the ``$parsesuccess`` variable, as mmjsonparse and
+mmnormalize do: ``"OK"`` when the output was written, ``"FAIL"`` otherwise,
+a missing input property included.
+
+.. code-block:: rsyslog
+
+   action(type="mmjsontransform" input="$!raw" output="$!event")
+   if $parsesuccess == "FAIL" then {
+       action(type="omfile" file="/var/log/rsyslog/untransformed.log")
+   }
+
 Notable Features
 ================
 
