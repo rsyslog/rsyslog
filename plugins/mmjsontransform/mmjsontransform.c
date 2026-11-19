@@ -93,6 +93,7 @@ typedef struct _instanceData {
     time_t policyMtime;
     sbool policyWatch;
     unsigned int policyWatchDebounceMs;
+    sbool reportFailures;
     rswatch_handle_t *policyWatchHandle;
     pthread_mutex_t policyLock;
 } instanceData;
@@ -210,8 +211,10 @@ static void jsontransformPolicyWatchCb(void *ctx, const char *trigger);
 static rsRetVal jsontransformParseDurationMillis(const char *value, unsigned int *out);
 
 static struct cnfparamdescr actpdescr[] = {
-    {"input", eCmdHdlrString, 0},  {"output", eCmdHdlrString, 0},      {"mode", eCmdHdlrString, 0},
-    {"policy", eCmdHdlrString, 0}, {"policyWatch", eCmdHdlrBinary, 0}, {"policyWatchDebounce", eCmdHdlrString, 0},
+    {"input", eCmdHdlrString, 0},          {"output", eCmdHdlrString, 0},
+    {"mode", eCmdHdlrString, 0},           {"policy", eCmdHdlrString, 0},
+    {"policyWatch", eCmdHdlrBinary, 0},    {"policyWatchDebounce", eCmdHdlrString, 0},
+    {"reportFailures", eCmdHdlrBinary, 0},
 };
 static struct cnfparamblk actpblk = {CNFPARAMBLK_VERSION, sizeof(actpdescr) / sizeof(struct cnfparamdescr), actpdescr};
 
@@ -266,6 +269,7 @@ BEGINcreateInstance
     pData->renameMap = NULL;
     pData->policyMtime = 0;
     pData->policyWatch = 0;
+    pData->reportFailures = 1;
     pData->policyWatchDebounceMs = 5000U;
     pData->policyWatchHandle = NULL;
     pthread_mutex_init(&pData->policyLock, NULL);
@@ -454,6 +458,8 @@ BEGINnewActInst
             pData->policyPath = policyPath;
         } else if (!strcmp(actpblk.descr[i].name, "policyWatch")) {
             pData->policyWatch = (sbool)pvals[i].val.d.n;
+        } else if (!strcmp(actpblk.descr[i].name, "reportFailures")) {
+            pData->reportFailures = (sbool)pvals[i].val.d.n;
         } else if (!strcmp(actpblk.descr[i].name, "policyWatchDebounce")) {
             char *debounce = es_str2cstr(pvals[i].val.d.estr, NULL);
             if (debounce == NULL) {
@@ -503,6 +509,17 @@ BEGINnewActInst
     cnfparamvalsDestruct(pvals, &actpblk);
 ENDnewActInst
 
+/* A message that cannot be transformed: log why, unless reportFailures is
+ * off, then only show it in the debug output. */
+#define jsontransformReportFailure(pData, errCode, fmt, ...) \
+    do {                                                     \
+        if ((pData)->reportFailures) {                       \
+            LogError(0, (errCode), fmt, __VA_ARGS__);        \
+        } else {                                             \
+            DBGPRINTF(fmt "\n", __VA_ARGS__);                \
+        }                                                    \
+    } while (0)
+
 BEGINdoAction_NoStrings
     smsg_t **ppMsg = (smsg_t **)pMsgData;
     smsg_t *pMsg = ppMsg[0];
@@ -526,15 +543,17 @@ BEGINdoAction_NoStrings
     }
 
     if (!json_object_is_type(input, json_type_object)) {
-        LogError(0, RS_RET_INVLD_PROP, "mmjsontransform: input '%s' does not reference a JSON object",
-                 pData->inputProp->name);
+        jsontransformReportFailure(pData, RS_RET_INVLD_PROP,
+                                   "mmjsontransform: input '%s' does not reference a JSON object",
+                                   pData->inputProp->name);
         bReported = 1;
         ABORT_FINALIZE(RS_RET_INVLD_PROP);
     }
 
     localRet = msgCheckVarExists(pMsg, pData->outputProp);
     if (localRet == RS_RET_OK) {
-        LogError(0, RS_RET_INVLD_SETOP, "mmjsontransform: output '%s' already exists", pData->outputProp->name);
+        jsontransformReportFailure(pData, RS_RET_INVLD_SETOP, "mmjsontransform: output '%s' already exists",
+                                   pData->outputProp->name);
         bReported = 1;
         ABORT_FINALIZE(RS_RET_INVLD_SETOP);
     } else if (localRet != RS_RET_NOT_FOUND) {
@@ -562,10 +581,11 @@ BEGINdoAction_NoStrings
     }
     if (conflict.occurred) {
         if (conflict.detail != NULL) {
-            LogError(0, RS_RET_INVLD_SETOP, "mmjsontransform: %s", conflict.detail);
+            jsontransformReportFailure(pData, RS_RET_INVLD_SETOP, "mmjsontransform: %s", conflict.detail);
         } else {
-            LogError(0, RS_RET_INVLD_SETOP, "mmjsontransform: JSON hierarchy conflict while processing '%s'",
-                     pData->inputProp->name);
+            jsontransformReportFailure(pData, RS_RET_INVLD_SETOP,
+                                       "mmjsontransform: JSON hierarchy conflict while processing '%s'",
+                                       pData->inputProp->name);
         }
         bReported = 1;
         ABORT_FINALIZE(RS_RET_INVLD_SETOP);
@@ -575,8 +595,9 @@ BEGINdoAction_NoStrings
     rewritten = NULL;
     localRet = msgAddJSON(pMsg, pData->outputProp->name, toAdd, 0, 0);
     if (localRet == RS_RET_INVLD_SETOP) {
-        LogError(0, RS_RET_INVLD_SETOP, "mmjsontransform: output '%s' cannot be stored, a parent is not an object",
-                 pData->outputProp->name);
+        jsontransformReportFailure(pData, RS_RET_INVLD_SETOP,
+                                   "mmjsontransform: output '%s' cannot be stored, a parent is not an object",
+                                   pData->outputProp->name);
         bReported = 1;
     }
     CHKiRet(localRet);
