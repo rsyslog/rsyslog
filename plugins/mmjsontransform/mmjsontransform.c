@@ -514,6 +514,7 @@ BEGINdoAction_NoStrings
     jsontransformConflict_t conflict = {0, NULL};
     mmjsontransformMode_t effectiveMode;
     rsRetVal localRet;
+    int bReported = 0;
     CODESTARTdoAction;
 
     localRet = msgGetJSONPropJSON(pMsg, pData->inputProp, &input);
@@ -526,12 +527,14 @@ BEGINdoAction_NoStrings
     if (!json_object_is_type(input, json_type_object)) {
         LogError(0, RS_RET_INVLD_PROP, "mmjsontransform: input '%s' does not reference a JSON object",
                  pData->inputProp->name);
+        bReported = 1;
         ABORT_FINALIZE(RS_RET_INVLD_PROP);
     }
 
     localRet = msgCheckVarExists(pMsg, pData->outputProp);
     if (localRet == RS_RET_OK) {
         LogError(0, RS_RET_INVLD_SETOP, "mmjsontransform: output '%s' already exists", pData->outputProp->name);
+        bReported = 1;
         ABORT_FINALIZE(RS_RET_INVLD_SETOP);
     } else if (localRet != RS_RET_NOT_FOUND) {
         ABORT_FINALIZE(localRet);
@@ -563,18 +566,35 @@ BEGINdoAction_NoStrings
             LogError(0, RS_RET_INVLD_SETOP, "mmjsontransform: JSON hierarchy conflict while processing '%s'",
                      pData->inputProp->name);
         }
+        bReported = 1;
         ABORT_FINALIZE(RS_RET_INVLD_SETOP);
     }
 
     struct json_object *const toAdd = rewritten;
     rewritten = NULL;
-    CHKiRet(msgAddJSON(pMsg, pData->outputProp->name, toAdd, 0, 0));
+    localRet = msgAddJSON(pMsg, pData->outputProp->name, toAdd, 0, 0);
+    if (localRet == RS_RET_INVLD_SETOP) {
+        LogError(0, RS_RET_INVLD_SETOP, "mmjsontransform: output '%s' cannot be stored, a parent is not an object",
+                 pData->outputProp->name);
+        bReported = 1;
+    }
+    CHKiRet(localRet);
 
 finalize_it:
     if (input != NULL) json_object_put(input);
     if (policyAdjusted != NULL) json_object_put(policyAdjusted);
     if (rewritten != NULL) json_object_put(rewritten);
     jsontransformConflictCleanup(&conflict);
+    /* An error would put the action in the datafail state, where it stays
+     * on this worker: leave the message as it is, whatever happened, an out
+     * of memory included, as mmnormalize does. An error not reported yet
+     * is logged here. */
+    if (iRet != RS_RET_OK) {
+        if (!bReported) {
+            LogError(0, iRet, "mmjsontransform: message not transformed, unexpected error");
+        }
+        iRet = RS_RET_OK;
+    }
 ENDdoAction
 
 static void jsontransformFreePolicy(instanceData *pData) {

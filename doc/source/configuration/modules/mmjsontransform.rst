@@ -32,12 +32,18 @@ into dotted keys.
 Failure conditions
 ==================
 
-``mmjsontransform`` aborts the action when any of the following occur:
+``mmjsontransform`` leaves the message unchanged, and the action still
+processes the next messages, when any of the following occur:
 
+* In ``unflatten`` mode, a dotted key has an empty segment, such as ``a..b``.
 * The input property does not resolve to a JSON object.
 * The output property already exists on the message.
 * Rewriting a key would overwrite an existing incompatible value (for
   example, ``{"a": 1}`` combined with ``{"a.b": 2}``).
+* The output cannot be stored, because one of its parents is not an object.
+
+Any other error, such as an out of memory, also leaves the message unchanged
+and is logged.
 
 Notable Features
 ================
@@ -123,7 +129,7 @@ Flatten nested containers
 key paths (``{"nested": {"value": 1}}`` is rewritten to
 ``{"nested.value": 1}``), while arrays are preserved with their elements
 recursively flattened. If flattening would overwrite an existing scalar with a
-different value, the action fails and reports the mismatch.
+different value, the message is left unchanged and the mismatch is reported.
 
 .. _mmjsontransform-policy-reload:
 
