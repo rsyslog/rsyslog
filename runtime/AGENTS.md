@@ -109,6 +109,11 @@ collection, and process orchestration).
   JSON references), `pri-text` and the `date.inUTC` option are covered by
   `tests/property-name-aliases.sh` and its YAML twin
   `tests/yaml-property-name-aliases.sh`.
+- `tests/omfwd-tls-gtls-close-notify.sh` and
+  `tests/omfwd-tls-ossl-close-notify.sh` cover `CheckConnection()` in
+  `nsd_gtls.c` / `nsd_ossl.c`: after the peer closed an idle TLS connection
+  with close_notify, omfwd must reconnect instead of losing the next message
+  (Python 3 required).
 - When changing exported symbols, update `runtime/Makefile.am` and ensure the library version script (if touched) remains consistent with existing SONAME policies.
 
 - Classic disk-queue serializer callback ABI and message round-trip coverage is
