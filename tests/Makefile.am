@@ -666,6 +666,7 @@ TESTS_DEFAULT = \
 	template-property-transformations.sh \
 	template-property-chained-transformations.sh \
 	property-name-aliases.sh \
+	template-cee-short-name.sh \
 	$(TESTS_TEMPLATE_PARAMETER_ERRORS) \
         template-pure-json.sh \
 	template-jsonf-nested.sh \
