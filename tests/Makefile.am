@@ -168,6 +168,13 @@ TESTS_IMUDP_BUFFER_SIZING = imudp-batchsize-range.sh imudp-batchsize-runtime.sh
 TESTS_IMUDP_BUFFER_SIZING_LIBYAML = yaml-imudp-batchsize-range.sh yaml-imudp-ipfreebind.sh
 EXTRA_DIST += $(TESTS_IMUDP_BUFFER_SIZING) $(TESTS_IMUDP_BUFFER_SIZING_LIBYAML)
 
+TESTS_IMUDP_HOSTNAME_ACL = \
+	imudp-acl-hostname-legacy-deny.sh \
+	imudp-acl-hostname-legacy-ok.sh \
+	imudp-acl-hostname-legacy-ratelimit.sh \
+	imudp-acl-hostname-modern.sh
+EXTRA_DIST += $(TESTS_IMUDP_HOSTNAME_ACL)
+
 TESTS_OMUDPSPOOF_MODULE_TEMPLATE = omudpspoof-module-template-default.sh
 TESTS_OMUDPSPOOF_MODULE_TEMPLATE_YAML = yaml-omudpspoof-module-template-default.sh \
 	yaml-omudpspoof-invalid-source.sh
@@ -3830,6 +3837,7 @@ TESTS += $(TESTS_IMUXSOCK_FIXPID)
 TESTS += $(TESTS_MERMAID_OFFLINE)
 TESTS += $(TESTS_QUEUE_BENCHMARK_ORACLE)
 TESTS += $(TESTS_QUEUE_LEASE)
+TESTS += $(TESTS_IMUDP_HOSTNAME_ACL)
 TESTS += $(TESTS_QUEUE_BENCHMARK_THROUGHPUT_CONFIG)
 if ENABLE_IMTCP_TESTS
 TESTS += $(TESTS_QUEUE_BENCHMARK_LATENCY_ORACLE)
