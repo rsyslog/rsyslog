@@ -2384,6 +2384,7 @@ TESTS_GNUTLS = \
 	imtcp-tls-gtls-x509name-invld.sh \
 	imtcp-tls-gtls-x509name-nul-san.sh \
 	imtcp-tls-gtls-cn-attribute.sh \
+	imtcp-tls-gtls-prioritize-san-types.sh \
 	imtcp-tls-gtls-x509name.sh \
 	imtcp-tls-gtls-x509name-legacy.sh \
 	omfwd-tls-gtls-no-sni.sh \
