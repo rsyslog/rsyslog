@@ -82,6 +82,17 @@ Caveats/Known Bugs
 This is obviously platform specific and requires platform drivers.
 Currently, imklog functionality is available on Linux and BSD.
 
+Facility and severity are taken only from the priority prefix that starts
+a kernel log line. The text after that prefix is kernel output, but it may
+contain strings chosen by unprivileged processes, for example the process
+name. A ``<NN>`` inside the text is therefore treated as message text.
+Writers to ``/dev/kmsg`` that need a non-kernel facility get it into the
+leading prefix from the kernel itself (Linux 3.5 and later); such messages
+are submitted only with :ref:`param-imklog-permitnonkernelfacility`
+enabled. If a line is longer than the configured maximum message size, it
+is submitted in parts; the parts after the first one keep the default
+priority (``kern.info``) and are not parsed for a prefix or timestamp.
+
 This module is **not supported on Solaris** and not needed there. For
 Solaris kernel input, use :doc:`imsolaris <imsolaris>`.
 

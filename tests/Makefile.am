@@ -38,6 +38,12 @@ EXTRA_DIST += $(TESTS_RSCRIPT_NUMERIC_COMPARISON)
 TESTS_LOCAL_QUEUE_STATS_HELPER = local-queue-stats-greater.sh
 EXTRA_DIST += $(TESTS_LOCAL_QUEUE_STATS_HELPER)
 
+TESTS_IMKLOG_KTEXT = \
+	imklog_secondary_pri.sh \
+	imklog_secondary_pri_permit_off.sh \
+	imklog_split_continuation.sh
+EXTRA_DIST += $(TESTS_IMKLOG_KTEXT)
+
 TESTS_STATSLOG_PERCENT = statslog-evicted-percent.sh
 EXTRA_DIST += $(TESTS_STATSLOG_PERCENT) helpers/statslog-evicted-percent.sh
 TESTS_MINITCP_EXCLUSIVE = minitcpsrv-exclusive-port.sh
@@ -3812,6 +3818,11 @@ endif # if ENABLE_ELASTICSEARCH_TESTS
 if ENABLE_DEFAULT_TESTS
 TESTS += $(TESTS_DEFAULT)
 TESTS += $(TESTS_IMUXSOCK_FIXPID)
+if ENABLE_IMKLOG
+if ENABLE_IMKLOG_LINUX
+TESTS += $(TESTS_IMKLOG_KTEXT)
+endif
+endif
 TESTS += $(TESTS_MERMAID_OFFLINE)
 TESTS += $(TESTS_QUEUE_BENCHMARK_ORACLE)
 TESTS += $(TESTS_QUEUE_LEASE)
