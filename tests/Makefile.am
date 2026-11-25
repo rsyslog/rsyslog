@@ -41,7 +41,8 @@ EXTRA_DIST += $(TESTS_LOCAL_QUEUE_STATS_HELPER)
 TESTS_IMKLOG_KTEXT = \
 	imklog_secondary_pri.sh \
 	imklog_secondary_pri_permit_off.sh \
-	imklog_split_continuation.sh
+	imklog_split_continuation.sh \
+	imklog_short_lines.sh
 EXTRA_DIST += $(TESTS_IMKLOG_KTEXT)
 
 TESTS_STATSLOG_PERCENT = statslog-evicted-percent.sh
