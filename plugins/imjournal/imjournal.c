@@ -30,6 +30,7 @@
 #include <assert.h>
 #include <string.h>
 #include <stdarg.h>
+#include <stdint.h>
 #include <ctype.h>
 #include <stdlib.h>
 #include <time.h>
@@ -460,6 +461,50 @@ finalize_it:
 }
 
 
+/* Sanitize a binary journal field for use in a syslog tag. Keep this
+ * independent of the parser's message-control-character settings because
+ * tag components do not pass through parser.SanitizeMsg(). NUL retains the
+ * historical replacement with a space; all other C0 controls and DEL use
+ * rsyslog's stable #ooo representation.
+ */
+static rsRetVal sanitizeTagValue(const char *in, size_t len, char **out) {
+    char *buf;
+    size_t i;
+    size_t outlen = 0;
+    size_t pos = 0;
+    DEFiRet;
+
+    for (i = 0; i < len; ++i) {
+        const unsigned char c = (unsigned char)in[i];
+        const size_t add = c != '\0' && (c < 0x20 || c == 0x7f) ? 4 : 1;
+        if (outlen > SIZE_MAX - add - 1) {
+            ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
+        }
+        outlen += add;
+    }
+
+    CHKmalloc(buf = malloc(outlen + 1));
+    for (i = 0; i < len; ++i) {
+        const unsigned char c = (unsigned char)in[i];
+        if (c == '\0') {
+            buf[pos++] = ' ';
+        } else if (c < 0x20 || c == 0x7f) {
+            buf[pos++] = '#';
+            buf[pos++] = (char)('0' + ((c >> 6) & 0x07));
+            buf[pos++] = (char)('0' + ((c >> 3) & 0x07));
+            buf[pos++] = (char)('0' + (c & 0x07));
+        } else {
+            buf[pos++] = (char)c;
+        }
+    }
+    buf[pos] = '\0';
+    *out = buf;
+
+finalize_it:
+    RETiRet;
+}
+
+
 /* Read JSON part of single journald message and return it as JSON object
  */
 static rsRetVal readJSONfromJournalMsg(struct journalContext_s *journalContext, struct fjson_object **json) {
@@ -725,9 +770,9 @@ static rsRetVal readjournal(struct journalContext_s *journalContext, ruleset_t *
 
     /* Get message identifier, client pid and add ':' */
     if (journalGetData(journalContext, "SYSLOG_IDENTIFIER", &get, &length) >= 0) {
-        CHKiRet(sanitizeValue(((const char *)get) + 18, length - 18, &sys_iden));
+        CHKiRet(sanitizeTagValue(((const char *)get) + 18, length - 18, &sys_iden));
     } else if (journalGetData(journalContext, "_COMM", &get, &length) >= 0) {
-        CHKiRet(sanitizeValue(((const char *)get) + 6, length - 6, &sys_iden));
+        CHKiRet(sanitizeTagValue(((const char *)get) + 6, length - 6, &sys_iden));
     } else {
         CHKmalloc(sys_iden = strdup(cs.dfltTag));
     }
@@ -738,7 +783,7 @@ static rsRetVal readjournal(struct journalContext_s *journalContext, ruleset_t *
         int val_ofs;
 
         val_ofs = strlen(pidFieldName) + 1; /* name + '=' */
-        CHKiRet_Hdlr(sanitizeValue(((const char *)pidget) + val_ofs, pidlength - val_ofs, &sys_pid)) {
+        CHKiRet_Hdlr(sanitizeTagValue(((const char *)pidget) + val_ofs, pidlength - val_ofs, &sys_pid)) {
             free(sys_iden);
             FINALIZE;
         }
@@ -751,7 +796,7 @@ static rsRetVal readjournal(struct journalContext_s *journalContext, ruleset_t *
             int val_ofs;
 
             val_ofs = strlen("_PID") + 1; /* name + '=' */
-            CHKiRet_Hdlr(sanitizeValue(((const char *)pidget) + val_ofs, pidlength - val_ofs, &sys_pid)) {
+            CHKiRet_Hdlr(sanitizeTagValue(((const char *)pidget) + val_ofs, pidlength - val_ofs, &sys_pid)) {
                 free(sys_iden);
                 FINALIZE;
             }
