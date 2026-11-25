@@ -62,6 +62,11 @@ collection, and process orchestration).
 - `tests/imtcp-tls-gtls-certinfo-long-names.sh` (and its `-vg` wrapper)
   covers the `nsd_gtls.c` peer certificate-info dump with a long DN and SAN,
   i.e. the name buffer growth path (GnuTLS tests and imtcp required).
+- `tests/imtcp-tls-gtls-cn-attribute.sh` (RainerScript) and
+  `tests/yaml-imtcp-tls-gtls-cn-attribute.sh` (YAML) cover the `nsd_gtls.c`
+  x509/name check: only the real subject CN attribute may authorize a peer,
+  never `CN=` text inside another attribute, with PrioritizeSAN off and on
+  (GnuTLS tests and imtcp required).
 - When changing exported symbols, update `runtime/Makefile.am` and ensure the library version script (if touched) remains consistent with existing SONAME policies.
 
 - Classic disk-queue serializer callback ABI and message round-trip coverage is

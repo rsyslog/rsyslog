@@ -28,6 +28,7 @@
 #include <stdlib.h>
 #include <assert.h>
 #include <string.h>
+#include <ctype.h>
 #include <gnutls/gnutls.h>
 #include <gnutls/x509.h>
 #if GNUTLS_VERSION_NUMBER <= 0x020b00
@@ -1015,78 +1016,48 @@ finalize_it:
 }
 
 
-/* Obtain the CN from the DN field and hand it back to the caller
- * (which is responsible for destructing it). We try to follow
- * RFC2253 as far as it makes sense for our use-case. This function
- * is considered a compromise providing good-enough correctness while
- * limiting code size and complexity. If a problem occurs, we may enhance
- * this function. A (pointer to a) certificate must be caller-provided.
- * If no CN is contained in the cert, no string is returned
- * (*ppstrCN remains NULL). *ppstrCN MUST be NULL on entry!
- * rgerhards, 2008-05-22
+/* Obtain the actual Common Name attribute, not a CN= substring in another
+ * subject attribute's value. GnuTLS returns the value in RFC4514 form, so
+ * decode its escapes before comparing it with a configured peer name.
+ * If no CN is present, *ppstrCN remains NULL.
  */
 static rsRetVal gtlsGetCN(gnutls_x509_crt_t *pCert, cstr_t **ppstrCN) {
     DEFiRet;
     int gnuRet;
-    int i;
-    int bFound;
     cstr_t *pstrCN = NULL;
-    size_t size;
-    /* big var the last, so we hope to have all we usually neeed within one mem cache line */
-    uchar szDN[1024]; /* this should really be large enough for any non-malicious case... */
+    uchar szCN[1024];
+    size_t size = sizeof(szCN);
 
     assert(pCert != NULL);
     assert(ppstrCN != NULL);
     assert(*ppstrCN == NULL);
 
-    size = sizeof(szDN);
-    CHKgnutls(gnutls_x509_crt_get_dn(*pCert, (char *)szDN, &size));
+    gnuRet = gnutls_x509_crt_get_dn_by_oid(*pCert, GNUTLS_OID_X520_COMMON_NAME, 0, 0, szCN, &size);
+    if (gnuRet == GNUTLS_E_REQUESTED_DATA_NOT_AVAILABLE) FINALIZE;
+    CHKgnutls(gnuRet);
+    if (size == 0 || size >= sizeof(szCN) || memchr(szCN, '\0', size) != NULL) ABORT_FINALIZE(RS_RET_CERT_INVALID_DN);
 
-    /* now search for the CN part */
-    i = 0;
-    bFound = 0;
-    while (!bFound && szDN[i] != '\0') {
-        /* note that we do not overrun our string due to boolean shortcut
-         * operations. If we have '\0', the if does not match and evaluation
-         * stops. Order of checks is obviously important!
-         */
-        if (szDN[i] == 'C' && szDN[i + 1] == 'N' && szDN[i + 2] == '=') {
-            bFound = 1;
-            i += 2;
-        }
-        i++;
-    }
-
-    if (!bFound) {
-        FINALIZE; /* we are done */
-    }
-
-    /* we found a common name, now extract it */
     CHKiRet(cstrConstruct(&pstrCN));
-    while (szDN[i] != '\0' && szDN[i] != ',') {
-        if (szDN[i] == '\\') {
-            /* hex escapes are not implemented */
-            ++i; /* escape char processed */
-            if (szDN[i] == '\0') ABORT_FINALIZE(RS_RET_CERT_INVALID_DN);
-            CHKiRet(cstrAppendChar(pstrCN, szDN[i]));
-        } else {
-            CHKiRet(cstrAppendChar(pstrCN, szDN[i]));
+    for (size_t i = 0; i < size; ++i) {
+        uchar ch = szCN[i];
+        if (ch == '\\') {
+            if (++i == size) ABORT_FINALIZE(RS_RET_CERT_INVALID_DN);
+            ch = szCN[i];
+            if (i + 1 < size && isxdigit(ch) && isxdigit(szCN[i + 1])) {
+                const unsigned hi = isdigit(ch) ? ch - '0' : tolower(ch) - 'a' + 10;
+                const uchar loChar = szCN[++i];
+                const unsigned lo = isdigit(loChar) ? loChar - '0' : tolower(loChar) - 'a' + 10;
+                ch = (uchar)((hi << 4) | lo);
+            }
         }
-        ++i; /* char processed */
+        if (ch == '\0') ABORT_FINALIZE(RS_RET_CERT_INVALID_DN);
+        CHKiRet(cstrAppendChar(pstrCN, ch));
     }
     cstrFinalize(pstrCN);
-
-    /* we got it - we ignore the rest of the DN string (if any). So we may
-     * not detect if it contains more than one CN
-     */
-
     *ppstrCN = pstrCN;
 
 finalize_it:
-    if (iRet != RS_RET_OK) {
-        if (pstrCN != NULL) cstrDestruct(&pstrCN);
-    }
-
+    if (iRet != RS_RET_OK && pstrCN != NULL) cstrDestruct(&pstrCN);
     RETiRet;
 }
 
