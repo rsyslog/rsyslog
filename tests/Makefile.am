@@ -42,8 +42,12 @@ TESTS_IMKLOG_KTEXT = \
 	imklog_secondary_pri.sh \
 	imklog_secondary_pri_permit_off.sh \
 	imklog_split_continuation.sh \
-	imklog_short_lines.sh
-EXTRA_DIST += $(TESTS_IMKLOG_KTEXT)
+	imklog_short_lines.sh \
+	imklog_control_chars.sh
+TESTS_IMKLOG_KTEXT_YAML = \
+	yaml-imklog-secondary-pri.sh \
+	yaml-imklog-secondary-pri-permit-off.sh
+EXTRA_DIST += $(TESTS_IMKLOG_KTEXT) $(TESTS_IMKLOG_KTEXT_YAML)
 
 TESTS_STATSLOG_PERCENT = statslog-evicted-percent.sh
 EXTRA_DIST += $(TESTS_STATSLOG_PERCENT) helpers/statslog-evicted-percent.sh
@@ -3822,6 +3826,9 @@ TESTS += $(TESTS_IMUXSOCK_FIXPID)
 if ENABLE_IMKLOG
 if ENABLE_IMKLOG_LINUX
 TESTS += $(TESTS_IMKLOG_KTEXT)
+if HAVE_LIBYAML
+TESTS += $(TESTS_IMKLOG_KTEXT_YAML)
+endif
 endif
 endif
 TESTS += $(TESTS_MERMAID_OFFLINE)

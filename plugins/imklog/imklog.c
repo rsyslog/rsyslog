@@ -56,6 +56,7 @@
 #include "parserif.h"
 #include "obj.h"
 #include "msg.h"
+#include "parser.h"
 #include "module-template.h"
 #include "datetime.h"
 #include "imklog.h"
@@ -73,7 +74,8 @@ MODULE_CNFNAME("imklog")
 
 /* Module static data */
 DEF_IMOD_STATIC_DATA;
-DEFobjCurrIf(datetime) DEFobjCurrIf(ruleset) DEFobjCurrIf(glbl) DEFobjCurrIf(prop) DEFobjCurrIf(net)
+DEFobjCurrIf(datetime) DEFobjCurrIf(ruleset) DEFobjCurrIf(glbl) DEFobjCurrIf(parser) DEFobjCurrIf(prop)
+    DEFobjCurrIf(net)
 
     /* config settings */
     typedef struct configSettings_s {
@@ -160,6 +162,7 @@ static rsRetVal enqMsg(uchar *const __restrict__ msg,
                        ratelimit_t *ratelimiter) {
     struct syslogTime st;
     smsg_t *pMsg;
+    size_t len;
     DEFiRet;
 
     assert(msg != NULL);
@@ -173,7 +176,13 @@ static rsRetVal enqMsg(uchar *const __restrict__ msg,
     }
     MsgSetFlowControlType(pMsg, eFLOWCTL_LIGHT_DELAY);
     MsgSetInputName(pMsg, pInputName);
-    MsgSetRawMsgWOSize(pMsg, (char *)msg);
+    len = ustrlen(msg);
+    MsgSetRawMsg(pMsg, (char *)msg, len);
+    /* kernel text may contain bytes chosen by unprivileged processes (e.g.
+     * the task name). These messages are not run through the parser, so
+     * apply its control character handling here, as other inputs do.
+     */
+    if (len > 0) parser.SanitizeMsg(pMsg);
     MsgSetRuleset(pMsg, runModConf->pBindRuleset);
     MsgSetMSGoffs(pMsg, 0); /* we do not have a header... */
     MsgSetRcvFrom(pMsg, glbl.GetLocalHostNameProp());
@@ -467,6 +476,7 @@ BEGINmodExit
     /* release objects we used */
     objRelease(glbl, CORE_COMPONENT);
     objRelease(net, CORE_COMPONENT);
+    objRelease(parser, CORE_COMPONENT);
     objRelease(datetime, CORE_COMPONENT);
     objRelease(ruleset, CORE_COMPONENT);
     objRelease(prop, CORE_COMPONENT);
@@ -498,6 +508,7 @@ BEGINmodInit()
     *ipIFVersProvided = CURR_MOD_IF_VERSION; /* we only support the current interface specification */
     CODEmodInit_QueryRegCFSLineHdlr CHKiRet(objUse(datetime, CORE_COMPONENT));
     CHKiRet(objUse(glbl, CORE_COMPONENT));
+    CHKiRet(objUse(parser, CORE_COMPONENT));
     CHKiRet(objUse(prop, CORE_COMPONENT));
     CHKiRet(objUse(ruleset, CORE_COMPONENT));
     CHKiRet(objUse(net, CORE_COMPONENT));

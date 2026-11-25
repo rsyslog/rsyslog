@@ -89,9 +89,24 @@ name. A ``<NN>`` inside the text is therefore treated as message text.
 Writers to ``/dev/kmsg`` that need a non-kernel facility get it into the
 leading prefix from the kernel itself (Linux 3.5 and later); such messages
 are submitted only with :ref:`param-imklog-permitnonkernelfacility`
-enabled. If a line is longer than the configured maximum message size, it
-is submitted in parts; the parts after the first one keep the default
-priority (``kern.info``) and are not parsed for a prefix or timestamp.
+enabled. On older kernels, which do not parse that prefix, the writer's
+``<NN>`` stays in the message text and the message keeps the kernel's
+priority (``kern`` facility). If a line is longer than the configured
+maximum message size, it is submitted in parts; the parts after the first
+one keep the default priority (``kern.info``) and are not parsed for a
+prefix or timestamp.
+
+The kernel text gets the same receive-side sanitizing as messages from
+other inputs, controlled by the global ``parser.*`` settings (see
+:doc:`../../rainerscript/global`):
+
+- ``parser.escapeControlCharactersOnReceive`` (default on): control
+  characters are escaped, for example ESC becomes ``#033``.
+- ``parser.escapeControlCharacterTab`` (default on): tabs become ``#011``.
+- ``parser.escape8BitCharactersOnReceive`` (default off): bytes above 127
+  are escaped only if enabled.
+- ``parser.dropTrailingCROnReception`` (default off): a trailing CR is
+  removed only if enabled; otherwise it is escaped as ``#015``.
 
 This module is **not supported on Solaris** and not needed there. For
 Solaris kernel input, use :doc:`imsolaris <imsolaris>`.
