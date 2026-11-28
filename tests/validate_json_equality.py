@@ -1,5 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: Apache-2.0
 """
 JSON semantic equality validator for rsyslog tests.
 Compares input JSON (after cookie removal) with output JSON for semantic equality.

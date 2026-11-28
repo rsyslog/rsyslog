@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # Exercise a helper's cooperative interrupted BE transaction and successful
 # BE replay, with no forced reader cancellation. After the real FORCE_TERM /
 # currIParam-reset marker, release the dedicated BE reader. Require A=1,2/B=2,

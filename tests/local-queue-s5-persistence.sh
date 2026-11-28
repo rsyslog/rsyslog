@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # S5 persistence uses actual FE inflight/queued work plus BE/DA spill. Every
 # data callback stops before its destination write, so no ID can be delivered
 # before persistence and exact-once final inventory is a valid oracle (unlike

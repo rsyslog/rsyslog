@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # Actual producer FE0 is blocked on ID0 and holds queued ID1. BE is held on ID2;
 # the disk consumer reaches ID3 after the remaining burst triggers runtime DA.
 # Before releasing these callbacks, a disk segment/state object must exist.

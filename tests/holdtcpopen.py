@@ -1,4 +1,10 @@
 #!/usr/bin/env python
+# SPDX-License-Identifier: Apache-2.0
+# Test helper: accepts exactly one TCP connection on a random loopback port,
+# writes the port to <portfile> and "accepted" to <acceptfile>, then holds the
+# connection open (reading, discarding) until the peer closes or hold-seconds
+# elapse. The accept file is the oracle for the calling test; hold-seconds is
+# only an upper bound so the helper cannot hang the testbench.
 
 import socket
 import sys
