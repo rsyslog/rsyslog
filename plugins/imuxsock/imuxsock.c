@@ -83,11 +83,9 @@ MODULE_CNFNAME("imuxsock")
         #define _PATH_LOG "/dev/log"
     #endif
 #endif
-#ifndef SYSTEMD_JOURNAL
-    #define SYSTEMD_JOURNAL "/run/systemd/journal"
-#endif
-#ifndef SYSTEMD_PATH_LOG
-    #define SYSTEMD_PATH_LOG SYSTEMD_JOURNAL "/syslog"
+/* socket where the systemd journal hands messages to a classic syslog daemon */
+#ifndef JOURNAL_SYSLOG_SOCKET
+    #define JOURNAL_SYSLOG_SOCKET "/run/systemd/journal/syslog"
 #endif
 #define UNSET -1 /* to indicate a value has not been configured */
 
@@ -177,7 +175,51 @@ static int startIndexUxLocalSockets; /* process fd from that index on (used to
                                       */
 static int nfd = 1; /* number of active unix sockets  (socket 0 is always reserved for the system
             socket, even if it is not enabled. */
-static int sd_fds = 0; /* number of systemd activated sockets */
+
+#ifdef HAVE_LIBSYSTEMD
+static int nSystemdFds = 0; /* number of sockets passed in by systemd (socket activation) */
+
+/* Is fd one of the sockets that systemd passed to us? */
+static int isSystemdFd(const int fd) {
+    return nSystemdFds > 0 && fd >= SD_LISTEN_FDS_START && fd < SD_LISTEN_FDS_START + nSystemdFds;
+}
+
+/* Return the passed-in systemd datagram socket bound to sockName, or -1. */
+static int findSystemdSocket(const uchar *const sockName) {
+    for (int fd = SD_LISTEN_FDS_START; fd < SD_LISTEN_FDS_START + nSystemdFds; ++fd) {
+        if (sd_is_socket_unix(fd, SOCK_DGRAM, -1, (const char *)sockName, 0) > 0) {
+            /* helper programs started by us must not inherit the socket */
+            (void)fcntl(fd, F_SETFD, FD_CLOEXEC);
+            return fd;
+        }
+    }
+    return -1;
+}
+
+/* Ask systemd which sockets it passed to us; call once at startup. */
+static rsRetVal initSystemdSockets(void) {
+    DEFiRet;
+    nSystemdFds = sd_listen_fds(0);
+    if (nSystemdFds < 0) {
+        LogError(-nSystemdFds, NO_ERRCODE, "imuxsock: Failed to acquire systemd socket");
+        nSystemdFds = 0;
+        ABORT_FINALIZE(RS_RET_ERR_CRE_AFUX);
+    }
+finalize_it:
+    RETiRet;
+}
+
+/* Under systemd, the journal forwards to this socket instead of /dev/log. */
+static int journalSyslogSocketUsable(void) {
+    struct stat st;
+    return sd_booted() && stat(JOURNAL_SYSLOG_SOCKET, &st) == 0 && S_ISSOCK(st.st_mode);
+}
+#else
+static int isSystemdFd(const int fd) {
+    (void)fd;
+    return 0;
+}
+#endif
 
 #if (defined(__FreeBSD__) && (__FreeBSD_version >= 1200061))
     #define DFLT_bUseSpecialParser 0
@@ -597,27 +639,10 @@ static rsRetVal openLogSocket(lstn_t *pLstn) {
     pLstn->fd = -1;
 
 #ifdef HAVE_LIBSYSTEMD
-    if (sd_fds > 0) {
-        /* Check if the current socket is a systemd activated one.
-         * If so, just use it.
-         */
-        int fd;
-
-        for (fd = SD_LISTEN_FDS_START; fd < SD_LISTEN_FDS_START + sd_fds; fd++) {
-            if (sd_is_socket_unix(fd, SOCK_DGRAM, -1, (const char *)pLstn->sockName, 0) == 1) {
-                /* ok, it matches -- just use as is */
-                pLstn->fd = fd;
-
-                LogMsg(0, NO_ERRCODE, LOG_INFO, "imuxsock: Acquired UNIX socket '%s' (fd %d) from systemd.\n",
-                       pLstn->sockName, pLstn->fd);
-                break;
-            }
-            /*
-             * otherwise it either didn't match *this* socket and
-             * we just continue to check the next one or there was
-             * an error and we will create a new socket below.
-             */
-        }
+    pLstn->fd = findSystemdSocket(pLstn->sockName);
+    if (pLstn->fd != -1) {
+        LogMsg(0, NO_ERRCODE, LOG_INFO, "imuxsock: Acquired UNIX socket '%s' (fd %d) from systemd.\n", pLstn->sockName,
+               pLstn->fd);
     }
 #endif
 
@@ -1405,11 +1430,8 @@ static rsRetVal activateListeners(void) {
             listeners[0].sockName = runModConf->pLogSockName;
         }
 #ifdef HAVE_LIBSYSTEMD
-        else if (sd_booted()) {
-            struct stat st;
-            if (stat(SYSTEMD_PATH_LOG, &st) != -1 && S_ISSOCK(st.st_mode)) {
-                listeners[0].sockName = (uchar *)SYSTEMD_PATH_LOG;
-            }
+        else if (journalSyslogSocketUsable()) {
+            listeners[0].sockName = (uchar *)JOURNAL_SYSLOG_SOCKET;
         }
 #endif
         if (runModConf->ratelimitIntervalSysSock > 0) {
@@ -1459,11 +1481,7 @@ static rsRetVal activateListeners(void) {
     }
 
 #ifdef HAVE_LIBSYSTEMD
-    sd_fds = sd_listen_fds(0);
-    if (sd_fds < 0) {
-        LogError(-sd_fds, NO_ERRCODE, "imuxsock: Failed to acquire systemd socket");
-        ABORT_FINALIZE(RS_RET_ERR_CRE_AFUX);
-    }
+    CHKiRet(initSystemdSockets());
 #endif
 
     /* initialize and return if will run or not */
@@ -1908,19 +1926,13 @@ BEGINafterRun
     for (i = 0; i < nfd; i++)
         if (listeners[i].fd != -1) close(listeners[i].fd);
 
-    /* Clean-up files. */
+    /* remove the socket files we created ourselves */
     for (i = startIndexUxLocalSockets; i < nfd; i++)
         if (listeners[i].sockName && listeners[i].fd != -1) {
-            /* If systemd passed us a socket it is systemd's job to clean it up.
-             * Do not unlink it -- we will get same socket (node) from systemd
-             * e.g. on restart again.
+            /* A socket that systemd passed in belongs to systemd. Leave the
+             * socket file alone, so that a restart gets the same socket again.
              */
-            if (sd_fds > 0
-#ifdef HAVE_LIBSYSTEMD
-                && listeners[i].fd >= SD_LISTEN_FDS_START && listeners[i].fd < SD_LISTEN_FDS_START + sd_fds
-#endif
-            )
-                continue;
+            if (isSystemdFd(listeners[i].fd)) continue;
 
             if (listeners[i].bUnlink) {
                 DBGPRINTF("imuxsock: unlinking unix socket file[%d] %s\n", i, listeners[i].sockName);

@@ -790,6 +790,7 @@ TESTS_DEFAULT = \
 	imuxsock-pri-digit-limit.sh \
 	imuxsock-timestamp-rewrite.sh \
 	imuxsock_traillf.sh \
+	imuxsock-systemd-socket-activation.sh \
 	imuxsock_ccmiddle.sh \
 	imuxsock_logger_syssock.sh \
 	imuxsock_traillf_syssock.sh \
