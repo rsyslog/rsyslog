@@ -127,7 +127,7 @@ struct instanceConf_s {
     int rcvbuf; /* 0 means: do not set, keep OS default */
     /* one of the IPFREEBIND_* modes from net.h; values above 1 behave like
      * IPFREEBIND_ENABLED_WITH_LOG */
-    int freebindMode;
+    int freebind_mode;
     struct AllowedSenders *pAllowedSendersRoot;
     struct AllowedSenders *pAllowedSendersLast;
     sbool bAllowedSendersSet;
@@ -233,7 +233,7 @@ static rsRetVal createInstance(instanceConf_t **pinst) {
     inst->ratelimitBurst = -1;
     inst->ratelimitInterval = -1;
     inst->rcvbuf = 0;
-    inst->freebindMode = IPFREEBIND_ENABLED_WITH_LOG;
+    inst->freebind_mode = IPFREEBIND_ENABLED_WITH_LOG;
     inst->dfltTZ = NULL;
     inst->pszRatelimitName = NULL;
     inst->pAllowedSendersRoot = NULL;
@@ -395,7 +395,7 @@ static rsRetVal addListner(instanceConf_t *inst) {
 
     DBGPRINTF("Trying to open syslog UDP ports at %s:%s.\n", bindName, inst->pszBindPort);
 
-    newSocks = net.create_udp_socket(bindAddr, port, 1, inst->rcvbuf, 0, inst->freebindMode, inst->pszBindDevice);
+    newSocks = net.create_udp_socket(bindAddr, port, 1, inst->rcvbuf, 0, inst->freebind_mode, inst->pszBindDevice);
     if (newSocks != NULL) {
         if (inst->pszLstnPortFileName != NULL && newSocks[0] != 1) {
             LogError(0, RS_RET_INVALID_PARAMS,
@@ -1189,7 +1189,7 @@ static rsRetVal createListner(es_str_t *port, struct cnfparamvals *pvals) {
                 inst->rcvbuf = (int)val;
             }
         } else if (!strcmp(inppblk.descr[i].name, "ipfreebind")) {
-            inst->freebindMode = (int)pvals[i].val.d.n;
+            inst->freebind_mode = (int)pvals[i].val.d.n;
         } else if (!strcmp(inppblk.descr[i].name, "allowedsender")) {
             if (pvals[i].val.d.ar == NULL || pvals[i].val.d.ar->nmemb == 0) {
                 LogError(0, RS_RET_INVALID_PARAMS, "imudp: allowedSender array must not be empty");
