@@ -1,0 +1,19 @@
+doc/ai/testbench-gpl-inventory.md
+  s_27f95de2d2d14e::t_4075d876ff6a3d 20-23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b057869bb68272d2096aa200cc411d4e04f43df1",
+  "prompts": {},
+  "sessions": {
+    "s_27f95de2d2d14e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a222dc-56c7-7771-9e19-990fad096e21",
+        "model": "unknown"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}
