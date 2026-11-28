@@ -223,6 +223,15 @@ service, pysnmp, or MIB package.
 - `tests/ommail-smtp-quit-timeout.sh` checks that a mail the server accepted is
   not sent again when the server then never answers `QUIT`.
 
+## Legacy compression warning coverage
+
+`tests/omfwd-legacy-compression-warning.sh` and its YAML companion
+`tests/yaml-omfwd-legacy-compression-warning.sh` check the per-action omfwd
+warning for legacy single-message compression.
+`tests/imptcp-legacy-zlib-warnings.sh` checks that imptcp reports
+delimiter-framed legacy `z` records to the parser; `tests/legacy-zlib-warnings.sh`
+covers the same path for imtcp.
+
 ## mmsnmptrapd validation coverage
 
 Enable `--enable-mmsnmptrapd` and run `tests/mmsnmptrapd-severity-sign.sh`
