@@ -1,8 +1,12 @@
 #!/bin/bash
-# Test imptcp with poller not processing any messages
-# test imptcp with very large messages while poller driven processing is disabled
-# added 2015-10-17 by singh.janmejay
-# This file is part of the rsyslog project, released  under GPLv3
+# SPDX-License-Identifier: Apache-2.0
+# Developed by Adiscon GmbH for the rsyslog testbench.
+# Original test added 2015-10-17 by singh.janmejay.
+# Licensed under the Apache License, Version 2.0. See COPYING.ASL20.
+#
+# imptcp with processOnPoller="off" must correctly receive very large (100k)
+# octet-counted messages. Oracle: the complete 0..NUMMESSAGES-1
+# sequence in the output (seq_check) after the queue is drained.
 . ${srcdir:=.}/diag.sh init
 # The 32-thread/100k payload stress case overloads TSAN instrumentation; non-TSAN
 # lanes still cover it, and TSAN still covers lighter imptcp tests.
