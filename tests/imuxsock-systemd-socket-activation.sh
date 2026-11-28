@@ -39,6 +39,8 @@ systemd-socket-activate -d -l "$sock" \
 	../tools/rsyslogd -n -i"$(pwd)/$RSYSLOG_PIDBASE.pid" -f"$(pwd)/${TESTCONF_NM}.conf" -M"$RSYSLOG_MODDIR" \
 	> "$RSYSLOG_DYNNAME.activate.log" 2>&1 &
 activate_pid=$!
+# do not leave systemd-socket-activate (and its socket) behind if the test fails
+trap 'kill "$activate_pid" 2> /dev/null' EXIT
 
 # systemd-socket-activate creates the socket before it listens; wait for it
 for i in $(seq 1 50); do
