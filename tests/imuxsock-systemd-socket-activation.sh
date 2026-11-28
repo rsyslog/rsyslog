@@ -11,6 +11,7 @@
 # create a second socket at the same path; and the socket file still exists
 # after rsyslogd has been terminated. wait_file_lines polls for the output, so
 # no fixed sleep is needed.
+# Clean termination is verified through the proper-termination marker file.
 # Skipped without systemd-socket-activate or imuxsock built with libsystemd.
 # added 2026-11-28 by Rainer Gerhards with the help of AI-Agents: Claude
 # This file is part of the rsyslog project, released under ASL 2.0
@@ -54,6 +55,9 @@ content_check "hello via systemd"
 rsyslog_pid="$(cat "$(pwd)/$RSYSLOG_PIDBASE.pid")"
 kill "$rsyslog_pid"
 wait_pid_termination "$rsyslog_pid"
+# a crash during shutdown would also leave the socket behind, so require the
+# proper-termination marker written by rsyslogd's main() before trusting it
+check_proper_termination "" "$rsyslog_pid"
 
 # the socket file is systemd's; imuxsock must not have unlinked it when it
 # terminated. systemd-socket-activate is still running and keeps the file.
