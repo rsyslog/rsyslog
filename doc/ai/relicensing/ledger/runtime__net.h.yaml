@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Apache-2.0
+# Provenance ledger entry; see doc/ai/relicensing/README.md for the format.
+file: runtime/net.h
+spdx: LGPL-3.0-or-later
+status: partially_cleared
+history_reviewed_at: 053bfab08 # main after PR 8088
+method: "git blame -w -M -C -C; git log --follow"
+contributors:
+  - name: Nirmoy Das (SUSE)
+    commits: [66ce7eb11, 3e3bd32f1]
+    basis: replaced
+    note: >-
+      IP_FREEBIND fallback define and the IPFREEBIND_* mode constants. The
+      bogus "#define IP_FREEBIND 0" fallback was removed and the constants and
+      their comments were rewritten (same names and values, which are part of
+      the interface). One blank line is still attributed to 3e3bd32f1 and is
+      listed as non_protectable.
+  - name: Billie Alsup
+    lines_surviving: 58
+    basis: open
+  - name: David Ahern
+    lines_surviving: 1
+    basis: open
+  - name: alakatos (Red Hat)
+    lines_surviving: 1
+    basis: open
