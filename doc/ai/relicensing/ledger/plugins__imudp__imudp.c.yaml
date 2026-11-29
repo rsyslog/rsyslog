@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: Apache-2.0
+# Provenance ledger entry; see doc/ai/relicensing/README.md for the format.
+file: plugins/imudp/imudp.c
+spdx: GPL-3.0-or-later
+status: partially_cleared
+history_reviewed_at: 053bfab08 # main after PR 8088
+method: "git blame -w -M -C -C; git log --follow"
+contributors:
+  - name: Nirmoy Das (SUSE)
+    commits: [5f12c9b57, 3e3bd32f1]
+    basis: replaced
+    note: >-
+      "ipfreebind" option plumbing. The field comment was rewritten and the
+      field renamed to freebindMode, which removes the lines that carried the
+      original identifiers. Two lines still carry the user-visible option name
+      "ipfreebind" (the parameter table entry and the matching name test);
+      the name is the configuration interface and cannot change, so these are
+      listed as non_protectable.
+  - name: Dražen Kačar
+    lines_surviving: 44
+    basis: open
+  - name: Tomas Heinrich (Red Hat)
+    lines_surviving: 17
+    basis: open
+  - name: David Ahern
+    lines_surviving: 15
+    basis: open
+  - name: Noriko Hosoi
+    lines_surviving: 9
+    basis: open
+  - name: Michael Biebl
+    lines_surviving: 8
+    basis: open # consent for rsyslog still to be obtained in writing
+  - name: others
+    lines_surviving: 17
+    basis: open
