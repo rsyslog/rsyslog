@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # .agent/skills/rsyslog_build/scripts/build.sh
 # Efficient incremental build for rsyslog.
 

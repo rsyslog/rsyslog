@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: Apache-2.0
 #
 # Rsyslog Doc documentation build configuration file, created by
 # sphinx-quickstart on Sun Apr 28 07:10:10 2013.
