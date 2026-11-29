@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+# Provenance ledger entry; see doc/ai/relicensing/README.md for the format.
+file: runtime/statsobj.h
+spdx: Apache-2.0
+status: already_apache
+history_reviewed_at: 1b6c798ca # main after PR 8092
+method: "git blame -w -M -C -C; git log --follow"
+relicensed:
+  date: 2012-03-14
+  commit: e6aaf1968
+  basis: sole_author
+  note: >-
+    Relicensed from LGPL-3.0-or-later to ASL 2.0 in 2012. Every commit up to that point (4) was by Rainer Gerhards, the sole author. All later contributions were made to the file under ASL 2.0.
+contributors:
+  - name: Janmejay Singh
+    lines_surviving: 17
+    basis: contributed_under_apache
+  - name: David Kelly (Talksum)
+    lines_surviving: 1
+    basis: contributed_under_apache
