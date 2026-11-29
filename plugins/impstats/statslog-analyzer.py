@@ -1,5 +1,7 @@
 #! /usr/bin/env python
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: Apache-2.0
+# Licensed under the Apache License, Version 2.0. See COPYING.ASL20.
 
 #   * Copyright (C) 2013-2018 Adiscon GmbH.
 #   * This file is part of RSyslog
@@ -285,7 +287,6 @@ else:
                             aProblemFound[logDataID]['endline'] = iLineNum
                             aProblemFound[logDataID]['enddate'] = szLineDate
                         elif aProblemFound[logDataID]['value'] > iLogData:
-                            # Logdata was reset
                             aProblemFound[logDataID]['endline'] = iLineNum
                             aProblemFound[logDataID]['enddate'] = szLineDate
 
@@ -317,7 +318,6 @@ else:
                         aProblemFound['omfile']['endline'] = iLineNum
                         aProblemFound['omfile']['enddate'] = szLineDate
                     elif aProblemFound['omfile'][logDataID] > iLogData:
-                        # Logdata was reset
                         aProblemFound['omfile']['endline'] = iLineNum
                         aProblemFound['omfile']['enddate'] = szLineDate
 
