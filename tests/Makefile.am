@@ -1467,7 +1467,8 @@ TESTS_PGSQL = \
 	pgsql-template.sh \
 	pgsql-template-cnf6.sh \
 	pgsql-actq-mt-withpause.sh \
-	pgsql-template-threads-cnf6.sh
+	pgsql-template-threads-cnf6.sh \
+	pgsql-transaction-retry.sh
 
 TESTS_PGSQL_VALGRIND = \
 	pgsql-basic-vg.sh \
