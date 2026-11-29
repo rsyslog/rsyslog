@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
 /* Fixed-size durable state codec for queue.type="segmentedDisk". */
 #include "config.h"
 #include <stdint.h>

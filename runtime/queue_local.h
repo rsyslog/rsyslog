@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
 /* Experimental local queue integration. Internal API, not a module ABI.
  *
  * Concurrency & Locking: FE state is bounded by configuration and retained

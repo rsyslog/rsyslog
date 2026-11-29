@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
 /* Log-structured serial store for queue.type="segmentedDisk". */
 #ifndef INCLUDED_SEGDISK_STORE_H
 #define INCLUDED_SEGDISK_STORE_H
