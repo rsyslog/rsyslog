@@ -557,6 +557,7 @@ TESTS_DEFAULT = \
 	omfwd-subtree-tpl.sh \
 	omfwd-errfile-maxsize.sh \
 	omfwd-errfile-maxsize-filled.sh \
+	omfwd-errfile-maxsize-full.sh \
 	omfile-subtree-jsonf.sh \
 	omusrmsg-errmsg-no-params.sh \
 	omusrmsg-noabort.sh \
@@ -922,6 +923,8 @@ TESTS_DEFAULT = \
 	sparse_array_lookup_table.sh \
 	lookup_table_duplicate.sh \
 	action-duplicate-name.sh \
+	action-copymsg.sh \
+	action-writeallmark-off.sh \
 	lookup_table_bad_configs.sh \
 	lookup_table_rscript_reload.sh \
 	lookup_table_rscript_reload_without_stub.sh \
@@ -1133,7 +1136,10 @@ TESTS_LIBYAML = \
 	yaml-imudp-timerequery-negative.sh \
 	yaml-statements-reload-lookup.sh \
 	yaml-lookup-table-duplicate.sh \
-	yaml-action-duplicate-name.sh
+	yaml-action-duplicate-name.sh \
+	yaml-action-copymsg.sh \
+	yaml-action-writeallmark-off.sh \
+	yaml-omfwd-errfile-maxsize.sh
 
 TESTS_RATELIMIT_WATCH = \
 	ratelimit_policy_watch.sh \

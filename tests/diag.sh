@@ -5695,6 +5695,43 @@ file_size_check() {
 	fi
 }
 
+# errfile_records_check FILE MAXSIZE [SKIP]: check an action.errorfile that
+# has action.errorfile.maxsize set. The file must not exceed MAXSIZE bytes,
+# and everything after the first SKIP bytes (pre-existing content, default 0)
+# must be at least one complete record: JSON objects, one per LF-terminated
+# line. This is the oracle for "records are never cut at the limit".
+errfile_records_check() {
+	local skip="${3:-0}"
+	if [ ! -f "$1" ]; then
+		printf 'FAIL: error file %s does not exist\n' "$1"
+		error_exit 1
+	fi
+	if ! $PYTHON - "$1" "$2" "$skip" <<'PY'
+import json
+import sys
+
+path, limit, skip = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+with open(path, "rb") as f:
+    data = f.read()
+if len(data) > limit:
+    sys.exit("error file has %d bytes, limit is %d" % (len(data), limit))
+recs = data[skip:]
+if not recs:
+    sys.exit("no error record was written")
+if not recs.endswith(b"\n"):
+    sys.exit("last error record is not complete (no LF at end)")
+for line in recs.split(b"\n")[:-1]:
+    record = json.loads(line)
+    if not isinstance(record, dict) or "action" not in record:
+        sys.exit("error record lacks the action name: %r" % line)
+PY
+	then
+		printf 'FAIL: error file %s is not a set of complete records within %s bytes\n' "$1" "$2"
+		cat -v "$1" | head -n 20
+		error_exit 1
+	fi
+}
+
 # omfwd_sni_server LIB PORTFILE: start the SNI test helper LIB_sni_server
 # (LIB is openssl or gnutls) for the omfwd tests.
 ## The helper binds port 0 and writes the selected listener port before rsyslog
