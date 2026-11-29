@@ -1,0 +1,21 @@
+doc/ai/production-gpl-inventory.md
+  s_cc42942fd6b929::t_433af87e3fb92d 248-318
+doc/ai/testbench-gpl-inventory.md
+  s_cc42942fd6b929::t_7f7a3f7d2128fe 176-206
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "02aaecd13256d8afd68462456b32e4abbb88e786",
+  "prompts": {},
+  "sessions": {
+    "s_cc42942fd6b929": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a208a6-0a28-77b0-bee9-6562c45c5ed9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}
