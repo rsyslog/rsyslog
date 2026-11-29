@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # A real local FE holds IDs0/1 and BE holds ID2 while the spool directory is
 # replaced by a regular file. A DA enqueue-error trace proves storage failed;
 # only then restore it and release callbacks. Segmented DA retains every ID.

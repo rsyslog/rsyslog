@@ -1,4 +1,9 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+# Test helper: minimal UDP DNS server answering SRV/A queries from a JSON records
+# file. Used by the omfwd SRV-discovery tests so they never need a real resolver.
+# Oracle: the invoking test checks rsyslog's behavior; this helper is
+# deterministic (no timing dependence) and writes its bound port to --port-file.
 import argparse
 import json
 import socket

@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # Stop a reverse-declared graph while the root BE callback owns ID1 and the
 # downstream BE is full. Independent leaf FE/BE barriers establish backlog;
 # the graph-entry marker proves shutdown started before any callback release.
