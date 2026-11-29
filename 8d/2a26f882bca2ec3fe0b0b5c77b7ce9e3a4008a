@@ -1,0 +1,19 @@
+plugins/impstats/statslog-analyzer.py
+  s_637e176fe4b6cf::t_59a62f7698f087 3-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8d2a26f882bca2ec3fe0b0b5c77b7ce9e3a4008a",
+  "prompts": {},
+  "sessions": {
+    "s_637e176fe4b6cf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22641-6ece-7cb1-a2a2-3085f5326a65",
+        "model": "unknown"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}
