@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: Apache-2.0
+# Provenance ledger entry; see doc/ai/relicensing/README.md for the format.
+file: plugins/imuxsock/imuxsock.c
+spdx: GPL-3.0-or-later
+status: partially_cleared
+history_reviewed_at: 053bfab08 # main after PR 8088
+method: "git blame -w -M -C -C; git log --follow"
+contributors:
+  - name: Marius Tomaschewski (SUSE)
+    commits: [1b84d5998, e31e840d5, 536c9370f]
+    basis: replaced
+    note: >-
+      systemd socket activation and journal syslog socket detection were
+      reimplemented independently with new helpers (isSystemdFd,
+      findSystemdSocket, initSystemdSockets, journalSyslogSocketUsable) that
+      use the public sd_listen_fds/sd_is_socket_unix/sd_booted API. Remaining
+      lines (about 9) only carry API names or the fixed journal socket path
+      and are listed as non_protectable.
+  - name: Tomas Heinrich (Red Hat)
+    lines_surviving: 60
+    basis: open
+  - name: Milan Bartos
+    lines_surviving: 20
+    basis: open
+  - name: Jason Duerstock
+    lines_surviving: 15
+    basis: open
+  - name: Andy Goldstein
+    lines_surviving: 13
+    basis: open
+  - name: Jiri Vymazal
+    lines_surviving: 12
+    basis: open
+  - name: others
+    basis: open
