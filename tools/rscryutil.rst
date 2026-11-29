@@ -1,3 +1,5 @@
+.. SPDX-License-Identifier: Apache-2.0
+
 =========
 rscryutil
 =========
@@ -36,8 +38,9 @@ OPTIONS
   via any method.
 
 -l, --lib <library>
-  Select the crypto library to be used. Either "ossl" or "gcry". Defaults to
-  "gcry" or whatever is currently available.
+  Choose the cryptographic backend: "gcry" (libgcrypt) or "ossl" (OpenSSL).
+  Only backends that were compiled into the tool can be selected. If the
+  option is omitted, libgcrypt is used when available, otherwise OpenSSL.
 
 -v, --verbose
   Select verbose mode.
@@ -64,16 +67,16 @@ OPTIONS
   steps. This option may be removed in the future.
 
 -a, --algo <algo>
-  Sets the encryption algorightm (cipher) to be used. Refer to the
-  list of supported algorithms below for the "gcry" library. The
-  default algorithm for "gcry" is "AES128". For the "ossl" library,
-  both the algorithm and mode are specified using this option,
-  with "AES-128-CBC" as the default.
+  Selects the cipher used to decrypt. With "gcry" this is an algorithm name
+  from the list in SUPPORTED ALGORITHMS (default "AES128"); the cipher mode
+  is chosen separately with *--mode*. With "ossl" the value is an OpenSSL
+  cipher name that already includes the mode, for example "AES-256-CBC"
+  (default "AES-128-CBC").
 
 -m, --mode <mode>
-  Sets the ciphermode to be used. See below for supported modes.
-  The default is "CBC". In case of "ossl" library, this options is
-  ignored.
+  Selects the cipher mode for the "gcry" backend. See below for the
+  supported modes. The default is "CBC". The "ossl" backend takes the mode
+  from the cipher name given with *--algo*, so this option has no effect there.
 
 -r, --generate-random-key <bytes>
   Generates a random key of length <bytes>. This option is
@@ -122,8 +125,12 @@ other code in case of failures.
 SUPPORTED ALGORITHMS
 ====================
 
-In case of "ossl", see "ALGORITHM FETCHING" in crypto(7) for further information.
-In case of "gcry" we basically support what libgcrypt supports and that is:
+The available ciphers depend on the backend. The "ossl" backend resolves the
+name with EVP_CIPHER_fetch(3). Only ciphers that fit the decryption flow of
+this tool can be used: it decrypts with the key and IV stored with the log
+file and does not handle authentication tags, so authenticated (AEAD) modes
+are not supported. The cipher must also be the one that encrypted the file.
+The "gcry" backend accepts the following names, which follow libgcrypt:
 
 	3DES
 	CAST5
@@ -149,7 +156,8 @@ In case of "gcry" we basically support what libgcrypt supports and that is:
 SUPPORTED CIPHER MODES
 ======================
 
-In case of "gcry", we basically support what libgcrypt supports. This is:
+These modes apply to the "gcry" backend only; with "ossl" the mode is part of
+the cipher name. The supported modes follow libgcrypt:
 
 	ECB
 	CFB
@@ -167,13 +175,13 @@ EXAMPLES
 Decrypts "logfile" and sends data to stdout.
 
 
-**rscryutil -k keyfile -l ossl -a AES-256-CBC encryptedfile**
+**rscryutil -l ossl -a AES-192-CBC -k /path/to/keyfile app.log.enc**
 
-Decrypts encryptedfile using ossl library with AES256 algorithm and CBC mode
+Decrypts "app.log.enc" with OpenSSL, using the AES-192-CBC cipher.
 
-**rscryutil -k keyfile -l gcry -a AES256 -m CBC encryptedfile**
+**rscryutil -l gcry -a AES192 -m CBC -k /path/to/keyfile app.log.enc**
 
-Decrypts encryptedfile using gcry library with AES256 algorithm and CBC mode
+Decrypts "app.log.enc" with libgcrypt, using AES192 in CBC mode.
 
 **rscryutil --generate-random-key 16 --keyfile /some/secured/path/keyfile**
 
@@ -213,5 +221,5 @@ SEE ALSO
 COPYRIGHT
 =========
 
-This page is part of the *rsyslog* project, and is available under
-LGPLv2.
+This page is part of the *rsyslog* project and is available under the
+Apache License, Version 2.0 (see COPYING.ASL20).

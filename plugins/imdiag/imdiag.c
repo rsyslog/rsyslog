@@ -1256,7 +1256,7 @@ static rsRetVal inputTermFixtureQueue(qqueue_t **const queue, const char *const 
     if (graph) (*queue)->local_graph_conf = runConf;
     (*queue)->local_graph_ready = 1;
     ret = obj.SetName((obj_t *)*queue, (uchar *)name);
-    return ret == RS_RET_OK ? qqueueStart(runConf, *queue) : ret;
+    return ret == RS_RET_OK ? qqueueStart(*queue) : ret;
 }
 
 static int inputTermFixtureConserved(void) {

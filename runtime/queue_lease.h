@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
 /* Internal batch-source lease helpers for queue workers.
  *
  * A worker-pool callback may only acquire and complete batches from its pool's

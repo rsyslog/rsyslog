@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # FE1 uses the existing imdiag actual-producer fixture, FE2 an independent
 # single imtcp worker. A dedicated BE callback is blocked. The test-only gate
 # holds selected FE2 before its source recheck; its producer publishes local

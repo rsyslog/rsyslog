@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # Reconcile every exported local-queue counter after real whole-batch
 # submissions, then verify impstats resetCounters leaves the adapter's
 # CTR_FLAG_NONE lifetime snapshot unchanged. The initialized-daemon fixture

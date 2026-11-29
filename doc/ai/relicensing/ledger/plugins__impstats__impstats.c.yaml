@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: Apache-2.0
+# Provenance ledger entry; see doc/ai/relicensing/README.md for the format.
+file: plugins/impstats/impstats.c
+spdx: Apache-2.0
+status: already_apache
+history_reviewed_at: 1b6c798ca # main after PR 8092
+method: "git blame -w -M -C -C; git log --follow"
+relicensed:
+  date: 2012-01-11
+  commit: a357646ca
+  basis: sole_author
+  note: >-
+    Relicensed from GPL-3.0-or-later to ASL 2.0 in 2012 (commit message: relicense to ASL 2.0). Every commit up to that point (11) was by Rainer Gerhards, the sole author. All later contributions were made to the file under ASL 2.0.
+contributors:
+  - name: MRedbourne (BPSI)
+    commits: [26e1ef898]
+    lines_surviving: 275
+    basis: contributed_under_apache
+  - name: David Kelly (Talksum)
+    lines_surviving: 13
+    basis: contributed_under_apache
+  - name: Brad Davis (FreeBSD)
+    lines_surviving: 1
+    basis: contributed_under_apache
+  - name: purnima
+    lines_surviving: 1
+    basis: contributed_under_apache
+  - name: Janmejay Singh
+    lines_surviving: 1
+    basis: contributed_under_apache

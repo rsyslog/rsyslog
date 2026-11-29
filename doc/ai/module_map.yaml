@@ -133,6 +133,7 @@ runtime_queue:
     - RAM retirement releases completed counts independently of batch order; segmentedDisk retains its ordered persistent frontier.
     - queue_da resolves the durable disk-child engine at startup and atomically publishes its marker before first persistent data; engines never switch while a process is running.
     - The segmented store is lazy only for a disk-assisted child, and dematerialization requires an empty store with no recovery, batch, retry, or completion work pending.
+    - qqueueStart() must be called exactly once per constructed queue; there is no already-running guard. It takes the spool directory default from runConf, so it may only run after activation set runConf. Queue timeout defaults come from loadConf while a config load runs, otherwise from runConf; a config reload keeps reused queues running instead of restarting them.
 
 runtime_ratelimit:
   paths: ["runtime/ratelimit.c", "runtime/ratelimit.h"]

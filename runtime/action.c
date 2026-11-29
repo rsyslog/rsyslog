@@ -2478,7 +2478,7 @@ DEFFUNC_llExecFunc(doActivateActions) {
         }
     }
     setSuspendMessageConfVars(pThis);
-    localRet = qqueueStart(runConf, pThis->pQueue);
+    localRet = qqueueStart(pThis->pQueue);
     if (localRet != RS_RET_OK) {
         if (pThis->pQueue->local_graph_conf != NULL) {
             /* Every graph destination is required. The iterator ignores our

@@ -1032,9 +1032,9 @@ finalize_it:
     RETiRet;
 }
 
-rsRetVal startMainQueue(rsconf_t *cnf, qqueue_t *const pQueue) {
+rsRetVal startMainQueue(qqueue_t *const pQueue) {
     DEFiRet;
-    CHKiRet_Hdlr(qqueueStart(cnf, pQueue)) {
+    CHKiRet_Hdlr(qqueueStart(pQueue)) {
         /* no queue is fatal, we need to give up in that case... */
         LogError(0, iRet, "could not start (ruleset) main message queue");
         if (pQueue->local_graph_conf != NULL) {
@@ -1058,7 +1058,7 @@ rsRetVal startMainQueue(rsconf_t *cnf, qqueue_t *const pQueue) {
             exit(1); /* "good" exit, this is intended here */
         }
         pQueue->qType = QUEUETYPE_DIRECT;
-        CHKiRet_Hdlr(qqueueStart(cnf, pQueue)) {
+        CHKiRet_Hdlr(qqueueStart(pQueue)) {
             /* no queue is fatal, we need to give up in that case... */
             LogError(0, iRet, "fatal error: could not even start queue in direct mode");
         }

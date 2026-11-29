@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # Actual omelasticsearch consumes a four-message BE batch on a real FE helper
 # while the dedicated consumer is held. A local HTTP fixture returns one 429,
 # one permanent 400, and two successes. The explicit downstream retry ruleset

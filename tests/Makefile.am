@@ -86,6 +86,7 @@ TESTS_RELEASE_PACKAGING = \
 FUZZING_CORPUS = \
 	fuzz/README.md \
 	fuzz/prepare-imtcp-session-corpus.py \
+	fuzz/oss-fuzz-build.sh \
 	fuzz/corpus/imtcp-session/additional-delimiter.hex \
 	fuzz/corpus/imtcp-session/multiline.hex \
 	fuzz/corpus/imtcp-session/octet-counted.hex \
@@ -166,7 +167,7 @@ TESTS_OMFWD_UDP_SOURCE_FAMILY_VG = omfwd-udp-source-socket-failure-vg.sh
 EXTRA_DIST += $(TESTS_OMFWD_UDP_SOURCE_FAMILY) $(TESTS_OMFWD_UDP_SOURCE_FAMILY_LIBYAML) $(TESTS_OMFWD_UDP_SOURCE_FAMILY_VG)
 
 TESTS_IMUDP_BUFFER_SIZING = imudp-batchsize-range.sh imudp-batchsize-runtime.sh
-TESTS_IMUDP_BUFFER_SIZING_LIBYAML = yaml-imudp-batchsize-range.sh
+TESTS_IMUDP_BUFFER_SIZING_LIBYAML = yaml-imudp-batchsize-range.sh yaml-imudp-ipfreebind.sh
 EXTRA_DIST += $(TESTS_IMUDP_BUFFER_SIZING) $(TESTS_IMUDP_BUFFER_SIZING_LIBYAML)
 
 TESTS_OMUDPSPOOF_MODULE_TEMPLATE = omudpspoof-module-template-default.sh
@@ -704,6 +705,7 @@ TESTS_DEFAULT = \
 	sndrcv_udp_nonstdpt.sh \
 	sndrcv_udp_nonstdpt_v6.sh \
 	imudp_thread_hang.sh \
+	imudp-ipfreebind.sh \
 	imudp-listenportfilename-secure.sh \
 	imudp-bind-failure.sh \
 	imudp-timerequery-negative.sh \
@@ -792,6 +794,7 @@ TESTS_DEFAULT = \
 	imuxsock-pri-digit-limit.sh \
 	imuxsock-timestamp-rewrite.sh \
 	imuxsock_traillf.sh \
+	imuxsock-systemd-socket-activation.sh \
 	imuxsock_ccmiddle.sh \
 	imuxsock_logger_syssock.sh \
 	imuxsock_traillf_syssock.sh \
@@ -1467,7 +1470,8 @@ TESTS_PGSQL = \
 	pgsql-template.sh \
 	pgsql-template-cnf6.sh \
 	pgsql-actq-mt-withpause.sh \
-	pgsql-template-threads-cnf6.sh
+	pgsql-template-threads-cnf6.sh \
+	pgsql-transaction-retry.sh
 
 TESTS_PGSQL_VALGRIND = \
 	pgsql-basic-vg.sh \
@@ -1800,6 +1804,7 @@ TESTS_IMHTTP_VALGRIND = \
 
 TESTS_IMBEATS = \
 	imbeats-bind-failure.sh \
+	imbeats-accept-error-rearm.sh \
 	imbeats-basic.sh \
 	imbeats-compressed.sh \
 	imbeats-seq-cumulative-two-windows.sh \
@@ -2600,12 +2605,19 @@ TESTS_IMDTLS_VALGRIND = \
 	imdtls-sessionbreak-vg.sh
 
 TESTS_IMDTLS_OMDTLS = \
+	omdtls-server-identity.sh \
+	dtls-authmode-unsupported.sh \
 	sndrcv_dtls_certvalid.sh \
 	sndrcv_dtls_anon_ciphers.sh \
 	sndrcv_dtls_certvalid_ciphers.sh \
 	sndrcv_dtls_certvalid_permitted.sh \
 	sndrcv_dtls_certvalid_missing.sh \
 	sndrcv_dtls_anon_ciphers.sh
+
+TESTS_IMDTLS_OMDTLS_YAML = omdtls-server-identity.py \
+	yaml-omdtls-server-identity.sh \
+	yaml-dtls-authmode-unsupported.sh \
+	testsuites/yaml-omdtls-server-identity.yaml
 
 TESTS_IMDTLS_OMDTLS_VALGRIND = \
 	sndrcv_dtls_certvalid-vg.sh
@@ -3138,6 +3150,7 @@ EXTRA_DIST += imdtls-two-flight-proxy.py
 EXTRA_DIST += imdtls-permittedpeer-pacing-proxy.py
 EXTRA_DIST += $(TESTS_IMDTLS_VALGRIND)
 EXTRA_DIST += $(TESTS_IMDTLS_OMDTLS)
+EXTRA_DIST += $(TESTS_IMDTLS_OMDTLS_YAML)
 EXTRA_DIST += $(TESTS_IMDTLS_OMDTLS_VALGRIND)
 EXTRA_DIST += $(TESTS_OMUDPSPOOF) $(TESTS_OMUDPSPOOF_IMTCP)
 EXTRA_DIST += $(TESTS_OMRULESET)
@@ -3242,7 +3255,7 @@ runtime_unit_iminternal_lock_LDADD = $(PTHREADS_LIBS)
 # Caller-level message ownership and cancellation coverage for the macOS lock.
 runtime_unit_iminternal_contention_SOURCES = unit/iminternal_contention_test.c
 runtime_unit_iminternal_contention_CPPFLAGS = $(runtime_unit_linkedlist_CPPFLAGS)
-runtime_unit_iminternal_contention_LDADD = $(RT_LIBS) $(PTHREADS_LIBS) $(SOL_LIBS)
+runtime_unit_iminternal_contention_LDADD = $(LIBESTR_LIBS) $(RT_LIBS) $(PTHREADS_LIBS) $(SOL_LIBS)
 EXTRA_DIST += unit/iminternal_contention_test.c
 
 runtime_unit_perctile_ringbuf_SOURCES = unit/perctile_ringbuf_test.c ../runtime/perctile_ringbuf.c
@@ -4810,6 +4823,10 @@ TESTS += $(TESTS_IMDTLS_VALGRIND)
 endif # HAVE_VALGRIND
 if ENABLE_OMDTLS
 TESTS += $(TESTS_IMDTLS_OMDTLS)
+if HAVE_LIBYAML
+TESTS += yaml-omdtls-server-identity.sh
+TESTS += yaml-dtls-authmode-unsupported.sh
+endif # HAVE_LIBYAML
 if HAVE_VALGRIND
 TESTS += $(TESTS_IMDTLS_OMDTLS_VALGRIND)
 endif # HAVE_VALGRIND

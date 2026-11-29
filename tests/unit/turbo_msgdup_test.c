@@ -90,8 +90,7 @@ rsRetVal createMainQueue(qqueue_t **ppQueue, uchar *pszQueueName, struct nvlst *
     return RS_RET_NOT_IMPLEMENTED;
 }
 
-rsRetVal startMainQueue(rsconf_t *cnf, qqueue_t *pQueue) {
-    (void)cnf;
+rsRetVal startMainQueue(qqueue_t *pQueue) {
     (void)pQueue;
     return RS_RET_NOT_IMPLEMENTED;
 }

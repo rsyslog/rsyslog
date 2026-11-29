@@ -1442,6 +1442,7 @@ static rsRetVal ATTR_NONNULL(1, 2) create_single_udp_socket(int *const s, /* soc
 #endif
         ) {
             if (errno == EADDRNOTAVAIL && ipfreebind != IPFREEBIND_DISABLED) {
+#ifdef IP_FREEBIND
                 if (setsockopt(*s, IPPROTO_IP, IP_FREEBIND, &on, sizeof(on)) < 0) {
                     LogError(errno, RS_RET_ERR, "setsockopt(IP_FREEBIND)");
                 } else if (bind(*s, r->ai_addr, r->ai_addrlen) < 0) {
@@ -1451,6 +1452,10 @@ static rsRetVal ATTR_NONNULL(1, 2) create_single_udp_socket(int *const s, /* soc
                         LogMsg(0, RS_RET_OK_WARN, LOG_WARNING, "bound address %s IP free", hostname);
                     FINALIZE;
                 }
+#else
+                LogError(0, RS_RET_ERR, "cannot bind to %s: address is not local and IP_FREEBIND is not supported here",
+                         hostname);
+#endif
             }
             ABORT_FINALIZE(RS_RET_ERR);
         }

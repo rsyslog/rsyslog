@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
 #include "config.h"
 
 /* Verify ommongodb's ISODate parser preserves BSON millisecond precision.
