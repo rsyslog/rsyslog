@@ -164,7 +164,7 @@ DEFFUNC_llExecFunc(doActivateRulesetQueues) {
     ruleset_t *pThis = (ruleset_t *)pData;
     dbgprintf("Activating Ruleset Queue[%p] for Ruleset %s\n", pThis->pQueue, pThis->pszName);
     if (pThis->pQueue != NULL) {
-        const rsRetVal ret = startMainQueue(runConf, pThis->pQueue);
+        const rsRetVal ret = startMainQueue(pThis->pQueue);
         if (pThis->pQueue->local_graph_conf != NULL || pThis->pQueue->local_scope) CHKiRet(ret);
     }
 finalize_it:
