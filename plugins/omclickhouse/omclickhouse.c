@@ -157,6 +157,23 @@ typedef struct wrkrInstanceData {
         sbool heldInTx; /* an early flush was suspended; its rows stay, no more early flushes */
         sbool failedInTx; /* a local error; endTransaction() suspends the transaction */
     } batch;
+    /* Rows of the open transaction, i.e. since the last commit the engine
+     * knows about. When endTransaction() suspends it, the engine sends all of
+     * these rows again. The leading ones that were already inserted or
+     * recorded as rejected while a batch was resent one row at a time are
+     * kept in "replay", and doAction() skips them when they come again.
+     */
+    struct {
+        uint64_t *hash; /* one per row of the open transaction, in order */
+        int n;
+        int cap;
+        int handled; /* leading rows already inserted or recorded */
+    } tx;
+    struct {
+        uint64_t *hash; /* leading rows to skip when the engine resends them */
+        int n;
+        int pos; /* next entry to match */
+    } replay;
 } wrkrInstanceData_t;
 
 /* tables for interfacing with the v6 config system */
@@ -221,6 +238,13 @@ BEGINcreateWrkrInstance
     pWrkrData->batch.valuesPrefix = 0;
     pWrkrData->batch.heldInTx = 0;
     pWrkrData->batch.failedInTx = 0;
+    pWrkrData->tx.hash = NULL;
+    pWrkrData->tx.n = 0;
+    pWrkrData->tx.cap = 0;
+    pWrkrData->tx.handled = 0;
+    pWrkrData->replay.hash = NULL;
+    pWrkrData->replay.n = 0;
+    pWrkrData->replay.pos = 0;
     pWrkrData->exceptionCode = -1;
     pWrkrData->rejectsInRow = 0;
     pWrkrData->insertFailures = 0;
@@ -276,6 +300,8 @@ BEGINfreeWrkrInstance
     }
     es_deleteStr(pWrkrData->batch.data);
     free(pWrkrData->batch.rowOff);
+    free(pWrkrData->tx.hash);
+    free(pWrkrData->replay.hash);
 ENDfreeWrkrInstance
 
 BEGINdbgPrintInstInfo
@@ -997,6 +1023,7 @@ static rsRetVal submitBatch(wrkrInstanceData_t *pWrkrData, const sbool keepOnSus
     if (iRet == RS_RET_DATAFAIL) iRet = RS_RET_OK;
 
 finalize_it:
+    if (iRet != RS_RET_OK) pWrkrData->tx.handled += handled;
     if (!(keepOnSuspend && iRet == RS_RET_SUSPENDED)) {
         initializeBatch(pWrkrData);
     } else if (handled > 0 && keepRowsFrom(pWrkrData, cstr, len, handled) != RS_RET_OK) {
@@ -1004,6 +1031,65 @@ finalize_it:
     }
     free(cstr);
     RETiRet;
+}
+
+/* FNV-1a over the message the template produced. A resent transaction
+ * yields the same strings, so equal hashes in the same position identify
+ * the rows that were already handled.
+ */
+static uint64_t row_hash(const uchar *const msg) {
+    uint64_t h = 14695981039346656037ULL;
+    const uchar *p;
+    for (p = msg; *p != '\0'; ++p) {
+        h ^= (uint64_t)*p;
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
+static rsRetVal tx_add_row(wrkrInstanceData_t *const pWrkrData, const uint64_t hash) {
+    DEFiRet;
+    if (pWrkrData->tx.n >= pWrkrData->tx.cap) {
+        const int cap = pWrkrData->tx.cap == 0 ? 64 : 2 * pWrkrData->tx.cap;
+        uint64_t *const hashes = realloc(pWrkrData->tx.hash, sizeof(uint64_t) * (size_t)cap);
+        CHKmalloc(hashes);
+        pWrkrData->tx.hash = hashes;
+        pWrkrData->tx.cap = cap;
+    }
+    pWrkrData->tx.hash[pWrkrData->tx.n++] = hash;
+finalize_it:
+    RETiRet;
+}
+
+/* The engine counts everything before the current row as committed. */
+static void tx_restart(wrkrInstanceData_t *const pWrkrData) {
+    pWrkrData->tx.n = 0;
+    pWrkrData->tx.handled = 0;
+}
+
+/* endTransaction() suspends: remember the leading rows that need no resend.
+ * Without a record, they are not skipped, which only risks a duplicate.
+ */
+static void replay_remember(wrkrInstanceData_t *const pWrkrData) {
+    const int n = pWrkrData->tx.handled;
+    uint64_t *hashes = NULL;
+
+    free(pWrkrData->replay.hash);
+    pWrkrData->replay.hash = NULL;
+    pWrkrData->replay.n = 0;
+    pWrkrData->replay.pos = 0;
+    if (n <= 0 || n > pWrkrData->tx.n) return;
+    if ((hashes = malloc(sizeof(uint64_t) * (size_t)n)) == NULL) return;
+    memcpy(hashes, pWrkrData->tx.hash, sizeof(uint64_t) * (size_t)n);
+    pWrkrData->replay.hash = hashes;
+    pWrkrData->replay.n = n;
+}
+
+static void replay_forget(wrkrInstanceData_t *const pWrkrData) {
+    free(pWrkrData->replay.hash);
+    pWrkrData->replay.hash = NULL;
+    pWrkrData->replay.n = 0;
+    pWrkrData->replay.pos = 0;
 }
 
 BEGINbeginTransaction
@@ -1015,6 +1101,7 @@ BEGINbeginTransaction
     initializeBatch(pWrkrData);
     pWrkrData->batch.heldInTx = 0;
     pWrkrData->batch.failedInTx = 0;
+    tx_restart(pWrkrData);
 finalize_it:
 ENDbeginTransaction
 
@@ -1026,6 +1113,22 @@ BEGINdoAction
     STATSCOUNTER_INC(indexSubmit, mutIndexSubmit);
 
     if (pWrkrData->pData->bulkmode) {
+        const uint64_t hash = row_hash(ppString[0]);
+        if (pWrkrData->replay.pos < pWrkrData->replay.n && pWrkrData->tx.n == pWrkrData->tx.handled &&
+            pWrkrData->replay.hash[pWrkrData->replay.pos] == hash) {
+            /* The engine resends a row that was already inserted or recorded
+             * before the transaction was suspended. The engine may resend
+             * the rows in one transaction or one row per transaction, so
+             * the position in "replay" carries over. The row stays part of
+             * this transaction, so a new suspension skips it again.
+             */
+            ++pWrkrData->replay.pos;
+            CHKiRet(tx_add_row(pWrkrData, hash));
+            ++pWrkrData->tx.handled;
+            ABORT_FINALIZE(RS_RET_DEFER_COMMIT);
+        }
+        replay_forget(pWrkrData);
+        CHKiRet(tx_add_row(pWrkrData, hash));
         if (pWrkrData->batch.failedInTx) {
             /* endTransaction() suspends this transaction; the engine resends
              * all of its messages.
@@ -1060,7 +1163,14 @@ BEGINdoAction
 
         CHKiRet(buildBatch(pWrkrData, batchPart));
 
-        iRet = pWrkrData->batch.nmemb == 1 ? RS_RET_PREVIOUS_COMMITTED : RS_RET_DEFER_COMMIT;
+        if (pWrkrData->batch.nmemb == 1) {
+            /* The engine counts the rows before this one as committed. */
+            tx_restart(pWrkrData);
+            CHKiRet(tx_add_row(pWrkrData, hash));
+            iRet = RS_RET_PREVIOUS_COMMITTED;
+        } else {
+            iRet = RS_RET_DEFER_COMMIT;
+        }
     } else {
         /* One message per request: a rejection is final and already recorded.
          * RS_RET_DATAFAIL from doAction() would leave the worker dropping
@@ -1092,6 +1202,14 @@ ENDdoAction
 
 BEGINendTransaction
     CODESTARTendTransaction;
+    if (pWrkrData->tx.n == pWrkrData->tx.handled && pWrkrData->batch.nmemb == 0 && !pWrkrData->batch.failedInTx) {
+        /* Every row was skipped as already handled: nothing to post, and
+         * the engine may still resend more rows of the suspended batch.
+         */
+        tx_restart(pWrkrData);
+        FINALIZE;
+    }
+    replay_forget(pWrkrData);
     if (pWrkrData->batch.failedInTx) {
         initializeBatch(pWrkrData);
         ABORT_FINALIZE(RS_RET_SUSPENDED);
@@ -1107,6 +1225,8 @@ BEGINendTransaction
 finalize_it:
     pWrkrData->batch.heldInTx = 0;
     pWrkrData->batch.failedInTx = 0;
+    if (iRet != RS_RET_OK) replay_remember(pWrkrData);
+    tx_restart(pWrkrData);
     /* Only OK and SUSPENDED: the engine's retry loop does not handle
      * RS_RET_DATAFAIL from here.
      */

@@ -1419,6 +1419,7 @@ TESTS_CLICKHOUSE_HTTP = \
 	clickhouse-http-reject-limit.sh \
 	clickhouse-http-flush-retry.sh \
 	clickhouse-http-flush-split.sh \
+	clickhouse-http-split-replay.sh \
 	clickhouse-http-not-insert.sh \
 	clickhouse-http-not-insert-nobulk.sh \
 	clickhouse-http-errorfile-unwritable.sh \
