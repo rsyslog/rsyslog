@@ -1,0 +1,97 @@
+# SPDX-License-Identifier: Apache-2.0
+# Provenance ledger entry; see doc/ai/relicensing/README.md for the format.
+file: runtime/queue.c
+spdx: Apache-2.0
+former_spdx: LGPL-3.0-or-later
+status: relicensed
+history_reviewed_at: 575a7a561 # main after PR 8110
+method: "git blame -w -M -C -C; git log --follow"
+note: >-
+  About 6,517 of 6,588 lines are Adiscon (Rainer Gerhards, Andre Lorbach,
+  Pascal Withopf, Jan Gerhards, AI commits). 71 lines were external when the
+  history was reviewed: 61 still are (listed below with lines_surviving) and
+  10 comment lines were reworded in the commit that added this entry
+  (Prakash 4, Biebl 3, Jourdin 2, Soref 1; lines_replaced).
+contributors:
+  - name: alakatos (Red Hat)
+    commits: [452b62b4a, 321fc76f0]
+    lines_surviving: 19
+    lines_removed: 19
+    basis: removed_and_non_protectable
+    note: >-
+      The reload plumbing (isRunning field, its guard, the cnf argument of
+      qqueueStart(), StartDA() and GetWorkDir(), and the loadConf/ourConf
+      queue default lines) was removed without replacement or independently
+      reimplemented in 575a7a561 (#8110, provenance in its commit text).
+      Lines that blame still shows under 452b62b4a in qqueueCorrectParams()
+      are Rainer Gerhards' water-mark and queue-size checks (39 lines before
+      452b62b4a, only a Josh Soref typo aside) that were moved out of
+      qqueueStart() and reflowed; only blank lines, braces and wrapped
+      continuation lines are attributed. What remains is one include
+      directive for rsconf.h, the statement
+      glblGetWorkDirRaw(ourConf) (the only way to call that API) and the
+      function name qqueueCorrectParams with its prototype; all are dictated
+      by the surrounding code and not protectable.
+  - name: zacharyzhao
+    commits: [9c84ccba1]
+    lines_surviving: 5
+    basis: non_protectable
+    note: >-
+      queue.samplinginterval plumbing (parameter table entry, field
+      initialisation, parameter assignment), dictated by the pattern of the
+      surrounding parameters; the sampling logic itself is not in these lines.
+  - name: purnima
+    lines_surviving: 5
+    basis: non_protectable
+    note: smsg_t type name in declarations.
+  - name: Tomas Heinrich (Red Hat)
+    lines_surviving: 4
+    basis: non_protectable
+    note: error-check braces, no expressive content.
+  - name: Karol Jurak
+    lines_surviving: 2
+    basis: non_protectable
+    note: one debug line and one parameter assignment dictated by the field name.
+  - name: Bojan Smojver
+    lines_surviving: 2
+    basis: non_protectable
+    note: one debug line and one parameter name comparison dictated by the field name.
+  - name: Jérémie Jourdin
+    lines_surviving: 3
+    lines_replaced: 2
+    basis: non_protectable
+    note: >-
+      STATSCOUNTER init/add lines for size.enqueued (the counter macros are
+      fixed API). The two-line explanatory comment was reworded.
+  - name: Peter Portante (Red Hat)
+    lines_surviving: 1
+    basis: non_protectable
+    note: one snprintf of the DA queue name.
+  - name: Pavel Levshin
+    lines_surviving: 1
+    basis: non_protectable
+    note: a closing brace.
+  - name: Aditi Prakash
+    lines_surviving: 0
+    lines_replaced: 4
+    basis: reworded
+    note: >-
+      three comment blocks reworded by Adiscon-side authors after reading the original; short factual
+      comment text, not a clean-room rewrite. Whether this suffices is a
+      maintainer decision.
+  - name: Michael Biebl
+    lines_surviving: 0
+    lines_replaced: 3
+    basis: reworded
+    note: >-
+      three comments reworded (also consented by mail, 2026-11-25) by Adiscon-side authors after reading the original; short factual
+      comment text, not a clean-room rewrite. Whether this suffices is a
+      maintainer decision.
+  - name: Josh Soref
+    lines_surviving: 0
+    lines_replaced: 1
+    basis: reworded
+    note: >-
+      one comment line reworded by Adiscon-side authors after reading the original; short factual
+      comment text, not a clean-room rewrite. Whether this suffices is a
+      maintainer decision.
