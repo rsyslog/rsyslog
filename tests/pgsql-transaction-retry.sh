@@ -1,25 +1,33 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Rainer Gerhards and Adiscon GmbH.
 # Verify that a PostgreSQL error on the second row rolls back and retries the
 # initial two-row transaction. Sequences survive rollback and show that the
 # first row was attempted twice and the second failed exactly once. Both rows
 # must be stored once, including if rsyslog retries them individually.
-# The dequeue timeout only bounds a failed setup. The row and transaction
-# counts are the oracle.
+# The dequeue timeout only bounds a failed setup. The row and attempt counts
+# are the oracle.
 . "${srcdir:=.}/diag.sh" init
 require_plugin ompgsql
 
-db=syslogtest_retry
+db="pgsql_retry_$RSYSLOG_DYNNAME"
 
 pg() {
 	psql -X -q -v ON_ERROR_STOP=1 -h localhost -U postgres "$@"
 }
 
+pg -c "CREATE DATABASE \"$db\"" || error_exit 1
+
+# Register cleanup only once this invocation owns the database.
 test_error_exit_handler() {
-	pg -c "DROP DATABASE IF EXISTS $db WITH (FORCE)"
+	local pid
+	if pid=$(cat "$RSYSLOG_PIDBASE.pid" 2>/dev/null); then
+		kill "$pid" 2>/dev/null || :
+		wait "$pid" 2>/dev/null || :
+	fi
+	pg -c "DROP DATABASE IF EXISTS \"$db\" WITH (FORCE)"
 }
 
-pg -c "CREATE DATABASE $db" || error_exit 1
 pg -d "$db" <<'SQL' || error_exit 1
 CREATE TABLE retry_messages (message text PRIMARY KEY);
 CREATE SEQUENCE first_row_attempts;
@@ -66,5 +74,5 @@ content_check --regex '^2$' "$RSYSLOG_OUT_LOG"
 pg -d "$db" -tA -c 'SELECT a.last_value, b.last_value FROM first_row_attempts a, second_row_attempts b' \
 	> "$RSYSLOG_OUT_LOG" || error_exit 1
 content_check --regex '^2[|]2$' "$RSYSLOG_OUT_LOG"
-pg -c "DROP DATABASE $db" || error_exit 1
+pg -c "DROP DATABASE \"$db\"" || error_exit 1
 exit_test
