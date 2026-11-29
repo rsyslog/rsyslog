@@ -2919,16 +2919,19 @@ finalize_it:
  * the config being loaded while a load is in progress, otherwise the
  * running config (queues created after activation, e.g. by the testbench).
  */
-static rsconf_t *queueDefaultsConf(void) {
+static rsconf_t *queue_defaults_conf(void) {
     return (loadConf != NULL) ? loadConf : runConf;
 }
 
-static void setTimeoutDefaults(
-    qqueue_t *const q, const int toQShutdown, const int toActShutdown, const int toEnq, const int toWrkShutdown) {
-    q->toQShutdown = toQShutdown; /* queue shutdown */
-    q->toActShutdown = toActShutdown; /* action shutdown (in phase 2) */
-    q->toEnq = toEnq; /* timeout for queue enqueue */
-    q->toWrkShutdown = toWrkShutdown; /* timeout for worker thread shutdown */
+static void set_timeout_defaults(qqueue_t *const q,
+                                 const int to_q_shutdown,
+                                 const int to_act_shutdown,
+                                 const int to_enq,
+                                 const int to_wrk_shutdown) {
+    q->toQShutdown = to_q_shutdown; /* queue shutdown */
+    q->toActShutdown = to_act_shutdown; /* action shutdown (in phase 2) */
+    q->toEnq = to_enq; /* timeout for queue enqueue */
+    q->toWrkShutdown = to_wrk_shutdown; /* timeout for worker thread shutdown */
 }
 
 
@@ -2954,9 +2957,9 @@ void qqueueSetDefaultsActionQueue(qqueue_t *pThis) {
     pThis->iPersistUpdCnt = 0; /* persist queue info every n updates */
     pThis->bSyncQueueFiles = 0;
     {
-        const globals_t *const g = &queueDefaultsConf()->globals;
-        setTimeoutDefaults(pThis, g->actq_dflt_toQShutdown, g->actq_dflt_toActShutdown, g->actq_dflt_toEnq,
-                           g->actq_dflt_toWrkShutdown);
+        const globals_t *const g = &queue_defaults_conf()->globals;
+        set_timeout_defaults(pThis, g->actq_dflt_toQShutdown, g->actq_dflt_toActShutdown, g->actq_dflt_toEnq,
+                             g->actq_dflt_toWrkShutdown);
     }
     pThis->iMinMsgsPerWrkr = -1; /* minimum messages per worker needed to start a new one */
     pThis->bSaveOnShutdown = 1; /* save queue on shutdown (when DA enabled)? */
@@ -2988,9 +2991,9 @@ void qqueueSetDefaultsRulesetQueue(qqueue_t *pThis) {
     pThis->iPersistUpdCnt = 0; /* persist queue info every n updates */
     pThis->bSyncQueueFiles = 0;
     {
-        const globals_t *const g = &queueDefaultsConf()->globals;
-        setTimeoutDefaults(pThis, g->ruleset_dflt_toQShutdown, g->ruleset_dflt_toActShutdown, g->ruleset_dflt_toEnq,
-                           g->ruleset_dflt_toWrkShutdown);
+        const globals_t *const g = &queue_defaults_conf()->globals;
+        set_timeout_defaults(pThis, g->ruleset_dflt_toQShutdown, g->ruleset_dflt_toActShutdown, g->ruleset_dflt_toEnq,
+                             g->ruleset_dflt_toWrkShutdown);
     }
     pThis->iMinMsgsPerWrkr = -1; /* minimum messages per worker needed to start a new one */
     pThis->bSaveOnShutdown = 1; /* save queue on shutdown (when DA enabled)? */
