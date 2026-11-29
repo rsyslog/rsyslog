@@ -5,11 +5,14 @@ spdx: Apache-2.0
 former_spdx: LGPL-3.0-or-later
 status: relicensed
 history_reviewed_at: 575a7a561 # main after PR 8110
-method: "git blame -w -M -C -C; git log --follow"
+method: "git blame -w -M -C -C; git log --follow; whitespace-independent token and comment comparison against all C sources of the sysklogd 1.4.1 import (commit 8c0a18588)"
 note: >-
   358 of 367 lines were Adiscon (including 2 lines by PascalWithopf) and
   9 were external when the history was reviewed; 7 of those remain after
   575a7a561.
+  The sysklogd comparison found no inherited-code match: no exact or normalised
+  token window matched, and the only comment match was a generic five-word
+  fragment.
 contributors:
   - name: purnima
     lines_surviving: 4
