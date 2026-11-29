@@ -292,7 +292,6 @@ struct queue_s {
         int segdiskIdleCleanupFailures;
         int iSmpInterval; /* line interval of sampling logs */
         sbool bMutexContentionStats; /* opt-in mutex contention diagnostics */
-        int isRunning;
 };
 
 
@@ -306,7 +305,7 @@ struct queue_s {
 /* prototypes */
 rsRetVal qqueueDestruct(qqueue_t **ppThis);
 rsRetVal qqueueEnqMsg(qqueue_t *pThis, flowControl_t flwCtlType, smsg_t *pMsg);
-rsRetVal qqueueStart(rsconf_t *cnf, qqueue_t *pThis);
+rsRetVal qqueueStart(qqueue_t *pThis);
 rsRetVal qqueueSetMaxFileSize(qqueue_t *pThis, size_t iMaxFileSize);
 rsRetVal qqueueSetFilePrefix(qqueue_t *pThis, uchar *pszPrefix, size_t iLenPrefix);
 rsRetVal qqueue_validate_local_config(qqueue_t *pThis);

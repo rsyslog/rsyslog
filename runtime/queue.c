@@ -936,7 +936,7 @@ static rsRetVal StartDA(qqueue_t *pThis) {
         pThis->cryprovNameFull = NULL;
     }
 
-    iRet = qqueueStart(runConf, pThis->pqDA);
+    iRet = qqueueStart(pThis->pqDA);
     /* file not found is expected, that means it is no previous QIF available */
     if (iRet != RS_RET_OK && iRet != RS_RET_FILE_NOT_FOUND) {
         errno = 0; /* else an errno is shown in errmsg! */
@@ -2893,7 +2893,6 @@ rsRetVal qqueueConstruct(qqueue_t **ppThis,
     pThis->iDeqtWinToHr = 25; /* disable time-windowed dequeuing by default */
     pThis->iDeqBatchSize = 8; /* conservative default, should still provide good performance */
     pThis->iMinDeqBatchSize = 0; /* conservative default, should still provide good performance */
-    pThis->isRunning = 0;
     pThis->onCorruption = QUEUE_ON_CORRUPTION_SAFE_MODE;
     pThis->diskQueueType = QDA_ENGINE_AUTO;
     pThis->effectiveDiskQueueType = QDA_ENGINE_AUTO;
@@ -2913,6 +2912,23 @@ rsRetVal qqueueConstruct(qqueue_t **ppThis,
 finalize_it:
     OBJCONSTRUCT_CHECK_SUCCESS_AND_CLEANUP
     RETiRet;
+}
+
+
+/* Queue timeout defaults come from the config that owns the new queue:
+ * the config being loaded while a load is in progress, otherwise the
+ * running config (queues created after activation, e.g. by the testbench).
+ */
+static rsconf_t *queueDefaultsConf(void) {
+    return (loadConf != NULL) ? loadConf : runConf;
+}
+
+static void setTimeoutDefaults(
+    qqueue_t *const q, const int toQShutdown, const int toActShutdown, const int toEnq, const int toWrkShutdown) {
+    q->toQShutdown = toQShutdown; /* queue shutdown */
+    q->toActShutdown = toActShutdown; /* action shutdown (in phase 2) */
+    q->toEnq = toEnq; /* timeout for queue enqueue */
+    q->toWrkShutdown = toWrkShutdown; /* timeout for worker thread shutdown */
 }
 
 
@@ -2937,10 +2953,11 @@ void qqueueSetDefaultsActionQueue(qqueue_t *pThis) {
     pThis->iMaxFileSize = 1024 * 1024;
     pThis->iPersistUpdCnt = 0; /* persist queue info every n updates */
     pThis->bSyncQueueFiles = 0;
-    pThis->toQShutdown = loadConf->globals.actq_dflt_toQShutdown; /* queue shutdown */
-    pThis->toActShutdown = loadConf->globals.actq_dflt_toActShutdown; /* action shutdown (in phase 2) */
-    pThis->toEnq = loadConf->globals.actq_dflt_toEnq; /* timeout for queue enque */
-    pThis->toWrkShutdown = loadConf->globals.actq_dflt_toWrkShutdown; /* timeout for worker thread shutdown */
+    {
+        const globals_t *const g = &queueDefaultsConf()->globals;
+        setTimeoutDefaults(pThis, g->actq_dflt_toQShutdown, g->actq_dflt_toActShutdown, g->actq_dflt_toEnq,
+                           g->actq_dflt_toWrkShutdown);
+    }
     pThis->iMinMsgsPerWrkr = -1; /* minimum messages per worker needed to start a new one */
     pThis->bSaveOnShutdown = 1; /* save queue on shutdown (when DA enabled)? */
     pThis->sizeOnDiskMax = 0; /* unlimited */
@@ -2970,10 +2987,11 @@ void qqueueSetDefaultsRulesetQueue(qqueue_t *pThis) {
     pThis->iMaxFileSize = 16 * 1024 * 1024;
     pThis->iPersistUpdCnt = 0; /* persist queue info every n updates */
     pThis->bSyncQueueFiles = 0;
-    pThis->toQShutdown = ourConf->globals.ruleset_dflt_toQShutdown;
-    pThis->toActShutdown = ourConf->globals.ruleset_dflt_toActShutdown;
-    pThis->toEnq = ourConf->globals.ruleset_dflt_toEnq;
-    pThis->toWrkShutdown = ourConf->globals.ruleset_dflt_toWrkShutdown;
+    {
+        const globals_t *const g = &queueDefaultsConf()->globals;
+        setTimeoutDefaults(pThis, g->ruleset_dflt_toQShutdown, g->ruleset_dflt_toActShutdown, g->ruleset_dflt_toEnq,
+                           g->ruleset_dflt_toWrkShutdown);
+    }
     pThis->iMinMsgsPerWrkr = -1; /* minimum messages per worker needed to start a new one */
     pThis->bSaveOnShutdown = 1; /* save queue on shutdown (when DA enabled)? */
     pThis->sizeOnDiskMax = 0; /* unlimited */
@@ -4602,7 +4620,7 @@ static void qqueueLocalLegacyRead(statsobj_t *const stats, void *const owner) {
 /* start up the queue - it must have been constructed and parameters defined
  * before.
  */
-rsRetVal qqueueStart(rsconf_t *cnf, qqueue_t *pThis) /* this is the ConstructionFinalizer */
+rsRetVal qqueueStart(qqueue_t *pThis) /* this is the ConstructionFinalizer */
 {
     DEFiRet;
     uchar pszBuf[64];
@@ -4620,18 +4638,13 @@ rsRetVal qqueueStart(rsconf_t *cnf, qqueue_t *pThis) /* this is the Construction
          * the local-only admission wrapper. Any failure is fatal to startup. */
     }
 
-    /* do not modify the queue if it's already running(happens when dynamic config reload is invoked
-     * and the queue is used in the new config as well)
-     */
-    if (pThis->isRunning) FINALIZE;
-
     dbgoprint((obj_t *)pThis, "starting queue\n");
 
     if (pThis->pszSpoolDir == NULL) {
         /* note: we need to pick the path so late as we do not have
          *       the workdir during early config load
          */
-        if ((pThis->pszSpoolDir = (uchar *)strdup((char *)glbl.GetWorkDir(cnf))) == NULL)
+        if ((pThis->pszSpoolDir = (uchar *)strdup((char *)glbl.GetWorkDir(runConf))) == NULL)
             ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
         pThis->lenSpoolDir = ustrlen(pThis->pszSpoolDir);
     }
@@ -4975,8 +4988,6 @@ finalize_it:
         if (pThis->local_graph_conf != NULL)
             fprintf(stderr, "local queue test: startup unwind complete %s\n", obj.GetName((obj_t *)pThis));
 #endif
-    } else {
-        pThis->isRunning = 1;
     }
     RETiRet;
 }
