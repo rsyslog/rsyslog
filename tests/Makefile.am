@@ -2692,6 +2692,10 @@ TESTS_IMFILE = \
 	imfile-endmsg.regex.sh \
 	imfile-escapelf.replacement.sh \
 	imfile-escapelf.replacement-empty.sh \
+	imfile-readmode1.sh \
+	imfile-endregex-oversize.sh \
+	imfile-endregex-oversize-persist.sh \
+	imfile-trimlineoverbytes.sh \
 	imfile-statefile-no-file_id.sh \
 	imfile-statefile-no-file_id-TO-file_id.sh \
 	imfile-statefile-directory.sh \
@@ -2834,6 +2838,9 @@ imtcp-stream-always-zstd-impstats.log: imtcp-stream-always-zlib-impstats.log
 
 TESTS_IMFILE_MMNORMALIZE = \
 	imfile-endmsg.regex-with-example.sh
+
+TESTS_IMFILE_YAML = \
+	yaml-imfile-multiline.sh
 
 TESTS_IMFILE_IMPSTATS = \
 	imfile-statistics.sh \
@@ -3159,6 +3166,7 @@ EXTRA_DIST += $(TESTS_IMFILE_EXTENDED)
 EXTRA_DIST += $(TESTS_IMFILE)
 EXTRA_DIST += $(TESTS_IMFILE_MMNORMALIZE)
 EXTRA_DIST += $(TESTS_IMFILE_IMPSTATS)
+EXTRA_DIST += $(TESTS_IMFILE_YAML)
 EXTRA_DIST += $(TESTS_IMFILE_VALGRIND)
 EXTRA_DIST += $(TESTS_IMFILE_HELGRIND)
 EXTRA_DIST += $(TESTS_IMFILE_MMNORMALIZE_VALGRIND)
@@ -3961,6 +3969,9 @@ endif
 if ENABLE_IMPSTATS
 TESTS += $(TESTS_IMFILE_IMPSTATS)
 endif
+if HAVE_LIBYAML
+TESTS += $(TESTS_IMFILE_YAML)
+endif # HAVE_LIBYAML
 
 if HAVE_VALGRIND
 TESTS += $(TESTS_IMFILE_VALGRIND)
