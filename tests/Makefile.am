@@ -3535,13 +3535,6 @@ liblocal_queue_omfile_cancel_preload_la_SOURCES = local-queue-omfile-cancel-prel
 # External sanitizer symbolizers inherit LD_PRELOAD but do not link its runtime.
 # Keep the fixture uninstrumented; daemon synchronization remains intercepted.
 liblocal_queue_omfile_cancel_preload_la_CFLAGS =
-# Automake appends global CFLAGS after target CFLAGS, so an earlier disabling
-# flag is ineffective. Filter instrumentation from both compile and link flags
-# for this fixture only; also works with compilers predating -fno-sanitize=all.
-liblocal_queue_omfile_cancel_preload_la-local-queue-omfile-cancel-preload.lo: local-queue-omfile-cancel-preload.c $(top_builddir)/config.h
-	$(AM_V_CC)$(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) --mode=compile \
-		$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) \
-		$(filter-out -fsanitize=%,$(CFLAGS)) -c -o $@ $(srcdir)/local-queue-omfile-cancel-preload.c
 liblocal_queue_omfile_cancel_preload_la_LINK = $(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) \
 	--mode=link $(CCLD) $(filter-out -fsanitize=%,$(CFLAGS)) \
 	$(liblocal_queue_omfile_cancel_preload_la_LDFLAGS) $(filter-out -fsanitize=%,$(LDFLAGS)) -o $@
@@ -3604,10 +3597,6 @@ liboverride_ossl_send_retry_la_SOURCES = override_ossl_send_retry.c
 # Same uninstrumented build as liblocal_queue_omfile_cancel_preload.la: the
 # fixture is preloaded into a sanitized rsyslogd and its symbolizers.
 liboverride_ossl_send_retry_la_CFLAGS =
-liboverride_ossl_send_retry_la-override_ossl_send_retry.lo: override_ossl_send_retry.c $(top_builddir)/config.h
-	$(AM_V_CC)$(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) --mode=compile \
-		$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(OPENSSL_CFLAGS) \
-		$(filter-out -fsanitize=%,$(CFLAGS)) -c -o $@ $(srcdir)/override_ossl_send_retry.c
 liboverride_ossl_send_retry_la_LINK = $(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) \
 	--mode=link $(CCLD) $(filter-out -fsanitize=%,$(CFLAGS)) \
 	$(liboverride_ossl_send_retry_la_LDFLAGS) $(filter-out -fsanitize=%,$(LDFLAGS)) -o $@
@@ -5266,3 +5255,17 @@ inputfilegen_LDADD = $(SOL_LIBS)
 #rscript_LDFLAGS = -export-dynamic
 
 EXTRA_DIST += imuxsock-timestamp-rewrite.py
+
+# Keep these custom compile rules unconditional. Automake can otherwise emit
+# a generated recipe under a disabled target and attach it to the preceding rule.
+# These fixtures must omit global sanitizer flags, which Automake normally
+# appends after per-target CFLAGS. The libraries remain conditional above.
+liblocal_queue_omfile_cancel_preload_la-local-queue-omfile-cancel-preload.lo: local-queue-omfile-cancel-preload.c $(top_builddir)/config.h
+	$(AM_V_CC)$(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) --mode=compile \
+		$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) \
+		$(filter-out -fsanitize=%,$(CFLAGS)) -c -o $@ $(srcdir)/local-queue-omfile-cancel-preload.c
+
+liboverride_ossl_send_retry_la-override_ossl_send_retry.lo: override_ossl_send_retry.c $(top_builddir)/config.h
+	$(AM_V_CC)$(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) --mode=compile \
+		$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(OPENSSL_CFLAGS) \
+		$(filter-out -fsanitize=%,$(CFLAGS)) -c -o $@ $(srcdir)/override_ossl_send_retry.c
