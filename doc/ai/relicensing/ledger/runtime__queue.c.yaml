@@ -5,13 +5,17 @@ spdx: Apache-2.0
 former_spdx: LGPL-3.0-or-later
 status: relicensed
 history_reviewed_at: 575a7a561 # main after PR 8110
-method: "git blame -w -M -C -C; git log --follow"
+method: "git blame -w -M -C -C; git log --follow; whitespace-independent token and comment comparison against all C sources of the sysklogd 1.4.1 import (commit 8c0a18588)"
 note: >-
   About 6,517 of 6,588 lines are Adiscon (Rainer Gerhards, Andre Lorbach,
   Pascal Withopf, Jan Gerhards, AI commits). 71 lines were external when the
   history was reviewed: 61 still are (listed below with lines_surviving) and
   10 comment lines were reworded in the commit that added this entry
   (Prakash 4, Biebl 3, Jourdin 2, Soref 1; lines_replaced).
+  The sysklogd comparison (8-token exact windows, 15-token identifier-normalised
+  windows, 4-word comment windows) found no inherited code: the only exact
+  matches are system include lists, `for (i = 0; i < ...` loop heads and one
+  calloc cast; sysklogd has no queue implementation.
 contributors:
   - name: alakatos (Red Hat)
     commits: [452b62b4a, 321fc76f0]
