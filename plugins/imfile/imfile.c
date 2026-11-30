@@ -1793,6 +1793,13 @@ static rsRetVal ATTR_NONNULL(1) openFileWithStateFile(act_obj_t *const act) {
         cstrFinalize(act->pStrm->prevMsgSegment);
         uchar *ret = rsCStrGetSzStrNoNULL(act->pStrm->prevMsgSegment);
         DBGPRINTF("prev_msg_segment present in state file 2, is: %s\n", ret);
+        /* the segment may already be a complete message (tail of an
+         * oversized line that ended its message); then it is emitted
+         * before anything else is read */
+        fjson_object_object_get_ex(json, "prev_msg_segment_complete", &jval);
+        if (jval != NULL && fjson_object_get_boolean(jval)) {
+            act->pStrm->bPrevMsgSegComplete = 1;
+        }
     }
     fjson_object_put(json);
     json = NULL;
@@ -3242,6 +3249,9 @@ static rsRetVal ATTR_NONNULL() persistStrmState(act_obj_t *const act) {
     if (prevMsgSegment != NULL) {
         jval = json_object_new_string((const char *)prevMsgSegment);
         json_object_object_add(json, "prev_msg_segment", jval);
+        if (act->pStrm->bPrevMsgSegComplete) {
+            json_object_object_add(json, "prev_msg_segment_complete", json_object_new_boolean(1));
+        }
     }
 
     const char *jstr = json_object_to_json_string_ext(json, JSON_C_TO_STRING_SPACED);
