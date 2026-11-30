@@ -1,60 +1,51 @@
 #!/bin/bash
-# SPDX-License-Identifier: GPL-3.0-or-later
-# Verify TCP forwarding with an action-level template into a network namespace.
-# The oracle is the complete 0..9999 forwarded sequence received by the helper
-# listener inside the namespace. The ready file is written after listen()
-# succeeds, avoiding a sender/listener startup race.
-# Released under GNU GPLv3+
-echo ===============================================================================
-echo \[tcp_forwarding_ns_tpl.sh\]: test for tcp forwarding in a network namespace with assigned template
-echo This test must be run as root [network namespace creation/change required]
-if [ "$EUID" -ne 0 ]; then
-    exit 77 # Not root, skip this test
-fi
-
-# create the pipe and start a background process that copies data from 
-# it to the "regular" work file
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Rainer Gerhards and Adiscon GmbH.
+# Intent: an omfwd TCP action with networknamespace= and an action-level
+# template must send every message into the given network namespace, and
+# the template must be applied to what is sent.
+# Setup: a private namespace (unique per run) with only loopback up; the
+# minitcpsrv helper listens on 127.0.0.1 inside it. That address is not
+# the host's listener, so data can only arrive if omfwd really switched
+# into the namespace.
+# Oracle: the template reduces each message to its number field; the
+# helper writes what it receives to the output file, and seq_check must
+# find exactly 0..9999. The helper signals readiness through a file after
+# listen() succeeds, so rsyslogd never connects before it is up.
+# Needs root and working "ip netns"; skipped otherwise.
 . ${srcdir:=.}/diag.sh init
+if [ "$(id -u)" != "0" ]; then
+	echo "test needs root for network namespaces - skipping"
+	exit 77
+fi
 require_netns_capable
+
+NETNS="rstb_fwd_$$"
+trap 'ip netns delete "$NETNS" > /dev/null 2>&1' EXIT
+ip netns add "$NETNS"
+ip netns exec "$NETNS" ip link set dev lo up
+
 generate_conf
 add_conf '
 $MainMsgQueueTimeoutShutdown 10000
-template(name="outfmt" type="string" string="%msg:F,58:2%\n")
-
+template(name="numonly" type="string" string="%msg:F,58:2%\n")
 if $msg contains "msgnum:" then
-	action(type="omfwd" template="outfmt"
-	       target="127.0.0.1" port="'$TCPFLOOD_PORT'" protocol="tcp" networknamespace="rsyslog_test_ns")
+	action(type="omfwd" protocol="tcp" target="127.0.0.1" port="'$TCPFLOOD_PORT'"
+	       networknamespace="'$NETNS'" template="numonly")
 '
-# create network namespace and bring it up
-ip netns add rsyslog_test_ns
-ip netns exec rsyslog_test_ns ip link set dev lo up
 
-# run server in namespace
-MINITCPSRV_READY="$RSYSLOG_DYNNAME.minitcpsrv.$TCPFLOOD_PORT.ready"
-rm -f "$MINITCPSRV_READY"
-ip netns exec rsyslog_test_ns ./minitcpsrv -t127.0.0.1 -p"$TCPFLOOD_PORT" \
-	-f "$RSYSLOG_OUT_LOG" -L "$MINITCPSRV_READY" &
-BGPROCESS=$!
-echo background minitcpsrvr process id is $BGPROCESS
-wait_file_exists "$MINITCPSRV_READY"
+READY_FILE="$RSYSLOG_DYNNAME.minitcpsrv.ready"
+rm -f "$READY_FILE"
+# minitcpsrv exits by itself once rsyslogd closes the connection
+ip netns exec "$NETNS" ./minitcpsrv -t127.0.0.1 -p"$TCPFLOOD_PORT" \
+	-f "$RSYSLOG_OUT_LOG" -L "$READY_FILE" &
+# register it so the testbench stops it if the test aborts early
+MINITCPSRVR_PIDS="${MINITCPSRVR_PIDS:-} $!"
+wait_file_exists "$READY_FILE"
 
-# now do the usual run
 startup
-# 10000 messages should be enough
 injectmsg 0 10000
-shutdown_when_empty # shut down rsyslogd when done processing messages
+shutdown_when_empty
 wait_shutdown
-
-# note: minitcpsrvr shuts down automatically if the connection is closed!
-# (we still leave the code here in in case we need it later)
-#echo shutting down minitcpsrv...
-#kill $BGPROCESS
-#wait $BGPROCESS
-#echo background process has terminated, continue test...
-
-# remove network namespace
-ip netns delete rsyslog_test_ns
-
-# and continue the usual checks
 seq_check 0 9999
 exit_test
