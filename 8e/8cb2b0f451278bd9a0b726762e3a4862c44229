@@ -1,0 +1,28 @@
+tests/Makefile.am
+  s_cc42942fd6b929::t_65b3654d52a663 1473-1474,3007,4146-4148,5150
+tests/testsuites/pgsql-connection-contract.yaml
+  s_cc42942fd6b929::t_65b3654d52a663 1-37
+tests/solaris-subset.list
+  s_cc42942fd6b929::t_65b3654d52a663 83-88
+tests/pgsql-connection-contract.sh
+  s_cc42942fd6b929::t_bdc604d32a477b 35-38,41-42
+  s_cc42942fd6b929::t_65b3654d52a663 32-34,39-40,43-44,59-60
+tests/yaml-ompgsql-connection-contract.sh
+  s_cc42942fd6b929::t_65b3654d52a663 1-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8e8cb2b0f451278bd9a0b726762e3a4862c44229",
+  "prompts": {},
+  "sessions": {
+    "s_cc42942fd6b929": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a208a6-0a28-77b0-bee9-6562c45c5ed9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}
