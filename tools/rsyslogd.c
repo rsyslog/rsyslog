@@ -264,14 +264,6 @@ static __attribute__((noreturn)) void rsyslogd_usage(void) {
     exit(1); /* "good" exit - done to terminate usage() */
 }
 
-#ifndef HAVE_SETSID
-extern void untty(void); /* in syslogd.c, GPLv3 */
-static int setsid(void) {
-    untty();
-    return 0;
-}
-#endif
-
 /* helper for imdiag. Returns if HUP processing has been requested or is not
  * yet finished. We know this is racy, but imdiag handles this part by
  * repeating operations. sig_atomic_t keeps access signal-handler safe; callers
