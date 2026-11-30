@@ -39,9 +39,13 @@ templates apply SQL escaping to rendered fields; plugin and subtree templates
 are rejected for this action even if they declare ``option.sql="on"``.
 
 With ``format="jsoneachrow"``, the template renders one JSON object per
-event. Use a list template with ``option.jsonf="on"``, or escape each field
-with a property option such as ``:::json``. ``option.stdsql``,
-``option.sql``, and ``option.json`` are rejected. The module puts the INSERT
+event. Use a list template with ``option.jsonf="on"`` and
+``format="jsonf"`` on each property, or escape each property with
+``format="json"`` or ``:::json``. A template with any property that is not
+JSON-escaped is rejected at configuration time, because a quote or line
+break in message content would otherwise end the row and start a new one.
+Subtree templates are accepted. ``option.stdsql``, ``option.sql``, and
+``option.json`` are rejected. The module puts the INSERT
 in the request URL. Defaults to:
 
 .. note::

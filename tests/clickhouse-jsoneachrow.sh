@@ -4,11 +4,15 @@
 # JSONEachRow inserts put the query in the URL, post newline-delimited JSON,
 # and can gzip that body with async_insert enabled. A bad table name, or a
 # template with option.sql, option.stdsql, or option.json, is rejected at
-# configuration time. At runtime the action uses an option.jsonf list
-# template, and the stub answers HTTP 400 to every insert that contains message
-# 1. The core retries a rejected batch one message at a time, so messages 0
-# and 2 are inserted exactly once and message 1 is dropped. The batches the
-# worker builds depend on timing, so the checks below do not count requests.
+# configuration time. So is a template with a property that is not
+# JSON-escaped (no format="jsonf"/"json" or :::json): a quote or line break
+# in such a property would end the JSON row and let the sender add rows.
+# A string template that escapes every property with :::json is accepted.
+# At runtime the action uses an option.jsonf list template, and the stub
+# answers HTTP 400 to every insert that contains message 1. The core retries
+# a rejected batch one message at a time, so messages 0 and 2 are inserted
+# exactly once and message 1 is dropped. The batches the worker builds
+# depend on timing, so the checks below do not count requests.
 # The test waits until both good objects are accepted, then shuts down. A
 # stall on the bad row would time out here. The error file is mode 0600 and
 # holds only the uncompressed body of the rejected row.
@@ -53,13 +57,19 @@ template(name="chjsonf" type="list" option.jsonf="on") {
     property(outname="id" name="msg" field.delimiter="58" field.number="2" format="jsonf")
     property(outname="message" name="msg" format="jsonf")
 }
+template(name="chjsonmixed" type="list" option.jsonf="on") {
+    property(outname="message" name="msg" format="jsonf")
+    property(outname="host" name="hostname")
+}
+template(name="chjsonprop" type="string"
+         string="{\"id\":\"%msg:F,58:2:json%\",\"message\":\"%msg:::json%\"}")
 '
 
 generate_conf
 add_conf "$json_module"
 add_conf '
 action(type="omclickhouse" server="127.0.0.1" usehttps="off"
-       format="jsoneachrow" table="bad name" template="chjson")
+       format="jsoneachrow" table="bad name" template="chjsonf")
 '
 run_n1 bad-table "table must be" 0
 
@@ -67,7 +77,7 @@ generate_conf
 add_conf "$json_module"
 add_conf '
 action(type="omclickhouse" server="127.0.0.1" usehttps="off"
-       format="jsoneachrow" table="a..b" template="chjson")
+       format="jsoneachrow" table="a..b" template="chjsonf")
 '
 run_n1 two-dots "table must be" 0
 
@@ -75,7 +85,7 @@ generate_conf
 add_conf "$json_module"
 add_conf '
 action(type="omclickhouse" server="127.0.0.1" usehttps="off"
-       format="jsoneachrow" table="db.1events" template="chjson")
+       format="jsoneachrow" table="db.1events" template="chjsonf")
 '
 run_n1 digit-start "table must be" 0
 
@@ -83,7 +93,7 @@ generate_conf
 add_conf "$json_module"
 add_conf '
 action(type="omclickhouse" server="127.0.0.1" usehttps="off"
-       format="jsoneachrow" template="chjson")
+       format="jsoneachrow" template="chjsonf")
 '
 run_n1 missing-table "table must be" 0
 
@@ -91,7 +101,7 @@ generate_conf
 add_conf "$json_module"
 add_conf '
 action(type="omclickhouse" server="127.0.0.1" usehttps="off"
-       format="values" table="rsyslog.events" template="chjson")
+       format="values" table="rsyslog.events" template="chjsonf")
 '
 run_n1 table-with-values "only valid with format jsoneachrow" 0
 
@@ -123,7 +133,31 @@ generate_conf
 add_conf "$json_module"
 add_conf '
 action(type="omclickhouse" server="127.0.0.1" usehttps="off"
-       format="nope" template="chjson")
+       format="jsoneachrow" table="rsyslog.events" template="chjson")
+'
+run_n1 unescaped "JSON-escape every property" 0
+
+generate_conf
+add_conf "$json_module"
+add_conf '
+action(type="omclickhouse" server="127.0.0.1" usehttps="off"
+       format="jsoneachrow" table="rsyslog.events" template="chjsonmixed")
+'
+run_n1 mixed "JSON-escape every property" 0
+
+generate_conf
+add_conf "$json_module"
+add_conf '
+action(type="omclickhouse" server="127.0.0.1" usehttps="off"
+       format="jsoneachrow" table="rsyslog.events" template="chjsonprop")
+'
+run_n1 json-property "" 1
+
+generate_conf
+add_conf "$json_module"
+add_conf '
+action(type="omclickhouse" server="127.0.0.1" usehttps="off"
+       format="nope" template="chjsonf")
 '
 run_n1 bad-format "format must be values or jsoneachrow" 0
 
