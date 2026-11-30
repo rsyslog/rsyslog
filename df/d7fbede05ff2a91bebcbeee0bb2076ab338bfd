@@ -1,0 +1,33 @@
+runtime/netstrms.c
+  s_127d6a0fc623c1::t_214da63d183a75 89-109,125,128,137-138,219,225,229-230,245,249-250,276,314,327,334,341,347,350,354
+  s_127d6a0fc623c1::t_a338ed0d16fbce 1,10-12,14-16,18-22
+  s_127d6a0fc623c1::t_8597d2c3546037 220-222,226-228,231-232,246-248,251-252,277-281,285-287,311-313,315,319-321,325-326,333,338-340,345-346,351-353,357-359,366-368,379-384,388-389
+  s_127d6a0fc623c1::t_20df5a1a2a872a 328-329
+  s_127d6a0fc623c1::t_926343b0302c14 335
+  s_127d6a0fc623c1::t_252e768513123d 342
+  s_127d6a0fc623c1::t_9118f518906c3d 387
+doc/ai/relicensing/ledger/runtime__netstrms.c.yaml
+  s_127d6a0fc623c1::t_cc704836fbae48 2
+  s_127d6a0fc623c1::t_ee73facb7f909b 1,3-55
+doc/ai/relicensing/ledger/runtime__netstrms.h.yaml
+  s_127d6a0fc623c1::t_ee73facb7f909b 1,3-53
+  s_127d6a0fc623c1::t_cc704836fbae48 2
+runtime/netstrms.h
+  s_127d6a0fc623c1::t_a338ed0d16fbce 1,8-10,12-14,16-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dfd7fbede05ff2a91bebcbeee0bb2076ab338bfd",
+  "prompts": {},
+  "sessions": {
+    "s_127d6a0fc623c1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d93-6f8b-7421-b29b-74648b0ecd19",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}
