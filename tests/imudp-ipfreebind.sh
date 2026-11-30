@@ -7,8 +7,9 @@
 # never assigned to a local interface, so a plain bind() fails with
 # EADDRNOTAVAIL and only the IP_FREEBIND retry can succeed.
 # Oracle, enabled mode: the warning "bound address 192.0.2.1 IP free" must
-# appear in the output file. content_check polls for it, and shutdown only
-# starts afterwards so the queued message cannot be discarded.
+# appear in the output file. wait_content polls for it (the warning travels
+# through the main queue, so it can arrive after startup returns), and
+# shutdown only starts afterwards so the queued message cannot be discarded.
 # Oracle, disabled mode (ipfreebind="0"): the same non-local bind must fail,
 # which imudp reports with "Could not create udp listener"; the "IP free"
 # warning must not appear. This proves the retry is really gated by the mode.
@@ -29,7 +30,7 @@ input(type="imudp" address="192.0.2.1" port="0" ipfreebind="2")
 action(type="omfile" file="'$RSYSLOG_OUT_LOG'")
 '
 startup
-content_check "bound address 192.0.2.1 IP free"
+wait_content "bound address 192\\.0\\.2\\.1 IP free"
 shutdown_immediate
 wait_shutdown
 
