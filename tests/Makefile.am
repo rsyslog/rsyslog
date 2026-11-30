@@ -518,6 +518,7 @@ TESTS_ELASTICSEARCH_VALGRIND = \
 	es-basic-ha-vg.sh
 
 TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
+	module-search-path-list.sh \
 	imtcp-bind-failure-window.sh \
 	kafka-dependency-download-cache.sh \
 	record-container-validation.sh \

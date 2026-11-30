@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: Apache-2.0
+# Provenance ledger entry; see doc/ai/relicensing/README.md for the format.
+file: runtime/modules.c
+spdx: LGPL-3.0-or-later
+status: partially_cleared
+history_reviewed_at: 053bfab08 # main after PR 8088
+method: "git blame -w -M -C -C; git log --follow"
+lines_total: 1422
+contributors:
+  - name: Marius Tomaschewski
+    commits: [19ccebbf4]
+    basis: replaced
+    note: >-
+      Multiple module search paths. The path-list handling in Load() was
+      reimplemented as buildModulePath() plus a single search loop (this
+      change). Four lines remain attributed to this commit: two blank
+      lines, one closing brace and one pointer initialization to NULL;
+      these are listed as non_protectable.
+  - name: Bojan Smojver
+    lines_surviving: 45
+    basis: open
+  - name: Billie R Alsup
+    lines_surviving: 9
+    basis: open
+  - name: Philippe Duveau
+    lines_surviving: 6
+    basis: open
+  - name: Tomas Heinrich
+    lines_surviving: 4
+    basis: open
+  - name: Aditi Prakash
+    lines_surviving: 1
+    basis: open
+  - name: Michael Biebl
+    lines_surviving: 1
+    basis: open
+  - name: Michael Terry
+    lines_surviving: 1
+    basis: open
