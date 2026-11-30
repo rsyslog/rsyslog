@@ -1,0 +1,25 @@
+runtime/dtls_authmode.h
+  s_b09ca734296a03::t_f7e8df2a54f5f0 1
+runtime/errmsg.c
+  s_b09ca734296a03::t_f7e8df2a54f5f0 1
+grammar/rainerscript.h
+  s_b09ca734296a03::t_f7e8df2a54f5f0 1
+plugins/omkafka/omkafka.c
+  s_b09ca734296a03::t_f7e8df2a54f5f0 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2dc9a87dfaa18523b72b09ed3830c76eb2da814b",
+  "prompts": {},
+  "sessions": {
+    "s_b09ca734296a03": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d4d-ce6a-7b32-86f8-6ecc5a3a304d",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}
