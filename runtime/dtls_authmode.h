@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /* dtls_authmode.h - shared tls.authmode parsing for imdtls and omdtls
  *
  * Copyright 2026 Rainer Gerhards and Adiscon GmbH.
