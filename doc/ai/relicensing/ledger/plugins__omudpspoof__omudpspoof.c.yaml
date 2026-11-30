@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: Apache-2.0
+# Provenance ledger entry; see doc/ai/relicensing/README.md for the format.
+file: plugins/omudpspoof/omudpspoof.c
+spdx: Apache-2.0
+former_spdx: GPL-3.0-or-later
+status: relicensed
+history_reviewed_at: 40ae5c02d # main
+method: "git blame -w -M -C -C; git log --follow; credit scan of commit texts; sysklogd 1.4.1 comparison (8c0a18588); manual trace of the 2009 contribution"
+note: >-
+  Created 2009-07-09 by Rainer Gerhards (a7f8d9988) from omfwd and the
+  spoofing code David Lang contributed one day earlier as a patch to
+  tools/omfwd.c (e2c9493b0). Blame attributes most of that code to Rainer
+  because it was moved and reformatted, so the contribution was traced by
+  hand (see David Lang entry). Before this change 768 of 782 lines were
+  Adiscon (Rainer Gerhards, Andre Lorbach, Pascal Withopf); Andre
+  Lorbach's IP fragmentation support (Adiscon) is Adiscon code. The
+  sysklogd comparison (syslogd.c) found only generic idioms (loop heads,
+  return/brace sequences, struct init). The header no longer carries the
+  "Copyright 2009 David Lang (spoofing code)" line, as no code from that
+  contribution remains; the history note credits him. Other credits in
+  commit texts are for bug reports and testing.
+contributors:
+  - name: David Lang
+    commits: [e2c9493b0]
+    lines_surviving: 0
+    lines_replaced: 30
+    lines_removed: 4
+    basis: replaced
+    note: >-
+      2009 spoofing patch (libnet_init, source port cycling, inet_pton of
+      the source, libnet_build_udp/ipv4 calls with per-argument comments,
+      libnet_write, debug texts, comments). The send path was reimplemented:
+      next_source_port(), new_ip_id(), add_ipv4_block(), send_head_packet(),
+      send_tail_fragments() and a new UDPSend(); libnet_init() setup and its
+      comment rewritten; the libnet mutex comment rewritten and the mutex
+      made static. The _BSD_SOURCE/__FAVOR_BSD defines, which came after
+      the #include and had no effect, were removed, as was a comment in
+      modExit. The default source port range 32000-42000 stays: it is a
+      documented configuration default (functional values, not
+      protectable). libnet calls are dictated by the libnet API.
+  - name: Philippe Duveau
+    commits: [9ad7324df]
+    lines_surviving: 3
+    basis: non_protectable
+    note: >-
+      AIX port: #ifdef __GNUC__/#endif around the -Wcast-align pragma. The
+      closing #ifdef had the typo _GNUC__, so the pragma pop never ran;
+      fixed.
+  - name: Dagobert Michelsen
+    commits: [6cfeedce0]
+    lines_surviving: 0
+    lines_replaced: 2
+    basis: replaced
+    note: uint16_t ip_id declaration and assignment; now new_ip_id().
+  - name: Martin Carpenter
+    commits: [e523107a9]
+    lines_surviving: 0
+    lines_replaced: 1
+    basis: replaced
+    note: uint8_t payload cast in the fragment call, rewritten.
+  - name: alakatos (Red Hat)
+    commits: [321fc76f0]
+    lines_surviving: 2
+    basis: non_protectable
+    note: glbl.GetDefPFFamily()/glbl.GetMaxLine() API calls with runModConf->pConf.
+  - name: Michael Meckelein
+    commits: [f2511d3c6]
+    lines_surviving: 1
+    basis: non_protectable
+    note: '#include "rsyslog.h" line.'

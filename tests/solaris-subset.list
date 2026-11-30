@@ -34,6 +34,10 @@ skip imtcp-permittedpeer-invalid-input.sh
 # zlib/zstd writers (about 320 s) and sender/receiver round trips (about 300 s).
 skip gzipwr_*
 skip sndrcv_*
+# omudpspoof raw-socket round trip and config checks: not portability-relevant.
+skip omudpspoof-invalid-source.sh
+skip omudpspoof-mtu-range.sh
+skip yaml-omudpspoof-*
 
 # imfile: keep a handful of basic tests, skip the rest (about 450 s in total).
 skip imfile-*
