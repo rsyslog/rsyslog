@@ -285,7 +285,6 @@ printf '{}\n' >"$www/published/publication-status.json"
 # Serve $www; any path below /error/ answers HTTP 500, as does
 # publication-status.json below /status500/.
 cat >"$work_dir/server.py" <<'EOF'
-import functools
 import http.server
 import os
 import socketserver
@@ -303,7 +302,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
-handler = functools.partial(Handler, directory=sys.argv[1])
+# Python 3.6 (used by CentOS 8) predates the handler's directory argument.
+# Change only this fixture server's process directory before accepting requests.
+os.chdir(sys.argv[1])
+handler = Handler
 # We only need a loopback socket. HTTPServer resolves a hostname when it
 # binds, although the handler serves this fixture without needing one.
 server = socketserver.TCPServer(("127.0.0.1", 0), handler)
