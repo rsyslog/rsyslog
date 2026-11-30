@@ -1,0 +1,21 @@
+doc/ai/relicensing/ledger/runtime__var.c.yaml
+  s_6cb4504d4f4c2c::t_8839cbdab4d754 1-20
+runtime/var.c
+  s_6cb4504d4f4c2c::t_8839cbdab4d754 1,15-17,19-21,23-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "43d62f609f8bce129cf86939154b028c9bac564c",
+  "prompts": {},
+  "sessions": {
+    "s_6cb4504d4f4c2c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d5e-812d-7ff1-914c-b9d63a381879",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}
