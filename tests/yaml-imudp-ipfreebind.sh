@@ -6,8 +6,9 @@
 # 192.0.2.1 (TEST-NET-1, RFC 5737) is never a local address, so only the
 # IP_FREEBIND retry can bind it. Oracle: the warning
 # "bound address 192.0.2.1 IP free" appears in the testbench
-# internal-message file ($RSYSLOG_DYNNAME.started); content_check
-# polls for it and shutdown only starts afterwards.
+# internal-message file ($RSYSLOG_DYNNAME.started); wait_content polls
+# for it (the warning travels through the main queue, so it can arrive
+# after startup returns) and shutdown only starts afterwards.
 # Skipped where IP_FREEBIND does not exist (non-Linux systems).
 . ${srcdir:=.}/diag.sh init
 require_plugin imudp
@@ -31,7 +32,7 @@ inputs:
     ipfreebind: "2"
 YAMLEOF
 startup
-content_check "bound address 192.0.2.1 IP free" "$RSYSLOG_DYNNAME.started"
+wait_content "bound address 192\\.0\\.2\\.1 IP free" "$RSYSLOG_DYNNAME.started"
 shutdown_immediate
 wait_shutdown
 exit_test
