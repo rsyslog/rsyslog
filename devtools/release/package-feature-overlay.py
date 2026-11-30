@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Apply the daily-stable feature and package-profile contract."""
 
 import argparse

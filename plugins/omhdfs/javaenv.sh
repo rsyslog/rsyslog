@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # This is a sample file for environment settings on Fedora 13
 # that made me compile & run omhdfs. I really *hate* the way
 # java uses environment variables... Hopefully this file will
