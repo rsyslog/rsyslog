@@ -1,0 +1,160 @@
+# SPDX-License-Identifier: Apache-2.0
+# Provenance ledger entry; see doc/ai/relicensing/README.md for the format.
+file: runtime/action.c
+spdx: Apache-2.0
+former_spdx: GPL-3.0-or-later
+status: relicensed
+history_reviewed_at: 6c6449ecb # main after PR 8112
+method: "git blame -w -M -C -C (and -C -C -C); git log --follow; git log -S; commit texts of Adiscon-authored commits searched for patch/contribution credits; whitespace-independent token and comment comparison against sysklogd 1.4.1 syslogd.c (commit 8c0a18588)"
+note: >-
+  2,830 of 2,923 lines were Adiscon (Rainer Gerhards, Andre Lorbach, Pascal
+  Withopf, Jan Gerhards, AI commits for Adiscon). The 93 external lines are
+  handled below: substantive contributions were reimplemented in the commit
+  that added this entry, inherited comments were reworded, and what remains
+  are 39 single lines dictated by surrounding code or by fixed interfaces
+  (parameter names, API calls, type names, braces, blank lines). Four
+  Adiscon-authored commits credit outside input and are listed under
+  credited_in_adiscon_commits.
+contributors:
+  - name: Sergio Arroutbi (Red Hat)
+    commits: [f64ef442d, 5734b5853]
+    lines_before: 25
+    basis: replaced
+    note: >-
+      action.errorfile.maxsize accounting and truncation logic was
+      reimplemented independently (actionErrFileLoadSize,
+      actionErrFileHasRoom, accounting from the write() result) with new
+      semantics: only complete records are written and a file already at or
+      above the limit is left alone. The action_t fields were renamed. What
+      remains are the parameter table entry and name comparison (the option
+      name is the configuration interface), a "goto done;" with its brace,
+      and blank lines: non_protectable.
+  - name: seuzw930
+    commits: [d59feba46]
+    lines_before: 13
+    basis: replaced
+    note: >-
+      freeWrkrDataTable() replaced by actionFreeWrkrInstances(), which also
+      resets the table pointer and size. Only braces and a comment
+      terminator are still attributed.
+  - name: Janmejay Singh
+    commits: [2808d4805, 671989350]
+    lines_before: 10
+    basis: replaced_and_non_protectable
+    note: >-
+      The teardown branch of releaseDoActionParams() was rewritten (one
+      dispatch on the passing mode, actParamClear() helper; JSON slots are now
+      also released at teardown). Remaining: action.copymsg plumbing
+      (parameter table entry, field initialisation, assignment) dictated by
+      the surrounding parameters, plus one "if (action_destruct) {" and two
+      braces that blame matches to the old code.
+  - name: purnima
+    commits: [d45daa2af]
+    lines_before: 10
+    basis: non_protectable
+    note: >-
+      AIX guard "#define cs legacy_cs" (comment reworded), smsg_t type name in
+      prototypes and parameter lists, one blank line.
+  - name: Jérémie Jourdin
+    commits: [141cc2330]
+    lines_before: 8
+    basis: replaced
+    note: >-
+      The out-of-memory handling for action.copymsg was moved into the new
+      helper actionEnqToOwnQueue(), written independently with a different
+      structure.
+  - name: alakatos / Cropi (Red Hat)
+    commits: [6f7347342, 452b62b4a, 321fc76f0, 80e8a391b, 2feac271c, 084dd714f]
+    lines_before: 10
+    basis: reworded_and_non_protectable
+    note: >-
+      The comment on the destruct order (084dd714f) and the discard-mark
+      comment (2feac271c) were reworded; the order itself and the value -1
+      are facts. Remaining single lines: iActionNbr taken from and advanced
+      in loadConf, the qqueueCorrectParams() call, the runConf global for
+      reportSuspensionContinuation, the resumeintervalmax name comparison;
+      all dictated by the surrounding code or APIs.
+  - name: Michael Biebl
+    commits: [6569133c7, 91b695433]
+    lines_before: 5
+    basis: reworded_and_non_protectable
+    note: >-
+      Two field comments and the every-n-th comment and debug message
+      reworded. One line is a typo fix inside Rainer Gerhards' error text
+      ("parameter"), not protectable. Biebl also consented by mail
+      (2026-11-25).
+  - name: Tomas Heinrich (Red Hat), incl. varmojfekoj
+    commits: [6cbc5652d, 28277f723]
+    lines_before: 4
+    basis: reworded_and_replaced
+    note: >-
+      The clock-backwards comment was reworded; the empty "TODO: cleanup"
+      branch in actionNewInst() was removed (addAction() already cleans up;
+      addAction() now also frees pModData if the action object cannot be
+      created). One closing brace remains.
+  - name: Mikko Kortelainen
+    commits: [0f04c1843]
+    lines_before: 3
+    basis: replaced_and_non_protectable
+    note: >-
+      The memcpy() statements in actionTryRemoveHardErrorsFromBatch() were
+      replaced by the helper keepParamSetForRetry(). One declaration
+      "unsigned nMsgs = 0;" remains.
+  - name: Marco Slaviero / thinkst-marco (Thinkst)
+    commits: [9996a73e7, 361f65008]
+    lines_surviving: 3
+    basis: non_protectable
+    note: STATSCOUNTER_INC lines for the fail and resume counters (fixed macro API) and a blank line.
+  - name: hwoarang
+    commits: [1c71b9628]
+    lines_surviving: 1
+    basis: non_protectable
+    note: "#include <json.h>"
+  - name: Aleksey Deyneko
+    commits: [a7ffb1524]
+    lines_surviving: 1
+    basis: non_protectable
+    note: a closing brace.
+credited_in_adiscon_commits:
+  - commit: 785299709
+    credit: github user snaix (patch, 2018)
+    basis: replaced
+    note: >-
+      The four surviving lines (lenBuf/lenStr resets in
+      releaseDoActionParams()) were replaced by the rewrite of that function.
+  - commit: 646867c04
+    credit: Flos Lonicerae (idea and prototype PR 5120)
+    basis: idea_only
+    note: >-
+      The prototype added separate DBGPRINTF calls before each state
+      change; the committed implementation instead passes __func__ to
+      actionSetState(). No prototype code is in the file.
+  - commit: a66a59778
+    credit: mildew (2007 fix idea)
+    basis: adiscon
+    note: The surviving comment is Rainer Gerhards' own text, signed by him.
+  - commit: 2e388db9a
+    credit: Solaris patch set compiled by Ben Taylor (2009)
+    basis: non_protectable
+    note: one qqueueDestruct() call.
+inherited_code:
+  - origin: sysklogd 1.4.1 syslogd.c (imported unmodified in 8c0a18588, 2004; package licence GPL-2.0, file header Berkeley syslogd 5.27, 1988)
+    basis: replaced
+    note: >-
+      git blame cannot see this lineage: the import is authored as Rainer
+      Gerhards and the code was moved and reformatted several times, so
+      blame stops at 2007/2008 rsyslog commits. A whitespace-independent
+      comparison (exact 6/8/12-token windows, identifier-normalised
+      15/25-token windows, 4/5-word comment windows) found exactly one
+      inherited passage: the rule that mark messages are skipped for
+      outputs written to within the last half mark interval, with its
+      comment ("don't output marks to recently written files") and the
+      f_time field name. It entered action.c in 8b73362a4 (2008), as git
+      log -S shows. In the commit that added this entry it was reimplemented
+      as actionWantsMsg() with the field renamed to tLastMsgTaken; the rule
+      itself is an idea, not expression. All other matches were generic C
+      idioms (for loops, calloc/sizeof, close(fd)). The first action.c
+      (acb7dae3a, 2007, 178 lines) contains no sysklogd text; syslogd.c
+      before it was changed only by Rainer Gerhards and Michael Meckelein
+      (Adiscon). The MARK flag and the MarkInterval variable name remain as
+      interfaces defined elsewhere.

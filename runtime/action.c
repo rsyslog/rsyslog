@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: Apache-2.0 */
 /**
  * @file action.c
  * @brief Implementation of the action object.
@@ -21,22 +21,21 @@
  *
  * Copyright 2007-2026 Rainer Gerhards and Adiscon GmbH.
  *
- * This file is part of rsyslog.
+ * This file is part of the rsyslog runtime library.
  *
- * Rsyslog is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
  *
- * Rsyslog is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
+ *       http://www.apache.org/licenses/LICENSE-2.0
+ *       -or-
+ *       see COPYING.ASL20 in the source distribution
  *
- * You should have received a copy of the GNU General Public License
- * along with Rsyslog.  If not, see <http://www.gnu.org/licenses/>.
- *
- * A copy of the GPL can be found in the file "COPYING" in this distribution.
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
  *
  * @section action_flow Action Execution Flow
  * The submission path depends on rate limiting and mark handling:
@@ -95,7 +94,7 @@
 #include "runtime/translate.h"
 #include "ratelimit.h"
 
-/* AIXPORT : cs renamed to legacy_cs as clashes with libpthreads variable in complete file*/
+/* AIX: libpthreads exports a global named "cs"; give our static one another name */
 #ifdef _AIX
     #define cs legacy_cs
 #endif
@@ -197,8 +196,8 @@ DEFobjCurrIf(obj) DEFobjCurrIf(datetime) DEFobjCurrIf(module) DEFobjCurrIf(stats
     int bActExecWhenPrevSusp; /* execute action only when previous one was suspended? */
     int bActionWriteAllMarkMsgs; /* should all mark messages be unconditionally written? */
     int iActExecOnceInterval; /* execute action once every nn seconds */
-    int iActExecEveryNthOccur; /* execute action every n-th occurrence (0,1=always) */
-    time_t iActExecEveryNthOccurTO; /* timeout for n-occurrence setting (in seconds, 0=never) */
+    int iActExecEveryNthOccur; /* run only on every n-th message; 0 and 1 mean every message */
+    time_t iActExecEveryNthOccurTO; /* seconds after which the n-th count restarts; 0 = no restart */
     int glbliActionResumeInterval;
     int glbliActionResumeRetryCount; /* how often should suspended actions be retried? */
     int bActionRepMsgHasMsg; /* last messsage repeated... has msg fragment in it */
@@ -309,7 +308,7 @@ static time_t getActNow(action_t *const pThis) {
     if (pThis->tActNow == -1) {
         pThis->tActNow = datetime.GetTime(NULL); /* good time call - the only one done */
         if (pThis->tLastExec > pThis->tActNow) {
-            /* if we are traveling back in time, reset tLastExec */
+            /* system clock went backwards: forget the last execution time */
             pThis->tLastExec = (time_t)0;
         }
     }
@@ -332,7 +331,7 @@ static rsRetVal actionResetQueueParams(void) {
     cs.iActionQueueDeqBatchSize = 128; /* default batch size */
     cs.iActionQHighWtrMark = -1; /* high water mark for disk-assisted queues */
     cs.iActionQLowWtrMark = -1; /* low water mark for disk-assisted queues */
-    cs.iActionQDiscardMark = -1; /* begin to discard messages */
+    cs.iActionQDiscardMark = -1; /* discard threshold, -1 = derive from queue size */
     cs.iActionQDiscardSeverity = 8; /* discard warning and above */
     cs.iActionQueueNumWorkers = 1; /* number of worker threads for the mm queue above */
     cs.iActionQueMaxFileSize = 1024 * 1024;
@@ -357,18 +356,26 @@ static rsRetVal actionResetQueueParams(void) {
     RETiRet;
 }
 
-/* free action worker data table
+/**
+ * @brief Release the output module's per-worker instances of an action.
+ *
+ * Called only while the action is destructed, when no worker thread can
+ * reach the table any more. Unused slots are NULL. The table pointer and
+ * its size are reset so that nothing can use the freed memory later.
+ *
+ * @param[in,out] pThis action being destructed
  */
-static void freeWrkrDataTable(action_t *const pThis) {
-    int freeSpot;
-    for (freeSpot = 0; freeSpot < pThis->wrkrDataTableSize; ++freeSpot) {
-        if (pThis->wrkrDataTable[freeSpot] != NULL) {
-            pThis->pMod->mod.om.freeWrkrInstance(pThis->wrkrDataTable[freeSpot]);
-            pThis->wrkrDataTable[freeSpot] = NULL;
+static void ATTR_NONNULL() actionFreeWrkrInstances(action_t *const pThis) {
+    void **const tbl = pThis->wrkrDataTable;
+
+    if (tbl != NULL) {
+        for (int idx = 0; idx < pThis->wrkrDataTableSize; ++idx) {
+            if (tbl[idx] != NULL) pThis->pMod->mod.om.freeWrkrInstance(tbl[idx]);
         }
+        free(tbl);
     }
-    free(pThis->wrkrDataTable);
-    return;
+    pThis->wrkrDataTable = NULL;
+    pThis->wrkrDataTableSize = 0;
 }
 
 /* destructs an action descriptor object
@@ -414,12 +421,8 @@ rsRetVal actionDestruct(action_t *const pThis) {
     nvlstDestruct(pThis->pSyntaxLst);
     free(pThis->ppTpl);
     free(pThis->peParamPassing);
-    freeWrkrDataTable(pThis);
-
-    /* The module's instance data must be freed after the worker data table,
-     * as workers may need to access the shared module data during their
-     * cleanup.
-     */
+    actionFreeWrkrInstances(pThis);
+    /* Keep this order: freeWrkrInstance() above may still use pModData. */
     if (pThis->pModData != NULL) pThis->pMod->freeInstance(pThis->pModData);
 
 finalize_it:
@@ -455,8 +458,8 @@ rsRetVal actionConstruct(action_t **ppThis) {
     pThis->iResumeRetryCount = 0;
     pThis->pszName = NULL;
     pThis->pszErrFile = NULL;
-    pThis->maxErrFileSize = 0;
-    pThis->currentErrFileSize = 0;
+    pThis->errFileSizeLimit = 0;
+    pThis->errFileSize = 0;
     pThis->pszExternalStateFile = NULL;
     pThis->pszRatelimitName = NULL;
     pThis->ratelimiter = NULL;
@@ -1410,51 +1413,52 @@ finalize_it:
 }
 
 
+/* Return one non-transactional parameter slot to its empty state. */
+static inline void ATTR_NONNULL() actParamClear(actWrkrIParams_t *const prm) {
+    prm->param = NULL;
+    prm->lenBuf = 0;
+    prm->lenStr = 0;
+}
+
+
 /**
  * @brief Release memory allocated for action parameters.
  *
  * Parameters are prepared by prepareDoActionParams() before the
- * output module is invoked. Depending on the parameter passing mode
- * temporary buffers or JSON objects may need explicit cleanup.
+ * output module is invoked. JSON objects are created for every message and
+ * are therefore always returned. String buffers are kept and reused for the
+ * next message; they are only freed when the worker is torn down
+ * (@a action_destruct non-zero). Message-passing slots only point to the
+ * message, which is owned elsewhere.
+ *
+ * Only valid for non-transactional actions: transactional ones keep their
+ * parameters in the tx part of the same union and are cleaned up by wti.c.
  *
  * @param[in] pAction         action whose parameters are released
  * @param[in] pWti            worker thread context
- * @param[in] action_destruct non-zero if called during action teardown
+ * @param[in] action_destruct non-zero if called during worker teardown
  */
 void releaseDoActionParams(action_t *__restrict__ const pAction, wti_t *__restrict__ const pWti, int action_destruct) {
-    int j;
-    actWrkrInfo_t *__restrict__ pWrkrInfo;
+    actWrkrIParams_t *const prms = pWti->actWrkrInfo[pAction->iActionNbr].p.nontx.actParams;
 
-    pWrkrInfo = &(pWti->actWrkrInfo[pAction->iActionNbr]);
-    for (j = 0; j < pAction->iNumTpls; ++j) {
-        if (action_destruct) {
-            if (ACT_STRING_PASSING == pAction->peParamPassing[j]) {
-                free(pWrkrInfo->p.nontx.actParams[j].param);
-                pWrkrInfo->p.nontx.actParams[j].param = NULL;
-                pWrkrInfo->p.nontx.actParams[j].lenBuf = 0;
-                pWrkrInfo->p.nontx.actParams[j].lenStr = 0;
+    for (int tpl = 0; tpl < pAction->iNumTpls; ++tpl) {
+        actWrkrIParams_t *const prm = &prms[tpl];
+        const paramPassing_t mode = pAction->peParamPassing[tpl];
+
+        if (mode == ACT_JSON_PASSING) {
+            json_object_put((struct json_object *)prm->param);
+            actParamClear(prm);
+        } else if (mode == ACT_STRING_PASSING) {
+            if (action_destruct) {
+                free(prm->param);
+                actParamClear(prm);
             }
-        } else {
-            switch (pAction->peParamPassing[j]) {
-                case ACT_ARRAY_PASSING:
-                    LogError(0, RS_RET_ERR,
-                             "plugin error: no longer supported "
-                             "ARRAY_PASSING mode is used (see action.c)");
-                    return;
-                case ACT_JSON_PASSING:
-                    json_object_put((struct json_object *)pWrkrInfo->p.nontx.actParams[j].param);
-                    pWrkrInfo->p.nontx.actParams[j].param = NULL;
-                    pWrkrInfo->p.nontx.actParams[j].lenBuf = 0;
-                    pWrkrInfo->p.nontx.actParams[j].lenStr = 0;
-                    break;
-                default:
-                    /* no need to do anything with these */
-                    break;
-            }
+        } else if (mode == ACT_ARRAY_PASSING) {
+            /* addAction() refuses this mode, so this is a plugin bug */
+            LogError(0, RS_RET_ERR, "action '%s': plugin uses unsupported ARRAY_PASSING mode", pAction->pszName);
+            return;
         }
     }
-
-    return;
 }
 
 
@@ -1734,6 +1738,83 @@ static rsRetVal ATTR_NONNULL() actionTryCommit(action_t *__restrict__ const pThi
 }
 
 /**
+ * @brief Learn how large the just opened error file already is.
+ *
+ * The file is opened in append mode and may already hold records from an
+ * earlier run, or from another action that uses the same file. The size
+ * limit applies to the whole file, so we start counting from its current
+ * size. Must be called with mutErrFile held.
+ *
+ * @param[in,out] pThis action owning the error file
+ * @return RS_RET_OK, or RS_RET_IO_ERROR if the size cannot be determined
+ */
+static rsRetVal ATTR_NONNULL() actionErrFileLoadSize(action_t *__restrict__ const pThis) {
+    struct stat st;
+
+    if (fstat(pThis->fdErrFile, &st) != 0) {
+        LogError(errno, RS_RET_IO_ERROR, "action %s: cannot obtain size of error file %s", pThis->pszName,
+                 pThis->pszErrFile);
+        return RS_RET_IO_ERROR;
+    }
+    pThis->errFileSize = (st.st_size > 0) ? (size_t)st.st_size : 0;
+    return RS_RET_OK;
+}
+
+
+/**
+ * @brief Check whether one more complete record fits into the error file.
+ *
+ * Records are never split: a record is either written completely or not at
+ * all, so the file stays valid JSON Lines. A file that is already at or
+ * above the limit (e.g. the limit was lowered, or several actions share
+ * the file) receives nothing more. Must be called with mutErrFile held.
+ *
+ * @param[in] pThis  action owning the error file
+ * @param[in] recLen length of the record in bytes, including the LF
+ * @return 1 if the record may be written, 0 otherwise
+ */
+static int ATTR_NONNULL() actionErrFileHasRoom(const action_t *__restrict__ const pThis, const size_t recLen) {
+    if (pThis->errFileSizeLimit == 0) return 1; /* unlimited */
+    if (pThis->errFileSize >= pThis->errFileSizeLimit) return 0;
+    return recLen <= pThis->errFileSizeLimit - pThis->errFileSize;
+}
+
+
+/**
+ * @brief Write one complete record to the error file.
+ *
+ * write() may transfer less than requested (e.g. on a nearly full disk or
+ * after a signal), so the remainder is written until the record is complete.
+ * If writing fails part-way, the error is logged and RS_RET_IO_ERROR returned
+ * so that the caller stops instead of appending further records after a
+ * fragment. Must be called with mutErrFile held.
+ *
+ * @param[in,out] pThis  action owning the error file
+ * @param[in]     rec    record bytes (not NUL-terminated)
+ * @param[in]     recLen number of bytes in @a rec
+ * @return RS_RET_OK or RS_RET_IO_ERROR
+ */
+static rsRetVal ATTR_NONNULL()
+    actionErrFileWriteRecord(action_t *__restrict__ const pThis, const char *const rec, const size_t recLen) {
+    size_t done = 0;
+
+    while (done < recLen) {
+        const ssize_t wr = write(pThis->fdErrFile, rec + done, recLen - done);
+        if (wr < 0 && errno == EINTR) continue;
+        if (wr <= 0) {
+            LogError(errno, RS_RET_IO_ERROR,
+                     "action %s: error writing error file %s after %zu of %zu bytes of a record", pThis->pszName,
+                     pThis->pszErrFile, done, recLen);
+            return RS_RET_IO_ERROR;
+        }
+        done += (size_t)wr;
+        pThis->errFileSize += (size_t)wr;
+    }
+    return RS_RET_OK;
+}
+
+
+/**
  * Write details about failed messages to the configured error file.
  *
  * @param[in] pThis    action that failed
@@ -1771,14 +1852,13 @@ static void ATTR_NONNULL() actionWriteErrorFile(action_t *__restrict__ const pTh
             LogError(errno, RS_RET_ERR, "action %s: error opening error file %s", pThis->pszName, pThis->pszErrFile);
             goto done;
         }
-        if (pThis->maxErrFileSize > 0) {
-            struct stat statbuf;
-            if (fstat(pThis->fdErrFile, &statbuf) == -1) {
-                LogError(errno, RS_RET_ERR, "failed to fstat %s", pThis->pszErrFile);
-                goto done;
-            }
-            pThis->currentErrFileSize = statbuf.st_size;
-        }
+    }
+    /* refresh the size for every batch: other actions may append to the same file */
+    if (pThis->errFileSizeLimit > 0 && actionErrFileLoadSize(pThis) != RS_RET_OK) {
+        /* without the size we cannot honour the limit; retry on next failure */
+        close(pThis->fdErrFile);
+        pThis->fdErrFile = -1;
+        goto done;
     }
 
     for (int i = 0; i < nparams; ++i) {
@@ -1795,25 +1875,23 @@ static void ATTR_NONNULL() actionWriteErrorFile(action_t *__restrict__ const pTh
         char *const rendered = strdup((char *)fjson_object_to_json_string(etry));
         if (rendered == NULL) goto done;
 
-        size_t toWrite = strlen(rendered) + 1;
-        // Check if need to truncate the amount of bytes to write
-        if (pThis->maxErrFileSize > 0) {
-            if (pThis->currentErrFileSize + toWrite > pThis->maxErrFileSize) {
-                // Truncate to the pending available
-                toWrite = pThis->maxErrFileSize - pThis->currentErrFileSize;
-            }
-            pThis->currentErrFileSize += toWrite;
-        }
-        if (toWrite > 0) {
+        /* the record is the JSON text plus LF; the LF goes where the '\0' is */
+        const size_t recLen = strlen(rendered) + 1;
+        if (actionErrFileHasRoom(pThis, recLen)) {
             /* note: we use the '\0' inside the string to store a LF - we do not
              * otherwise need it and it safes us a copy/realloc.
              */
-            rendered[toWrite - 1] = '\n'; /* NO LONGER A STRING! */
-            const ssize_t wrRet = write(pThis->fdErrFile, rendered, toWrite);
-            if (wrRet != (ssize_t)toWrite) {
-                LogError(errno, RS_RET_IO_ERROR, "action %s: error writing errorFile %s, write returned %lld",
-                         pThis->pszName, pThis->pszErrFile, (long long)wrRet);
+            rendered[recLen - 1] = '\n'; /* NO LONGER A STRING! */
+            if (actionErrFileWriteRecord(pThis, rendered, recLen) != RS_RET_OK) {
+                free(rendered);
+                goto done;
             }
+        } else if (!pThis->bErrFileFullReported) {
+            pThis->bErrFileFullReported = 1;
+            LogMsg(0, RS_RET_IO_ERROR, LOG_WARNING,
+                   "action '%s': error file '%s' reached its size limit of %zu bytes; "
+                   "further failed messages for this action are not written to it",
+                   pThis->pszName, pThis->pszErrFile, pThis->errFileSizeLimit);
         }
         free(rendered);
 
@@ -1849,6 +1927,28 @@ finalize_it:
     RETiRet;
 }
 
+/**
+ * @brief Append one message's parameter set to the list of messages that
+ *        must be retried later.
+ *
+ * Each message owns iNumTpls consecutive entries. Only the descriptors are
+ * copied; the buffers they point to stay owned by the worker's iparams
+ * cache. The caller provides room for all messages of the batch.
+ *
+ * @param[in]     pThis     action being committed
+ * @param[in,out] retryList destination array
+ * @param[in,out] nRetry    number of message sets already in @a retryList
+ * @param[in]     paramSet  the iNumTpls entries of one message
+ */
+static inline void ATTR_NONNULL() keepParamSetForRetry(const action_t *const pThis,
+                                                       actWrkrIParams_t *const retryList,
+                                                       unsigned *const nRetry,
+                                                       const actWrkrIParams_t *const paramSet) {
+    const size_t nTpls = (size_t)pThis->iNumTpls;
+    memcpy(retryList + (size_t)(*nRetry) * nTpls, paramSet, nTpls * sizeof(actWrkrIParams_t));
+    ++(*nRetry);
+}
+
 
 static rsRetVal actionTryRemoveHardErrorsFromBatch(action_t *__restrict__ const pThis,
                                                    wti_t *__restrict__ const pWti,
@@ -1878,14 +1978,10 @@ static rsRetVal actionTryRemoveHardErrorsFromBatch(action_t *__restrict__ const 
             deferredSleepNeeded = 0;
             ret = actionTryCommitInternal(pThis, pWti, oneParamSet, 1, &retrySlept, 0, &deferredSleepNeeded);
             if (deferredSleepNeeded) {
-                memcpy(new_iparams + (*new_nMsgs * pThis->iNumTpls), &oneParamSet,
-                       sizeof(actWrkrIParams_t) * pThis->iNumTpls);
-                ++(*new_nMsgs);
+                keepParamSetForRetry(pThis, new_iparams, new_nMsgs, oneParamSet);
                 for (++i; i < nMsgs; ++i) {
-                    memcpy(new_iparams + (*new_nMsgs * pThis->iNumTpls),
-                           &actParam(wrkrInfo->p.tx.iparams, pThis->iNumTpls, i, 0),
-                           sizeof(actWrkrIParams_t) * pThis->iNumTpls);
-                    ++(*new_nMsgs);
+                    keepParamSetForRetry(pThis, new_iparams, new_nMsgs,
+                                         &actParam(wrkrInfo->p.tx.iparams, pThis->iNumTpls, i, 0));
                 }
                 if (allSuspendedSlept != NULL) {
                     *allSuspendedSlept = 1;
@@ -1899,9 +1995,7 @@ static rsRetVal actionTryRemoveHardErrorsFromBatch(action_t *__restrict__ const 
             if (!retrySlept && allSuspendedSlept != NULL) {
                 *allSuspendedSlept = 0;
             }
-            memcpy(new_iparams + (*new_nMsgs * pThis->iNumTpls), &oneParamSet,
-                   sizeof(actWrkrIParams_t) * pThis->iNumTpls);
-            ++(*new_nMsgs);
+            keepParamSetForRetry(pThis, new_iparams, new_nMsgs, oneParamSet);
         } else if (ret != RS_RET_OK) {
             actionWriteErrorFile(pThis, ret, oneParamSet, 1);
         }
@@ -2284,6 +2378,32 @@ static rsRetVal setActionQueType(void __attribute__((unused)) * pVal, uchar *psz
 
     RETiRet;
 }
+/**
+ * @brief Hand a message to the action's own (non-direct) queue.
+ *
+ * With action.copymsg the queue receives a private copy, so later changes
+ * to the original cannot affect it; otherwise it receives a new reference.
+ * The copy needs memory; if that fails nothing is enqueued, the loss is
+ * counted as a failure and RS_RET_OUT_OF_MEMORY is returned.
+ *
+ * @param[in] pAction action whose queue receives the message
+ * @param[in] pMsg    message to enqueue (caller keeps its reference)
+ * @return result of the enqueue operation
+ */
+static rsRetVal ATTR_NONNULL() actionEnqToOwnQueue(action_t *const pAction, smsg_t *const pMsg) {
+    smsg_t *queued;
+
+    if (pAction->bCopyMsg) {
+        queued = MsgDup(pMsg);
+        if (queued == NULL) {
+            STATSCOUNTER_INC(pAction->ctrFail, pAction->mutCtrFail);
+            return RS_RET_OUT_OF_MEMORY;
+        }
+    } else {
+        queued = MsgAddRef(pMsg);
+    }
+    return qqueueEnqMsg(pAction->pQueue, eFLOWCTL_NO_DELAY, queued);
+}
 
 
 /* This submits the message to the action queue in case we do NOT need to handle repeat
@@ -2321,15 +2441,7 @@ static rsRetVal ATTR_NONNULL() doSubmitToActionQ(action_t *const pAction, wti_t 
     } else { /* in this case, we do single submits to the queue.
               * TODO: optimize this, we may do at least a multi-submit!
               */
-        smsg_t *const pEnq = pAction->bCopyMsg ? MsgDup(pMsg) : MsgAddRef(pMsg);
-        if (pEnq == NULL) {
-            /* MsgDup() could not allocate the copy. A NULL message must not
-             * reach the queue; count the loss so impstats shows it. */
-            STATSCOUNTER_INC(pAction->ctrFail, pAction->mutCtrFail);
-            iRet = RS_RET_OUT_OF_MEMORY;
-        } else {
-            iRet = qqueueEnqMsg(pAction->pQueue, eFLOWCTL_NO_DELAY, pEnq);
-        }
+        iRet = actionEnqToOwnQueue(pAction, pMsg);
     }
     pWti->execState.bPrevWasSuspended = (iRet == RS_RET_SUSPENDED || iRet == RS_RET_ACTION_FAILED);
 
@@ -2366,11 +2478,11 @@ rsRetVal actionWriteToAction(action_t *const pAction, smsg_t *pMsg, wti_t *const
      * of view. -- rgerhards, 2008-08-07.
      */
     if (pAction->iExecEveryNthOccur > 1) {
-        /* we need to care about multiple occurrences */
+        /* only every n-th message is executed; the count may restart after a timeout */
         if (pAction->iExecEveryNthOccurTO > 0 &&
             (getActNow(pAction) - pAction->tLastOccur) > pAction->iExecEveryNthOccurTO) {
-            DBGPRINTF("n-th occurrence handling timed out (%d sec), restarting from 0\n",
-                      (int)(getActNow(pAction) - pAction->tLastOccur));
+            DBGPRINTF("action '%s': every-n-th counter expired after %d seconds, counting from zero again\n",
+                      pAction->pszName, (int)(getActNow(pAction) - pAction->tLastOccur));
             pAction->iNbrNoExec = 0;
             pAction->tLastOccur = getActNow(pAction);
         }
@@ -2404,7 +2516,7 @@ rsRetVal actionWriteToAction(action_t *const pAction, smsg_t *pMsg, wti_t *const
     /* we use reception time, not dequeue time - this is considered more appropriate and also faster ;)
      * rgerhards, 2008-09-17 */
     pAction->tLastExec = getActNow(pAction); /* re-init time flags */
-    pAction->f_time = pMsg->ttGenTime;
+    pAction->tLastMsgTaken = pMsg->ttGenTime;
 
     /* When we reach this point, we have a valid, non-disabled action.
      * So let's enqueue our message for execution. -- rgerhards, 2007-07-24
@@ -2413,6 +2525,25 @@ rsRetVal actionWriteToAction(action_t *const pAction, smsg_t *pMsg, wti_t *const
 
 finalize_it:
     RETiRet;
+}
+
+/**
+ * @brief Decide whether an action with bWriteAllMarkMsgs off takes a message.
+ *
+ * Mark messages only prove that the logging path is alive. If the action
+ * already took any message during the last half of the mark interval, a
+ * mark adds nothing and is skipped. All other messages are always taken.
+ *
+ * @param[in] pMsg     message about to be submitted
+ * @param[in] tNow     time to judge by
+ * @param[in] tLastMsg when the action last took a message
+ * @return 1 if the message is to be processed, 0 if it is a superfluous mark
+ */
+static inline int ATTR_NONNULL() actionWantsMsg(const smsg_t *const pMsg, const time_t tNow, const time_t tLastMsg) {
+    const time_t quietNeeded = MarkInterval / 2;
+
+    if ((pMsg->msgFlags & MARK) == 0) return 1;
+    return tNow - tLastMsg >= quietNeeded;
 }
 
 
@@ -2432,9 +2563,7 @@ static rsRetVal doSubmitToActionQComplex(action_t *const pAction, wti_t *const p
     pAction->tActNow = -1; /* we do not yet know our current time (clear prev. value) */
     // TODO: can we optimize the "now" handling again (was batch, I guess...)?
 
-    /* don't output marks to recently written outputs */
-    if (pAction->bWriteAllMarkMsgs == 0 && (pMsg->msgFlags & MARK) &&
-        (getActNow(pAction) - pAction->f_time) < MarkInterval / 2) {
+    if (!pAction->bWriteAllMarkMsgs && !actionWantsMsg(pMsg, getActNow(pAction), pAction->tLastMsgTaken)) {
         ABORT_FINALIZE(RS_RET_OK);
     }
 
@@ -2547,15 +2676,13 @@ static rsRetVal doSubmitToActionQNotAllMark(action_t *const pAction, wti_t *cons
     /* we use reception time, not dequeue time - this is considered more appropriate and
      * also faster ;) -- rgerhards, 2008-09-17 */
     do {
-        lastAct = pAction->f_time;
-        if (pMsg->msgFlags & MARK) {
-            if ((pMsg->ttGenTime - lastAct) < MarkInterval / 2) {
-                doProcess = 0;
-                DBGPRINTF("action was recently called, ignoring mark message\n");
-                break; /* do not update timestamp for non-written mark messages */
-            }
+        lastAct = pAction->tLastMsgTaken;
+        if (!actionWantsMsg(pMsg, pMsg->ttGenTime, lastAct)) {
+            doProcess = 0;
+            DBGPRINTF("action '%s': skipping mark message, the action had regular traffic\n", pAction->pszName);
+            break; /* a skipped mark must not count as traffic */
         }
-    } while (ATOMIC_CAS_time_t(&pAction->f_time, lastAct, pMsg->ttGenTime, &pAction->mutCAS) == 0);
+    } while (ATOMIC_CAS_time_t(&pAction->tLastMsgTaken, lastAct, pMsg->ttGenTime, &pAction->mutCAS) == 0);
 
     if (doProcess) {
         DBGPRINTF("Called action(NotAllMark), processing via '%s'\n", module.GetStateName(pAction->pMod));
@@ -2587,7 +2714,15 @@ static rsRetVal actionApplyCnfParam(action_t *const pAction, struct cnfparamvals
         } else if (!strcmp(pblk.descr[i].name, "action.errorfile")) {
             pAction->pszErrFile = es_str2cstr(pvals[i].val.d.estr, NULL);
         } else if (!strcmp(pblk.descr[i].name, "action.errorfile.maxsize")) {
-            pAction->maxErrFileSize = pvals[i].val.d.n;
+            if (pvals[i].val.d.n < 0) {
+                LogError(0, RS_RET_PARAM_ERROR,
+                         "action.errorfile.maxsize must not be negative (%lld given), "
+                         "the error file size is not limited",
+                         (long long)pvals[i].val.d.n);
+                pAction->errFileSizeLimit = 0;
+            } else {
+                pAction->errFileSizeLimit = (size_t)pvals[i].val.d.n;
+            }
         } else if (!strcmp(pblk.descr[i].name, "action.externalstate.file")) {
             pAction->pszExternalStateFile = es_str2cstr(pvals[i].val.d.estr, NULL);
         } else if (!strcmp(pblk.descr[i].name, "action.writeallmarkmessages")) {
@@ -2644,7 +2779,7 @@ rsRetVal addAction(action_t **ppAction,
     int i;
     int iTplOpts;
     uchar *pTplName;
-    action_t *pAction;
+    action_t *pAction = NULL;
     char errMsg[512];
 
     assert(ppAction != NULL);
@@ -2761,7 +2896,11 @@ finalize_it:
     else {
         /* do not overwrite error state! */
         OMSRdestruct(pOMSR);
-        if (pAction != NULL) actionDestruct(pAction);
+        if (pAction != NULL) {
+            actionDestruct(pAction); /* also frees pModData */
+        } else if (pModData != NULL) {
+            pMod->freeInstance(pModData); /* action object could not be created */
+        }
     }
 
     RETiRet;
@@ -2839,9 +2978,8 @@ rsRetVal actionNewInst(struct nvlst *lst, action_t **ppAction) {
          * (currently no such features exist) */
         loadConf->actions.nbrActions++; /* one more active action! */
         *ppAction = pAction;
-    } else {
-        // TODO: cleanup
     }
+    /* on failure, addAction() has already destructed the action including pModData */
 
 finalize_it:
     free(cnfModName);
