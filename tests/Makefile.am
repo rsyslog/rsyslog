@@ -1395,6 +1395,7 @@ TESTS_MMANON = \
 	mmanon_zero_8_ipv4.sh \
 	mmanon_simple_12_ipv4.sh \
 	mmanon_simple_33_ipv4.sh \
+	mmanon_simple_32_ipv4_msgstart.sh \
 	mmanon_simple_8_ipv4.sh \
 	mmanon_simple_mallformed_ipv4.sh \
 	mmanon_random_128_ipv6.sh \
