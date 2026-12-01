@@ -1,0 +1,56 @@
+.github/actions/upload-flake-evidence/action.yml
+  s_cc42942fd6b929::t_d7d64aa9aeb2c6 25
+  s_cc42942fd6b929::t_34cefdfc0edb48 8-10,21,24,26-34,36,38
+devtools/collect-flake-evidence.py
+  s_cc42942fd6b929::t_d7d64aa9aeb2c6 154-158,165-173,177-183,197,203
+devtools/prepare-flake-evidence.py
+  s_cc42942fd6b929::t_d7d64aa9aeb2c6 72-81,83-86,92,94,96
+  s_cc42942fd6b929::t_34cefdfc0edb48 59,91,93,95
+  s_cc42942fd6b929::t_36d8ea3ad4a46e 90,97-98
+devtools/tests/test_flake_evidence.py
+  s_cc42942fd6b929::t_368d0f98821916 126-130,199-209,247-272,275-287
+  s_cc42942fd6b929::t_25f5d97714ef02 120-125,131-141
+  s_7312f75ac57855::t_4bd8fd5abdbcf9 288
+  s_cc42942fd6b929::t_4f19db3e461236 273-274
+tests/gssapi-interop.sh
+  s_cc42942fd6b929::t_d7d64aa9aeb2c6 123-128
+  s_cc42942fd6b929::t_34cefdfc0edb48 234-239
+  s_cc42942fd6b929::t_19283ec9b024ce 232-233
+tests/helpers/gssapi-legacy-config.sh
+  s_cc42942fd6b929::t_6d413a06b0a345 79,114,116,121-122,167
+  s_cc42942fd6b929::t_ae1abe633e61c8 168
+devtools/check-flake-evidence-coverage.py
+  s_cc42942fd6b929::t_34cefdfc0edb48 36,47
+.github/workflows/gssapi_interop.yml
+  s_cc42942fd6b929::t_4ed2ef496c6f0b 95
+  s_cc42942fd6b929::t_34cefdfc0edb48 1-8,10-53,58-94,96-130
+  s_cc42942fd6b929::t_d7d64aa9aeb2c6 9,54-57
+devtools/test-gssapi-interop.py
+  s_cc42942fd6b929::t_34cefdfc0edb48 1-113
+.github/workflows/collect_flake_evidence.yml
+  s_cc42942fd6b929::t_34cefdfc0edb48 14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2f60ebceb2b80ee7779ab094c85284ae611806fd",
+  "prompts": {},
+  "sessions": {
+    "s_7312f75ac57855": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "019f89cd-a229-71a0-a9b4-c9e8840bd4bc",
+        "model": "unknown"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    },
+    "s_cc42942fd6b929": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a208a6-0a28-77b0-bee9-6562c45c5ed9",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": null
+    }
+  }
+}
