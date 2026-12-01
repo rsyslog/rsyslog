@@ -3923,8 +3923,6 @@ finalize_it:
  * a memory leak of a program abort (do to double-frees or frees on
  * the constant memory pool). So be careful to do it right.
  * rgerhards 2004-11-23
- * regular expression support contributed by Andres Riancho merged
- * on 2005-09-13
  * changed so that it now an be called without a template entry (NULL).
  * In this case, only the (unmodified) property is returned. This will
  * be used in selector line processing.
@@ -3936,6 +3934,12 @@ finalize_it:
         *pbMustBeFreed = 0;                           \
         *pPropLen = sizeof("**OUT OF MEMORY**") - 1;  \
         return (UCHAR_CONSTANT("**OUT OF MEMORY**")); \
+    }
+/* release the current value, then report out of memory */
+#define PROP_OOM_EXIT                        \
+    {                                        \
+        if (*pbMustBeFreed == 1) free(pRes); \
+        RET_OUT_OF_MEMORY;                   \
     }
 
 /**
@@ -3979,6 +3983,278 @@ finalize_it:
     RETiRet;
 }
 
+/* Property replacer post-processing helpers.
+ *
+ * MsgGetProp() describes the current value of a property by three
+ * variables: the buffer, whether the caller owns it (*pbMustBeFreed) and
+ * its length (-1 while not yet known). Each helper below performs one
+ * template option on that triple. A helper either leaves the value alone
+ * or installs a new one; when the old buffer was owned it is released.
+ * Helpers that keep the length change the buffer in place if it is
+ * already owned, because nothing else can see an owned buffer.
+ * On failure the triple is left unchanged so that the caller can release
+ * it.
+ */
+
+/* Install a freshly allocated buffer as the new property value. */
+static void propSetOwned(uchar **const ppRes,
+                         unsigned short *const pbMustBeFreed,
+                         rs_size_t *const pLen,
+                         uchar *const pNew,
+                         const rs_size_t newLen) {
+    if (*pbMustBeFreed == 1) free(*ppRes);
+    *ppRes = pNew;
+    *pbMustBeFreed = 1;
+    *pLen = newLen;
+}
+
+/* Install a string constant as the new property value. */
+static void propSetConst(uchar **const ppRes,
+                         unsigned short *const pbMustBeFreed,
+                         rs_size_t *const pLen,
+                         const char *sz) {
+    if (*pbMustBeFreed == 1) free(*ppRes);
+    *ppRes = UCHAR_CONSTANT(sz);
+    *pbMustBeFreed = 0;
+    *pLen = (rs_size_t)strlen(sz);
+}
+
+/* Make sure the value is held in a buffer owned by the caller, so that it
+ * may be modified in place.
+ */
+static rsRetVal propMakeWritable(uchar **const ppRes, unsigned short *const pbMustBeFreed, rs_size_t *const pLen) {
+    DEFiRet;
+    if (*pbMustBeFreed == 1) FINALIZE;
+    if (*pLen == -1) *pLen = ustrlen(*ppRes);
+    iRet = msgPropStrGen(ppRes, pbMustBeFreed, pLen, *ppRes, (size_t)*pLen);
+finalize_it:
+    RETiRet;
+}
+
+#ifdef FEATURE_REGEXP
+/* Value to use when a regex gives no usable match. NULL means "keep the
+ * value that was searched".
+ */
+static const char *propRegexNoMatchValue(const struct templateEntry *const pTpe) {
+    switch (pTpe->data.field.nomatchAction) {
+        case TPL_REGEX_NOMATCH_USE_WHOLE_FIELD:
+            return NULL;
+        case TPL_REGEX_NOMATCH_USE_DFLTSTR:
+            return "**NO MATCH**";
+        case TPL_REGEX_NOMATCH_USE_ZERO:
+            return "0";
+        case TPL_REGEX_NOMATCH_USE_BLANK:
+        default:
+            return "";
+    }
+}
+
+/* Replace the value by the part selected by the template entry's regex:
+ * submatch iSubMatchToUse of match number iMatchToUse (counted from 0).
+ * Each further match is searched for behind the end of the previous one.
+ * Returns NULL on success, otherwise a constant error text; in that case
+ * the value is unchanged.
+ */
+static uchar *propApplyRegex(struct templateEntry *const pTpe,
+                             uchar **const ppRes,
+                             unsigned short *const pbMustBeFreed,
+                             rs_size_t *const pLen) {
+    regmatch_t m[TPL_REGEX_MAX_MATCHES];
+    const int sub = pTpe->data.field.iSubMatchToUse;
+    const uchar *pos = *ppRes;
+    int matchNr = 0;
+    int found = 0;
+
+    if (pTpe->data.field.has_regex == 2) {
+        /* the expression failed to compile when the config was loaded */
+        return UCHAR_CONSTANT("**NO MATCH** **BAD REGULAR EXPRESSION**");
+    }
+    if (objUse(regexp, LM_REGEXP_FILENAME) != RS_RET_OK) {
+        /* config processing loaded the module, so this should not happen */
+        dbgprintf("msgGetProp: regexp support not available, cannot apply regex\n");
+        return UCHAR_CONSTANT("***REGEXP NOT AVAILABLE***");
+    }
+
+    dbgprintf("msgGetProp: applying regex to '%s'\n", *ppRes);
+    while (regexp.regexec(&pTpe->data.field.re, (const char *)pos, TPL_REGEX_MAX_MATCHES, m, 0) == 0 &&
+           m[0].rm_so != -1) {
+        if (matchNr >= pTpe->data.field.iMatchToUse) {
+            found = 1;
+            break;
+        }
+        pos += m[0].rm_eo;
+        ++matchNr;
+    }
+    dbgprintf("msgGetProp: regex match %d %s\n", matchNr, found ? "found" : "not found");
+
+    if (!found || m[sub].rm_so == -1) {
+        const char *const sz = propRegexNoMatchValue(pTpe);
+        if (sz != NULL) propSetConst(ppRes, pbMustBeFreed, pLen, sz);
+        return NULL;
+    }
+    if (msgPropStrGen(ppRes, pbMustBeFreed, pLen, pos + m[sub].rm_so, (size_t)(m[sub].rm_eo - m[sub].rm_so)) !=
+        RS_RET_OK) {
+        return UCHAR_CONSTANT("**OUT OF MEMORY**");
+    }
+    return NULL;
+}
+#endif /* #ifdef FEATURE_REGEXP */
+
+/* Replace the value by `count` characters starting at the zero-based
+ * position `start`. The value is treated as a C string. Positions behind
+ * its end are filled with spaces, which gives fixed-width output.
+ */
+static rsRetVal propSubstring(
+    uchar **const ppRes, unsigned short *const pbMustBeFreed, rs_size_t *const pLen, const int start, const int count) {
+    const size_t avail = strnlen((const char *)*ppRes, (size_t)*pLen);
+    const size_t first = ((size_t)start < avail) ? (size_t)start : avail;
+    size_t nCopy = avail - first;
+    uchar *pNew;
+    DEFiRet;
+
+    if (nCopy > (size_t)count) nCopy = (size_t)count;
+    CHKmalloc(pNew = malloc((size_t)count + 1));
+    memcpy(pNew, *ppRes + first, nCopy);
+    memset(pNew + nCopy, ' ', (size_t)count - nCopy);
+    pNew[count] = '\0';
+    propSetOwned(ppRes, pbMustBeFreed, pLen, pNew, count);
+finalize_it:
+    RETiRet;
+}
+
+/* Convert the value to upper or lower case. */
+static rsRetVal propConvertCase(uchar **const ppRes,
+                                unsigned short *const pbMustBeFreed,
+                                rs_size_t *const pLen,
+                                const int toUpper) {
+    DEFiRet;
+    CHKiRet(propMakeWritable(ppRes, pbMustBeFreed, pLen));
+    for (uchar *p = *ppRes; *p != '\0'; ++p) {
+        *p = (uchar)(toUpper ? toupper((int)*p) : tolower((int)*p));
+    }
+finalize_it:
+    RETiRet;
+}
+
+/* Character classes that propMapChars() can act on. */
+typedef enum {
+    PROP_CHARS_CONTROL, /* control characters, as by iscntrl() */
+    PROP_CHARS_SLASH /* the path separator '/' */
+} propCharClass_t;
+
+static inline int propCharIsIn(const uchar c, const propCharClass_t cls) {
+    return (cls == PROP_CHARS_CONTROL) ? iscntrl((int)c) : (c == '/');
+}
+
+/* Remove every character of class `cls` from the value (repl == '\0') or
+ * replace each of them by `repl`. A value without such characters is not
+ * copied.
+ */
+static rsRetVal propMapChars(uchar **const ppRes,
+                             unsigned short *const pbMustBeFreed,
+                             rs_size_t *const pLen,
+                             const propCharClass_t cls,
+                             const uchar repl) {
+    uchar *const pOld = *ppRes;
+    uchar *pHit = pOld;
+    uchar *pNew;
+    uchar *pDst;
+    size_t lenOld;
+    DEFiRet;
+
+    while (*pHit != '\0' && !propCharIsIn(*pHit, cls)) ++pHit;
+    if (*pHit == '\0') FINALIZE; /* nothing to do */
+
+    if (repl != '\0' && *pbMustBeFreed == 1) {
+        /* same length, private buffer: change in place */
+        for (; *pHit != '\0'; ++pHit) {
+            if (propCharIsIn(*pHit, cls)) *pHit = repl;
+        }
+        FINALIZE;
+    }
+
+    lenOld = (size_t)(pHit - pOld) + strlen((const char *)pHit);
+    CHKmalloc(pNew = malloc(lenOld + 1));
+    memcpy(pNew, pOld, (size_t)(pHit - pOld));
+    pDst = pNew + (pHit - pOld);
+    for (; *pHit != '\0'; ++pHit) {
+        if (!propCharIsIn(*pHit, cls)) {
+            *pDst++ = *pHit;
+        } else if (repl != '\0') {
+            *pDst++ = repl;
+        }
+    }
+    *pDst = '\0';
+    propSetOwned(ppRes, pbMustBeFreed, pLen, pNew, (rs_size_t)(pDst - pNew));
+finalize_it:
+    RETiRet;
+}
+
+/* Replace each control character by '#' followed by its code as three
+ * decimal or octal digits, e.g. "#010" (decimal) or "#012" (octal) for LF.
+ */
+static rsRetVal propEscapeControlChars(uchar **const ppRes,
+                                       unsigned short *const pbMustBeFreed,
+                                       rs_size_t *const pLen,
+                                       const int octal) {
+    const unsigned base = octal ? 8 : 10;
+    size_t lenOld = 0;
+    size_t nCntrl = 0;
+    uchar *pNew;
+    uchar *pDst;
+    DEFiRet;
+
+    for (const uchar *p = *ppRes; *p != '\0'; ++p, ++lenOld) {
+        if (iscntrl((int)*p)) ++nCntrl;
+    }
+    if (nCntrl == 0) FINALIZE;
+
+    /* each escaped character grows from one to four bytes */
+    CHKmalloc(pNew = malloc(lenOld + 3 * nCntrl + 1));
+    pDst = pNew;
+    for (const uchar *p = *ppRes; *p != '\0'; ++p) {
+        if (!iscntrl((int)*p)) {
+            *pDst++ = *p;
+            continue;
+        }
+        const unsigned code = *p;
+        *pDst++ = '#';
+        *pDst++ = (uchar)('0' + code / (base * base) % base);
+        *pDst++ = (uchar)('0' + code / base % base);
+        *pDst++ = (uchar)('0' + code % base);
+    }
+    *pDst = '\0';
+    propSetOwned(ppRes, pbMustBeFreed, pLen, pNew, (rs_size_t)(pDst - pNew));
+finalize_it:
+    RETiRet;
+}
+
+/* A value used as a path component must not be empty, "." or "..";
+ * these become "_", "_" and "_." respectively.
+ */
+static void propFixPathDots(uchar **const ppRes, unsigned short *const pbMustBeFreed, rs_size_t *const pLen) {
+    const uchar *const s = *ppRes;
+    if (s[0] == '\0' || (s[0] == '.' && s[1] == '\0')) {
+        propSetConst(ppRes, pbMustBeFreed, pLen, "_");
+    } else if (s[0] == '.' && s[1] == '.' && s[2] == '\0') {
+        propSetConst(ppRes, pbMustBeFreed, pLen, "_.");
+    }
+}
+
+/* Remove a single line feed at the very end of the value. */
+static rsRetVal propDropTrailingLF(uchar **const ppRes, unsigned short *const pbMustBeFreed, rs_size_t *const pLen) {
+    DEFiRet;
+    if (*pLen == -1) *pLen = ustrlen(*ppRes);
+    if (*pLen == 0 || (*ppRes)[*pLen - 1] != '\n') FINALIZE;
+    if (*pbMustBeFreed == 1) {
+        (*ppRes)[--(*pLen)] = '\0';
+    } else {
+        CHKiRet(msgPropStrGen(ppRes, pbMustBeFreed, pLen, *ppRes, (size_t)*pLen - 1));
+    }
+finalize_it:
+    RETiRet;
+}
+
 uchar *MsgGetProp(smsg_t *__restrict__ const pMsg,
                   struct templateEntry *__restrict__ const pTpe,
                   msgPropDescr_t *pProp,
@@ -3987,21 +4263,12 @@ uchar *MsgGetProp(smsg_t *__restrict__ const pMsg,
                   struct syslogTime *const ttNow) {
     uchar *pRes; /* result pointer */
     rs_size_t bufLen = -1; /* length of string or -1, if not known */
-    uchar *pBufStart;
-    uchar *pBuf;
     int iLen;
-    int iOffs; /* must hold any offset into a maxMessageSize string; short wrapped at 32K */
     enum tplFormatTypes datefmt;
     int bDateInUTC;
 
     assert(pMsg != NULL);
     assert(pbMustBeFreed != NULL);
-
-#ifdef FEATURE_REGEXP
-    /* Variables necessary for regular expression matching */
-    size_t nmatch = TPL_REGEX_MAX_MATCHES;
-    regmatch_t pmatch[TPL_REGEX_MAX_MATCHES];
-#endif
 
     *pbMustBeFreed = 0;
 
@@ -4411,13 +4678,6 @@ uchar *MsgGetProp(smsg_t *__restrict__ const pMsg,
             while (*pFld && (uchar)*pFld != pTpe->data.field.field_delim) ++pFld; /* skip to field terminator */
             if (*pFld == pTpe->data.field.field_delim) {
                 ++pFld; /* eat it */
-#ifdef STRICT_GPLV3
-                if (pTpe->data.field.field_expand != 0) {
-                    while (*pFld == pTpe->data.field.field_delim) {
-                        ++pFld;
-                    }
-                }
-#endif
                 ++iCurrFld;
             }
         }
@@ -4447,132 +4707,21 @@ uchar *MsgGetProp(smsg_t *__restrict__ const pMsg,
             *pPropLen = sizeof("**FIELD NOT FOUND**") - 1;
             return UCHAR_CONSTANT("**FIELD NOT FOUND**");
         }
-#ifdef FEATURE_REGEXP
-    } else {
-        /* Check for regular expressions */
-        if (pTpe->data.field.has_regex != 0) {
-            if (pTpe->data.field.has_regex == 2) {
-                /* Could not compile regex before! */
-                if (*pbMustBeFreed == 1) {
-                    free(pRes);
-                    *pbMustBeFreed = 0;
-                }
-                *pPropLen = sizeof("**NO MATCH** **BAD REGULAR EXPRESSION**") - 1;
-                return UCHAR_CONSTANT("**NO MATCH** **BAD REGULAR EXPRESSION**");
-            }
-
-            dbgprintf("string to match for regex is: %s\n", pRes);
-
-            if (objUse(regexp, LM_REGEXP_FILENAME) == RS_RET_OK) {
-                short iTry = 0;
-                uchar bFound = 0;
-                iOffs = 0;
-                /* first see if we find a match, iterating through the series of
-                 * potential matches over the string.
-                 */
-                while (!bFound) {
-                    int iREstat;
-                    iREstat = regexp.regexec(&pTpe->data.field.re, (char *)(pRes + iOffs), nmatch, pmatch, 0);
-                    dbgprintf("regexec return is %d\n", iREstat);
-                    if (iREstat == 0) {
-                        if (pmatch[0].rm_so == -1) {
-                            dbgprintf(
-                                "oops ... start offset of successful "
-                                "regexec is -1\n");
-                            break;
-                        }
-                        if (iTry == pTpe->data.field.iMatchToUse) {
-                            bFound = 1;
-                        } else {
-                            dbgprintf(
-                                "regex found at offset %d, new offset %d, "
-                                "tries %d\n",
-                                iOffs, (int)(iOffs + pmatch[0].rm_eo), iTry);
-                            iOffs += pmatch[0].rm_eo;
-                            ++iTry;
-                        }
-                    } else {
-                        break;
-                    }
-                }
-                dbgprintf("regex: end search, found %d\n", bFound);
-                if (!bFound) {
-                    /* we got no match! */
-                    if (pTpe->data.field.nomatchAction != TPL_REGEX_NOMATCH_USE_WHOLE_FIELD) {
-                        if (*pbMustBeFreed == 1) {
-                            free(pRes);
-                            *pbMustBeFreed = 0;
-                        }
-                        if (pTpe->data.field.nomatchAction == TPL_REGEX_NOMATCH_USE_DFLTSTR) {
-                            bufLen = sizeof("**NO MATCH**") - 1;
-                            pRes = UCHAR_CONSTANT("**NO MATCH**");
-                        } else if (pTpe->data.field.nomatchAction == TPL_REGEX_NOMATCH_USE_ZERO) {
-                            bufLen = 1;
-                            pRes = UCHAR_CONSTANT("0");
-                        } else {
-                            bufLen = 0;
-                            pRes = UCHAR_CONSTANT("");
-                        }
-                    }
-                } else {
-                    /* Match- but did it match the one we wanted? */
-                    /* we got no match! */
-                    if (pmatch[pTpe->data.field.iSubMatchToUse].rm_so == -1) {
-                        if (pTpe->data.field.nomatchAction != TPL_REGEX_NOMATCH_USE_WHOLE_FIELD) {
-                            if (*pbMustBeFreed == 1) {
-                                free(pRes);
-                                *pbMustBeFreed = 0;
-                            }
-                            if (pTpe->data.field.nomatchAction == TPL_REGEX_NOMATCH_USE_DFLTSTR) {
-                                bufLen = sizeof("**NO MATCH**") - 1;
-                                pRes = UCHAR_CONSTANT("**NO MATCH**");
-                            } else if (pTpe->data.field.nomatchAction == TPL_REGEX_NOMATCH_USE_ZERO) {
-                                bufLen = 1;
-                                pRes = UCHAR_CONSTANT("0");
-                            } else {
-                                bufLen = 0;
-                                pRes = UCHAR_CONSTANT("");
-                            }
-                        }
-                    } else {
-                        /* OK, we have a usable match - we now need to malloc pB */
-                        int iLenBuf;
-
-                        iLenBuf = pmatch[pTpe->data.field.iSubMatchToUse].rm_eo -
-                                  pmatch[pTpe->data.field.iSubMatchToUse].rm_so;
-
-                        if (msgPropStrGen(&pRes, pbMustBeFreed, &bufLen,
-                                          pRes + iOffs + pmatch[pTpe->data.field.iSubMatchToUse].rm_so,
-                                          iLenBuf) != RS_RET_OK) {
-                            if (*pbMustBeFreed == 1) {
-                                free(pRes);
-                                *pbMustBeFreed = 0;
-                            }
-                            RET_OUT_OF_MEMORY;
-                        }
-                    }
-                }
-            } else {
-                /* we could not load regular expression support. This is quite unexpected at
-                 * this stage of processing (after all, the config parser found it), but so
-                 * it is. We return an error in that case. -- rgerhards, 2008-03-07
-                 */
-                dbgprintf("could not get regexp object pointer, so regexp can not be evaluated\n");
-                if (*pbMustBeFreed == 1) {
-                    free(pRes);
-                    *pbMustBeFreed = 0;
-                }
-                *pPropLen = sizeof("***REGEXP NOT AVAILABLE***") - 1;
-                return UCHAR_CONSTANT("***REGEXP NOT AVAILABLE***");
-            }
-        }
-#endif /* #ifdef FEATURE_REGEXP */
     }
+#ifdef FEATURE_REGEXP
+    else if (pTpe->data.field.has_regex != 0) {
+        uchar *const pErr = propApplyRegex(pTpe, &pRes, pbMustBeFreed, &bufLen);
+        if (pErr != NULL) {
+            if (*pbMustBeFreed == 1) free(pRes);
+            *pbMustBeFreed = 0;
+            *pPropLen = (rs_size_t)ustrlen(pErr);
+            return pErr;
+        }
+    }
+#endif
 
     if (pTpe->data.field.iFromPos != 0 || pTpe->data.field.iToPos != 0) {
-        /* we need to obtain a private copy */
         int iFrom, iTo;
-        uchar *pSb;
         iFrom = pTpe->data.field.iFromPos;
         iTo = pTpe->data.field.iToPos;
         if (bufLen == -1) bufLen = ustrlen(pRes);
@@ -4596,10 +4745,7 @@ uchar *MsgGetProp(smsg_t *__restrict__ const pMsg,
         }
         if (iFrom >= bufLen && pTpe->data.field.options.bFixedWidth == 0) {
             DBGPRINTF("msgGetProp: iFrom %d >= buflen %d, returning empty string\n", iFrom, bufLen);
-            if (*pbMustBeFreed == 1) free(pRes);
-            pRes = (uchar *)"";
-            *pbMustBeFreed = 0;
-            bufLen = 0;
+            propSetConst(&pRes, pbMustBeFreed, &bufLen, "");
         } else if (iFrom == 0 && iTo >= bufLen && pTpe->data.field.options.bFixedWidth == 0) {
             /* in this case, the requested string is a superset of what we already have,
              * so there is no need to do any processing. This is a frequent case for size-limited
@@ -4608,335 +4754,61 @@ uchar *MsgGetProp(smsg_t *__restrict__ const pMsg,
              */
             ; /*DO NOTHING*/
         } else {
-            if (iTo >= bufLen) /* iTo is very large, if no to-position is set in the template! */
-                if (pTpe->data.field.options.bFixedWidth == 0) iTo = bufLen - 1;
-
-            if (iTo < iFrom) {
-                /* A negative position.to may push iTo in front of iFrom, e.g.
-                 * position.from="5" position.to="-2" on a 5-character value.
-                 * The requested substring is empty in that case. Without this
-                 * guard iLen stays negative, malloc(0) succeeds and the copy
-                 * loop below never terminates.
-                 */
-                DBGPRINTF(
-                    "msgGetProp: iTo %d is in front of iFrom %d, "
-                    "returning empty string\n",
-                    iTo, iFrom);
-                iLen = 0;
-            } else {
-                iLen = iTo - iFrom + 1; /* the +1 is for an actual char, NOT \0! */
-            }
-            pBufStart = pBuf = malloc(iLen + 1);
-            if (pBuf == NULL) {
-                if (*pbMustBeFreed == 1) free(pRes);
-                RET_OUT_OF_MEMORY;
-            }
-            pSb = pRes;
-            if (iFrom) {
-                /* skip to the start of the substring (can't do pointer arithmetic
-                 * because the whole string might be smaller!!)
-                 */
-                while (*pSb && iFrom) {
-                    --iFrom;
-                    ++pSb;
-                }
-            }
-            /* OK, we are at the begin - now let's copy... */
-            bufLen = iLen;
-            while (iLen) {
-                if (*pSb) {
-                    *pBuf++ = *pSb;
-                    ++pSb;
-                } else {
-                    *pBuf++ = ' ';
-                }
-                --iLen;
-            }
-            *pBuf = '\0';
-            bufLen -= iLen; /* subtract remaining length if the string was smaller! */
-            if (*pbMustBeFreed == 1) free(pRes);
-            pRes = pBufStart;
-            *pbMustBeFreed = 1;
+            /* Unless fixed width is requested, the substring cannot reach
+             * beyond the value. An unset to-position arrives here as a very
+             * large number. A to-position in front of the from-position
+             * (possible with negative to-positions) selects nothing.
+             */
+            if (iTo >= bufLen && pTpe->data.field.options.bFixedWidth == 0) iTo = bufLen - 1;
+            const int count = (iTo >= iFrom) ? iTo - iFrom + 1 : 0;
+            if (propSubstring(&pRes, pbMustBeFreed, &bufLen, iFrom, count) != RS_RET_OK) PROP_OOM_EXIT;
         }
     }
 
     /* now check if we need to do our "SP if first char is non-space" hack logic */
     if (*pRes && pTpe->data.field.options.bSPIffNo1stSP) {
         /* here, we always destruct the buffer and return a new one */
-        uchar cFirst = *pRes; /* save first char */
-        if (*pbMustBeFreed == 1) free(pRes);
-        pRes = (cFirst == ' ') ? UCHAR_CONSTANT("") : UCHAR_CONSTANT(" ");
-        bufLen = (cFirst == ' ') ? 0 : 1;
-        *pbMustBeFreed = 0;
+        propSetConst(&pRes, pbMustBeFreed, &bufLen, (*pRes == ' ') ? "" : " ");
     }
 
-    if (*pRes) {
-        /* case conversations (should go after substring, because so we are able to
-         * work on the smallest possible buffer).
-         */
-        if (pTpe->data.field.eCaseConv != tplCaseConvNo) {
-            /* we need to obtain a private copy */
-            if (bufLen == -1) bufLen = ustrlen(pRes);
-            uchar *pBStart;
-            uchar *pB;
-            uchar *pSrc;
-            pBStart = pB = malloc(bufLen + 1);
-            if (pB == NULL) {
-                if (*pbMustBeFreed == 1) free(pRes);
-                RET_OUT_OF_MEMORY;
-            }
-            pSrc = pRes;
-            while (*pSrc) {
-                *pB++ = (pTpe->data.field.eCaseConv == tplCaseConvUpper) ? (uchar)toupper((int)*pSrc)
-                                                                         : (uchar)tolower((int)*pSrc);
-                /* currently only these two exist */
-                ++pSrc;
-            }
-            *pB = '\0';
-            if (*pbMustBeFreed == 1) free(pRes);
-            pRes = pBStart;
-            *pbMustBeFreed = 1;
-        }
+    /* case conversion: done after substring extraction, so it works on the
+     * smallest possible buffer
+     */
+    if (*pRes && pTpe->data.field.eCaseConv != tplCaseConvNo) {
+        if (propConvertCase(&pRes, pbMustBeFreed, &bufLen, pTpe->data.field.eCaseConv == tplCaseConvUpper) != RS_RET_OK)
+            PROP_OOM_EXIT;
+    }
 
-        /* now do control character dropping/escaping/replacement
-         * Only one of these can be used. If multiple options are given, the
-         * result is random (though currently there obviously is an order of
-         * preferrence, see code below. But this is NOT guaranteed.
-         * RGerhards, 2006-11-17
-         * We must copy the strings if we modify them, because they may either
-         * point to static memory or may point into the message object, in which
-         * case we would actually modify the original property (which of course
-         * is wrong).
-         * This was found and fixed by varmojefkoj on 2007-09-11
-         */
+    /* Control characters: drop, replace by space or escape. The options
+     * exclude each other; if a config sets more than one, the first one in
+     * this order is used.
+     */
+    {
+        rsRetVal ccRet = RS_RET_OK;
         if (pTpe->data.field.options.bDropCC) {
-            int iLenBuf = 0;
-            uchar *pSrc = pRes;
-            uchar *pDstStart;
-            uchar *pDst;
-            uchar bDropped = 0;
-
-            while (*pSrc) {
-                if (!iscntrl((int)*pSrc++))
-                    iLenBuf++;
-                else
-                    bDropped = 1;
-            }
-
-            if (bDropped) {
-                pDst = pDstStart = malloc(iLenBuf + 1);
-                if (pDst == NULL) {
-                    if (*pbMustBeFreed == 1) free(pRes);
-                    RET_OUT_OF_MEMORY;
-                }
-                for (pSrc = pRes; *pSrc; pSrc++) {
-                    if (!iscntrl((int)*pSrc)) *pDst++ = *pSrc;
-                }
-                *pDst = '\0';
-                if (*pbMustBeFreed == 1) free(pRes);
-                pRes = pDstStart;
-                bufLen = iLenBuf;
-                *pbMustBeFreed = 1;
-            }
+            ccRet = propMapChars(&pRes, pbMustBeFreed, &bufLen, PROP_CHARS_CONTROL, '\0');
         } else if (pTpe->data.field.options.bSpaceCC) {
-            uchar *pSrc;
-            uchar *pDstStart;
-            uchar *pDst;
-
-            if (*pbMustBeFreed == 1) {
-                /* in this case, we already work on dynamic
-                 * memory, so there is no need to copy it - we can
-                 * modify it in-place without any harm. This is a
-                 * performance optiomization.
-                 */
-                for (pDst = pRes; *pDst; pDst++) {
-                    if (iscntrl((int)*pDst)) *pDst = ' ';
-                }
-            } else {
-                if (bufLen == -1) bufLen = ustrlen(pRes);
-                pDst = pDstStart = malloc(bufLen + 1);
-                if (pDst == NULL) {
-                    if (*pbMustBeFreed == 1) free(pRes);
-                    RET_OUT_OF_MEMORY;
-                }
-                for (pSrc = pRes; *pSrc; pSrc++) {
-                    if (iscntrl((int)*pSrc))
-                        *pDst++ = ' ';
-                    else
-                        *pDst++ = *pSrc;
-                }
-                *pDst = '\0';
-                pRes = pDstStart;
-                *pbMustBeFreed = 1;
-            }
+            ccRet = propMapChars(&pRes, pbMustBeFreed, &bufLen, PROP_CHARS_CONTROL, ' ');
         } else if (pTpe->data.field.options.bEscapeCC || pTpe->data.field.options.bEscapeCCOctal) {
-            /* we must first count how many control charactes are
-             * present, because we need this to compute the new string
-             * buffer length. While doing so, we also compute the string
-             * length.
-             */
-            int iNumCC = 0;
-            int iLenBuf = 0;
-            uchar *pSrc;
-            uchar *pB;
-
-            for (pB = pRes; *pB; ++pB) {
-                ++iLenBuf;
-                if (iscntrl((int)*pB)) ++iNumCC;
-            }
-
-            if (iNumCC > 0) { /* if 0, there is nothing to escape, so we are done */
-                /* OK, let's do the escaping... */
-                uchar *pBStart;
-                uchar szCCEsc[8]; /* buffer for escape sequence */
-                int i;
-
-                iLenBuf += iNumCC * 4;
-                pBStart = pB = malloc(iLenBuf + 1);
-                if (pB == NULL) {
-                    if (*pbMustBeFreed == 1) free(pRes);
-                    RET_OUT_OF_MEMORY;
-                }
-                for (pSrc = pRes; *pSrc; pSrc++) {
-                    if (iscntrl((int)*pSrc)) {
-                        const unsigned cc = (unsigned char)*pSrc;
-                        szCCEsc[0] = '#';
-                        if (pTpe->data.field.options.bEscapeCCOctal) {
-                            szCCEsc[1] = (uchar)('0' + ((cc >> 6) & 7));
-                            szCCEsc[2] = (uchar)('0' + ((cc >> 3) & 7));
-                            szCCEsc[3] = (uchar)('0' + (cc & 7));
-                        } else {
-                            szCCEsc[1] = (uchar)('0' + (cc / 100));
-                            szCCEsc[2] = (uchar)('0' + ((cc / 10) % 10));
-                            szCCEsc[3] = (uchar)('0' + (cc % 10));
-                        }
-                        for (i = 0; i < 4; ++i) *pB++ = szCCEsc[i];
-                    } else {
-                        *pB++ = *pSrc;
-                    }
-                }
-                *pB = '\0';
-                if (*pbMustBeFreed == 1) free(pRes);
-                pRes = pBStart;
-                bufLen = -1;
-                *pbMustBeFreed = 1;
-            }
+            ccRet = propEscapeControlChars(&pRes, pbMustBeFreed, &bufLen, pTpe->data.field.options.bEscapeCCOctal);
         }
+        if (ccRet != RS_RET_OK) PROP_OOM_EXIT;
     }
 
-    /* Take care of spurious characters to make the property safe
-     * for a path definition
+    /* Make the value usable as a single path component: drop or replace
+     * '/' (drop wins if both are set) and neutralise "." and "..".
      */
     if (pTpe->data.field.options.bSecPathDrop || pTpe->data.field.options.bSecPathReplace) {
-        if (pTpe->data.field.options.bSecPathDrop) {
-            int iLenBuf = 0;
-            uchar *pSrc = pRes;
-            uchar *pDstStart;
-            uchar *pDst;
-            uchar bDropped = 0;
-
-            while (*pSrc) {
-                if (*pSrc++ != '/')
-                    iLenBuf++;
-                else
-                    bDropped = 1;
-            }
-
-            if (bDropped) {
-                pDst = pDstStart = malloc(iLenBuf + 1);
-                if (pDst == NULL) {
-                    if (*pbMustBeFreed == 1) free(pRes);
-                    RET_OUT_OF_MEMORY;
-                }
-                for (pSrc = pRes; *pSrc; pSrc++) {
-                    if (*pSrc != '/') *pDst++ = *pSrc;
-                }
-                *pDst = '\0';
-                if (*pbMustBeFreed == 1) free(pRes);
-                pRes = pDstStart;
-                bufLen = -1; /* TODO: can we do better? */
-                *pbMustBeFreed = 1;
-            }
-        } else {
-            uchar *pSrc;
-            uchar *pDstStart;
-            uchar *pDst;
-
-            if (*pbMustBeFreed == 1) {
-                /* here, again, we can modify the string as we already obtained
-                 * a private buffer. As we do not change the size of that buffer,
-                 * in-place modification is possible. This is a performance
-                 * enhancement.
-                 */
-                for (pDst = pRes; *pDst; pDst++) {
-                    if (*pDst == '/') *pDst = '_';
-                }
-            } else {
-                if (bufLen == -1) bufLen = ustrlen(pRes);
-                pDst = pDstStart = malloc(bufLen + 1);
-                if (pDst == NULL) {
-                    if (*pbMustBeFreed == 1) free(pRes);
-                    RET_OUT_OF_MEMORY;
-                }
-                for (pSrc = pRes; *pSrc; pSrc++) {
-                    if (*pSrc == '/')
-                        *pDst++ = '_';
-                    else
-                        *pDst++ = *pSrc;
-                }
-                *pDst = '\0';
-                /* we must NOT check if it needs to be freed, because we have done
-                 * this in the if above. So if we come to hear, the pSrc string needs
-                 * not to be freed (and we do not need to care about it).
-                 */
-                pRes = pDstStart;
-                *pbMustBeFreed = 1;
-            }
-        }
-
-        /* check for "." and ".." (note the parenthesis in the if condition!) */
-        if (*pRes == '\0') {
-            if (*pbMustBeFreed == 1) free(pRes);
-            pRes = UCHAR_CONSTANT("_");
-            bufLen = 1;
-            *pbMustBeFreed = 0;
-        } else if ((*pRes == '.') && (*(pRes + 1) == '\0' || (*(pRes + 1) == '.' && *(pRes + 2) == '\0'))) {
-            uchar *pTmp = pRes;
-
-            if (*(pRes + 1) == '\0')
-                pRes = UCHAR_CONSTANT("_");
-            else
-                pRes = UCHAR_CONSTANT("_.");
-            ;
-            if (*pbMustBeFreed == 1) free(pTmp);
-            *pbMustBeFreed = 0;
-        }
+        const uchar repl = pTpe->data.field.options.bSecPathDrop ? '\0' : '_';
+        if (propMapChars(&pRes, pbMustBeFreed, &bufLen, PROP_CHARS_SLASH, repl) != RS_RET_OK) PROP_OOM_EXIT;
+        propFixPathDots(&pRes, pbMustBeFreed, &bufLen);
     }
 
-    /* Now drop last LF if present (pls note that this must not be done
-     * if bEscapeCC was set)!
+    /* Drop a trailing LF. Not with escapeCC: that option has already turned
+     * the LF into an escape sequence.
      */
     if (pTpe->data.field.options.bDropLastLF && !pTpe->data.field.options.bEscapeCC) {
-        int iLn;
-        uchar *pB;
-        if (bufLen == -1) bufLen = ustrlen(pRes);
-        iLn = bufLen;
-        if (iLn > 0 && *(pRes + iLn - 1) == '\n') {
-            /* we have a LF! */
-            /* check if we need to obtain a private copy */
-            if (*pbMustBeFreed == 0) {
-                /* ok, original copy, need a private one */
-                pB = malloc(iLn + 1);
-                if (pB == NULL) {
-                    RET_OUT_OF_MEMORY;
-                }
-                memcpy(pB, pRes, iLn - 1);
-                pRes = pB;
-                *pbMustBeFreed = 1;
-            }
-            *(pRes + iLn - 1) = '\0'; /* drop LF ;) */
-            --bufLen;
-        }
+        if (propDropTrailingLF(&pRes, pbMustBeFreed, &bufLen) != RS_RET_OK) PROP_OOM_EXIT;
     }
 
     /* Now everything is squased as much as possible and more or less ready to

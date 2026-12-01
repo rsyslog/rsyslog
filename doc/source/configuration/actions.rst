@@ -96,7 +96,12 @@ Note: parameter names are case-insensitive.
 
    In some cases, error file needs to be limited in size.
    This option allows specifying a maximum size, in bytes, for the error file.
-   When error file reaches that size, no more errors are written to it.
+   Content that is already in the file when rsyslog opens it counts towards
+   the limit. Records are written completely or not at all, so the file stays
+   valid JSON Lines. A record that would exceed the limit is not written; a
+   warning is logged the first time this happens. The default, 0, means no
+   limit. A negative value is reported as a configuration error and treated
+   as 0.
 
 -  **action.execOnlyOnceEveryInterval** integer
 

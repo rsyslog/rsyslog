@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # Retire the first actual imtcp pool worker after its first FE publication via
 # the ENABLE_TESTBENCH-only runtime hook. Its callback remains blocked on a FIFO,
 # so producer.exited=1 plus inflight.fe=1 proves a producerless retained FE lease.

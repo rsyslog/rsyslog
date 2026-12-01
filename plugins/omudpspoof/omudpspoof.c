@@ -1,11 +1,12 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: Apache-2.0 */
 /* omudpspoof.c
  *
  * This is a udp-based output module that support spoofing.
  *
- * This file builds on UDP spoofing code contributed by
- * David Lang <david@lang.hm>. I then created a "real" rsyslog module
- * out of that code and omfwd. I decided to make it a separate module because
+ * The module goes back to UDP spoofing code that David Lang contributed in
+ * 2009. I then created a "real" rsyslog module out of that code and omfwd.
+ * The packet construction and send path has since been reimplemented
+ * (2026). I decided to make it a separate module because
  * omfwd already mixes up too many things (TCP & UDP & a different modes,
  * this has historic reasons), it would not be a good idea to also add
  * spoofing to it. And, looking at the requirements, there is little in
@@ -24,25 +25,23 @@
  * it with my own mutex calls.
  * rgerhards, 2009-07-10
  *
- * Copyright 2009 David Lang (spoofing code)
- * Copyright 2009-2016 Rainer Gerhards and Adiscon GmbH.
+ * Copyright 2009-2026 Rainer Gerhards and Adiscon GmbH.
  *
  * This file is part of rsyslog.
  *
- * Rsyslog is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
  *
- * Rsyslog is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
+ *       http://www.apache.org/licenses/LICENSE-2.0
+ *       -or-
+ *       see COPYING.ASL20 in the source distribution
  *
- * You should have received a copy of the GNU General Public License
- * along with Rsyslog.  If not, see <http://www.gnu.org/licenses/>.
- *
- * A copy of the GPL can be found in the file "COPYING" in this distribution.
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
  */
 #include "config.h"
 #include "rsyslog.h"
@@ -74,9 +73,6 @@
 
 
 #include <libnet.h>
-#define _BSD_SOURCE 1
-#define __BSD_SOURCE 1
-#define __FAVOR_BSD 1
 
 
 MODULE_TYPE_OUTPUT;
@@ -97,6 +93,7 @@ DEFobjCurrIf(glbl) DEFobjCurrIf(net)
     u_short sourcePortStart; /* for sorce port iteration */
     u_short sourcePortEnd;
     int bReportLibnetInitErr; /* help prevent multiple error messages on init err */
+    int bReportBadSrcAddr; /* same for unusable spoofed source addresses */
 } instanceData;
 
 typedef struct wrkrInstanceData {
@@ -110,6 +107,7 @@ typedef struct wrkrInstanceData {
 
 #define DFLT_SOURCE_PORT_START 32000
 #define DFLT_SOURCE_PORT_END 42000
+#define SPOOF_MIN_MTU 68 /* smallest MTU every IPv4 link must support (RFC 791) */
 
 typedef struct configSettings_s {
     uchar *tplName; /* name of the default template to use */
@@ -153,8 +151,8 @@ BEGINinitConfVars /* (re)set config variables to default values */
 ENDinitConfVars
 
 
-/* add some variables needed for libnet */
-pthread_mutex_t mutLibnet;
+/* serializes all packet construction and writes through libnet */
+static pthread_mutex_t mutLibnet;
 
 /* forward definitions */
 static rsRetVal doTryResume(wrkrInstanceData_t *pWrkrData);
@@ -291,6 +289,7 @@ BEGINcreateInstance
     CODESTARTcreateInstance;
     pData->mtu = 1500;
     pData->bReportLibnetInitErr = 1;
+    pData->bReportBadSrcAddr = 1;
 ENDcreateInstance
 
 
@@ -328,29 +327,158 @@ BEGINdbgPrintInstInfo
 ENDdbgPrintInstInfo
 
 
-/* Send a message via UDP
- * Note: libnet is not thread-safe, so we need to ensure that only one
- * instance ever is calling libnet code.
- * rgehards, 2007-12-20
+/* Raw UDP/IPv4 sending with a spoofed source address.
+ *
+ * libnet builds packets from protocol blocks ("ptags"). A datagram that fits
+ * into one IP packet (mtu) is sent as a UDP block plus an IPv4 block. Larger
+ * datagrams are fragmented here: the first IP fragment carries the UDP
+ * header and the start of the payload, each further fragment carries only
+ * payload. Fragment offsets count in units of 8 bytes and include the UDP
+ * header, as IP sees it as payload of the first fragment.
+ *
+ * All libnet calls run under mutLibnet.
+ */
+#define SPOOF_IP_TOS 0
+#define SPOOF_IP_TTL 64
+/* largest UDP payload that fits a reassembled IPv4 datagram:
+ * 65535 - 20 (IP header) - 8 (UDP header)
+ */
+#define SPOOF_MAX_UDP_PAYLOAD 65507
+
+/* return the source port for the next datagram; ports cycle through
+ * [sourcePortStart+1 .. sourcePortEnd] and then restart at sourcePortStart.
+ */
+static u_short ATTR_NONNULL() next_source_port(wrkrInstanceData_t *const pWrkrData) {
+    const instanceData *const pData = pWrkrData->pData;
+    if (pWrkrData->sourcePort < pData->sourcePortStart || pWrkrData->sourcePort >= pData->sourcePortEnd) {
+        pWrkrData->sourcePort = pData->sourcePortStart;
+    } else {
+        ++pWrkrData->sourcePort;
+    }
+    return pWrkrData->sourcePort;
+}
+
+/* the IP identification shared by all fragments of one datagram. It must not
+ * be zero: libnet replaces a zero id with its own, changing value, which would
+ * give each fragment a different id.
+ */
+static uint16_t new_ip_id(void) {
+    return (uint16_t)(1 + libnet_get_prand(LIBNET_PR16));
+}
+
+/* add an IPv4 header block. ipLen is the total IP packet length, payload may
+ * be NULL if a UDP block precedes it in the packet.
  */
 #ifdef __GNUC__
     #pragma GCC diagnostic push
     #pragma GCC diagnostic ignored "-Wcast-align"
 #endif
+static libnet_ptag_t ATTR_NONNULL(1, 2) add_ipv4_block(libnet_t *const lnet,
+                                                       const struct sockaddr_in *const dst,
+                                                       const uint32_t srcAddr,
+                                                       const uint16_t ipId,
+                                                       const uint16_t fragField,
+                                                       const unsigned ipLen,
+                                                       const char *const payload,
+                                                       const unsigned payloadLen) {
+    return libnet_build_ipv4(ipLen, SPOOF_IP_TOS, ipId, fragField, SPOOF_IP_TTL, IPPROTO_UDP, 0, srcAddr,
+                             dst->sin_addr.s_addr, (uint8_t *)payload, payloadLen, lnet, LIBNET_PTAG_INITIALIZER);
+}
+
+/* send the first (or only) packet of a datagram: UDP header plus as much
+ * payload as fits. Returns the number of payload bytes sent or -1.
+ */
+static int ATTR_NONNULL() send_head_packet(libnet_t *const lnet,
+                                           const struct sockaddr_in *const dst,
+                                           const uint32_t srcAddr,
+                                           const u_short srcPort,
+                                           const uint16_t ipId,
+                                           const unsigned maxFragPayload,
+                                           const char *const msg,
+                                           const unsigned len) {
+    const int fragmented = (len > maxFragPayload - LIBNET_UDP_H);
+    const unsigned headLen = fragmented ? maxFragPayload - LIBNET_UDP_H : len;
+    const unsigned wantLen = LIBNET_IPV4_H + LIBNET_UDP_H + headLen;
+    libnet_ptag_t udpTag;
+
+    libnet_clear_packet(lnet);
+    DBGPRINTF("omudpspoof: head packet: fragmented %d, payload %u of %u, max fragment payload %u\n", fragmented,
+              headLen, len, maxFragPayload);
+    /* libnet expects ports in host byte order; the UDP length covers the
+     * whole datagram even if only its start is in this packet.
+     */
+    udpTag = libnet_build_udp(srcPort, ntohs(dst->sin_port), LIBNET_UDP_H + len, 0, (uint8_t *)msg, headLen, lnet,
+                              LIBNET_PTAG_INITIALIZER);
+    if (udpTag == -1) {
+        DBGPRINTF("omudpspoof: libnet_build_udp() failed: %s\n", libnet_geterror(lnet));
+        return -1;
+    }
+    if (add_ipv4_block(lnet, dst, srcAddr, ipId, fragmented ? IP_MF : 0, wantLen, NULL, 0) == -1) {
+        DBGPRINTF("omudpspoof: libnet_build_ipv4() failed: %s\n", libnet_geterror(lnet));
+        return -1;
+    }
+    if (fragmented) {
+        /* libnet can only checksum the part of the datagram it sees */
+        libnet_toggle_checksum(lnet, udpTag, LIBNET_OFF);
+    }
+
+    const int written = libnet_write(lnet);
+    if (written == -1) {
+        DBGPRINTF("omudpspoof: head packet not sent (datagram len %u): %s\n", len, libnet_geterror(lnet));
+        return -1;
+    }
+    if (written != (int)wantLen) {
+        /* note: libnet_t.fd is libnet-internal; it helps matching strace output */
+        DBGPRINTF("omudpspoof: head packet short write, %d of %u bytes, fd %d: %s\n", written, wantLen, lnet->fd,
+                  libnet_geterror(lnet));
+    }
+    return (int)headLen;
+}
+
+/* send the remaining payload msg[offs..len) as IP fragments.
+ * Returns RS_RET_OK or RS_RET_ERR if a fragment could not be built or sent.
+ */
+static rsRetVal ATTR_NONNULL() send_tail_fragments(libnet_t *const lnet,
+                                                   const struct sockaddr_in *const dst,
+                                                   const uint32_t srcAddr,
+                                                   const uint16_t ipId,
+                                                   const unsigned maxFragPayload,
+                                                   const char *const msg,
+                                                   const unsigned len,
+                                                   unsigned offs) {
+    while (offs < len) {
+        const unsigned left = len - offs;
+        const unsigned fragLen = (left > maxFragPayload) ? maxFragPayload : left;
+        const uint16_t fragField = (uint16_t)(((offs + LIBNET_UDP_H) / 8) | ((left > maxFragPayload) ? IP_MF : 0));
+
+        libnet_clear_packet(lnet);
+        DBGPRINTF("omudpspoof: fragment: more %d, offset %u, len %u\n", (fragField & IP_MF) != 0, offs + LIBNET_UDP_H,
+                  fragLen);
+        if (add_ipv4_block(lnet, dst, srcAddr, ipId, fragField, LIBNET_IPV4_H + fragLen, msg + offs, fragLen) == -1) {
+            DBGPRINTF("omudpspoof: libnet_build_ipv4() failed for fragment: %s\n", libnet_geterror(lnet));
+            return RS_RET_ERR;
+        }
+        const int written = libnet_write(lnet);
+        if (written != (int)(LIBNET_IPV4_H + fragLen)) {
+            DBGPRINTF("omudpspoof: fragment at offset %u not sent (%d of %u bytes): %s\n", offs, written,
+                      LIBNET_IPV4_H + fragLen, libnet_geterror(lnet));
+            return RS_RET_ERR;
+        }
+        offs += fragLen;
+    }
+    return RS_RET_OK;
+}
+#ifdef __GNUC__
+    #pragma GCC diagnostic pop
+#endif
+
+/* send one message to the first target address that accepts it.
+ * pszSourcename is the spoofed IPv4 source address in text form.
+ */
 static rsRetVal UDPSend(wrkrInstanceData_t *pWrkrData, uchar *pszSourcename, char *msg, size_t len) {
-    struct addrinfo *r;
-    int lsent = 0;
-    int bSendSuccess;
+    struct in_addr srcAddr;
     instanceData *pData;
-    struct sockaddr_in *tempaddr, source_ip;
-    libnet_ptag_t ip;
-    libnet_ptag_t udp;
-    sbool bNeedUnlock = 0;
-    /* hdrOffs = fragmentation flags + offset (in bytes)
-     * divided by 8 */
-    unsigned msgOffs, hdrOffs;
-    unsigned maxPktLen, pktLen, udpPktLen;
-    uint16_t ip_id;
+    int bLocked = 0;
     DEFiRet;
 
     if (pWrkrData->pSockArray == NULL) {
@@ -358,143 +486,52 @@ static rsRetVal UDPSend(wrkrInstanceData_t *pWrkrData, uchar *pszSourcename, cha
     }
     pData = pWrkrData->pData;
 
-    if (len > 65528) {
-        DBGPRINTF("omudpspoof: msg with length %d truncated to 64k: '%.768s'\n", (int)len, msg);
-        len = 65528;
-    }
-
-    if (pWrkrData->sourcePort++ >= pData->sourcePortEnd) {
-        pWrkrData->sourcePort = pData->sourcePortStart;
-    }
-
-    /* We need a non-zero id number for the IP headers,
-     * otherwise libnet will increase it after each
-     * build_ipv4, breaking the fragments */
-    ip_id = (uint16_t)libnet_get_prand(LIBNET_PR16);
-
-    inet_pton(AF_INET, (char *)pszSourcename, &(source_ip.sin_addr));
-    bSendSuccess = RSFALSE;
+    /* the mutex also guards bReportBadSrcAddr, which all workers share */
     d_pthread_mutex_lock(&mutLibnet);
-    bNeedUnlock = 1;
-    for (r = pWrkrData->f_addr; r && bSendSuccess == RSFALSE; r = r->ai_next) {
-        tempaddr = (struct sockaddr_in *)r->ai_addr;
-        /* Getting max payload size (must be multiple of 8) */
-        maxPktLen = (pData->mtu - LIBNET_IPV4_H) & ~0x07;
-        msgOffs = 0;
-        /* We're doing (payload size - UDP header size) and not
-         * checking if it's a multiple of 8 because we know the
-         * header is 8 bytes long */
-        if (len > (maxPktLen - LIBNET_UDP_H)) {
-            hdrOffs = IP_MF;
-            pktLen = maxPktLen - LIBNET_UDP_H;
-            udpPktLen = len;
-        } else {
-            hdrOffs = 0;
-            pktLen = len;
-            udpPktLen = len;
+    bLocked = 1;
+    if (inet_pton(AF_INET, (char *)pszSourcename, &srcAddr) != 1) {
+        /* the message is dropped, but reported as processed: a data error
+         * return would make the action framework log every single message,
+         * defeating the one-time report below.
+         */
+        DBGPRINTF("omudpspoof: discarding message, invalid source address '%s'\n", pszSourcename);
+        if (pData->bReportBadSrcAddr) {
+            LogError(0, RS_RET_INVALID_VALUE,
+                     "omudpspoof: source address '%s' is not a valid IPv4 address - "
+                     "message discarded; further such messages are suppressed until a "
+                     "valid source address is seen",
+                     pszSourcename);
+            pData->bReportBadSrcAddr = 0;
         }
-        DBGPRINTF("omudpspoof: stage 1: MF:%d, msgOffs %d, hdrOffs %d, pktLen %d, udpPktLen %d, maxPktLen %d\n",
-                  (hdrOffs & IP_MF) >> 13, (hdrOffs & 0x1FFF) << 3, hdrOffs, pktLen, udpPktLen, maxPktLen);
-        libnet_clear_packet(pWrkrData->libnet_handle);
-        ip = LIBNET_PTAG_INITIALIZER;
-        udp = LIBNET_PTAG_INITIALIZER;
+        FINALIZE;
+    }
+    pData->bReportBadSrcAddr = 1;
 
-        /* note: libnet does need ports in host order NOT in network byte order! -- rgerhards, 2009-11-12 */
-        udp = libnet_build_udp(pWrkrData->sourcePort, /* source port */
-                               ntohs(tempaddr->sin_port), /* destination port */
-                               udpPktLen + LIBNET_UDP_H, /* packet length - use the FULL UDP Packet Length here */
-                               0, /* checksum */
-                               (u_char *)msg, /* payload */
-                               pktLen, /* payload size */
-                               pWrkrData->libnet_handle, /* libnet handle */
-                               udp); /* libnet id */
-        if (udp == -1) {
-            DBGPRINTF("omudpspoof: can't build UDP header: %s\n", libnet_geterror(pWrkrData->libnet_handle));
-        }
+    if (len > SPOOF_MAX_UDP_PAYLOAD) {
+        DBGPRINTF("omudpspoof: msg with length %zu truncated to %d bytes: '%.768s'\n", len, SPOOF_MAX_UDP_PAYLOAD, msg);
+        len = SPOOF_MAX_UDP_PAYLOAD;
+    }
+    const u_short srcPort = next_source_port(pWrkrData);
+    const uint16_t ipId = new_ip_id();
+    /* IP fragment payloads must be multiples of 8 bytes */
+    const unsigned maxFragPayload = ((unsigned)pData->mtu - LIBNET_IPV4_H) & ~0x07u;
 
-        ip = libnet_build_ipv4(LIBNET_IPV4_H + LIBNET_UDP_H + pktLen, /* length */
-                               0, /* TOS */
-                               ip_id, /* IP ID */
-                               hdrOffs, /* IP Frag */
-                               64, /* TTL */
-                               IPPROTO_UDP, /* protocol */
-                               0, /* checksum */
-                               source_ip.sin_addr.s_addr, tempaddr->sin_addr.s_addr, NULL, /* payload */
-                               0, /* payload size */
-                               pWrkrData->libnet_handle, /* libnet handle */
-                               ip); /* libnet id */
-        if (ip == -1) {
-            DBGPRINTF("omudpspoof: can't build IP header: %s\n", libnet_geterror(pWrkrData->libnet_handle));
+    for (struct addrinfo *r = pWrkrData->f_addr; r != NULL; r = r->ai_next) {
+        if (r->ai_family != AF_INET) {
+            continue; /* spoofing is implemented for IPv4 only */
         }
-
-        // Disable UDP Checksum CALC if Packjet exceeds MTU
-        if (len > (maxPktLen - LIBNET_UDP_H)) {
-            libnet_toggle_checksum(pWrkrData->libnet_handle, udp, 1);
+        const struct sockaddr_in *const dst = (const struct sockaddr_in *)(void *)r->ai_addr;
+        const int sent = send_head_packet(pWrkrData->libnet_handle, dst, srcAddr.s_addr, srcPort, ipId, maxFragPayload,
+                                          msg, (unsigned)len);
+        if (sent < 0) {
+            continue; /* try the next address of the target */
         }
-        /* Write it to the wire. */
-        lsent = libnet_write(pWrkrData->libnet_handle);
-        if (lsent != (int)(LIBNET_IPV4_H + LIBNET_UDP_H + pktLen)) {
-            /* note: access to fd is a libnet internal. If a newer version of libnet does
-             * not expose that member, we should simply remove it. However, while it is there
-             * it is useful for consolidating with strace output.
-             */
-            DBGPRINTF("omudpspoof: write error (total len %d): pktLen %d, sent %d, fd %d: %s\n", (int)len,
-                      LIBNET_IPV4_H + LIBNET_UDP_H + pktLen, lsent, pWrkrData->libnet_handle->fd,
-                      libnet_geterror(pWrkrData->libnet_handle));
-            if (lsent != -1) {
-                bSendSuccess = RSTRUE;
-            }
-        } else {
-            bSendSuccess = RSTRUE;
-        }
-        msgOffs += pktLen;
-        if (bSendSuccess == RSFALSE) {
-            continue;
-        }
-
-        /* We need to get rid of the UDP header to build the other fragments */
-        libnet_clear_packet(pWrkrData->libnet_handle);
-        ip = LIBNET_PTAG_INITIALIZER;
-        while (len > msgOffs) { /* loop until all payload is sent */
-            /* check if there will be more fragments */
-            if ((len - msgOffs) > maxPktLen) {
-                /* In IP's eyes, the UDP header in the first packet
-                 * needs to be in the offset, so we add its size to
-                 * the payload offset here */
-                hdrOffs = IP_MF + (msgOffs + LIBNET_UDP_H) / 8;
-                pktLen = maxPktLen;
-            } else {
-                /* See above */
-                hdrOffs = (msgOffs + LIBNET_UDP_H) / 8;
-                pktLen = len - msgOffs;
-            }
-            DBGPRINTF("omudpspoof: stage 2: MF:%d, hdrOffs %d, pktLen %d\n", (hdrOffs & IP_MF) >> 13,
-                      (hdrOffs & 0x1FFF) << 3, pktLen);
-            ip = libnet_build_ipv4(LIBNET_IPV4_H + pktLen, /* length */
-                                   0, /* TOS */
-                                   ip_id, /* IP ID */
-                                   hdrOffs, /* IP Frag */
-                                   64, /* TTL */
-                                   IPPROTO_UDP, /* protocol */
-                                   0, /* checksum */
-                                   source_ip.sin_addr.s_addr, tempaddr->sin_addr.s_addr,
-                                   (uint8_t *)(msg + msgOffs), /* payload */
-                                   pktLen, /* payload size */
-                                   pWrkrData->libnet_handle, /* libnet handle */
-                                   ip); /* libnet id */
-            if (ip == -1) {
-                DBGPRINTF("omudpspoof: can't build IP fragment header: %s\n",
-                          libnet_geterror(pWrkrData->libnet_handle));
-            }
-            /* Write it to the wire. */
-            lsent = libnet_write(pWrkrData->libnet_handle);
-            if (lsent != (int)(LIBNET_IPV4_H + pktLen)) {
-                DBGPRINTF("omudpspoof: fragment write error len %d, sent %d: %s\n",
-                          (int)(LIBNET_IPV4_H + LIBNET_UDP_H + len), lsent, libnet_geterror(pWrkrData->libnet_handle));
-                bSendSuccess = RSFALSE;
-                break;
-            }
-            msgOffs += pktLen;
+        /* if a fragment fails, the receiver cannot reassemble the datagram;
+         * send it again to the next address of the target, if there is one.
+         */
+        if (send_tail_fragments(pWrkrData->libnet_handle, dst, srcAddr.s_addr, ipId, maxFragPayload, msg, (unsigned)len,
+                                (unsigned)sent) == RS_RET_OK) {
+            break;
         }
     }
 
@@ -505,14 +542,11 @@ finalize_it:
             pWrkrData->libnet_handle = NULL;
         }
     }
-    if (bNeedUnlock) {
+    if (bLocked) {
         d_pthread_mutex_unlock(&mutLibnet);
     }
     RETiRet;
 }
-#ifdef _GNUC__
-    #pragma GCC diagnostic pop
-#endif
 
 /* try to resume connection if it is not ready
  * rgerhards, 2007-08-02
@@ -528,12 +562,10 @@ static rsRetVal doTryResume(wrkrInstanceData_t *pWrkrData) {
     pData = pWrkrData->pData;
 
     if (pWrkrData->libnet_handle == NULL) {
-        /* Initialize the libnet library.  Root priviledges are required.
-         * this initializes a IPv4 socket to use for forging UDP packets.
+        /* raw IPv4 injection; opening the raw socket needs root
+         * (CAP_NET_RAW). libnet chooses the interface.
          */
-        pWrkrData->libnet_handle = libnet_init(LIBNET_RAW4, /* injection type */
-                                               NULL, /* network interface */
-                                               pWrkrData->errbuf); /* errbuf */
+        pWrkrData->libnet_handle = libnet_init(LIBNET_RAW4, NULL, pWrkrData->errbuf);
 
         if (pWrkrData->libnet_handle == NULL) {
             if (pData->bReportLibnetInitErr) {
@@ -545,7 +577,7 @@ static rsRetVal doTryResume(wrkrInstanceData_t *pWrkrData) {
             ABORT_FINALIZE(RS_RET_ERR_LIBNET_INIT);
         }
     }
-    DBGPRINTF("omudpspoof: libnit_init() ok\n");
+    DBGPRINTF("omudpspoof: libnet_init() ok\n");
     pData->bReportLibnetInitErr = 1;
 
     /* The remote address is not yet known and needs to be obtained */
@@ -649,6 +681,11 @@ BEGINnewActInst
         } else if (!strcmp(actpblk.descr[i].name, "sourceport.end")) {
             pData->sourcePortEnd = pvals[i].val.d.n;
         } else if (!strcmp(actpblk.descr[i].name, "mtu")) {
+            if (pvals[i].val.d.n < SPOOF_MIN_MTU || pvals[i].val.d.n > 65535) {
+                LogError(0, RS_RET_INVALID_VALUE, "omudpspoof: mtu %lld is outside the valid range %d..65535",
+                         (long long)pvals[i].val.d.n, SPOOF_MIN_MTU);
+                ABORT_FINALIZE(RS_RET_INVALID_VALUE);
+            }
             pData->mtu = pvals[i].val.d.n;
         } else if (!strcmp(actpblk.descr[i].name, "template")) {
             CHKmalloc(pData->tplName = (uchar *)es_str2cstr(pvals[i].val.d.estr, NULL));
@@ -725,7 +762,6 @@ static void freeConfigVars(void) {
 
 BEGINmodExit
     CODESTARTmodExit;
-    /* destroy the libnet state needed for forged UDP sources */
     pthread_mutex_destroy(&mutLibnet);
     /* release what we no longer need */
     objRelease(glbl, CORE_COMPONENT);

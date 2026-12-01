@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 ## run-validate.sh: Run the sidecar validator with a local venv.
 ##
 ## Usage:

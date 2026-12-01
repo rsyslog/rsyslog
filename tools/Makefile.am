@@ -6,7 +6,6 @@ man1_MANS =
 
 sbin_PROGRAMS += rsyslogd
 rsyslogd_SOURCES = \
-	syslogd.c \
 	rsyslogd.c \
 	syslogd.h \
 	omshell.c \

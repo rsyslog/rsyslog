@@ -67,6 +67,11 @@ collection, and process orchestration).
   x509/name check: only the real subject CN attribute may authorize a peer,
   never `CN=` text inside another attribute, with PrioritizeSAN off and on
   (GnuTLS tests and imtcp required).
+- `msg.c` property replacer options (MsgGetProp post-processing) are covered
+  one at a time by `tests/template-property-transformations.sh` and chained on
+  one property, which reaches the in-place paths, by
+  `tests/template-property-chained-transformations.sh` and its YAML twin
+  `tests/yaml-template-property-chained-transformations.sh`.
 - When changing exported symbols, update `runtime/Makefile.am` and ensure the library version script (if touched) remains consistent with existing SONAME policies.
 
 - Classic disk-queue serializer callback ABI and message round-trip coverage is

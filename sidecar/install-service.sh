@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 ## install-service.sh: Install rsyslog exporter as a systemd service.
 ##
 ## Usage:

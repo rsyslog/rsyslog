@@ -165,13 +165,18 @@ TESTS_OMFWD_UDP_SOURCE_FAMILY_VG = omfwd-udp-source-socket-failure-vg.sh
 EXTRA_DIST += $(TESTS_OMFWD_UDP_SOURCE_FAMILY) $(TESTS_OMFWD_UDP_SOURCE_FAMILY_LIBYAML) $(TESTS_OMFWD_UDP_SOURCE_FAMILY_VG)
 
 TESTS_IMUDP_BUFFER_SIZING = imudp-batchsize-range.sh imudp-batchsize-runtime.sh
-TESTS_IMUDP_BUFFER_SIZING_LIBYAML = yaml-imudp-batchsize-range.sh
+TESTS_IMUDP_BUFFER_SIZING_LIBYAML = yaml-imudp-batchsize-range.sh yaml-imudp-ipfreebind.sh
 EXTRA_DIST += $(TESTS_IMUDP_BUFFER_SIZING) $(TESTS_IMUDP_BUFFER_SIZING_LIBYAML)
 
 TESTS_OMUDPSPOOF_MODULE_TEMPLATE = omudpspoof-module-template-default.sh
-TESTS_OMUDPSPOOF_MODULE_TEMPLATE_YAML = yaml-omudpspoof-module-template-default.sh
+TESTS_OMUDPSPOOF_MODULE_TEMPLATE_YAML = yaml-omudpspoof-module-template-default.sh \
+	yaml-omudpspoof-invalid-source.sh
+TESTS_OMUDPSPOOF_YAML = yaml-omudpspoof-mtu-range.sh
 EXTRA_DIST += $(TESTS_OMUDPSPOOF_MODULE_TEMPLATE) $(TESTS_OMUDPSPOOF_MODULE_TEMPLATE_YAML) \
-	testsuites/yaml-omudpspoof-module-template-default.yaml
+	$(TESTS_OMUDPSPOOF_YAML) \
+	testsuites/yaml-omudpspoof-module-template-default.yaml \
+	testsuites/yaml-omudpspoof-invalid-source.yaml \
+	testsuites/yaml-omudpspoof-mtu-range.yaml
 
 TESTS_RSCRIPT_REPLACE_LIMIT = rscript-replace-result-limit.sh
 EXTRA_DIST += $(TESTS_RSCRIPT_REPLACE_LIMIT)
@@ -557,6 +562,7 @@ TESTS_DEFAULT = \
 	omfwd-subtree-tpl.sh \
 	omfwd-errfile-maxsize.sh \
 	omfwd-errfile-maxsize-filled.sh \
+	omfwd-errfile-maxsize-full.sh \
 	omfile-subtree-jsonf.sh \
 	omusrmsg-errmsg-no-params.sh \
 	omusrmsg-noabort.sh \
@@ -602,6 +608,7 @@ TESTS_DEFAULT = \
 	template-json.sh \
 	$(TESTS_RSCRIPT_OBJECT_STRINGS) \
 	template-property-transformations.sh \
+	template-property-chained-transformations.sh \
 	$(TESTS_TEMPLATE_PARAMETER_ERRORS) \
         template-pure-json.sh \
 	template-jsonf-nested.sh \
@@ -702,6 +709,7 @@ TESTS_DEFAULT = \
 	sndrcv_udp_nonstdpt.sh \
 	sndrcv_udp_nonstdpt_v6.sh \
 	imudp_thread_hang.sh \
+	imudp-ipfreebind.sh \
 	imudp-listenportfilename-secure.sh \
 	imudp-bind-failure.sh \
 	imudp-timerequery-negative.sh \
@@ -790,6 +798,7 @@ TESTS_DEFAULT = \
 	imuxsock-pri-digit-limit.sh \
 	imuxsock-timestamp-rewrite.sh \
 	imuxsock_traillf.sh \
+	imuxsock-systemd-socket-activation.sh \
 	imuxsock_ccmiddle.sh \
 	imuxsock_logger_syssock.sh \
 	imuxsock_traillf_syssock.sh \
@@ -920,6 +929,8 @@ TESTS_DEFAULT = \
 	sparse_array_lookup_table.sh \
 	lookup_table_duplicate.sh \
 	action-duplicate-name.sh \
+	action-copymsg.sh \
+	action-writeallmark-off.sh \
 	lookup_table_bad_configs.sh \
 	lookup_table_rscript_reload.sh \
 	lookup_table_rscript_reload_without_stub.sh \
@@ -1126,12 +1137,16 @@ TESTS_LIBYAML = \
 	yaml-template-fixedwidth-empty.sh \
 	yaml-timestamp-unixtimestamp-offset.sh \
 	$(TESTS_TEMPLATE_REGEX_BOUNDS_LIBYAML) \
+	yaml-template-property-chained-transformations.sh \
 	yaml-template-subtree.sh \
 	yaml-allowed-sender-modern.sh \
 	yaml-imudp-timerequery-negative.sh \
 	yaml-statements-reload-lookup.sh \
 	yaml-lookup-table-duplicate.sh \
-	yaml-action-duplicate-name.sh
+	yaml-action-duplicate-name.sh \
+	yaml-action-copymsg.sh \
+	yaml-action-writeallmark-off.sh \
+	yaml-omfwd-errfile-maxsize.sh
 
 TESTS_RATELIMIT_WATCH = \
 	ratelimit_policy_watch.sh \
@@ -1465,7 +1480,8 @@ TESTS_PGSQL = \
 	pgsql-template.sh \
 	pgsql-template-cnf6.sh \
 	pgsql-actq-mt-withpause.sh \
-	pgsql-template-threads-cnf6.sh
+	pgsql-template-threads-cnf6.sh \
+	pgsql-transaction-retry.sh
 
 TESTS_PGSQL_VALGRIND = \
 	pgsql-basic-vg.sh \
@@ -1798,6 +1814,7 @@ TESTS_IMHTTP_VALGRIND = \
 
 TESTS_IMBEATS = \
 	imbeats-bind-failure.sh \
+	imbeats-accept-error-rearm.sh \
 	imbeats-basic.sh \
 	imbeats-compressed.sh \
 	imbeats-seq-cumulative-two-windows.sh \
@@ -2603,6 +2620,7 @@ TESTS_IMDTLS_VALGRIND = \
 
 TESTS_IMDTLS_OMDTLS = \
 	omdtls-server-identity.sh \
+	dtls-authmode-unsupported.sh \
 	sndrcv_dtls_certvalid.sh \
 	sndrcv_dtls_anon_ciphers.sh \
 	sndrcv_dtls_certvalid_ciphers.sh \
@@ -2612,6 +2630,7 @@ TESTS_IMDTLS_OMDTLS = \
 
 TESTS_IMDTLS_OMDTLS_YAML = omdtls-server-identity.py \
 	yaml-omdtls-server-identity.sh \
+	yaml-dtls-authmode-unsupported.sh \
 	testsuites/yaml-omdtls-server-identity.yaml
 
 TESTS_IMDTLS_OMDTLS_VALGRIND = \
@@ -2619,12 +2638,14 @@ TESTS_IMDTLS_OMDTLS_VALGRIND = \
 
 TESTS_OMUDPSPOOF = \
 	omudpspoof_errmsg_no_params.sh \
+	omudpspoof-mtu-range.sh \
 	sndrcv_omudpspoof.sh \
 	sndrcv_omudpspoof-bigmsg.sh \
 	sndrcv_omudpspoof_nonstdpt.sh
 
 TESTS_OMUDPSPOOF_IMTCP = \
-	omudpspoof-fragment-send-failure.sh
+	omudpspoof-fragment-send-failure.sh \
+	omudpspoof-invalid-source.sh
 
 TESTS_OMRULESET = \
 	omruleset.sh \
@@ -2690,6 +2711,10 @@ TESTS_IMFILE = \
 	imfile-endmsg.regex.sh \
 	imfile-escapelf.replacement.sh \
 	imfile-escapelf.replacement-empty.sh \
+	imfile-readmode1.sh \
+	imfile-endregex-oversize.sh \
+	imfile-endregex-oversize-persist.sh \
+	imfile-trimlineoverbytes.sh \
 	imfile-statefile-no-file_id.sh \
 	imfile-statefile-no-file_id-TO-file_id.sh \
 	imfile-statefile-directory.sh \
@@ -2832,6 +2857,9 @@ imtcp-stream-always-zstd-impstats.log: imtcp-stream-always-zlib-impstats.log
 
 TESTS_IMFILE_MMNORMALIZE = \
 	imfile-endmsg.regex-with-example.sh
+
+TESTS_IMFILE_YAML = \
+	yaml-imfile-multiline.sh
 
 TESTS_IMFILE_IMPSTATS = \
 	imfile-statistics.sh \
@@ -3158,6 +3186,7 @@ EXTRA_DIST += $(TESTS_IMFILE_EXTENDED)
 EXTRA_DIST += $(TESTS_IMFILE)
 EXTRA_DIST += $(TESTS_IMFILE_MMNORMALIZE)
 EXTRA_DIST += $(TESTS_IMFILE_IMPSTATS)
+EXTRA_DIST += $(TESTS_IMFILE_YAML)
 EXTRA_DIST += $(TESTS_IMFILE_VALGRIND)
 EXTRA_DIST += $(TESTS_IMFILE_HELGRIND)
 EXTRA_DIST += $(TESTS_IMFILE_MMNORMALIZE_VALGRIND)
@@ -3228,7 +3257,6 @@ endif
 endif
 endif
 
-# TODO: reenable TESTRUNS = rt_init rscript
 check_PROGRAMS = runtime_unit_linkedlist runtime_unit_stringbuf runtime_unit_parser_pri runtime_unit_msg_replace \
 	runtime_unit_ommongodb_date runtime_unit_segdisk_state runtime_unit_queue_da runtime_unit_omazuredce_utils \
 	runtime_unit_wtp_wakeup runtime_unit_queue_lease runtime_unit_queue_spsc runtime_unit_perctile_ringbuf runtime_unit_imudp_buffer \
@@ -3251,7 +3279,7 @@ runtime_unit_iminternal_lock_LDADD = $(PTHREADS_LIBS)
 # Caller-level message ownership and cancellation coverage for the macOS lock.
 runtime_unit_iminternal_contention_SOURCES = unit/iminternal_contention_test.c
 runtime_unit_iminternal_contention_CPPFLAGS = $(runtime_unit_linkedlist_CPPFLAGS)
-runtime_unit_iminternal_contention_LDADD = $(RT_LIBS) $(PTHREADS_LIBS) $(SOL_LIBS)
+runtime_unit_iminternal_contention_LDADD = $(LIBESTR_LIBS) $(RT_LIBS) $(PTHREADS_LIBS) $(SOL_LIBS)
 EXTRA_DIST += unit/iminternal_contention_test.c
 
 runtime_unit_perctile_ringbuf_SOURCES = unit/perctile_ringbuf_test.c ../runtime/perctile_ringbuf.c
@@ -3534,13 +3562,6 @@ liblocal_queue_omfile_cancel_preload_la_SOURCES = local-queue-omfile-cancel-prel
 # External sanitizer symbolizers inherit LD_PRELOAD but do not link its runtime.
 # Keep the fixture uninstrumented; daemon synchronization remains intercepted.
 liblocal_queue_omfile_cancel_preload_la_CFLAGS =
-# Automake appends global CFLAGS after target CFLAGS, so an earlier disabling
-# flag is ineffective. Filter instrumentation from both compile and link flags
-# for this fixture only; also works with compilers predating -fno-sanitize=all.
-liblocal_queue_omfile_cancel_preload_la-local-queue-omfile-cancel-preload.lo: local-queue-omfile-cancel-preload.c $(top_builddir)/config.h
-	$(AM_V_CC)$(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) --mode=compile \
-		$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) \
-		$(filter-out -fsanitize=%,$(CFLAGS)) -c -o $@ $(srcdir)/local-queue-omfile-cancel-preload.c
 liblocal_queue_omfile_cancel_preload_la_LINK = $(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) \
 	--mode=link $(CCLD) $(filter-out -fsanitize=%,$(CFLAGS)) \
 	$(liblocal_queue_omfile_cancel_preload_la_LDFLAGS) $(filter-out -fsanitize=%,$(LDFLAGS)) -o $@
@@ -3603,10 +3624,6 @@ liboverride_ossl_send_retry_la_SOURCES = override_ossl_send_retry.c
 # Same uninstrumented build as liblocal_queue_omfile_cancel_preload.la: the
 # fixture is preloaded into a sanitized rsyslogd and its symbolizers.
 liboverride_ossl_send_retry_la_CFLAGS =
-liboverride_ossl_send_retry_la-override_ossl_send_retry.lo: override_ossl_send_retry.c $(top_builddir)/config.h
-	$(AM_V_CC)$(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) --mode=compile \
-		$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(OPENSSL_CFLAGS) \
-		$(filter-out -fsanitize=%,$(CFLAGS)) -c -o $@ $(srcdir)/override_ossl_send_retry.c
 liboverride_ossl_send_retry_la_LINK = $(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) \
 	--mode=link $(CCLD) $(filter-out -fsanitize=%,$(CFLAGS)) \
 	$(liboverride_ossl_send_retry_la_LDFLAGS) $(filter-out -fsanitize=%,$(LDFLAGS)) -o $@
@@ -3643,7 +3660,7 @@ liboverride_libnet_write_fail_la_CFLAGS =
 liboverride_libnet_write_fail_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
 endif
 
-check_PROGRAMS += $(TESTRUNS) ourtail tcpflood chkseq msleep randomgen \
+check_PROGRAMS += tcpflood chkseq msleep randomgen \
 	diagtalker uxsockrcvr syslog_caller inputfilegen minitcpsrv \
 	omrelp_dflt_port \
 	mangle_qi \
@@ -3657,7 +3674,7 @@ if ENABLE_IMJOURNAL
 check_PROGRAMS += journal_print
 endif
 endif # if ENABLE_JOURNAL_TESTS
-TESTS += $(TESTRUNS) $(TESTS_LOCAL_QUEUE_CONFIG) $(TESTS_STATSLOG_PERCENT) $(TESTS_JSONF_AUTO) $(TESTS_LOCAL_QUEUE_STATS_HELPER)
+TESTS += $(TESTS_LOCAL_QUEUE_CONFIG) $(TESTS_STATSLOG_PERCENT) $(TESTS_JSONF_AUTO) $(TESTS_LOCAL_QUEUE_STATS_HELPER)
 TESTS += $(TESTS_LOCAL_OMFILE_ACTIVATION)
 if HAVE_LIBYAML
 TESTS += $(TESTS_LOCAL_QUEUE_CONFIG_YAML)
@@ -3963,6 +3980,9 @@ endif
 if ENABLE_IMPSTATS
 TESTS += $(TESTS_IMFILE_IMPSTATS)
 endif
+if HAVE_LIBYAML
+TESTS += $(TESTS_IMFILE_YAML)
+endif # HAVE_LIBYAML
 
 if HAVE_VALGRIND
 TESTS += $(TESTS_IMFILE_VALGRIND)
@@ -4823,6 +4843,7 @@ if ENABLE_OMDTLS
 TESTS += $(TESTS_IMDTLS_OMDTLS)
 if HAVE_LIBYAML
 TESTS += yaml-omdtls-server-identity.sh
+TESTS += yaml-dtls-authmode-unsupported.sh
 endif # HAVE_LIBYAML
 if HAVE_VALGRIND
 TESTS += $(TESTS_IMDTLS_OMDTLS_VALGRIND)
@@ -4833,6 +4854,9 @@ endif # ENABLE_IMDTLS
 
 if ENABLE_OMUDPSPOOF
 TESTS += $(TESTS_OMUDPSPOOF)
+if HAVE_LIBYAML
+TESTS += $(TESTS_OMUDPSPOOF_YAML)
+endif # HAVE_LIBYAML
 if ENABLE_IMTCP_TESTS
 TESTS += $(TESTS_OMUDPSPOOF_MODULE_TEMPLATE)
 if HAVE_LIBYAML
@@ -4965,7 +4989,6 @@ endif
 endif # if ENABLE_TESTBENCH
 
 TESTS_ENVIRONMENT+= TESTTOOL_DIR='$(abs_top_builddir)/tests'
-test_files = testbench.h runtime-dummy.c
 DISTCLEANFILES=rsyslog.pid testbench_test_failed_rsyslog
 
 distclean-local:
@@ -5008,7 +5031,6 @@ EXTRA_DIST += \
 	testsuites/mmsnareparse/sample-windows2022-security.data \
 	testsuites/mmsnareparse/sample-windows2025-security.data \
 	testsuites/mmsnareparse/sample-events.data \
-	1.rstest 2.rstest 3.rstest err1.rstest \
 	testsuites/include-std1-omfile-action.conf \
 	testsuites/include-std2-omfile-action.conf \
 	tls-certs/ca-key.pem \
@@ -5049,18 +5071,6 @@ EXTRA_DIST += \
 	test_policy_hup.yaml \
 	ratelimit_duplicate.sh \
 	ratelimit-many-named-configs.sh \
-	cfg.sh \
-	cfg1.cfgtest \
-	cfg1.testin \
-	cfg2.cfgtest \
-	cfg2.testin \
-	cfg3.cfgtest \
-	cfg3.testin \
-	cfg4.cfgtest \
-	cfg4.testin \
-	DevNull.cfgtest \
-	err1.rstest \
-	NoExistFile.cfgtest \
 	killrsyslog.sh \
 	mmdb.rb \
 	test.mmdb \
@@ -5198,7 +5208,6 @@ EXTRA_DIST += \
 	snmptrapreceiver.py \
 	omamqp1-common.sh
 
-ourtail_SOURCES = ourtail.c
 msleep_SOURCES = msleep.c
 omrelp_dflt_port_SOURCES = omrelp_dflt_port.c
 mangle_qi_SOURCES = mangle_qi.c
@@ -5253,17 +5262,18 @@ randomgen_LDADD = $(SOL_LIBS)
 inputfilegen_SOURCES = inputfilegen.c
 inputfilegen_LDADD = $(SOL_LIBS)
 
-# rtinit tests disabled for the moment - also questionable if they
-# really provide value (after all, everything fails if rtinit fails...)
-#rt_init_SOURCES = rt-init.c $(test_files)
-#rt_init_CPPFLAGS =  -I$(top_srcdir) $(PTHREADS_CFLAGS) $(RSRT_CFLAGS)
-#rt_init_LDADD = $(RSRT_LIBS) $(ZLIB_LIBS) $(PTHREADS_LIBS) $(SOL_LIBS)
-#rt_init_LDFLAGS = -export-dynamic
-
-# same for basic rscript tests
-#rscript_SOURCES = rscript.c getline.c $(test_files)
-#rscript_CPPFLAGS =  -I$(top_srcdir) $(PTHREADS_CFLAGS) $(RSRT_CFLAGS)
-#rscript_LDADD = $(RSRT_LIBS) $(ZLIB_LIBS) $(PTHREADS_LIBS) $(SOL_LIBS)
-#rscript_LDFLAGS = -export-dynamic
-
 EXTRA_DIST += imuxsock-timestamp-rewrite.py
+
+# Keep these custom compile rules unconditional. Automake can otherwise emit
+# a generated recipe under a disabled target and attach it to the preceding rule.
+# These fixtures must omit global sanitizer flags, which Automake normally
+# appends after per-target CFLAGS. The libraries remain conditional above.
+liblocal_queue_omfile_cancel_preload_la-local-queue-omfile-cancel-preload.lo: local-queue-omfile-cancel-preload.c $(top_builddir)/config.h
+	$(AM_V_CC)$(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) --mode=compile \
+		$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) \
+		$(filter-out -fsanitize=%,$(CFLAGS)) -c -o $@ $(srcdir)/local-queue-omfile-cancel-preload.c
+
+liboverride_ossl_send_retry_la-override_ossl_send_retry.lo: override_ossl_send_retry.c $(top_builddir)/config.h
+	$(AM_V_CC)$(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) --mode=compile \
+		$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(OPENSSL_CFLAGS) \
+		$(filter-out -fsanitize=%,$(CFLAGS)) -c -o $@ $(srcdir)/override_ossl_send_retry.c

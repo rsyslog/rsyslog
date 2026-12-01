@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: Apache-2.0
+# Provenance ledger entry; see doc/ai/relicensing/README.md for the format.
+file: tests/tcp_forwarding_ns_tpl.sh
+spdx: Apache-2.0
+former_spdx: GPL-3.0-or-later
+status: relicensed
+history_reviewed_at: fff498e53 # main
+method: "git blame -w -M -C -C; git log; origin check of kept values against ad1b93df8; rewrite"
+note: >-
+  Test added 2017-03-07 by Bastian Stender with the omfwd network
+  namespace feature (df17a40c7) and marked "Released under GNU GPLv3+".
+  Of 60 lines, 34 were his and 3 Miloslav Trmac's; the rest was Adiscon
+  (Rainer Gerhards, Florian Riedl, Andre Lorbach). The test was rewritten
+  from scratch against the current testbench helpers. It now uses a
+  per-run namespace name with an EXIT trap for cleanup, so a failed run
+  no longer leaves a stale "rsyslog_test_ns" behind. What the new file
+  shares with the old one is the order of steps the feature dictates
+  (create namespace, start listener inside, start rsyslogd, inject,
+  check) and the ip netns / omfwd parameters. The specific values kept
+  ($MainMsgQueueTimeoutShutdown 10000, the %msg:F,58:2% template,
+  injectmsg 0 10000, seq_check 0 9999) were already in the original
+  contribution, but Bastian Stender had taken them over verbatim from
+  Rainer Gerhards' tcp_forwarding_tpl test and its .conf (ad1b93df8,
+  2012-10-30), which df17a40c7 copied and extended with the namespace
+  steps. The minitcpsrv ready-file arguments are Rainer Gerhards'
+  (03f76f571).
+contributors:
+  - name: Bastian Stender (Pengutronix)
+    commits: [df17a40c7]
+    lines_surviving: 0
+    lines_replaced: 34
+    basis: replaced
+    note: whole test rewritten; ip netns add/exec/delete calls are dictated by the tool.
+  - name: Miloslav Trmac (Red Hat)
+    commits: [00ce927aa]
+    lines_surviving: 0
+    lines_replaced: 3
+    basis: replaced
+    note: root check rewritten.

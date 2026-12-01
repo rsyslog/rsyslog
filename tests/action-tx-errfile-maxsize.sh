@@ -1,11 +1,15 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # part of the rsyslog project, released under ASL 2.0
+# Checks action.errorfile.maxsize for a transactional output: every second
+# message has no facility value and fails in ommysql, producing far more
+# error records than fit into MAX_ERROR_SIZE. The error file must stay within
+# the limit and hold only complete JSON records.
 
 . ${srcdir:=.}/diag.sh init
 
 export NUMMESSAGES=50 # enough to generate big file
-export MAX_ERROR_SIZE=100
+export MAX_ERROR_SIZE=1000
 
 generate_conf
 add_conf '
@@ -32,5 +36,5 @@ shutdown_when_empty
 wait_shutdown
 mysql_get_data
 check_file_exists ${RSYSLOG2_OUT_LOG}
-file_size_check ${RSYSLOG2_OUT_LOG} ${MAX_ERROR_SIZE}
+errfile_records_check ${RSYSLOG2_OUT_LOG} ${MAX_ERROR_SIZE}
 exit_test

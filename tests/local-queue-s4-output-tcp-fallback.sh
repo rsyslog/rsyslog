@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # The real TCP target is bound but never listens, so omfwd fails connection
 # establishment in beginTransaction. Finite retries must exhaust and the
 # worker-local previous-suspension state must select the Direct file fallback

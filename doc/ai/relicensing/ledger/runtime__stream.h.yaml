@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: Apache-2.0
+# Provenance ledger entry; see doc/ai/relicensing/README.md for the format.
+file: runtime/stream.h
+spdx: Apache-2.0
+former_spdx: LGPL-3.0-or-later
+status: relicensed
+history_reviewed_at: 6c6449ecb # main after PR 8112
+method: "git blame -w -M -C -C; git log --follow; sysklogd 1.4.1 comparison as for stream.c"
+note: >-
+  286 of 294 lines were Adiscon. The 8 external lines are declarations of
+  the object interface and of struct fields, dictated by the code they
+  declare, and two version markers in the interface comment. No sysklogd
+  text.
+contributors:
+  - name: kordex
+    commits: [ed37e8b6d]
+    lines_surviving: 3
+    basis: non_protectable
+    note: unsigned int types of iCurrFNum, iMaxFiles and the strmMultiFileSeek() parameter.
+  - name: Matthew Wang
+    commits: [ca79a68f0]
+    lines_surviving: 3
+    basis: non_protectable
+    note: bReopenOnTruncate field, its setter in the interface and the interface version marker.
+  - name: Tomas Heinrich (Red Hat)
+    commits: [cbf7ab6f3]
+    lines_surviving: 1
+    basis: non_protectable
+    note: int64 type of the iMaxFileSize setter.
+  - name: David Lang
+    commits: [9813a1278]
+    lines_surviving: 1
+    basis: non_protectable
+    note: 'interface version marker "v6 added".'

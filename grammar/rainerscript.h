@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /* rsyslog rainerscript definitions
  *
  * Copyright 2011-2025 Rainer Gerhards

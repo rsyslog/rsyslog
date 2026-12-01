@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # Verify an FE consumes an exact partial final batch.  The first callback is
 # held by a FIFO, then five queued IDs are released into a dequeue ceiling of
 # three.  The per-FE snapshot must report three batches and six messages

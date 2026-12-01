@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # Verify the lifetime FE-registration bound with two actual live producers.
 # The imdiag prime fixture publishes singleton ID0 through normal local queue
 # admission on its long-lived input thread, pinning the sole FE behind a FIFO.

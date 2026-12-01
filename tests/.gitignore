@@ -1,5 +1,3 @@
-rscript
-rt_init
 tmp
 mangle_qi
 .dep_cache

@@ -90,8 +90,7 @@ rsRetVal createMainQueue(qqueue_t **ppQueue, uchar *pszQueueName, struct nvlst *
     return RS_RET_NOT_IMPLEMENTED;
 }
 
-rsRetVal startMainQueue(rsconf_t *cnf, qqueue_t *pQueue) {
-    (void)cnf;
+rsRetVal startMainQueue(qqueue_t *pQueue) {
     (void)pQueue;
     return RS_RET_NOT_IMPLEMENTED;
 }
@@ -1012,7 +1011,7 @@ int main(void) {
     size_t i;
     int ran = 0;
 
-    /* runtime helper modules come from the build tree, as in testbench.h */
+    /* runtime helper modules come from the build tree */
     setenv("RSYSLOG_MODDIR", "../runtime/.libs/", 0);
     memset(&objIF, 0, sizeof(objIF));
     CHECK(rsrtInit(&errObj, &objIF) == RS_RET_OK);

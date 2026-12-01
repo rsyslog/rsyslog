@@ -1,84 +1,62 @@
 #!/bin/bash
-# Test imtcp with many dropping connections
-# added 2010-08-10 by Rgerhards
+# SPDX-License-Identifier: Apache-2.0
+# Developed by Adiscon GmbH for the rsyslog testbench.
+# Licensed under the Apache License, Version 2.0. See COPYING.ASL20.
 #
-# This file is part of the rsyslog project, released  under GPLv3
+# imptcp must enforce its maxsessions limit (added 2010-08-10 by Rgerhards).
+# Setup: LIMIT sessions are opened and held by a background tcpflood, each
+# sending one message. Then EXTRA further connections are attempted; imptcp must
+# refuse every one of them and log the "too many tcp sessions" error.
+# Oracle: (1) the held sessions' LIMIT messages arrive, (2) the internal
+# message log holds exactly EXTRA refusal messages (polled with a bounded
+# wait, an overshoot fails immediately), and (3) after shutdown the output
+# is the sequence 0..LIMIT-1 (seq_check), i.e. refused sessions delivered nothing.
 . ${srcdir:=.}/diag.sh init
 skip_platform "FreeBSD"  "This test currently does not work on FreeBSD"
 export NUMMESSAGES=500
 
-MAXSESSIONS=10
-CONNECTIONS=20
-EXPECTED_DROPS=$((CONNECTIONS - MAXSESSIONS))
+LIMIT=10
+EXTRA=10
+REFUSAL_TEXT='too many tcp sessions - dropping incoming request'
+internal_log="${RSYSLOG_DYNNAME}.started"
+holder_pid=
 
-EXPECTED_STR='too many tcp sessions - dropping incoming request'
-STARTED_LOG="${RSYSLOG_DYNNAME}.started"
-HOLDER_PID=
+stop_holder() {
+	[ -n "$holder_pid" ] || return 0
+	kill "$holder_pid" 2> /dev/null
+	wait "$holder_pid" 2> /dev/null
+	holder_pid=
+}
+test_error_exit_handler() { stop_holder; }
 
-stop_holder()
-{
-	if [ -n "$HOLDER_PID" ]; then
-		if kill -0 "$HOLDER_PID" 2>/dev/null; then
-			kill "$HOLDER_PID" 2>/dev/null || true
-		fi
-		wait "$HOLDER_PID" 2>/dev/null || true
-		HOLDER_PID=
-	fi
+refusals_logged() {
+	[ -f "$internal_log" ] || { echo 0; return; }
+	grep -cF -- "$REFUSAL_TEXT" "$internal_log"
 }
 
-test_error_exit_handler()
-{
-	stop_holder
-}
-
-count_dropped_sessions()
-{
-	if [ -f "$STARTED_LOG" ]; then
-		count=$(grep -F -c -- "$EXPECTED_STR" "$STARTED_LOG" || true)
-		case "$count" in
-			''|*[!0-9]*) printf '0\n' ;;
-			*) printf '%s\n' "$count" ;;
-		esac
-	else
-		printf '0\n'
-	fi
-}
-
-wait_for_exact_drops()
-{
-	wait_tries=${1:-20}
-	wait_i=1
-
-	while [ "$wait_i" -le "$wait_tries" ]; do
-		count=$(count_dropped_sessions)
-		if [ "$count" -eq "$EXPECTED_DROPS" ]; then
-			return 0
-		fi
-		if [ "$count" -gt "$EXPECTED_DROPS" ]; then
-			break
-		fi
+# poll until exactly EXTRA refusals are logged; fail on overshoot or timeout
+await_refusals() {
+	local tries=0 seen
+	while [ $tries -lt 20 ]; do
+		seen=$(refusals_logged)
+		[ "$seen" -eq $EXTRA ] && return 0
+		[ "$seen" -gt $EXTRA ] && break
 		$TESTTOOL_DIR/msleep 1000
-		wait_i=$((wait_i + 1))
+		tries=$((tries + 1))
 	done
-
+	echo "FAIL: expected exactly $EXTRA refused sessions, saw $(refusals_logged)"
+	[ -f "$internal_log" ] && cat "$internal_log"
 	return 1
-}
-
-start_holder()
-{
-	./tcpflood -p"$TCPFLOOD_PORT" -c"$MAXSESSIONS" -m"$MAXSESSIONS" -P129 -K0 &
-	HOLDER_PID=$!
 }
 
 generate_conf
 add_conf '
 $MaxMessageSize 10k
 
-module(load="../plugins/imptcp/.libs/imptcp" maxsessions="'$MAXSESSIONS'")
+module(load="../plugins/imptcp/.libs/imptcp" maxsessions="'$LIMIT'")
 input(type="imptcp" port="0" listenPortFileName="'$RSYSLOG_DYNNAME'.tcpflood_port")
 
-$template outfmt,"%msg:F,58:2%\n"
-
+template(name="outfmt" type="string" string="%msg:F,58:2%\n")
 if $msg contains "msgnum:" then {
 	action(type="omfile" file=`echo $RSYSLOG_OUT_LOG` template="outfmt")
 }
@@ -88,46 +66,25 @@ $OMFileIOBufferSize 256k
 '
 startup
 
-echo "INFO: RSYSLOG_OUT_LOG: $RSYSLOG_OUT_LOG"
+# occupy all permitted sessions and keep them open (-K0: do not close)
+./tcpflood -p"$TCPFLOOD_PORT" -c$LIMIT -m$LIMIT -P129 -K0 &
+holder_pid=$!
+wait_file_lines --abort-on-oversize "$RSYSLOG_OUT_LOG" $LIMIT
 
-echo "Opening $MAXSESSIONS held sessions"
-start_holder
-wait_file_lines --abort-on-oversize "$RSYSLOG_OUT_LOG" "$MAXSESSIONS"
+# every additional connection must now be refused
+tcpflood -c$EXTRA -m$EXTRA -i$LIMIT -P129 -A
+echo "NOTE: 'CLOSED REMOTELY' messages from tcpflood are expected here"
+await_refusals || error_exit 1
 
-echo "About to run tcpflood for $EXPECTED_DROPS extra sessions"
-tcpflood -c$EXPECTED_DROPS -m$EXPECTED_DROPS -i$MAXSESSIONS -P129 -A
-echo "-------> NOTE: CLOSED REMOTELY messages are expected and OK! <-------"
-echo "done run tcpflood"
-
-if ! wait_for_exact_drops 20; then
-	count=$(count_dropped_sessions)
-	echo "FAIL: expected exactly $EXPECTED_DROPS dropped sessions, got $count"
-	echo "STARTED_LOG contents:"
-	if [ -f "$STARTED_LOG" ]; then
-		cat "$STARTED_LOG"
-	else
-		echo "$STARTED_LOG does not exist"
-	fi
-	error_exit 1
-fi
-
-wait_file_lines --abort-on-oversize "$RSYSLOG_OUT_LOG" "$MAXSESSIONS" 2
+# refused sessions must not have delivered any message
+wait_file_lines --abort-on-oversize "$RSYSLOG_OUT_LOG" $LIMIT 2
 stop_holder
 shutdown_when_empty
 wait_shutdown
-
-count=$(count_dropped_sessions)
-if [ "$count" -ne "$EXPECTED_DROPS" ]; then
-	echo "FAIL: expected exactly $EXPECTED_DROPS dropped sessions, got $count"
-	echo "STARTED_LOG contents:"
-	if [ -f "$STARTED_LOG" ]; then
-		cat "$STARTED_LOG"
-	else
-		echo "$STARTED_LOG does not exist"
-	fi
-	exit 1
+if [ "$(refusals_logged)" -ne $EXTRA ]; then
+	echo "FAIL: expected exactly $EXTRA refused sessions after shutdown, saw $(refusals_logged)"
+	[ -f "$internal_log" ] && cat "$internal_log"
+	error_exit 1
 fi
-seq_check 0 $((MAXSESSIONS - 1))
-echo "Got expected drops: $EXPECTED_DROPS, looks good!"
-
+seq_check 0 $((LIMIT - 1))
 exit_test

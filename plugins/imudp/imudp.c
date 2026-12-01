@@ -1,28 +1,27 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: Apache-2.0 */
 /* imudp.c
  * This is the implementation of the UDP input module.
  *
  * NOTE: read comments in module-template.h to understand how this file
  *       works!
  *
- * Copyright 2007-2025 Rainer Gerhards and Adiscon GmbH.
+ * Copyright 2007-2026 Rainer Gerhards and Adiscon GmbH.
  *
  * This file is part of rsyslog.
  *
- * Rsyslog is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
  *
- * Rsyslog is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
+ *       http://www.apache.org/licenses/LICENSE-2.0
+ *       -or-
+ *       see COPYING.ASL20 in the source distribution
  *
- * You should have received a copy of the GNU General Public License
- * along with Rsyslog.  If not, see <http://www.gnu.org/licenses/>.
- *
- * A copy of the GPL can be found in the file "COPYING" in this distribution.
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
  */
 #include "config.h"
 #include <stdio.h>
@@ -125,10 +124,9 @@ struct instanceConf_s {
     int ratelimitInterval;
     int ratelimitBurst;
     int rcvbuf; /* 0 means: do not set, keep OS default */
-    /*  0 means:  IP_FREEBIND is disabled
-    1 means:  IP_FREEBIND enabled + warning disabled
-    1+ means: IP+FREEBIND enabled + warning enabled */
-    int ipfreebind;
+    /* one of the IPFREEBIND_* modes from net.h; values above 1 behave like
+     * IPFREEBIND_ENABLED_WITH_LOG */
+    int freebind_mode;
     struct AllowedSenders *pAllowedSendersRoot;
     struct AllowedSenders *pAllowedSendersLast;
     sbool bAllowedSendersSet;
@@ -214,34 +212,18 @@ static struct cnfparamblk inppblk = {CNFPARAMBLK_VERSION, sizeof(inppdescr) / si
 #include "im-helper.h" /* must be included AFTER the type definitions! */
 
 
-/* create input instance, set default parameters, and
- * add it to the list of instances.
+/* Allocate a new listener instance with its defaults and append it to the
+ * instance list of the config being loaded. All members not set below are
+ * zero/NULL, which is their default.
  */
-static rsRetVal createInstance(instanceConf_t **pinst) {
+static rsRetVal ATTR_NONNULL() createInstance(instanceConf_t **const pinst) {
     instanceConf_t *inst;
     DEFiRet;
-    CHKmalloc(inst = malloc(sizeof(instanceConf_t)));
-    inst->next = NULL;
-    inst->pBindRuleset = NULL;
-
-    inst->pszBindPort = NULL;
-    inst->pszLstnPortFileName = NULL;
-    inst->pszBindAddr = NULL;
-    inst->pszBindDevice = NULL;
-    inst->pszBindRuleset = NULL;
-    inst->inputname = NULL;
-    inst->bAppendPortToInpname = 0;
+    CHKmalloc(inst = calloc(1, sizeof(instanceConf_t)));
     inst->ratelimitBurst = -1;
     inst->ratelimitInterval = -1;
-    inst->rcvbuf = 0;
-    inst->ipfreebind = IPFREEBIND_ENABLED_WITH_LOG;
-    inst->dfltTZ = NULL;
-    inst->pszRatelimitName = NULL;
-    inst->pAllowedSendersRoot = NULL;
-    inst->pAllowedSendersLast = NULL;
-    inst->bAllowedSendersSet = 0;
+    inst->freebind_mode = IPFREEBIND_ENABLED_WITH_LOG;
 
-    /* node created, let's add to config */
     if (loadModConf->tail == NULL) {
         loadModConf->tail = loadModConf->root = inst;
     } else {
@@ -254,6 +236,19 @@ finalize_it:
     RETiRet;
 }
 
+/* copy a legacy-config string setting into an instance; an unset or empty
+ * setting leaves *pDst NULL.
+ */
+static rsRetVal dup_legacy_setting(const uchar *const src, uchar **const pDst) {
+    DEFiRet;
+    *pDst = NULL;
+    if (src != NULL && src[0] != '\0') {
+        CHKmalloc(*pDst = ustrdup(src));
+    }
+finalize_it:
+    RETiRet;
+}
+
 /* This function is called when a new listener instace shall be added to
  * the current config object via the legacy config system. It just shuffles
  * all parameters to the listener in-memory instance.
@@ -261,29 +256,43 @@ finalize_it:
  */
 static rsRetVal addInstance(void __attribute__((unused)) * pVal, uchar *pNewVal) {
     instanceConf_t *inst;
+    uchar *device;
     DEFiRet;
 
     CHKiRet(createInstance(&inst));
     CHKmalloc(inst->pszBindPort = ustrdup((pNewVal == NULL || *pNewVal == '\0') ? (uchar *)"514" : pNewVal));
-    if ((cs.pszBindAddr == NULL) || (cs.pszBindAddr[0] == '\0')) {
-        inst->pszBindAddr = NULL;
-    } else {
-        CHKmalloc(inst->pszBindAddr = ustrdup(cs.pszBindAddr));
-    }
-    if ((cs.pszBindDevice == NULL) || (cs.pszBindDevice[0] == '\0')) {
-        inst->pszBindDevice = NULL;
-    } else {
-        CHKmalloc(inst->pszBindDevice = strdup(cs.pszBindDevice));
-    }
-    if ((cs.pszBindRuleset == NULL) || (cs.pszBindRuleset[0] == '\0')) {
-        inst->pszBindRuleset = NULL;
-    } else {
-        CHKmalloc(inst->pszBindRuleset = ustrdup(cs.pszBindRuleset));
-    }
+    CHKiRet(dup_legacy_setting(cs.pszBindAddr, &inst->pszBindAddr));
+    CHKiRet(dup_legacy_setting((uchar *)cs.pszBindDevice, &device));
+    inst->pszBindDevice = (char *)device;
+    CHKiRet(dup_legacy_setting(cs.pszBindRuleset, &inst->pszBindRuleset));
 
 finalize_it:
     free(pNewVal);
     RETiRet;
+}
+
+/* free a listener descriptor that was never linked into lcnfRoot */
+static void discard_unlinked_listener(struct lstn_s *const lstn) {
+    if (lstn == NULL) {
+        return;
+    }
+    if (lstn->ratelimiter != NULL) {
+        ratelimitDestruct(lstn->ratelimiter);
+    }
+    if (lstn->pInputName != NULL) {
+        prop.Destruct(&lstn->pInputName);
+    }
+    if (lstn->stats != NULL) {
+        statsobj.Destruct(&lstn->stats);
+    }
+    free(lstn);
+}
+
+/* close socks[first..socks[0]]; socks[0] holds the number of sockets */
+static void ATTR_NONNULL() close_sockets_from(const int *const socks, int first) {
+    while (first <= socks[0]) {
+        close(socks[first++]);
+    }
 }
 
 static rsRetVal writeListenPortFile(const uchar *const pszLstnPortFileName, const unsigned listenPort) {
@@ -396,7 +405,7 @@ static rsRetVal addListner(instanceConf_t *inst) {
 
     DBGPRINTF("Trying to open syslog UDP ports at %s:%s.\n", bindName, inst->pszBindPort);
 
-    newSocks = net.create_udp_socket(bindAddr, port, 1, inst->rcvbuf, 0, inst->ipfreebind, inst->pszBindDevice);
+    newSocks = net.create_udp_socket(bindAddr, port, 1, inst->rcvbuf, 0, inst->freebind_mode, inst->pszBindDevice);
     if (newSocks != NULL) {
         if (inst->pszLstnPortFileName != NULL && newSocks[0] != 1) {
             LogError(0, RS_RET_INVALID_PARAMS,
@@ -417,11 +426,9 @@ static rsRetVal addListner(instanceConf_t *inst) {
             const char *suffix;
             unsigned listenPort = 0;
             CHKmalloc(newlcnfinfo = (struct lstn_s *)calloc(1, sizeof(struct lstn_s)));
-            newlcnfinfo->next = NULL;
             newlcnfinfo->sock = newSocks[iSrc];
             newlcnfinfo->pRuleset = inst->pBindRuleset;
             newlcnfinfo->dfltTZ = inst->dfltTZ;
-            newlcnfinfo->ratelimiter = NULL;
             if (inst->bAllowedSendersSet) {
                 newlcnfinfo->pAllowedSenderRoot = inst->pAllowedSendersRoot;
                 newlcnfinfo->bUseLegacyAllowedSender = 0;
@@ -505,6 +512,7 @@ static rsRetVal addListner(instanceConf_t *inst) {
                 lcnfLast->next = newlcnfinfo;
                 lcnfLast = newlcnfinfo;
             }
+            newlcnfinfo = NULL; /* now owned by the listener list */
         }
     } else {
         LogError(0, NO_ERRCODE,
@@ -516,18 +524,13 @@ static rsRetVal addListner(instanceConf_t *inst) {
 
 finalize_it:
     if (iRet != RS_RET_OK) {
-        if (newlcnfinfo != NULL) {
-            if (newlcnfinfo->ratelimiter != NULL) ratelimitDestruct(newlcnfinfo->ratelimiter);
-            if (newlcnfinfo->pInputName != NULL) prop.Destruct(&newlcnfinfo->pInputName);
-            if (newlcnfinfo->stats != NULL) statsobj.Destruct(&newlcnfinfo->stats);
-            free(newlcnfinfo);
-        }
-        /* close the rest of the open sockets as there's
-           nowhere to put them */
+        /* the listener being set up when the error hit is not yet linked
+         * into the list; it owns newSocks[iSrc], all later sockets are
+         * unowned. Release all of them.
+         */
+        discard_unlinked_listener(newlcnfinfo);
         if (newSocks != NULL) {
-            for (; iSrc <= newSocks[0]; iSrc++) {
-                close(newSocks[iSrc]);
-            }
+            close_sockets_from(newSocks, iSrc);
         }
     }
 
@@ -661,25 +664,22 @@ static rsRetVal processPacket(struct lstn_s *lstn,
         MsgSetRuleset(pMsg, lstn->pRuleset);
         MsgSetFlowControlType(pMsg, eFLOWCTL_NO_DELAY);
         if (lstn->dfltTZ != NULL) MsgSetDfltTZ(pMsg, (char *)lstn->dfltTZ);
-        pMsg->msgFlags = NEEDS_PARSING | PARSE_HOSTNAME | NEEDS_DNSRESOL;
-        if (*pbIsPermitted == 2) {
-            pMsg->msgFlags |= NEEDS_ACLCHK_U; /* request ACL check after resolution */
-        }
-        if (runModConf->bPreserveCase) {
-            pMsg->msgFlags |= PRESERVE_CASE; /* preserve case of fromhost */
-        }
+        /* a sender that could only be checked after DNS resolution
+         * (*pbIsPermitted == 2) gets its ACL check deferred to that point;
+         * preservecase keeps fromhost exactly as resolved.
+         */
+        pMsg->msgFlags = NEEDS_PARSING | PARSE_HOSTNAME | NEEDS_DNSRESOL |
+                         ((*pbIsPermitted == 2) ? NEEDS_ACLCHK_U : 0) | (runModConf->bPreserveCase ? PRESERVE_CASE : 0);
         CHKiRet(msgSetFromSockinfoLen(pMsg, frominet, socklen));
         CHKiRet(ratelimitAddMsg(lstn->ratelimiter, multiSub, pMsg));
         STATSCOUNTER_INC(lstn->ctrSubmit, lstn->mutCtrSubmit);
     }
 
 finalize_it:
-    if (iRet != RS_RET_OK) {
-        if (pMsg != NULL && iRet != RS_RET_DISCARDMSG) {
-            msgDestruct(&pMsg);
-        }
+    /* RS_RET_DISCARDMSG comes from the rate limiter, which then owns pMsg */
+    if (iRet != RS_RET_OK && iRet != RS_RET_DISCARDMSG && pMsg != NULL) {
+        msgDestruct(&pMsg);
     }
-
     RETiRet;
 }
 
@@ -839,109 +839,111 @@ finalize_it:
 #endif /* #ifdef HAVE_RECVMMSG */
 
 
-/* check configured scheduling priority.
- * Precondition: iSchedPolicy must have been set
+/* Optional real-time scheduling of the imudp worker threads.
+ *
+ * The policy is given by name; only policies the platform defines are
+ * accepted. Validation happens once at config check time: if anything is
+ * wrong the settings are dropped (iSchedPrio = SCHED_PRIO_UNSET), an
+ * error is logged and imudp runs with default scheduling. Applying the
+ * validated settings later can therefore not fail on bad input.
  */
-static rsRetVal checkSchedulingPriority(modConfData_t *modConf) {
-    DEFiRet;
+#ifdef HAVE_PTHREAD_SETSCHEDPARAM
+static const struct {
+    const char *name;
+    int policy;
+} sched_policies[] = {
+    #ifdef SCHED_FIFO
+    {"fifo", SCHED_FIFO},
+    #endif
+    #ifdef SCHED_RR
+    {"rr", SCHED_RR},
+    #endif
+    #ifdef SCHED_OTHER
+    {"other", SCHED_OTHER},
+    #endif
+    {NULL, 0}};
 
-#ifdef HAVE_SCHED_GET_PRIORITY_MAX
-    if (modConf->iSchedPrio < sched_get_priority_min(modConf->iSchedPolicy) ||
-        modConf->iSchedPrio > sched_get_priority_max(modConf->iSchedPolicy)) {
-        LogError(0, NO_ERRCODE,
-                 "imudp: scheduling priority %d out of range (%d - %d)"
-                 " for scheduling policy '%s' - ignoring settings",
-                 modConf->iSchedPrio, sched_get_priority_min(modConf->iSchedPolicy),
-                 sched_get_priority_max(modConf->iSchedPolicy), modConf->pszSchedPolicy);
-        ABORT_FINALIZE(RS_RET_VALIDATION_RUN);
+/* map the configured policy name to its SCHED_xxx value; returns 0 if unknown */
+static int ATTR_NONNULL() lookup_sched_policy(const char *const name, int *const pPolicy) {
+    for (int i = 0; sched_policies[i].name != NULL; ++i) {
+        if (!strcasecmp(name, sched_policies[i].name)) {
+            *pPolicy = sched_policies[i].policy;
+            return 1;
+        }
     }
-finalize_it:
-#endif
-    RETiRet;
+    return 0;
 }
+#endif /* #ifdef HAVE_PTHREAD_SETSCHEDPARAM */
 
-
-/* check scheduling policy string and, if valid, set its
- * numeric equivalent in current load config
+/* validate the scheduling settings of modConf; on any problem they are
+ * disabled and the reason is logged. Never returns a fatal error.
  */
-static rsRetVal checkSchedulingPolicy(modConfData_t *modConf) {
+static rsRetVal ATTR_NONNULL() checkSchedParam(modConfData_t *const modConf) {
+    const int havePolicy = (modConf->pszSchedPolicy != NULL);
+    const int havePrio = (modConf->iSchedPrio != SCHED_PRIO_UNSET);
     DEFiRet;
 
-    if (0) { /* trick to use conditional compilation */
-#ifdef SCHED_FIFO
-    } else if (!strcasecmp((char *)modConf->pszSchedPolicy, "fifo")) {
-        modConf->iSchedPolicy = SCHED_FIFO;
-#endif
-#ifdef SCHED_RR
-    } else if (!strcasecmp((char *)modConf->pszSchedPolicy, "rr")) {
-        modConf->iSchedPolicy = SCHED_RR;
-#endif
-#ifdef SCHED_OTHER
-    } else if (!strcasecmp((char *)modConf->pszSchedPolicy, "other")) {
-        modConf->iSchedPolicy = SCHED_OTHER;
-#endif
-    } else {
-        LogError(errno, NO_ERRCODE,
-                 "imudp: invalid scheduling policy '%s' "
-                 "- ignoring setting",
+    if (!havePolicy && !havePrio) {
+        FINALIZE; /* feature not used */
+    }
+    if (!havePolicy || !havePrio) {
+        LogError(0, RS_RET_ERR_SCHED_PARAMS, "imudp: scheduling %s set, but without %s - ignoring settings",
+                 havePolicy ? "policy" : "priority", havePolicy ? "priority" : "policy");
+        ABORT_FINALIZE(RS_RET_ERR_SCHED_PARAMS);
+    }
+#ifdef HAVE_PTHREAD_SETSCHEDPARAM
+    if (!lookup_sched_policy((const char *)modConf->pszSchedPolicy, &modConf->iSchedPolicy)) {
+        LogError(0, RS_RET_ERR_SCHED_PARAMS, "imudp: invalid scheduling policy '%s' - ignoring settings",
                  modConf->pszSchedPolicy);
         ABORT_FINALIZE(RS_RET_ERR_SCHED_PARAMS);
     }
-finalize_it:
-    RETiRet;
-}
-
-/* checks scheduling parameters during config check phase */
-static rsRetVal checkSchedParam(modConfData_t *modConf) {
-    DEFiRet;
-
-    if (modConf->pszSchedPolicy != NULL && modConf->iSchedPrio == SCHED_PRIO_UNSET) {
-        LogError(0, RS_RET_ERR_SCHED_PARAMS, "imudp: scheduling policy set, but without priority - ignoring settings");
-        ABORT_FINALIZE(RS_RET_ERR_SCHED_PARAMS);
-    } else if (modConf->pszSchedPolicy == NULL && modConf->iSchedPrio != SCHED_PRIO_UNSET) {
-        LogError(0, RS_RET_ERR_SCHED_PARAMS, "imudp: scheduling priority set, but without policy - ignoring settings");
-        ABORT_FINALIZE(RS_RET_ERR_SCHED_PARAMS);
-    } else if (modConf->pszSchedPolicy != NULL && modConf->iSchedPrio != SCHED_PRIO_UNSET) {
-        /* we have parameters set, so check them */
-        CHKiRet(checkSchedulingPolicy(modConf));
-        CHKiRet(checkSchedulingPriority(modConf));
-    } else { /* nothing set */
-        modConf->iSchedPrio = SCHED_PRIO_UNSET; /* prevents doing the activation call */
+    #ifdef HAVE_SCHED_GET_PRIORITY_MAX
+    {
+        const int prioMin = sched_get_priority_min(modConf->iSchedPolicy);
+        const int prioMax = sched_get_priority_max(modConf->iSchedPolicy);
+        if (modConf->iSchedPrio < prioMin || modConf->iSchedPrio > prioMax) {
+            LogError(0, RS_RET_ERR_SCHED_PARAMS,
+                     "imudp: scheduling priority %d is outside the range %d..%d "
+                     "allowed for policy '%s' - ignoring settings",
+                     modConf->iSchedPrio, prioMin, prioMax, modConf->pszSchedPolicy);
+            ABORT_FINALIZE(RS_RET_ERR_SCHED_PARAMS);
+        }
     }
-#ifndef HAVE_PTHREAD_SETSCHEDPARAM
-    LogError(0, NO_ERRCODE,
-             "imudp: cannot set thread scheduling policy, "
-             "pthread_setschedparam() not available");
+    #endif
+#else
+    LogError(0, RS_RET_ERR_SCHED_PARAMS,
+             "imudp: scheduling settings given, but pthread_setschedparam() "
+             "is not available on this platform - ignoring settings");
     ABORT_FINALIZE(RS_RET_ERR_SCHED_PARAMS);
 #endif
 
 finalize_it:
-    if (iRet != RS_RET_OK) modConf->iSchedPrio = SCHED_PRIO_UNSET; /* prevents doing the activation call */
-
+    if (iRet != RS_RET_OK) {
+        modConf->iSchedPrio = SCHED_PRIO_UNSET; /* nothing will be applied */
+    }
     RETiRet;
 }
 
-/* set the configured scheduling policy (if possible) */
-static rsRetVal setSchedParams(modConfData_t *modConf) {
-    DEFiRet;
-
+/* apply the scheduling settings validated by checkSchedParam() to the
+ * calling thread; failure is logged but not fatal.
+ */
+static void ATTR_NONNULL() setSchedParams(modConfData_t *const modConf) {
 #ifdef HAVE_PTHREAD_SETSCHEDPARAM
-    int err;
-    struct sched_param sparam;
-
-    if (modConf->iSchedPrio == SCHED_PRIO_UNSET) FINALIZE;
-
-    memset(&sparam, 0, sizeof sparam);
-    sparam.sched_priority = modConf->iSchedPrio;
-    dbgprintf("imudp trying to set sched policy to '%s', prio %d\n", modConf->pszSchedPolicy, modConf->iSchedPrio);
-    err = pthread_setschedparam(pthread_self(), modConf->iSchedPolicy, &sparam);
-    if (err != 0) {
-        LogError(err, NO_ERRCODE, "imudp: pthread_setschedparam() failed - ignoring");
+    if (modConf->iSchedPrio == SCHED_PRIO_UNSET) {
+        return;
     }
-finalize_it:
+    struct sched_param param;
+    memset(&param, 0, sizeof(param));
+    param.sched_priority = modConf->iSchedPrio;
+    DBGPRINTF("imudp: setting scheduling policy '%s', priority %d\n", modConf->pszSchedPolicy, modConf->iSchedPrio);
+    const int err = pthread_setschedparam(pthread_self(), modConf->iSchedPolicy, &param);
+    if (err != 0) {
+        LogError(err, RS_RET_ERR_SCHED_PARAMS,
+                 "imudp: pthread_setschedparam() failed - continuing with default scheduling");
+    }
+#else
+    (void)modConf;
 #endif
-
-    RETiRet;
 }
 
 
@@ -952,6 +954,25 @@ finalize_it:
  */
 #if defined(HAVE_EPOLL_CREATE1) || defined(HAVE_EPOLL_CREATE)
     #define NUM_EPOLL_EVENTS 10
+/* create the epoll instance for the worker, close-on-exec where possible.
+ * epoll_create1() is preferred; kernels that lack it (ENOSYS) get the
+ * classic epoll_create() and FD_CLOEXEC is set afterwards.
+ * Returns the fd or -1 (errno set).
+ */
+static int create_epoll_fd(void) {
+    #if defined(EPOLL_CLOEXEC) && defined(HAVE_EPOLL_CREATE1)
+    const int fd1 = epoll_create1(EPOLL_CLOEXEC);
+    if (fd1 >= 0 || errno != ENOSYS) {
+        return fd1;
+    }
+    #endif
+    const int fd = epoll_create(NUM_EPOLL_EVENTS);
+    if (fd >= 0) {
+        (void)fcntl(fd, F_SETFD, FD_CLOEXEC);
+    }
+    return fd;
+}
+
 static rsRetVal rcvMainLoop(struct wrkrInfo_s *const __restrict__ pWrkr) {
     DEFiRet;
     int nfds;
@@ -985,16 +1006,7 @@ static rsRetVal rcvMainLoop(struct wrkrInfo_s *const __restrict__ pWrkr) {
     }
     CHKmalloc(udpEPollEvt = calloc(nLstn, sizeof(struct epoll_event)));
 
-    #if defined(EPOLL_CLOEXEC) && defined(HAVE_EPOLL_CREATE1)
-    DBGPRINTF("imudp uses epoll_create1()\n");
-    efd = epoll_create1(EPOLL_CLOEXEC);
-    if (efd < 0 && errno == ENOSYS)
-    #endif
-    {
-        DBGPRINTF("imudp uses epoll_create()\n");
-        efd = epoll_create(NUM_EPOLL_EVENTS);
-    }
-
+    efd = create_epoll_fd();
     if (efd < 0) {
         DBGPRINTF("epoll_create1() could not create fd\n");
         ABORT_FINALIZE(RS_RET_IO_ERROR);
@@ -1082,7 +1094,7 @@ static rsRetVal ATTR_NONNULL() rcvMainLoop(struct wrkrInfo_s *const __restrict__
 
         if (nfds < 0) {
             if (errno == EINTR) {
-                DBGPRINTF("imudp: EINTR occurred\n");
+                DBGPRINTF("imudp: poll() interrupted by signal, retrying\n");
             } else {
                 LogMsg(errno, RS_RET_POLL_ERR, LOG_WARNING,
                        "imudp: poll "
@@ -1093,15 +1105,16 @@ static rsRetVal ATTR_NONNULL() rcvMainLoop(struct wrkrInfo_s *const __restrict__
 
         i = 0;
         for (lstn = lcnfRoot; nfds && lstn != NULL; lstn = lstn->next) {
-            assert(i < nfd);
-            if (lstn->sock != -1) {
-                if (glbl.GetGlobalInputTermState() == 1) ABORT_FINALIZE(RS_RET_FORCE_TERM); /* terminate input! */
-                if (pollfds[i].revents & POLLIN) {
-                    processSocket(pWrkr, lstn, &frominetPrev, &lstnPrev, &bIsPermitted);
-                    --nfds;
-                }
-                ++i;
+            if (lstn->sock == -1) {
+                continue; /* closed listeners have no pollfds slot */
             }
+            assert(i < nfd);
+            if (glbl.GetGlobalInputTermState() == 1) ABORT_FINALIZE(RS_RET_FORCE_TERM); /* terminate input! */
+            if (pollfds[i].revents & POLLIN) {
+                processSocket(pWrkr, lstn, &frominetPrev, &lstnPrev, &bIsPermitted);
+                --nfds;
+            }
+            ++i;
         }
         /* end of a run, back to loop for next recv() */
     }
@@ -1190,7 +1203,7 @@ static rsRetVal createListner(es_str_t *port, struct cnfparamvals *pvals) {
                 inst->rcvbuf = (int)val;
             }
         } else if (!strcmp(inppblk.descr[i].name, "ipfreebind")) {
-            inst->ipfreebind = (int)pvals[i].val.d.n;
+            inst->freebind_mode = (int)pvals[i].val.d.n;
         } else if (!strcmp(inppblk.descr[i].name, "allowedsender")) {
             if (pvals[i].val.d.ar == NULL || pvals[i].val.d.ar->nmemb == 0) {
                 LogError(0, RS_RET_INVALID_PARAMS, "imudp: allowedSender array must not be empty");
@@ -1420,7 +1433,7 @@ BEGINactivateCnfPrePrivDrop
         const rsRetVal local_ret = addListner(inst);
         if (runConf->globals.bRequireAllInputs && local_ret != RS_RET_OK) ABORT_FINALIZE(local_ret);
     }
-    /* if we could not set up any listeners, there is no point in running... */
+    /* without a single working listener the input has nothing to do */
     if (lcnfRoot == NULL) {
         LogError(0, NO_ERRCODE,
                  "imudp: no listeners could be started, "

@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # This file is part of rsyslog.
 # Released under ASL 2.0.
 # Hold FE callback0 and queue ID1 behind it. With batch size1, configured 400ms

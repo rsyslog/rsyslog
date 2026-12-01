@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
 #export SUDO=
 #export PKG_CONFIG_PATH=/usr/local/lib/pkgconfig
 #export LD_LIBRARY_PATH=/usr/local/lib
