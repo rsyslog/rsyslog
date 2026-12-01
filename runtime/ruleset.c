@@ -649,6 +649,10 @@ static rsRetVal processBatch(batch_t *pBatch, wti_t *pWti) {
 
     /* execution phase */
     for (i = 0; i < batchNumMsgs(pBatch) && !wtiIsShutdownImmediate(pWti); ++i) {
+        /* skip messages discarded before execution, e.g. by the deferred
+         * UDP sender ACL check, a parser error or queue discard handling
+         */
+        if (!batchIsValidElem(pBatch, i)) continue;
         pMsg = pBatch->pElem[i].pMsg;
         DBGPRINTF("processBATCH: next msg %d: %.128s\n", i, pMsg->pszRawMsg);
         pRuleset = (pMsg->pRuleset == NULL) ? runConf->rulesets.pDflt : pMsg->pRuleset;

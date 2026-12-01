@@ -603,6 +603,40 @@ static rsRetVal compute_receive_buffer_sizes(modConfData_t *const modConf) {
 }
 
 
+/* Final sender check for an allowed sender list (legacy global or
+ * listener-specific) that contains hostname entries the sender's IP did not
+ * already match. The sender is resolved via the DNS cache. Returns 1 if
+ * permitted and 0 otherwise; if the sender cannot be resolved, it is not
+ * permitted. Called for every message that needs it; the cost is bounded by
+ * the DNS cache.
+ */
+static int isAllowedSenderByName(struct lstn_s *const lstn, struct sockaddr_storage *const frominet) {
+    prop_t *localName = NULL;
+    prop_t *fqdn = NULL;
+    prop_t *ip = NULL;
+    int bIsPermitted = 0;
+
+    if (net.cvthname(frominet, &localName, &fqdn, &ip) == RS_RET_OK) {
+        if (lstn->bUseLegacyAllowedSender) {
+            bIsPermitted =
+                net.isAllowedSender2((uchar *)"UDP", (struct sockaddr *)frominet, (char *)propGetSzStr(fqdn), 1) == 1;
+        } else {
+            bIsPermitted = net.isAllowedSenderList(lstn->pAllowedSenderRoot, (struct sockaddr *)frominet,
+                                                   (char *)propGetSzStr(fqdn), 1) == 1;
+        }
+        DBGPRINTF("imudp: hostname-based ACL check for '%s': %s\n", propGetSzStr(fqdn),
+                  bIsPermitted ? "permitted" : "not permitted");
+    } else {
+        DBGPRINTF("imudp: sender could not be resolved, hostname-based ACL check fails\n");
+    }
+    /* cvthname() hands out references even on failure */
+    if (localName != NULL) prop.Destruct(&localName);
+    if (fqdn != NULL) prop.Destruct(&fqdn);
+    if (ip != NULL) prop.Destruct(&ip);
+    return bIsPermitted;
+}
+
+
 /* This function processes received data. It provides unified handling
  * in cases where recvmmsg() is available and not.
  */
@@ -619,6 +653,7 @@ static rsRetVal processPacket(struct lstn_s *lstn,
                               multi_submit_t *multiSub) {
     DEFiRet;
     smsg_t *pMsg = NULL;
+    int bIsPermitted;
 
     if (lenRcvBuf == 0) FINALIZE; /* this looks a bit strange, but practice shows it happens... */
 
@@ -626,37 +661,48 @@ static rsRetVal processPacket(struct lstn_s *lstn,
     /* check if we have a different sender than before, if so, we need to query some new values */
     if (bDoACLCheck) {
         const socklen_t cmpSocklen = sizeof(struct sockaddr_storage);
+        int bNewSender = 0;
         if (*ppLstnPrev != lstn || net.CmpHost(frominet, frominetPrev, cmpSocklen) != 0) {
             memcpy(frominetPrev, frominet, cmpSocklen); /* update cache indicator */
             *ppLstnPrev = lstn;
+            bNewSender = 1;
             /* Here we check if a host is permitted to send us syslog messages. If it isn't,
              * we do not further process the message but log a warning (if we are
-             * configured to do this). However, if the check would require name resolution,
-             * it is postponed to the main queue. See also my blog post at
-             * http://blog.gerhards.net/2009/11/acls-imudp-and-accepting-messages.html
-             * rgerhards, 2009-11-16
+             * configured to do this). Only the result of the IP-based check is
+             * cached for subsequent messages from the same sender and listener.
              */
             if (lstn->bUseLegacyAllowedSender) {
                 *pbIsPermitted = net.isAllowedSender2((uchar *)"UDP", (struct sockaddr *)frominet, "", 0);
             } else {
                 *pbIsPermitted = net.isAllowedSenderList(lstn->pAllowedSenderRoot, (struct sockaddr *)frominet, "", 0);
             }
+        }
+        /* If hostname entries remain to be checked (result 2), the final
+         * decision is taken for every message. The name comes from the DNS
+         * cache, so this is cheap, and a decision based on a name follows the
+         * cache's entry expiry instead of being kept for as long as the same
+         * sender keeps sending (e.g. after a temporary resolution failure).
+         */
+        bIsPermitted = *pbIsPermitted;
+        if (bIsPermitted == 2) {
+            bIsPermitted = isAllowedSenderByName(lstn, frominet);
+        }
 
-            if (*pbIsPermitted == 0) {
-                DBGPRINTF("msg is not from an allowed sender\n");
-                STATSCOUNTER_INC(lstn->ctrDisallowed, lstn->mutCtrDisallowed);
-                if (glbl.GetOptionDisallowWarning(runModConf->pConf)) {
-                    LogError(0, NO_ERRCODE, "imudp: UDP message from disallowed sender discarded");
-                }
+        if (bIsPermitted == 0 && bNewSender) {
+            DBGPRINTF("msg is not from an allowed sender\n");
+            STATSCOUNTER_INC(lstn->ctrDisallowed, lstn->mutCtrDisallowed);
+            if (glbl.GetOptionDisallowWarning(runModConf->pConf)) {
+                LogError(0, NO_ERRCODE, "imudp: UDP message from disallowed sender discarded");
             }
         }
     } else {
         *pbIsPermitted = 1; /* no check -> everything permitted */
+        bIsPermitted = 1;
     }
 
-    DBGPRINTF("recv(%d,%d),acl:%d,msg:%.*s\n", lstn->sock, (int)lenRcvBuf, *pbIsPermitted, (int)lenRcvBuf, rcvBuf);
+    DBGPRINTF("recv(%d,%d),acl:%d,msg:%.*s\n", lstn->sock, (int)lenRcvBuf, bIsPermitted, (int)lenRcvBuf, rcvBuf);
 
-    if (*pbIsPermitted != 0) {
+    if (bIsPermitted == 1) {
         /* we now create our own message object and submit it to the queue */
         CHKiRet(msgConstructWithTime(&pMsg, stTime, ttGenTime));
         MsgSetRawMsg(pMsg, (char *)rcvBuf, lenRcvBuf);
@@ -664,12 +710,11 @@ static rsRetVal processPacket(struct lstn_s *lstn,
         MsgSetRuleset(pMsg, lstn->pRuleset);
         MsgSetFlowControlType(pMsg, eFLOWCTL_NO_DELAY);
         if (lstn->dfltTZ != NULL) MsgSetDfltTZ(pMsg, (char *)lstn->dfltTZ);
-        /* a sender that could only be checked after DNS resolution
-         * (*pbIsPermitted == 2) gets its ACL check deferred to that point;
-         * preservecase keeps fromhost exactly as resolved.
+        /* the sender ACL is fully decided above; preservecase keeps
+         * fromhost exactly as resolved.
          */
-        pMsg->msgFlags = NEEDS_PARSING | PARSE_HOSTNAME | NEEDS_DNSRESOL |
-                         ((*pbIsPermitted == 2) ? NEEDS_ACLCHK_U : 0) | (runModConf->bPreserveCase ? PRESERVE_CASE : 0);
+        pMsg->msgFlags =
+            NEEDS_PARSING | PARSE_HOSTNAME | NEEDS_DNSRESOL | (runModConf->bPreserveCase ? PRESERVE_CASE : 0);
         CHKiRet(msgSetFromSockinfoLen(pMsg, frominet, socklen));
         CHKiRet(ratelimitAddMsg(lstn->ratelimiter, multiSub, pMsg));
         STATSCOUNTER_INC(lstn->ctrSubmit, lstn->mutCtrSubmit);
