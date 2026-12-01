@@ -1377,7 +1377,12 @@ static rsRetVal readSocket(lstn_t *pLstn) {
 #if defined(_AIX)
     #define MSG_DONTWAIT MSG_NONBLOCK
 #endif
-    iRcvd = recvmsg(pLstn->fd, &msgh, MSG_DONTWAIT);
+    int recvFlags = MSG_DONTWAIT;
+#ifdef MSG_CMSG_CLOEXEC
+    /* Limit descriptor inheritance even though SCM_RIGHTS descriptors are closed below. */
+    recvFlags |= MSG_CMSG_CLOEXEC;
+#endif
+    iRcvd = recvmsg(pLstn->fd, &msgh, recvFlags);
 
     DBGPRINTF("Message from UNIX socket: #%d, size %d\n", pLstn->fd, (int)iRcvd);
     if (iRcvd > 0) {
@@ -1385,18 +1390,44 @@ static rsRetVal readSocket(lstn_t *pLstn) {
         if (pLstn->bUseCreds) {
             struct cmsghdr *cm;
             for (cm = CMSG_FIRSTHDR(&msgh); cm; cm = CMSG_NXTHDR(&msgh, cm)) {
+                const uchar *controlEnd = (const uchar *)msgh.msg_control + msgh.msg_controllen;
+                const uchar *header = (const uchar *)cm;
+                const size_t remaining = header <= controlEnd ? (size_t)(controlEnd - header) : 0;
+
+                if (remaining < sizeof(*cm) || cm->cmsg_len < CMSG_LEN(0) || cm->cmsg_len > remaining) {
+                    DBGPRINTF("imuxsock: ignoring malformed ancillary header\n");
+                    break;
+                }
+    #if defined(HAVE_SCM_CREDENTIALS) && defined(SCM_RIGHTS)
+                if (cm->cmsg_level == SOL_SOCKET && cm->cmsg_type == SCM_RIGHTS) {
+                    const size_t dataLen = cm->cmsg_len - CMSG_LEN(0);
+                    const uchar *data = (const uchar *)CMSG_DATA(cm);
+                    int receivedFd;
+
+                    /* recvmsg() installs every complete descriptor in this process. */
+                    for (size_t offset = 0; offset + sizeof(receivedFd) <= dataLen; offset += sizeof(receivedFd)) {
+                        memcpy(&receivedFd, data + offset, sizeof(receivedFd));
+                        if (receivedFd >= 0) close(receivedFd);
+                    }
+                }
+    #endif
     #ifdef HAVE_SCM_CREDENTIALS
-                if (pLstn->bUseCreds && cm->cmsg_level == SOL_SOCKET && cm->cmsg_type == SCM_CREDENTIALS) {
+                if (pLstn->bUseCreds && cm->cmsg_level == SOL_SOCKET && cm->cmsg_type == SCM_CREDENTIALS &&
+                    cm->cmsg_len >= CMSG_LEN(sizeof(cred))) {
                     memcpy(&cred, CMSG_DATA(cm), sizeof(cred));
                     cred_set = 1;
                 }
     #endif /* HAVE_SCM_CREDENTIALS */
     #if HAVE_SO_TIMESTAMP
-                if (pLstn->bUseSysTimeStamp && cm->cmsg_level == SOL_SOCKET && cm->cmsg_type == SO_TIMESTAMP) {
+                if (pLstn->bUseSysTimeStamp && cm->cmsg_level == SOL_SOCKET && cm->cmsg_type == SO_TIMESTAMP &&
+                    cm->cmsg_len >= CMSG_LEN(sizeof(ts))) {
                     memcpy(&ts, CMSG_DATA(cm), sizeof(ts));
                     ts_set = 1;
                 }
     #endif /* HAVE_SO_TIMESTAMP */
+            }
+            if (msgh.msg_flags & MSG_CTRUNC) {
+                DBGPRINTF("imuxsock: ancillary data was truncated\n");
             }
         }
 #endif /* defined(HAVE_SCM_CREDENTIALS) || defined(HAVE_SO_TIMESTAMP) */

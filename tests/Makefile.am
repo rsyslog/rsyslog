@@ -801,6 +801,7 @@ TESTS_DEFAULT = \
 	imuxsock_logger_parserchain.sh \
 	imuxsock_annotate_large.sh \
 	imuxsock_annotate_escape.sh \
+	imuxsock_scm_rights.sh \
 	imuxsock-NUL.sh \
 	imuxsock-pri-digit-limit.sh \
 	imuxsock-timestamp-rewrite.sh \
