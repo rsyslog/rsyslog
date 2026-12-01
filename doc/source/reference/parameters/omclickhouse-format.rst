@@ -39,8 +39,12 @@ the ``VALUES`` clause. This is the historical behavior.
 with ``Content-Type: application/x-ndjson``. The INSERT statement is the
 ``query`` URL parameter: ``INSERT INTO <table> FORMAT JSONEachRow``. A
 template is required. A list template with ``option.jsonf="on"`` renders
-one escaped object per event. ``option.sql``, ``option.stdsql``, and
-``option.json`` are rejected because they would escape the object's own
+one escaped object per event; each of its properties must use
+``format="jsonf"``. In a string template, each property must use
+``format="json"`` or ``:::json``. Otherwise the configuration is rejected.
+Subtree templates are accepted; plugin-generated templates are rejected.
+``option.sql``, ``option.stdsql``,
+and ``option.json`` are rejected because they would escape the object's own
 quotes. ``table`` is required.
 
 Action usage
