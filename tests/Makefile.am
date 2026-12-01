@@ -169,9 +169,14 @@ TESTS_IMUDP_BUFFER_SIZING_LIBYAML = yaml-imudp-batchsize-range.sh yaml-imudp-ipf
 EXTRA_DIST += $(TESTS_IMUDP_BUFFER_SIZING) $(TESTS_IMUDP_BUFFER_SIZING_LIBYAML)
 
 TESTS_OMUDPSPOOF_MODULE_TEMPLATE = omudpspoof-module-template-default.sh
-TESTS_OMUDPSPOOF_MODULE_TEMPLATE_YAML = yaml-omudpspoof-module-template-default.sh
+TESTS_OMUDPSPOOF_MODULE_TEMPLATE_YAML = yaml-omudpspoof-module-template-default.sh \
+	yaml-omudpspoof-invalid-source.sh
+TESTS_OMUDPSPOOF_YAML = yaml-omudpspoof-mtu-range.sh
 EXTRA_DIST += $(TESTS_OMUDPSPOOF_MODULE_TEMPLATE) $(TESTS_OMUDPSPOOF_MODULE_TEMPLATE_YAML) \
-	testsuites/yaml-omudpspoof-module-template-default.yaml
+	$(TESTS_OMUDPSPOOF_YAML) \
+	testsuites/yaml-omudpspoof-module-template-default.yaml \
+	testsuites/yaml-omudpspoof-invalid-source.yaml \
+	testsuites/yaml-omudpspoof-mtu-range.yaml
 
 TESTS_RSCRIPT_REPLACE_LIMIT = rscript-replace-result-limit.sh
 EXTRA_DIST += $(TESTS_RSCRIPT_REPLACE_LIMIT)
@@ -2627,12 +2632,14 @@ TESTS_IMDTLS_OMDTLS_VALGRIND = \
 
 TESTS_OMUDPSPOOF = \
 	omudpspoof_errmsg_no_params.sh \
+	omudpspoof-mtu-range.sh \
 	sndrcv_omudpspoof.sh \
 	sndrcv_omudpspoof-bigmsg.sh \
 	sndrcv_omudpspoof_nonstdpt.sh
 
 TESTS_OMUDPSPOOF_IMTCP = \
-	omudpspoof-fragment-send-failure.sh
+	omudpspoof-fragment-send-failure.sh \
+	omudpspoof-invalid-source.sh
 
 TESTS_OMRULESET = \
 	omruleset.sh \
@@ -4837,6 +4844,9 @@ endif # ENABLE_IMDTLS
 
 if ENABLE_OMUDPSPOOF
 TESTS += $(TESTS_OMUDPSPOOF)
+if HAVE_LIBYAML
+TESTS += $(TESTS_OMUDPSPOOF_YAML)
+endif # HAVE_LIBYAML
 if ENABLE_IMTCP_TESTS
 TESTS += $(TESTS_OMUDPSPOOF_MODULE_TEMPLATE)
 if HAVE_LIBYAML
