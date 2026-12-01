@@ -397,7 +397,15 @@ TESTS_GSSAPI = \
 	imgssapi-maxsessions.sh
 TESTS_GSSAPI_LIBYAML = \
 	imgssapi-yaml-include-listen-port-file.sh
-EXTRA_DIST += $(TESTS_GSSAPI) $(TESTS_GSSAPI_LIBYAML) unit/gss_token_util_test.c
+EXTRA_DIST += $(TESTS_GSSAPI) $(TESTS_GSSAPI_LIBYAML) unit/gss_token_util_test.c \
+	gssapi-interop.sh helpers/gssapi-wire.py helpers/gssapi-legacy-config.sh \
+	testsuites/gssapi-legacy/input-custom.conf \
+	testsuites/gssapi-legacy/input-default.conf \
+	testsuites/gssapi-legacy/input-reset.conf \
+	testsuites/gssapi-legacy/output-default.conf \
+	testsuites/gssapi-legacy/output-reset-default.conf \
+	testsuites/gssapi-legacy/output-reset.conf \
+	testsuites/gssapi-legacy/output-shared.conf
 
 EXTRA_DIST += unit/impcap_arp_parser_test.c
 EXTRA_DIST += unit/imbeats_seq_test.c
@@ -3348,6 +3356,14 @@ runtime_unit_gss_token_util_SOURCES = \
 runtime_unit_gss_token_util_CPPFLAGS = \
 	$(runtime_unit_linkedlist_CPPFLAGS)
 runtime_unit_gss_token_util_LDADD = $(PTHREADS_LIBS) $(SOL_LIBS)
+
+if ENABLE_GSSAPI_STREAM_PROTOTYPE
+check_PROGRAMS += runtime_unit_gss_stream
+TESTS += runtime_unit_gss_stream
+runtime_unit_gss_stream_SOURCES = unit/gss_stream_test.c ../runtime/gss_stream.c
+runtime_unit_gss_stream_CPPFLAGS = -I$(top_srcdir)/runtime $(GSS_CFLAGS)
+runtime_unit_gss_stream_LDADD = $(GSS_LIBS) $(RT_LIBS) $(SOL_LIBS)
+endif
 endif
 
 if ENABLE_IMBEATS
@@ -3720,6 +3736,11 @@ endif
 
 if ENABLE_GSSAPI
 TESTS += $(TESTS_GSSAPI)
+if ENABLE_GSSAPI_STREAM_PROTOTYPE
+if ENABLE_IMTCP_TESTS
+TESTS += gssapi-interop.sh
+endif
+endif
 if HAVE_LIBYAML
 TESTS += $(TESTS_GSSAPI_LIBYAML)
 endif # HAVE_LIBYAML

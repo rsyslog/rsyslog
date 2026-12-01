@@ -334,6 +334,14 @@ lmgssutil_la_LDFLAGS = -module -avoid-version
 lmgssutil_la_LIBADD = $(GSS_LIBS)
 endif
 
+if ENABLE_GSSAPI_STREAM_PROTOTYPE
+pkglib_LTLIBRARIES += lmnsd_gssapi.la
+lmnsd_gssapi_la_SOURCES = nsd_gssapi.c gss_stream.c gss_stream.h
+lmnsd_gssapi_la_CPPFLAGS = $(PTHREADS_CFLAGS) $(RSRT_CFLAGS) $(GSS_CFLAGS)
+lmnsd_gssapi_la_LDFLAGS = -module -avoid-version
+lmnsd_gssapi_la_LIBADD = $(GSS_LIBS) $(RT_LIBS) $(SOL_LIBS)
+endif
+
 pkglib_LTLIBRARIES += lmtcpsrv.la lmtcpclt.la
 #
 #

@@ -497,6 +497,10 @@ if ENABLE_GSSAPI
 DISTCHECK_CONFIGURE_FLAGS+= --enable-gssapi-krb5
 endif
 
+if ENABLE_GSSAPI_STREAM_PROTOTYPE
+DISTCHECK_CONFIGURE_FLAGS+= --enable-gssapi-stream-prototype
+endif
+
 if ENABLE_PMNORMALIZE
 DISTCHECK_CONFIGURE_FLAGS+= --enable-pmnormalize
 endif

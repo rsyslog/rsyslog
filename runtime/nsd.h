@@ -100,8 +100,16 @@ BEGINinterface(nsd) /* name must also be changed in ENDinterface macro! */
     /* v19 -- TLS revocation checking (OCSP/CRL) */
     rsRetVal (*SetTlsRevocationCheck)(nsd_t *pThis, int enabled);
 
+#ifdef ENABLE_GSSAPI_STREAM_PROTOTYPE
+    /* -1 disables the timer. Zero asks the event loop to wake this session. */
+    int (*GetIoTimeoutMs)(nsd_t *pThis);
+#endif
 ENDinterface(nsd)
-#define nsdCURR_IF_VERSION 21 /* increment whenever you change the interface structure! */
+#ifdef ENABLE_GSSAPI_STREAM_PROTOTYPE
+    #define nsdCURR_IF_VERSION 22
+#else
+    #define nsdCURR_IF_VERSION 21
+#endif
     /* interface version 4 added GetRemAddr()
      * interface version 5 added EnableKeepAlive() -- rgerhards, 2009-06-02
      * interface version 6 changed return of CheckConnection from void to rsRetVal -- alorbach, 2012-09-06
