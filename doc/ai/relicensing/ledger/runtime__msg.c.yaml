@@ -1,0 +1,102 @@
+# SPDX-License-Identifier: Apache-2.0
+# Provenance ledger entry; see doc/ai/relicensing/README.md for the format.
+file: runtime/msg.c
+spdx: LGPL-3.0-or-later
+status: partially_cleared
+history_reviewed_at: 4580fa010 # main after PR 8130
+method: "git blame -w -M -C -C; git log --follow; commit texts of Adiscon-authored commits searched for patch/contribution credits; whitespace-independent token and comment comparison against sysklogd 1.4.1 syslogd.c (commit 8c0a18588)"
+note: >-
+  Work in progress: msg.c is moved to Apache-2.0 in a series of
+  single-commit pull requests, each replacing one group of outside
+  contributions, followed by the header change. The goal (Rainer
+  Gerhards, 2026-12-01) is that everything except Jérémie Jourdin's code
+  is Adiscon code or reimplemented; Jourdin agreed on 2026-11-30 to
+  relicense all his contributions under Apache-2.0. Of 5,879 lines on
+  4580fa010, about 5,000 were Adiscon (Rainer Gerhards, Michael Meckelein,
+  Andre Lorbach, Pascal Withopf, AI commits for Adiscon) and 404 Jourdin's.
+  The sysklogd comparison found only #include lines and the SYSLOG_NAMES
+  define. Entries below record what has been handled so far.
+contributors:
+  - name: Matthew Gabeler-Lee
+    commits: [daf132d82]
+    lines_before: 1
+    basis: replaced
+    note: >-
+      The clamp of the to-position for non-fixed-width substrings was
+      rewritten together with its comment in the property replacer
+      post-processing rework (propSubstring()).
+  - name: Jonny Törnbom
+    commits: [f3bd7a2f5]
+    lines_before: 6
+    basis: replaced
+    note: >-
+      The fixed-width copy loop (pad with spaces past the end of the value)
+      was replaced by propSubstring(), which copies with memcpy() and pads
+      with memset(). The fixedwidth option itself is a configuration
+      interface.
+  - name: hanjinpeng
+    commits: [a116e3635]
+    lines_before: 12
+    basis: replaced
+    note: >-
+      The guard for a to-position in front of the from-position was
+      rewritten as a single length computation with a new comment; the
+      debug message was dropped. One comment terminator is still
+      attributed.
+  - name: Ciprian Hacman
+    commits: [1eb3fbd8d]
+    lines_before: 4
+    basis: replaced
+    note: >-
+      Control character escaping was reimplemented as
+      propEscapeControlChars() (exact buffer size, digits computed for
+      either base).
+  - name: Zhuang Yuyao
+    commits: [d65470842]
+    lines_before: 5
+    basis: removed
+    note: >-
+      The field_expand loop was only compiled with STRICT_GPLV3, which the
+      build never defines. The dead block was removed from msg.c. The
+      matching declarations in template.c/template.h are outside this
+      file.
+credited_in_adiscon_commits:
+  - commit: 172c4a435
+    credit: varmojfekoj (Tomas Heinrich, Red Hat), patch 2007
+    lines_before: 58
+    basis: replaced
+    note: >-
+      drop-cc, space-cc and secure-path drop/replace handling and the "."
+      and ".." mapping. Reimplemented as propMapChars() (one routine for
+      dropping or replacing a character class, no copy when nothing
+      changes, in place when the buffer is already owned) and
+      propFixPathDots(). Three lines remain: two closing braces and a blank
+      line.
+  - commit: 262111689
+    credit: varmojfekoj via Michael Meckelein (Adiscon), "patches" for 1.19.3, 2007
+    lines_before: 17
+    basis: replaced_and_non_protectable
+    note: >-
+      Secure-path code replaced as above. Remaining: the comment terminator
+      and the test of the two secure-path option flags, whose names are
+      dictated by the template entry structure.
+  - commit: a92017cfc
+    credit: varmojfekoj, patch 2007
+    lines_before: 6
+    basis: replaced
+    note: Substring start skipping and case conversion loop replaced by propSubstring() and propConvertCase().
+  - commit: de23e3ef8
+    credit: varmojfekoj, patch 2007
+    lines_before: 1
+    basis: replaced
+    note: Trailing LF test replaced by propDropTrailingLF().
+  - commit: a1b8bbd8a
+    credit: Andres Riancho, regex extension 2005
+    lines_before: 8
+    basis: replaced
+    note: >-
+      The regex evaluation (variables, nesting into the field branch, match
+      iteration, no-match handling) was reimplemented as propApplyRegex()
+      and propRegexNoMatchValue(). The credit line in the MsgGetProp()
+      header comment was removed with the code it described; this entry
+      keeps the credit.
