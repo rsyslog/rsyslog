@@ -160,6 +160,71 @@ Troubleshooting Elastic Agent delivery
   ``protocol_errors`` counters to distinguish traffic, parsing, and protocol
   failures.
 
+Sessions closed with "window size ... exceeds maxWindowSize"
+------------------------------------------------------------
+
+**Symptom:** the sender repeatedly reconnects, logs ``EOF`` or a connection
+reset, and delivers little or nothing. rsyslog logs, for example,
+``imbeats: closing session from ...: window size 2560 exceeds maxWindowSize
+2048``. A packet capture may show rsyslog sending TCP RST; depending on socket
+state the sender may instead see a plain close (EOF).
+
+**Cause:** the sender announced a Lumberjack window (the number of events in
+its current batch) larger than :ref:`maxWindowSize <param-imbeats-maxwindowsize>`.
+The Lumberjack protocol has no way to refuse a window politely, so ``imbeats``
+closes the connection without acknowledging it. The sender then retries the
+same batch and is rejected again, so no events are delivered over that
+connection.
+
+**Fix:** set ``maxWindowSize`` on the input to at least the window size named
+in the log message (the configurable maximum is 1000000), or reduce the batch
+size (``bulk_max_size``) on the sender.
+The limit only caps the announced event count; memory use is bounded
+separately by :ref:`maxBatchBytes <param-imbeats-maxbatchbytes>` and
+:ref:`maxInFlightBytes <param-imbeats-maxinflightbytes>`.
+
+.. _imbeats-troubleshooting-idle:
+
+Sessions closed with "idle timeout"
+-----------------------------------
+
+**Symptom:** rsyslog logs ``imbeats: closing session from ...: idle timeout
+(idleTimeout 60 s)``, and the sender logs ``EOF`` or "client is not connected"
+the next time it publishes, then reconnects.
+
+**Cause:** the session received no bytes for longer than
+:ref:`idleTimeout <param-imbeats-idletimeout>`. Each session has its own timer,
+so messages for different client addresses can follow each other within
+seconds. Senders with little traffic may intentionally keep a connection open
+between batches.
+
+**Fix:** raise ``idleTimeout`` on the input, or set it to ``0`` to disable the
+idle check. Enable TCP keepalive (``keepAlive`` and its related parameters) so
+that peers which disappeared are still detected.
+
+Messages reported as "message too long"
+---------------------------------------
+
+**Symptom:** rsyslog logs ``message too long (40795) with configured size
+32768``.
+
+**Cause:** this message comes from rsyslog core, not from ``imbeats``. The
+complete JSON text of each Beats event becomes the raw message and is checked
+against the global ``maxMessageSize``, which is 8192 bytes unless it was
+changed. Beats events are often larger. The size named in the log message is
+the effective value; if it is not 8192, it was set in the configuration (check
+included files, or use ``rsyslogd -N1 -o <file>`` to write out the complete
+effective configuration).
+
+**Fix:** raise the limit with the global parameter, for example
+``global(maxMessageSize="64k")``. With the default
+oversize handling (``truncate``), the structured fields under ``$!`` still come
+from the complete JSON event and only the text of the raw message is cut. In
+``split`` mode the raw text is cut into several messages, and every segment
+carries a copy of the structured fields, so one event turns into several
+messages. In both cases raising ``maxMessageSize`` above the size of your
+largest events avoids the problem.
+
 
 Protocol validation and acknowledgements
 ========================================
