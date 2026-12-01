@@ -1360,7 +1360,11 @@ static rsRetVal readSocket(lstn_t *pLstn) {
     iRcvd = recvmsg(pLstn->fd, &msgh, recvFlags);
 
     DBGPRINTF("Message from UNIX socket: #%d, size %d\n", pLstn->fd, (int)iRcvd);
-    if (iRcvd > 0) {
+    /* A zero-length datagram can still carry ancillary data, including
+     * SCM_RIGHTS descriptors, so ancillary records are processed for every
+     * successful receive. Only non-empty datagrams are submitted.
+     */
+    if (iRcvd >= 0) {
 #if defined(HAVE_SCM_CREDENTIALS) || defined(HAVE_SO_TIMESTAMP)
         if (pLstn->bUseCreds) {
             struct cmsghdr *cm;
@@ -1406,8 +1410,10 @@ static rsRetVal readSocket(lstn_t *pLstn) {
             }
         }
 #endif /* defined(HAVE_SCM_CREDENTIALS) || defined(HAVE_SO_TIMESTAMP) */
-        CHKiRet(SubmitMsg(pRcv, iRcvd, pLstn, (cred_set ? &cred : NULL), (ts_set ? &ts : NULL)));
-    } else if (iRcvd < 0 && errno != EINTR && errno != EAGAIN) {
+        if (iRcvd > 0) {
+            CHKiRet(SubmitMsg(pRcv, iRcvd, pLstn, (cred_set ? &cred : NULL), (ts_set ? &ts : NULL)));
+        }
+    } else if (errno != EINTR && errno != EAGAIN) {
         char errStr[1024];
         rs_strerror_r(errno, errStr, sizeof(errStr));
         DBGPRINTF("UNIX socket error: %d = %s.\n", errno, errStr);
