@@ -5,7 +5,7 @@ spdx: Apache-2.0
 former_spdx: GPL-3.0-or-later
 status: relicensed
 history_reviewed_at: fff498e53 # main
-method: "git blame -w -M -C -C; git log --diff-filter=A; credit scan of commit texts; sysklogd 1.4.1 comparison (8c0a18588)"
+method: "git blame -w -M -C -C; git log --diff-filter=A; credit scan of commit texts; sysklogd 1.4.1 comparison (8c0a18588); upstream-library comparison (OpenSSL_1_0_2o)"
 note: >-
   Testbench load generator, created 2009-04-08 by Rainer Gerhards
   (7cc7166cb). Before this change 2634 of 2692 lines were Adiscon (Rainer
@@ -14,8 +14,30 @@ note: >-
   klogd.c, syslog.c, pidfile.c, ksym.c; 8-token exact and 15-token
   identifier-normalised windows, 4-word comment windows) found only
   #include lists, varargs boilerplate and generic error-exit idioms, at
-  most 22 tokens long. The remaining outside code was reimplemented or
-  removed as listed below.
+  most 22 tokens long. The contributor assessment below records the scope
+  of that review. The upstream-library comparison is recorded in upstream_comparison.
+upstream_comparison:
+  - library: OpenSSL
+    releases: [OpenSSL_1_0_2o]
+    sources: [crypto/bio/bio_cb.c, doc/ssl/SSL_get_error.pod]
+    result: match_found
+    disposition: replaced
+    commits: [2f30c4270]
+    note: >-
+      Compared on 4580fa010. The TLS code added in 2f30c4270 (2018) shares
+      eleven distinct BIO callback switch cases in the same order and
+      fourteen identical diagnostic format strings with bio_cb.c, which
+      credits Eric Young; nine of those strings remained on main. The
+      SSL_ERROR_ZERO_RETURN comment in sendTLS shared a continuous 22-word
+      passage with the SSL_get_error manual. The exact version or
+      intermediary used in 2018 is unknown; only the comparison release
+      above was checked. This commit removes the local callback and the
+      manual excerpt. The replacement, traceSocketBio(), was written by
+      Codex for this change and compared against the historical callback:
+      it uses a bounded operation-name table and one new diagnostic
+      format. The Apache-2.0 declaration does not rely on treating the
+      historical OpenSSL/SSLeay material as Apache-licensed. Releases
+      newer than 1.0.2o, apps/ and demos/ were not compared at that time.
 contributors:
   - name: Janmejay Singh
     commits: [6c52f29d5, b1539ad32, 5595d0a9e]
