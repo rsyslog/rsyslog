@@ -1150,23 +1150,15 @@ ENDobjDestruct
  * or destruction of @json, make a copy (e.g., strdup()).
  */
 static const char *jsonToString(struct json_object *const json) {
-    if (!json) {
-        return NULL;
-    }
-
-    if (json_object_get_type(json) == json_type_string) {
-        /* Direct pointer to internal string storage.
-         * - Stable across repeated json_object_get_string() calls.
-         * - Invalidated once the object is modified or fjson_object_put().
-         */
-        return json_object_get_string(json);
-    }
-
-    /* Non-string types serialize into json->_pb.
-     * - json->_pb is reset/overwritten on every serialization or mutation.
-     * - The returned pointer becomes invalid immediately after that.
+    /* A string is handed out as its raw value (no quotes, no escapes), via
+     * a pointer into the object's own storage that stays valid until the
+     * object changes or is released. Every other type is serialized with
+     * the configured format options into the object's print buffer, which
+     * the next serialization or change overwrites.
      */
-    return json_object_to_json_string_ext(json, glblJsonFormatOpt);
+    if (json == NULL) return NULL;
+    return json_object_is_type(json, json_type_string) ? json_object_get_string(json)
+                                                       : json_object_to_json_string_ext(json, glblJsonFormatOpt);
 }
 
 /* Serialize one JSON root of a message. Another holder may mutate or free
@@ -3579,6 +3571,27 @@ finalize_it:
 }
 
 
+/* Character that may follow a backslash in a JSON escape sequence. The
+ * "jsonr"/"jsonfr" formats use this to pass such sequences through
+ * unchanged instead of escaping the backslash again.
+ */
+static inline int jsonIsEscapeChar(const uchar c) {
+    switch (c) {
+        case '"':
+        case '/':
+        case '\\':
+        case 'b':
+        case 'f':
+        case 'n':
+        case 'r':
+        case 't':
+        case 'u':
+            return 1;
+        default:
+            return 0;
+    }
+}
+
 /* Helper for jsonAddVal(), to be called onces we know there are actually
  * json escapes inside the string. If so, this function takes over.
  * Splitting the functions permits us to make some performance optimizations.
@@ -3592,8 +3605,6 @@ static rsRetVal ATTR_NONNULL(1, 4) jsonAddVal_escaped(uchar *const pSrc,
     unsigned char c;
     es_size_t i;
     char numbuf[4];
-    unsigned ni;
-    unsigned char nc;
     int j;
     uchar wrkbuf[100000];
     size_t dst_realloc_size;
@@ -3667,23 +3678,13 @@ static rsRetVal ATTR_NONNULL(1, 4) jsonAddVal_escaped(uchar *const pSrc,
                     *dst_w++ = '/';
                     break;
                 case '\\':
-                    if (escapeAll == RSFALSE) {
-                        ni = i + 1;
-                        if (ni < buflen) {
-                            nc = pSrc[ni];
-
-                            /* Attempt to not double encode */
-                            if (nc == '"' || nc == '/' || nc == '\\' || nc == 'b' || nc == 'f' || nc == 'n' ||
-                                nc == 'r' || nc == 't' || nc == 'u') {
-                                *dst_w++ = c;
-                                *dst_w++ = nc;
-                                i = ni;
-                                break;
-                            }
-                        }
+                    *dst_w++ = '\\';
+                    if (!escapeAll && i + 1 < buflen && jsonIsEscapeChar(pSrc[i + 1])) {
+                        /* already a JSON escape sequence: keep it as it is */
+                        *dst_w++ = pSrc[++i];
+                    } else {
+                        *dst_w++ = '\\';
                     }
-                    *dst_w++ = '\\';
-                    *dst_w++ = '\\';
                     break;
                 case '\010':
                     *dst_w++ = '\\';
@@ -4377,10 +4378,7 @@ uchar *MsgGetProp(smsg_t *__restrict__ const pMsg,
             pRes = (uchar *)getMSGID(pMsg);
             break;
         case PROP_JSONMESG:
-            pRes = (uchar *)msgGetJSONMESG(pMsg);
-            if (pRes == NULL) {
-                RET_OUT_OF_MEMORY;
-            }
+            if ((pRes = (uchar *)msgGetJSONMESG(pMsg)) == NULL) RET_OUT_OF_MEMORY;
             *pbMustBeFreed = 1;
             break;
 #ifdef USE_LIBUUID
@@ -4426,40 +4424,29 @@ uchar *MsgGetProp(smsg_t *__restrict__ const pMsg,
             pRes = glbl.GetLocalHostName();
             break;
         case PROP_CEE_ALL_JSON:
-        case PROP_CEE_ALL_JSON_PLAIN:
+        case PROP_CEE_ALL_JSON_PLAIN: {
+            /* the whole $! tree as text, "{}" while it is empty; copied
+             * because the serialization buffer belongs to the tree
+             */
+            const int fmtFlags =
+                (pProp->id == PROP_CEE_ALL_JSON_PLAIN) ? JSON_C_TO_STRING_PLAIN : JSON_C_TO_STRING_SPACED;
+            int treeReady = 1;
             MsgLock(pMsg);
 #ifdef HAVE_LOGNORM_TURBO
-            if (!msgMaterializeTurboJSON(pMsg)) {
-                MsgUnlock(pMsg);
-                RET_OUT_OF_MEMORY;
-            }
+            treeReady = msgMaterializeTurboJSON(pMsg);
 #endif
-            if (pMsg->json == NULL) {
-                MsgUnlock(pMsg);
-                pRes = (uchar *)"{}";
-                bufLen = 2;
-                *pbMustBeFreed = 0;
+            if (treeReady) {
+                const char *const text =
+                    (pMsg->json == NULL) ? "{}" : json_object_to_json_string_ext(pMsg->json, fmtFlags);
+                pRes = (text == NULL) ? NULL : (uchar *)strdup(text);
             } else {
-                const char *jstr;
-                int jflag = 0;
-                if (pProp->id == PROP_CEE_ALL_JSON) {
-                    jflag = JSON_C_TO_STRING_SPACED;
-                } else if (pProp->id == PROP_CEE_ALL_JSON_PLAIN) {
-                    jflag = JSON_C_TO_STRING_PLAIN;
-                }
-                jstr = json_object_to_json_string_ext(pMsg->json, jflag);
-                if (jstr == NULL) {
-                    MsgUnlock(pMsg);
-                    RET_OUT_OF_MEMORY;
-                }
-                pRes = (uchar *)strdup(jstr);
-                MsgUnlock(pMsg);
-                if (pRes == NULL) {
-                    RET_OUT_OF_MEMORY;
-                }
-                *pbMustBeFreed = 1;
+                pRes = NULL;
             }
+            MsgUnlock(pMsg);
+            if (pRes == NULL) RET_OUT_OF_MEMORY;
+            *pbMustBeFreed = 1;
             break;
+        }
         case PROP_CEE:
         case PROP_LOCAL_VAR:
         case PROP_GLOBAL_VAR:
@@ -4762,91 +4749,82 @@ uchar *MsgGetProp(smsg_t *__restrict__ const pMsg,
     return (pRes);
 }
 
-/* Set a single property based on the JSON object provided. The
- * property name is extracted from the JSON object.
+/* Set one of the message properties that take text. Returns 0 if `name`
+ * is not such a property.
+ */
+static int msgSetTextPropByName(smsg_t *const pMsg, const char *const name, const char *const text) {
+    const size_t len = strlen(text);
+    prop_t *propTmp = NULL;
+
+    if (!strcmp(name, "msg")) {
+        MsgReplaceMSG(pMsg, (const uchar *)text, len);
+    } else if (!strcmp(name, "rawmsg")) {
+        MsgSetRawMsg(pMsg, text, len);
+    } else if (!strcmp(name, "syslogtag")) {
+        MsgSetTAG(pMsg, (const uchar *)text, len);
+    } else if (!strcmp(name, "hostname") || !strcmp(name, "source")) {
+        MsgSetHOSTNAME(pMsg, (const uchar *)text, len);
+    } else if (!strcmp(name, "procid")) {
+        MsgSetPROCID(pMsg, text);
+    } else if (!strcmp(name, "msgid")) {
+        MsgSetMSGID(pMsg, text);
+    } else if (!strcmp(name, "structured-data")) {
+        MsgSetStructuredData(pMsg, text);
+    } else if (!strcmp(name, "fromhost")) {
+        MsgSetRcvFromStr(pMsg, (const uchar *)text, len, &propTmp);
+        prop.Destruct(&propTmp);
+    } else if (!strcmp(name, "fromhost-ip")) {
+        MsgSetRcvFromIPStr(pMsg, (const uchar *)text, len, &propTmp);
+        prop.Destruct(&propTmp);
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+/* Set the message property `name` from `json` (used by mmexternal); takes
+ * ownership of `json`. Unknown names are ignored. A JSON null leaves the
+ * property alone: core properties can be neither null nor unset.
  */
 static rsRetVal msgSetPropViaJSON(smsg_t *__restrict__ const pMsg,
                                   const char *name,
                                   struct json_object *json,
                                   int sharedReference) {
-    const char *psz;
-    int val;
-    prop_t *propFromHost = NULL;
-    prop_t *propRcvFromIP = NULL;
-    int bNeedFree = 1;
     DEFiRet;
 
-    /* note: jsonToString() manages the memory of the returned
-     *       string. So we MUST NOT free it!
-     */
-    dbgprintf("DDDD: msgSetPropViaJSON key: '%s'\n", name);
+    DBGPRINTF("msgSetPropViaJSON: key '%s'\n", name);
     if (json == NULL) {
-        /* Ignore a JSON null value: a core property can be neither null nor
-         * unset, and the setters below would otherwise crash on
-         * strlen(jsonToString(NULL)). */
-        DBGPRINTF("msgSetPropViaJSON: null value for property '%s' ignored\n", name);
-        return RS_RET_OK;
+        DBGPRINTF("msgSetPropViaJSON: '%s' is JSON null, property not changed\n", name);
+        FINALIZE;
     }
-    if (!strcmp(name, "rawmsg")) {
-        psz = jsonToString(json);
-        MsgSetRawMsg(pMsg, psz, strlen(psz));
-    } else if (!strcmp(name, "msg")) {
-        psz = jsonToString(json);
-        MsgReplaceMSG(pMsg, (const uchar *)psz, strlen(psz));
-    } else if (!strcmp(name, "syslogtag")) {
-        psz = jsonToString(json);
-        MsgSetTAG(pMsg, (const uchar *)psz, strlen(psz));
-    } else if (!strcmp(name, "pri")) {
-        val = json_object_get_int(json);
-        msgSetPRI(pMsg, val);
-    } else if (!strcmp(name, "syslogfacility")) {
-        val = json_object_get_int(json);
-        if (val >= 0 && val <= 24)
-            pMsg->iFacility = val;
-        else
-            DBGPRINTF("mmexternal: invalid fac %d requested -- ignored\n", val);
-    } else if (!strcmp(name, "syslogseverity")) {
-        val = json_object_get_int(json);
-        if (val >= 0 && val <= 7)
-            pMsg->iSeverity = val;
-        else
-            DBGPRINTF("mmexternal: invalid fac %d requested -- ignored\n", val);
-    } else if (!strcmp(name, "procid")) {
-        psz = jsonToString(json);
-        MsgSetPROCID(pMsg, psz);
-    } else if (!strcmp(name, "msgid")) {
-        psz = jsonToString(json);
-        MsgSetMSGID(pMsg, psz);
-    } else if (!strcmp(name, "structured-data")) {
-        psz = jsonToString(json);
-        MsgSetStructuredData(pMsg, psz);
-    } else if (!strcmp(name, "hostname") || !strcmp(name, "source")) {
-        psz = jsonToString(json);
-        MsgSetHOSTNAME(pMsg, (const uchar *)psz, strlen(psz));
-    } else if (!strcmp(name, "fromhost")) {
-        psz = jsonToString(json);
-        MsgSetRcvFromStr(pMsg, (const uchar *)psz, strlen(psz), &propFromHost);
-        prop.Destruct(&propFromHost);
-    } else if (!strcmp(name, "fromhost-ip")) {
-        psz = jsonToString(json);
-        MsgSetRcvFromIPStr(pMsg, (const uchar *)psz, strlen(psz), &propRcvFromIP);
-        prop.Destruct(&propRcvFromIP);
-    } else if (!strcmp(name, "$!")) {
-        /* msgAddJSON expects that it can keep the object without incremeting
-         * the json reference count. So we MUST NOT free (_put) the object in
-         * this case. -- rgerhards, 2018-09-14
-         */
-        bNeedFree = 0;
+
+    if (!strcmp(name, "$!")) {
+        /* msgAddJSON() keeps the object itself, so it is not released here */
         msgAddJSON(pMsg, (uchar *)"!", json, 0, sharedReference);
+        FINALIZE;
+    }
+
+    if (!strcmp(name, "pri")) {
+        msgSetPRI(pMsg, json_object_get_int(json));
+    } else if (!strcmp(name, "syslogfacility") || !strcmp(name, "syslogseverity")) {
+        const int isFac = (name[6] == 'f');
+        const int val = json_object_get_int(json);
+        if (val < 0 || val > (isFac ? 24 : 7)) {
+            DBGPRINTF("msgSetPropViaJSON: %s %d out of range, ignored\n", name, val);
+        } else if (isFac) {
+            pMsg->iFacility = val;
+        } else {
+            pMsg->iSeverity = val;
+        }
     } else {
-        /* we ignore unknown properties */
-        DBGPRINTF("msgSetPropViaJSON: unkonwn property ignored: %s\n", name);
+        const char *const text = jsonToString(json);
+        if (text == NULL || !msgSetTextPropByName(pMsg, name, text)) {
+            DBGPRINTF("msgSetPropViaJSON: property '%s' unknown or value not available, ignored\n", name);
+        }
     }
+    json_object_put(json);
 
-    if (bNeedFree) {
-        json_object_put(json);
-    }
-
+finalize_it:
     RETiRet;
 }
 
@@ -4946,34 +4924,35 @@ static uchar *jsonPathGetLeaf(uchar *name, int lenName) {
     return name + i;
 }
 
+/* Look up member `key` of the object `root`. A key of the form "name[N]",
+ * N being a decimal number and "]" the last character, selects element N
+ * of the array member "name". If "name" is not an array member, the key
+ * is looked up as it is.
+ */
 static json_bool jsonVarExtract(struct json_object *root, const char *key, struct json_object **value) {
-    char namebuf[MAX_VARIABLE_NAME_LEN];
-    const size_t key_len = strlen(key);
-    const char *array_idx_start = strstr(key, "[");
-    const char *array_idx_end = NULL;
-    char *array_idx_num_end_discovered = NULL;
-    struct json_object *arr = NULL;
-    if (array_idx_start != NULL) {
-        array_idx_end = strstr(array_idx_start, "]");
-    }
-    if (array_idx_end != NULL && (size_t)(array_idx_end - key + 1) == key_len) {
-        errno = 0;
-        const long idx = strtol(array_idx_start + 1, &array_idx_num_end_discovered, 10);
-        if (errno == 0 && idx >= 0 && array_idx_num_end_discovered == array_idx_end) {
-            const size_t name_len = (size_t)(array_idx_start - key);
-            if (name_len >= sizeof(namebuf)) {
-                return json_object_object_get_ex(root, key, value);
-            }
-            memcpy(namebuf, key, name_len);
-            namebuf[name_len] = '\0';
-            json_bool found_obj = json_object_object_get_ex(root, namebuf, &arr);
-            if (found_obj && json_object_is_type(arr, json_type_array)) {
-                const size_t len = json_object_array_length(arr);
-                if (len > (size_t)idx) {
-                    *value = json_object_array_get_idx(arr, (size_t)idx);
-                    if (*value != NULL) return TRUE;
-                }
-                return FALSE;
+    const size_t keyLen = strlen(key);
+    const char *const bracket = strchr(key, '[');
+
+    if (bracket != NULL && keyLen > 0 && key[keyLen - 1] == ']') {
+        const char *const digitsEnd = key + keyLen - 1;
+        const size_t nameLen = (size_t)(bracket - key);
+        size_t idx = 0;
+        const char *d = bracket + 1;
+
+        while (d < digitsEnd && isdigit((unsigned char)*d) && idx <= (SIZE_MAX - 9) / 10) {
+            idx = idx * 10 + (size_t)(*d - '0');
+            ++d;
+        }
+        if (d == digitsEnd && d > bracket + 1 && nameLen < MAX_VARIABLE_NAME_LEN) {
+            char name[MAX_VARIABLE_NAME_LEN];
+            struct json_object *arr;
+
+            memcpy(name, key, nameLen);
+            name[nameLen] = '\0';
+            if (json_object_object_get_ex(root, name, &arr) && json_object_is_type(arr, json_type_array)) {
+                const size_t arrLen = (size_t)json_object_array_length(arr);
+                *value = (idx < arrLen) ? json_object_array_get_idx(arr, idx) : NULL;
+                return (*value != NULL) ? TRUE : FALSE;
             }
         }
     }
@@ -5114,11 +5093,43 @@ finalize_it:
     RETiRet;
 }
 
+/* Store `json` as member `leaf` of the object `parent`; takes ownership
+ * of `json`. Without force_reset an existing object member is merged with
+ * a new object, and an object member is never replaced by a plain value
+ * (that is refused with RS_RET_INVLD_SETOP). Everything else replaces the
+ * old member.
+ */
+static rsRetVal jsonStoreMember(struct json_object *const parent,
+                                const char *const leaf,
+                                struct json_object *const json,
+                                const int force_reset,
+                                const uchar *const name) {
+    struct json_object *old = NULL;
+    DEFiRet;
+
+    if (!force_reset && jsonVarExtract(parent, leaf, &old) && old != NULL &&
+        json_object_is_type(old, json_type_object)) {
+        if (json_object_is_type(json, json_type_object)) {
+            CHKiRet(jsonMerge(old, json));
+            FINALIZE;
+        }
+        DBGPRINTF("msgAddJSON: '%s' is an object and cannot be replaced by a plain value\n", name);
+        json_object_put(json);
+        ABORT_FINALIZE(RS_RET_INVLD_SETOP);
+    }
+    /* json-c replaces an existing member of the same name on add. This is
+     * not documented as part of the interface spec, but it is faster than
+     * json_object_object_del() followed by the add. rgerhards, 2012-09-17
+     */
+    json_object_object_add(parent, leaf, json);
+finalize_it:
+    RETiRet;
+}
+
 rsRetVal msgAddJSON(smsg_t *const pM, uchar *name, struct json_object *json, int force_reset, int sharedReference) {
     /* TODO: error checks! This is a quick&dirty PoC! */
     struct json_object **jroot;
-    struct json_object *parent, *leafnode;
-    struct json_object *given = NULL;
+    struct json_object *parent;
     uchar *leaf;
     pthread_mutex_t *mut = NULL;
     DEFiRet;
@@ -5133,12 +5144,14 @@ rsRetVal msgAddJSON(smsg_t *const pM, uchar *name, struct json_object *json, int
     }
 #endif
 
-    if (name[0] == '/') { /* globl var special handling */
-        if (sharedReference) {
-            given = json;
-            json = jsonDeepCopy(json);
-            json_object_put(given);
-        }
+    if (sharedReference && name[0] == '/') {
+        /* Global variables are visible to all messages and threads, so they
+         * must not keep an object the caller still shares: store a copy.
+         */
+        struct json_object *const copy = jsonDeepCopy(json);
+        json_object_put(json);
+        if (copy == NULL) ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
+        json = copy;
     }
 
     if (name[1] == '\0') { /* full tree? */
@@ -5163,51 +5176,15 @@ rsRetVal msgAddJSON(smsg_t *const pM, uchar *name, struct json_object *json, int
         }
         leaf = jsonPathGetLeaf(name, ustrlen(name));
         iRet = jsonPathFindParent(*jroot, name, leaf, &parent, 1);
-        if (unlikely(iRet != RS_RET_OK)) {
+        if (iRet == RS_RET_OK && !json_object_is_type(parent, json_type_object)) {
+            DBGPRINTF("msgAddJSON: '%s': path does not lead to an object\n", name);
+            iRet = RS_RET_INVLD_SETOP;
+        }
+        if (iRet != RS_RET_OK) {
             json_object_put(json);
             FINALIZE;
         }
-        if (json_object_get_type(parent) != json_type_object) {
-            DBGPRINTF(
-                "msgAddJSON: not a container in json path,"
-                "name is '%s'\n",
-                name);
-            json_object_put(json);
-            ABORT_FINALIZE(RS_RET_INVLD_SETOP);
-        }
-        if (jsonVarExtract(parent, (char *)leaf, &leafnode) == FALSE) leafnode = NULL;
-        /* json-c code indicates we can simply replace a
-         * json type. Unfortunaltely, this is not documented
-         * as part of the interface spec. We still use it,
-         * because it speeds up processing. If it does not work
-         * at some point, use
-         * json_object_object_del(parent, (char*)leaf);
-         * before adding. rgerhards, 2012-09-17
-         */
-        if (force_reset || (leafnode == NULL)) {
-            json_object_object_add(parent, (char *)leaf, json);
-        } else {
-            if (json_object_get_type(json) == json_type_object) {
-                if (json_object_get_type(leafnode) == json_type_object) {
-                    CHKiRet(jsonMerge(leafnode, json));
-                } else {
-                    json_object_object_add(parent, (char *)leaf, json);
-                }
-            } else {
-                /* TODO: improve the code below, however, the current
-                 *       state is not really bad */
-                if (json_object_get_type(leafnode) == json_type_object) {
-                    DBGPRINTF(
-                        "msgAddJSON: trying to update a container "
-                        "node with a leaf, name is %s - "
-                        "forbidden",
-                        name);
-                    json_object_put(json);
-                    ABORT_FINALIZE(RS_RET_INVLD_SETOP);
-                }
-                json_object_object_add(parent, (char *)leaf, json);
-            }
-        }
+        CHKiRet(jsonStoreMember(parent, (const char *)leaf, json, force_reset, name));
     }
 
 finalize_it:
@@ -5298,17 +5275,18 @@ rsRetVal msgAddMultiMetadata(smsg_t *const __restrict__ pMsg,
                              const uchar **__restrict__ metaname,
                              const uchar **__restrict__ metaval,
                              const int count) {
+    struct json_object *json;
     DEFiRet;
-    int i = 0;
-    struct json_object *const json = json_object_new_object();
-    CHKmalloc(json);
-    for (i = 0; i < count; i++) {
-        struct json_object *const jval = json_object_new_string((char *)metaval[i]);
-        if (jval == NULL) {
+
+    /* collect all pairs in one object, then merge it into $!metadata once */
+    CHKmalloc(json = json_object_new_object());
+    for (int n = 0; n < count; ++n) {
+        struct json_object *const member = json_object_new_string((const char *)metaval[n]);
+        if (member == NULL) {
             json_object_put(json);
             ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
         }
-        json_object_object_add(json, (const char *const)metaname[i], jval);
+        json_object_object_add(json, (const char *)metaname[n], member);
     }
     iRet = msgAddJSON(pMsg, (uchar *)"!metadata", json, 0, 0);
 finalize_it:

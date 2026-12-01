@@ -73,6 +73,9 @@ collection, and process orchestration).
 - The `uuid` message property (format, stable per message and across actions,
   unique per message) is covered by `tests/uuid-property.sh` (uuid support
   required).
+- JSON variable array subscripts (`$!name[N]`: index, leading zero, past the
+  end, empty or non-numeric index, literal fallback) are covered by
+  `tests/json-array-index-forms.sh` (mmjsonparse required).
 - When changing exported symbols, update `runtime/Makefile.am` and ensure the library version script (if touched) remains consistent with existing SONAME policies.
 
 - Classic disk-queue serializer callback ABI and message round-trip coverage is
