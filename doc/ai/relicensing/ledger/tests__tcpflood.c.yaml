@@ -14,8 +14,32 @@ note: >-
   klogd.c, syslog.c, pidfile.c, ksym.c; 8-token exact and 15-token
   identifier-normalised windows, 4-word comment windows) found only
   #include lists, varargs boilerplate and generic error-exit idioms, at
-  most 22 tokens long. The remaining outside code was reimplemented or
-  removed as listed below.
+  most 22 tokens long. The contributor assessment below records the scope
+  of that review. The later OpenSSL comparison is recorded separately.
+openssl_followup:
+  reviewed_at: 4580fa010
+  introduced_by: 2f30c4270
+  compared_release: OpenSSL_1_0_2o
+  sources:
+    - https://github.com/openssl/openssl/blob/OpenSSL_1_0_2o/crypto/bio/bio_cb.c
+    - https://github.com/openssl/openssl/blob/OpenSSL_1_0_2o/doc/ssl/SSL_get_error.pod
+    - https://openssl-library.org/source/license/
+  evidence: >-
+    The rsyslog import and the historical BIO callback have the same
+    eleven distinct switch cases in the same order and fourteen identical
+    diagnostic format strings. Nine of those strings remained at the
+    reviewed revision. The OpenSSL source credits Eric Young. The
+    SSL_ERROR_ZERO_RETURN comment in sendTLS also shared a continuous
+    22-word passage with the manual. The comparison identifies matching
+    material; the exact version or intermediary used in 2018 is unknown.
+  disposition: >-
+    Removed the local BIO callback implementation and the manual excerpt.
+    Codex wrote the replacement traceSocketBio() for this change. It was
+    compared against the historical OpenSSL callback: it uses a bounded
+    operation-name table and a single new diagnostic format, rather than
+    the earlier ordered switch and inherited diagnostic strings. The
+    Apache-2.0 declaration does not rely on treating the historical
+    OpenSSL/SSLeay material as Apache-licensed.
 contributors:
   - name: Janmejay Singh
     commits: [6c52f29d5, b1539ad32, 5595d0a9e]
