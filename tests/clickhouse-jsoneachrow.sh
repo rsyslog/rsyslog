@@ -7,6 +7,8 @@
 # configuration time. So is a template with a property that is not
 # JSON-escaped (no format="jsonf"/"json" or :::json): a quote or line break
 # in such a property would end the JSON row and let the sender add rows.
+# In an option.jsonf list template every property must use format="jsonf";
+# a format="json" property there renders without a key and is rejected.
 # A string template that escapes every property with :::json is accepted.
 # At runtime the action uses an option.jsonf list template, and the stub
 # answers HTTP 400 to every insert that contains message 1. The core retries
@@ -60,6 +62,10 @@ template(name="chjsonf" type="list" option.jsonf="on") {
 template(name="chjsonmixed" type="list" option.jsonf="on") {
     property(outname="message" name="msg" format="jsonf")
     property(outname="host" name="hostname")
+}
+template(name="chjsonfbare" type="list" option.jsonf="on") {
+    property(outname="message" name="msg" format="jsonf")
+    property(name="hostname" format="json")
 }
 template(name="chjsonprop" type="string"
          string="{\"id\":\"%msg:F,58:2:json%\",\"message\":\"%msg:::json%\"}")
@@ -144,6 +150,14 @@ action(type="omclickhouse" server="127.0.0.1" usehttps="off"
        format="jsoneachrow" table="rsyslog.events" template="chjsonmixed")
 '
 run_n1 mixed "JSON-escape every property" 0
+
+generate_conf
+add_conf "$json_module"
+add_conf '
+action(type="omclickhouse" server="127.0.0.1" usehttps="off"
+       format="jsoneachrow" table="rsyslog.events" template="chjsonfbare")
+'
+run_n1 jsonf-bare-json "JSON-escape every property" 0
 
 generate_conf
 add_conf "$json_module"

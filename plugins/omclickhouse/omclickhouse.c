@@ -1384,8 +1384,12 @@ static int tableNameOk(const char *table) {
  * hostname, syslogtag, ...) can end the object and start a new row.
  * Accept a template only if it escapes all of its properties:
  * - a subtree template (rendered by json-c), or
- * - every property uses format="json" or format="jsonf" (an option.jsonf
- *   list template uses format="jsonf" on its properties).
+ * - every property uses format="json" or format="jsonf". In an option.jsonf
+ *   list template every property must use format="jsonf": the template
+ *   engine adds the braces and commas, so a format="json" value there has no
+ *   key and the row would not be a JSON object.
+ * Plugin-generated templates (type="plugin", including built-in templates
+ * that map to a strgen module) cannot be inspected and are refused.
  * Whole-template option.sql, option.stdsql and option.json rewrite the
  * object's own quotes and are refused as well. Constant text is written by
  * the administrator and is not checked.
@@ -1409,18 +1413,20 @@ static rsRetVal checkJsonEachRowTemplate(instanceData *const pData) {
     if (tpl->bHaveSubtree) FINALIZE;
     if (tpl->pStrgen != NULL) {
         LogError(0, RS_RET_CONFIG_ERROR,
-                 "omclickhouse: format jsoneachrow does not accept the built-in "
+                 "omclickhouse: format jsoneachrow does not accept the plugin-generated "
                  "template '%s'; use a template that JSON-escapes every property",
                  pData->tplName);
         ABORT_FINALIZE(RS_RET_CONFIG_ERROR);
     }
     for (pTpe = tpl->pEntryRoot; pTpe != NULL; pTpe = pTpe->pNext) {
         if (pTpe->eEntryType != FIELD) continue;
-        if (pTpe->data.field.options.bJSON || pTpe->data.field.options.bJSONf) continue;
+        if (pTpe->data.field.options.bJSONf) continue;
+        if (pTpe->data.field.options.bJSON && tpl->optFormatEscape != JSONF) continue;
         LogError(0, RS_RET_CONFIG_ERROR,
                  "omclickhouse: format jsoneachrow requires template '%s' to "
-                 "JSON-escape every property: use format=\"jsonf\" (option.jsonf "
-                 "list template) or format=\"json\" / :::json on each property",
+                 "JSON-escape every property: use format=\"jsonf\" on each property "
+                 "of an option.jsonf list template, or format=\"json\" / :::json "
+                 "on each property of a string template",
                  pData->tplName);
         ABORT_FINALIZE(RS_RET_CONFIG_ERROR);
     }
