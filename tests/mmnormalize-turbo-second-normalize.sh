@@ -47,11 +47,16 @@ if [ "$lines" -ne "$NUMMESSAGES" ]; then
 	error_exit 1
 fi
 # exactly two keys, same value, num from the first and seq from the second
-merged=$(grep -c -E '^\{ *"num": *"?([0-9]+)"?, *"seq": *"?\1"? *\}$' "$RSYSLOG_OUT_LOG")
+# (no backreference: POSIX ERE has none, and BSD grep does not accept one).
+# A tree line becomes "= num seq"; any other line gets a "!" prefix and fails.
+sed -E -e 's/^\{ *"num": *"?([0-9]+)"?, *"seq": *"?([0-9]+)"? *\}$/= \1 \2/' \
+	-e t -e 's/^/! /' "$RSYSLOG_OUT_LOG" > "$RSYSLOG_DYNNAME.pairs.log"
+merged=$(awk 'NF == 3 && $1 == "=" && $2 "" == $3 "" { n++ } END { print n + 0 }' \
+	"$RSYSLOG_DYNNAME.pairs.log")
 if [ "$merged" -ne "$NUMMESSAGES" ]; then
 	printf 'only %s of %s records carry the merged {num, seq} tree\n' \
 		"$merged" "$NUMMESSAGES"
-	grep -v -E '^\{ *"num": *"?([0-9]+)"?, *"seq": *"?\1"? *\}$' "$RSYSLOG_OUT_LOG" | head -n 3
+	awk '!(NF == 3 && $1 == "=" && $2 "" == $3 "")' "$RSYSLOG_DYNNAME.pairs.log" | head -n 3
 	error_exit 1
 fi
 sed -E 's/^\{ *"num": *"?([0-9]+).*/\1/' "$RSYSLOG_OUT_LOG" > "$RSYSLOG_DYNNAME.num.log"
