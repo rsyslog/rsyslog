@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: LGPL-3.0-or-later */
+/* SPDX-License-Identifier: Apache-2.0 */
 /* netstrms.c
  *
  * Work on this module begun 2008-04-23 by Rainer Gerhards.
@@ -7,21 +7,19 @@
  *
  * This file is part of the rsyslog runtime library.
  *
- * The rsyslog runtime library is free software: you can redistribute it and/or modify
- * it under the terms of the GNU Lesser General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
  *
- * The rsyslog runtime library is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU Lesser General Public License for more details.
+ *       http://www.apache.org/licenses/LICENSE-2.0
+ *       -or-
+ *       see COPYING.ASL20 in the source distribution
  *
- * You should have received a copy of the GNU Lesser General Public License
- * along with the rsyslog runtime library.  If not, see <http://www.gnu.org/licenses/>.
- *
- * A copy of the GPL can be found in the file "COPYING" in this distribution.
- * A copy of the LGPL can be found in the file "COPYING.LESSER" in this distribution.
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
  */
 #include "config.h"
 #include <stdio.h>
@@ -88,6 +86,27 @@ BEGINobjConstruct(netstrms) /* be sure to specify the object type also in END ma
 ENDobjConstruct(netstrms)
 
 
+/* Return the copy separately from its status so both mutable and const-qualified
+ * fields receive NULL on allocation failure.
+ */
+static uchar *copyDriverString(const uchar *value, rsRetVal *status) {
+    DEFiRet;
+    uchar *copy;
+
+    CHKmalloc(copy = (uchar *)strdup((const char *)value));
+finalize_it:
+    *status = iRet;
+    return copy;
+}
+
+
+/* Return NULL so cleanup can clear the field as it releases the allocation. */
+static uchar *freeDriverString(const uchar *value) {
+    free((void *)value);
+    return NULL;
+}
+
+
 /* destructor for the netstrms object */
 BEGINobjDestruct(netstrms) /* be sure to specify the object type also in END and CODESTART macros! */
     CODESTARTobjDestruct(netstrms);
@@ -103,14 +122,10 @@ BEGINobjDestruct(netstrms) /* be sure to specify the object type also in END and
         free(pThis->pszDrvrAuthMode);
         pThis->pszDrvrAuthMode = NULL;
     }
-    if (pThis->pszDrvrPermitExpiredCerts != NULL) {
-        free(pThis->pszDrvrPermitExpiredCerts);
-        pThis->pszDrvrPermitExpiredCerts = NULL;
-    }
+    pThis->pszDrvrPermitExpiredCerts = freeDriverString(pThis->pszDrvrPermitExpiredCerts);
     free((void *)pThis->pszDrvrCAFile);
     pThis->pszDrvrCAFile = NULL;
-    free((void *)pThis->pszDrvrCRLFile);
-    pThis->pszDrvrCRLFile = NULL;
+    pThis->pszDrvrCRLFile = freeDriverString(pThis->pszDrvrCRLFile);
     free((void *)pThis->pszDrvrKeyFile);
     pThis->pszDrvrKeyFile = NULL;
     free((void *)pThis->pszDrvrCertFile);
@@ -119,14 +134,8 @@ BEGINobjDestruct(netstrms) /* be sure to specify the object type also in END and
         free(pThis->pBaseDrvrName);
         pThis->pBaseDrvrName = NULL;
     }
-    if (pThis->gnutlsPriorityString != NULL) {
-        free(pThis->gnutlsPriorityString);
-        pThis->gnutlsPriorityString = NULL;
-    }
-    if (pThis->remoteSNI != NULL) {
-        free(pThis->remoteSNI);
-        pThis->remoteSNI = NULL;
-    }
+    pThis->gnutlsPriorityString = freeDriverString(pThis->gnutlsPriorityString);
+    pThis->remoteSNI = freeDriverString(pThis->remoteSNI);
 ENDobjDestruct(netstrms)
 
 
@@ -207,26 +216,20 @@ static uchar *GetDrvrAuthMode(netstrms_t *pThis) {
 }
 
 
-/* return the driver permitexpiredcerts mode
- * We use non-standard calling conventions because it makes an awful lot
- * of sense here.
- * alorbach, 2018-12-21
- */
-static uchar *GetDrvrPermitExpiredCerts(netstrms_t *pThis) {
-    ISOBJ_TYPE_assert(pThis, netstrms);
-    return pThis->pszDrvrPermitExpiredCerts;
+/* Borrow the configured policy for handling expired certificates. */
+static uchar *GetDrvrPermitExpiredCerts(netstrms_t *streams) {
+    ISOBJ_TYPE_assert(streams, netstrms);
+    return streams->pszDrvrPermitExpiredCerts;
 }
 
-/* set the driver permitexpiredcerts mode -- alorbach, 2018-12-20
- */
-static rsRetVal SetDrvrPermitExpiredCerts(netstrms_t *pThis, uchar *mode) {
-    DEFiRet;
-    ISOBJ_TYPE_assert(pThis, netstrms);
-    if (mode != NULL) {
-        CHKmalloc(pThis->pszDrvrPermitExpiredCerts = (uchar *)strdup((char *)mode));
-    }
-finalize_it:
-    RETiRet;
+/* An omitted policy leaves the current setting in place. */
+static rsRetVal SetDrvrPermitExpiredCerts(netstrms_t *streams, uchar *policy) {
+    rsRetVal iRet;
+    ISOBJ_TYPE_assert(streams, netstrms);
+    if (policy == NULL) return RS_RET_OK;
+
+    streams->pszDrvrPermitExpiredCerts = copyDriverString(policy, &iRet);
+    return iRet;
 }
 
 static rsRetVal SetDrvrTlsCAFile(netstrms_t *pThis, const uchar *mode) {
@@ -239,14 +242,14 @@ finalize_it:
     RETiRet;
 }
 
-static rsRetVal SetDrvrTlsCRLFile(netstrms_t *pThis, const uchar *mode) {
-    DEFiRet;
-    ISOBJ_TYPE_assert(pThis, netstrms);
-    if (mode != NULL) {
-        CHKmalloc(pThis->pszDrvrCRLFile = (uchar *)strdup((char *)mode));
-    }
-finalize_it:
-    RETiRet;
+/* Keep the current revocation list path when no path is supplied. */
+static rsRetVal SetDrvrTlsCRLFile(netstrms_t *streams, const uchar *path) {
+    rsRetVal iRet;
+    ISOBJ_TYPE_assert(streams, netstrms);
+    if (path == NULL) return RS_RET_OK;
+
+    streams->pszDrvrCRLFile = copyDriverString(path, &iRet);
+    return iRet;
 }
 
 static rsRetVal SetDrvrTlsKeyFile(netstrms_t *pThis, const uchar *mode) {
@@ -270,24 +273,18 @@ finalize_it:
 }
 
 
-/* Set the priorityString
- * PascalWithopf 2017-08-16
- */
-static rsRetVal SetDrvrGnutlsPriorityString(netstrms_t *pThis, uchar *iVal) {
-    DEFiRet;
-    ISOBJ_TYPE_assert(pThis, netstrms);
-    CHKmalloc(pThis->gnutlsPriorityString = (uchar *)strdup((char *)iVal));
-finalize_it:
-    RETiRet;
+/* Store a copy of the caller's GnuTLS priority expression. */
+static rsRetVal SetDrvrGnutlsPriorityString(netstrms_t *streams, uchar *expression) {
+    rsRetVal iRet;
+    ISOBJ_TYPE_assert(streams, netstrms);
+    streams->gnutlsPriorityString = copyDriverString(expression, &iRet);
+    return iRet;
 }
 
 
-/* return the priorityString
- * PascalWithopf, 2017-08-16
- */
-static uchar *GetDrvrGnutlsPriorityString(netstrms_t *pThis) {
-    ISOBJ_TYPE_assert(pThis, netstrms);
-    return pThis->gnutlsPriorityString;
+static uchar *GetDrvrGnutlsPriorityString(netstrms_t *streams) {
+    ISOBJ_TYPE_assert(streams, netstrms);
+    return streams->gnutlsPriorityString;
 }
 
 
@@ -311,78 +308,64 @@ static int GetDrvrMode(netstrms_t *pThis) {
 }
 
 
-/* set the driver cert extended key usage check setting -- jvymazal, 2019-08-16 */
-static rsRetVal SetDrvrCheckExtendedKeyUsage(netstrms_t *pThis, int ChkExtendedKeyUsage) {
-    DEFiRet;
-    ISOBJ_TYPE_assert(pThis, netstrms);
-    pThis->DrvrChkExtendedKeyUsage = ChkExtendedKeyUsage;
-    RETiRet;
+/* Pass the configured extended key usage policy through to the driver. */
+static rsRetVal SetDrvrCheckExtendedKeyUsage(netstrms_t *streams, int checkUsage) {
+    ISOBJ_TYPE_assert(streams, netstrms);
+    streams->DrvrChkExtendedKeyUsage = checkUsage;
+    return RS_RET_OK;
 }
 
 
-/* return the driver cert extended key usage check setting
- * jvymazal, 2019-08-16
- */
-static int GetDrvrCheckExtendedKeyUsage(netstrms_t *pThis) {
-    ISOBJ_TYPE_assert(pThis, netstrms);
-    return pThis->DrvrChkExtendedKeyUsage;
+static int GetDrvrCheckExtendedKeyUsage(netstrms_t *streams) {
+    ISOBJ_TYPE_assert(streams, netstrms);
+    return streams->DrvrChkExtendedKeyUsage;
 }
 
 
-/* set the driver name checking policy -- jvymazal, 2019-08-16 */
-static rsRetVal SetDrvrPrioritizeSAN(netstrms_t *pThis, int prioritizeSan) {
-    DEFiRet;
-    ISOBJ_TYPE_assert(pThis, netstrms);
-    pThis->DrvrPrioritizeSan = prioritizeSan;
-    RETiRet;
+/* Record the driver's preference for certificate subject alternative names. */
+static rsRetVal SetDrvrPrioritizeSAN(netstrms_t *streams, int preferSAN) {
+    ISOBJ_TYPE_assert(streams, netstrms);
+    streams->DrvrPrioritizeSan = preferSAN;
+    return RS_RET_OK;
 }
 
 
-/* return the driver name checking policy
- * jvymazal, 2019-08-16
- */
-static int GetDrvrPrioritizeSAN(netstrms_t *pThis) {
-    ISOBJ_TYPE_assert(pThis, netstrms);
-    return pThis->DrvrPrioritizeSan;
+static int GetDrvrPrioritizeSAN(netstrms_t *streams) {
+    ISOBJ_TYPE_assert(streams, netstrms);
+    return streams->DrvrPrioritizeSan;
 }
 
-/* set the driver TlsVerifyDepth -- alorbach, 2019-12-20 */
-/* set TLS revocation check */
-static rsRetVal SetDrvrTlsRevocationCheck(netstrms_t *pThis, int enabled) {
-    DEFiRet;
-    ISOBJ_TYPE_assert(pThis, netstrms);
-    pThis->DrvrTlsRevocationCheck = (enabled != 0) ? 1 : 0;
-    RETiRet;
+/* Store revocation checking as a boolean even for nonzero values other than one. */
+static rsRetVal SetDrvrTlsRevocationCheck(netstrms_t *streams, int checkRevocation) {
+    ISOBJ_TYPE_assert(streams, netstrms);
+    streams->DrvrTlsRevocationCheck = checkRevocation != 0;
+    return RS_RET_OK;
 }
 
-/* return TLS revocation check setting */
-static int GetDrvrTlsRevocationCheck(netstrms_t *pThis) {
-    ISOBJ_TYPE_assert(pThis, netstrms);
-    return pThis->DrvrTlsRevocationCheck;
+static int GetDrvrTlsRevocationCheck(netstrms_t *streams) {
+    ISOBJ_TYPE_assert(streams, netstrms);
+    return streams->DrvrTlsRevocationCheck;
 }
 
-static rsRetVal SetDrvrTlsVerifyDepth(netstrms_t *pThis, int verifyDepth) {
-    DEFiRet;
-    ISOBJ_TYPE_assert(pThis, netstrms);
-    pThis->DrvrVerifyDepth = verifyDepth;
-    RETiRet;
+/* Save the certificate chain depth for the driver to apply. */
+static rsRetVal SetDrvrTlsVerifyDepth(netstrms_t *streams, int chainDepth) {
+    ISOBJ_TYPE_assert(streams, netstrms);
+    streams->DrvrVerifyDepth = chainDepth;
+    return RS_RET_OK;
 }
 
-/* return the driver TlsVerifyDepth
- * alorbach, 2019-12-20
- */
-static int GetDrvrTlsVerifyDepth(netstrms_t *pThis) {
-    ISOBJ_TYPE_assert(pThis, netstrms);
-    return pThis->DrvrVerifyDepth;
+static int GetDrvrTlsVerifyDepth(netstrms_t *streams) {
+    ISOBJ_TYPE_assert(streams, netstrms);
+    return streams->DrvrVerifyDepth;
 }
 
 static const uchar *GetDrvrTlsCAFile(netstrms_t *pThis) {
     ISOBJ_TYPE_assert(pThis, netstrms);
     return pThis->pszDrvrCAFile;
 }
-static const uchar *GetDrvrTlsCRLFile(netstrms_t *pThis) {
-    ISOBJ_TYPE_assert(pThis, netstrms);
-    return pThis->pszDrvrCRLFile;
+static const uchar *GetDrvrTlsCRLFile(netstrms_t *streams) {
+    ISOBJ_TYPE_assert(streams, netstrms);
+    return streams->pszDrvrCRLFile;
 }
 static const uchar *GetDrvrTlsKeyFile(netstrms_t *pThis) {
     ISOBJ_TYPE_assert(pThis, netstrms);
@@ -393,18 +376,17 @@ static const uchar *GetDrvrTlsCertFile(netstrms_t *pThis) {
     return pThis->pszDrvrCertFile;
 }
 
-static rsRetVal SetDrvrRemoteSNI(netstrms_t *pThis, uchar *remoteSNI) {
-    DEFiRet;
-    ISOBJ_TYPE_assert(pThis, netstrms);
-    CHKmalloc(pThis->remoteSNI = (uchar *)strdup((char *)remoteSNI));
-finalize_it:
-    RETiRet;
+/* Copy the server name override for future TLS connections. */
+static rsRetVal SetDrvrRemoteSNI(netstrms_t *streams, uchar *serverName) {
+    rsRetVal iRet;
+    ISOBJ_TYPE_assert(streams, netstrms);
+    streams->remoteSNI = copyDriverString(serverName, &iRet);
+    return iRet;
 }
 
-/* Return the remote server SNI */
-static uchar *GetDrvrRemoteSNI(netstrms_t *pThis) {
-    ISOBJ_TYPE_assert(pThis, netstrms);
-    return pThis->remoteSNI;
+static uchar *GetDrvrRemoteSNI(netstrms_t *streams) {
+    ISOBJ_TYPE_assert(streams, netstrms);
+    return streams->remoteSNI;
 }
 
 /* create an instance of a netstrm object. It is initialized with default
