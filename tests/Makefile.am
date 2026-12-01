@@ -61,6 +61,8 @@ TESTS_DISK_QUEUE_SERIALIZER = \
 	diskqueue-serializer-abi.sh \
 	diskqueue-qi-reload-abi.sh
 EXTRA_DIST += $(TESTS_DISK_QUEUE_SERIALIZER)
+TESTS_UUID = uuid-property.sh
+EXTRA_DIST += $(TESTS_UUID)
 TESTS_IMKLOG_CONSOLELOGLEVEL = imklog-consoleloglevel-restore.sh
 EXTRA_DIST += $(TESTS_IMKLOG_CONSOLELOGLEVEL)
 TESTS_IMKLOG_KERNEL_TIMESTAMP = imklog-kernel-timestamp-range.sh
@@ -4140,7 +4142,9 @@ endif # VALGRIND
 endif # CLICKHOUSE_TESTS
 
 
-
+if ENABLE_UUID
+TESTS += $(TESTS_UUID)
+endif
 
 if ENABLE_LIBFAKETIME
 TESTS += $(TESTS_LIBFAKETIME)
