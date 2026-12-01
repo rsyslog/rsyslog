@@ -1447,6 +1447,7 @@ TESTS_CLICKHOUSE_HTTP_LIBYAML = \
 TESTS_LIBFAKETIME = \
 	action-retry-clock-jump.sh \
 	now_family_utc.sh \
+	now-family-all-parts.sh \
 	now-utc.sh \
 	now-utc-ymd.sh \
 	now-utc-casecmp.sh \
