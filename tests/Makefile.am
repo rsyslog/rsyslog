@@ -3243,7 +3243,6 @@ endif
 endif
 endif
 
-# TODO: reenable TESTRUNS = rt_init rscript
 check_PROGRAMS = runtime_unit_linkedlist runtime_unit_stringbuf runtime_unit_parser_pri runtime_unit_msg_replace \
 	runtime_unit_ommongodb_date runtime_unit_segdisk_state runtime_unit_queue_da runtime_unit_omazuredce_utils \
 	runtime_unit_wtp_wakeup runtime_unit_queue_lease runtime_unit_queue_spsc runtime_unit_perctile_ringbuf runtime_unit_imudp_buffer \
@@ -3647,7 +3646,7 @@ liboverride_libnet_write_fail_la_CFLAGS =
 liboverride_libnet_write_fail_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
 endif
 
-check_PROGRAMS += $(TESTRUNS) ourtail tcpflood chkseq msleep randomgen \
+check_PROGRAMS += tcpflood chkseq msleep randomgen \
 	diagtalker uxsockrcvr syslog_caller inputfilegen minitcpsrv \
 	omrelp_dflt_port \
 	mangle_qi \
@@ -3661,7 +3660,7 @@ if ENABLE_IMJOURNAL
 check_PROGRAMS += journal_print
 endif
 endif # if ENABLE_JOURNAL_TESTS
-TESTS += $(TESTRUNS) $(TESTS_LOCAL_QUEUE_CONFIG) $(TESTS_STATSLOG_PERCENT) $(TESTS_JSONF_AUTO) $(TESTS_LOCAL_QUEUE_STATS_HELPER)
+TESTS += $(TESTS_LOCAL_QUEUE_CONFIG) $(TESTS_STATSLOG_PERCENT) $(TESTS_JSONF_AUTO) $(TESTS_LOCAL_QUEUE_STATS_HELPER)
 TESTS += $(TESTS_LOCAL_OMFILE_ACTIVATION)
 if HAVE_LIBYAML
 TESTS += $(TESTS_LOCAL_QUEUE_CONFIG_YAML)
@@ -4970,7 +4969,6 @@ endif
 endif # if ENABLE_TESTBENCH
 
 TESTS_ENVIRONMENT+= TESTTOOL_DIR='$(abs_top_builddir)/tests'
-test_files = testbench.h runtime-dummy.c
 DISTCLEANFILES=rsyslog.pid testbench_test_failed_rsyslog
 
 distclean-local:
@@ -5013,7 +5011,6 @@ EXTRA_DIST += \
 	testsuites/mmsnareparse/sample-windows2022-security.data \
 	testsuites/mmsnareparse/sample-windows2025-security.data \
 	testsuites/mmsnareparse/sample-events.data \
-	1.rstest 2.rstest 3.rstest err1.rstest \
 	testsuites/include-std1-omfile-action.conf \
 	testsuites/include-std2-omfile-action.conf \
 	tls-certs/ca-key.pem \
@@ -5054,18 +5051,6 @@ EXTRA_DIST += \
 	test_policy_hup.yaml \
 	ratelimit_duplicate.sh \
 	ratelimit-many-named-configs.sh \
-	cfg.sh \
-	cfg1.cfgtest \
-	cfg1.testin \
-	cfg2.cfgtest \
-	cfg2.testin \
-	cfg3.cfgtest \
-	cfg3.testin \
-	cfg4.cfgtest \
-	cfg4.testin \
-	DevNull.cfgtest \
-	err1.rstest \
-	NoExistFile.cfgtest \
 	killrsyslog.sh \
 	mmdb.rb \
 	test.mmdb \
@@ -5203,7 +5188,6 @@ EXTRA_DIST += \
 	snmptrapreceiver.py \
 	omamqp1-common.sh
 
-ourtail_SOURCES = ourtail.c
 msleep_SOURCES = msleep.c
 omrelp_dflt_port_SOURCES = omrelp_dflt_port.c
 mangle_qi_SOURCES = mangle_qi.c
@@ -5257,19 +5241,6 @@ randomgen_LDADD = $(SOL_LIBS)
 
 inputfilegen_SOURCES = inputfilegen.c
 inputfilegen_LDADD = $(SOL_LIBS)
-
-# rtinit tests disabled for the moment - also questionable if they
-# really provide value (after all, everything fails if rtinit fails...)
-#rt_init_SOURCES = rt-init.c $(test_files)
-#rt_init_CPPFLAGS =  -I$(top_srcdir) $(PTHREADS_CFLAGS) $(RSRT_CFLAGS)
-#rt_init_LDADD = $(RSRT_LIBS) $(ZLIB_LIBS) $(PTHREADS_LIBS) $(SOL_LIBS)
-#rt_init_LDFLAGS = -export-dynamic
-
-# same for basic rscript tests
-#rscript_SOURCES = rscript.c getline.c $(test_files)
-#rscript_CPPFLAGS =  -I$(top_srcdir) $(PTHREADS_CFLAGS) $(RSRT_CFLAGS)
-#rscript_LDADD = $(RSRT_LIBS) $(ZLIB_LIBS) $(PTHREADS_LIBS) $(SOL_LIBS)
-#rscript_LDFLAGS = -export-dynamic
 
 EXTRA_DIST += imuxsock-timestamp-rewrite.py
 
