@@ -11,6 +11,7 @@ name: collect flake evidence
       - daily full distro CI
       - weekly_cross_arch
       - weekly_run_macos
+      - GSSAPI interoperability
       - imbeats tests
       - imhttp Prometheus scrape
       - impstats push to VictoriaMetrics

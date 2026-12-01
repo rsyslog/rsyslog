@@ -1,0 +1,130 @@
+# SPDX-License-Identifier: Apache-2.0
+name: GSSAPI interoperability
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/gssapi_interop.yml'
+      - '.github/actions/upload-flake-evidence/**'
+      - 'devtools/ci-flake-phase.sh'
+      - 'devtools/prepare-flake-evidence.py'
+      - 'devtools/test-gssapi-interop.py'
+      - 'autogen.sh'
+      - 'configure.ac'
+      - '**/Makefile.am'
+      - 'm4/**'
+      - 'compat/**'
+      - 'grammar/**'
+      - 'runtime/**'
+      - 'tools/**'
+      - 'plugins/imdiag/**'
+      - 'plugins/imgssapi/**'
+      - 'plugins/omgssapi/**'
+      - 'plugins/imtcp/**'
+      - 'tests/diag.sh'
+      - 'tests/gssapi-*.sh'
+      - 'tests/helpers/gssapi-*'
+      - 'tests/unit/gss*'
+      - 'tests/testsuites/gssapi-legacy/**'
+      - 'tests/diagtalker.c'
+      - 'tests/msleep.c'
+      - 'tests/test_id.c'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  interoperability:
+    name: GSSAPI interoperability (${{ matrix.backend }})
+    runs-on: >-
+      ${{ github.event.repository.private &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
+      (vars.RSYSLOG_CI_LINUX_RUNNER || 'private-runner-unconfigured') || 'ubuntu-24.04' }}
+    container:
+      image: ubuntu:24.04@sha256:68ee22004a9109b44973313b02ff7b1de250f1de0f5ecb628d73f579aaff33ac
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [epoll, poll]
+    timeout-minutes: >-
+      ${{ github.event.repository.private &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
+      180 || 30 }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      GSS_REFERENCE: 44dc38da8ffacf9408aea0083a50a60c55d9169f
+      GSS_BACKEND: ${{ matrix.backend }}
+    steps:
+      - name: Install build tools and the MIT Kerberos KDC
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            autoconf autoconf-archive automake bison build-essential ca-certificates flex git \
+            iproute2 krb5-admin-server krb5-kdc krb5-user libcurl4-openssl-dev libestr-dev \
+            libfastjson-dev libgcrypt20-dev libkrb5-dev libtool libyaml-dev pkg-config procps \
+            python3 python3-docutils uuid-dev zlib1g-dev
+          for tool in kdb5_util kadmin.local krb5kdc kinit; do command -v "$tool"; done
+
+      - name: Checkout candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkout immutable legacy peer
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: rsyslog/rsyslog
+          ref: ${{ env.GSS_REFERENCE }}
+          path: reference
+          persist-credentials: false
+
+      - name: Build the reference and candidate independently
+        run: |
+          test "$(git -C reference rev-parse HEAD)" = "$GSS_REFERENCE"
+          jobs=$(nproc)
+          common=(--enable-debug --enable-testbench --enable-imdiag --enable-gssapi-krb5 --enable-libyaml
+                  --disable-impstats-push --disable-libfaketime --disable-valgrind --without-valgrind-testbench)
+          (
+            cd reference
+            ./autogen.sh "${common[@]}"
+            make -j"$jobs"
+            make -C tests -j"$jobs" msleep diagtalker test_id
+          )
+          case "$GSS_BACKEND" in
+            epoll) backend=--enable-imtcp-epoll ;;
+            poll) backend=--disable-imtcp-epoll ;;
+            *) exit 1 ;;
+          esac
+          ./autogen.sh "${common[@]}" --enable-gssapi-stream-prototype "$backend"
+          make -j"$jobs"
+          make -C tests -j"$jobs" msleep diagtalker test_id runtime_unit_gss_stream
+
+      - name: Require the configuration corpus and eight live transport cells
+        id: interop
+        run: |
+          ulimit -c 0
+          rc=0
+          python3 devtools/test-gssapi-interop.py reference || rc=$?
+          if [[ -f .ci/flake-evidence/phases/gssapi-interop.phase ]]; then
+            devtools/ci-flake-phase.sh end gssapi-interop custom "$rc"
+          elif [[ "$rc" == 0 ]]; then
+            echo "Missing test phase after KDC readiness" >&2
+            exit 1
+          fi
+          exit "$rc"
+
+      - name: Upload phase metadata after a test failure
+        if: failure() && steps.interop.outcome == 'failure'
+        uses: $/.github/actions/upload-flake-evidence
+        with:
+          job-name: gssapi-interop-${{ matrix.backend }}
+          phase-only: 'true'

@@ -76,7 +76,7 @@ RULES
 )
 
 run_gss_config() (
-	local scenario=$1 build=$2 port_a=0 port_b=0 receiver_port input=default mode=encryption
+	local scenario=$1 build=$2 port_a=0 port_b=0 receiver_port input=default mode=encryption observation
 	local stem="${test_prefix}_golden_${scenario}" label pid frontend observed=unavailable
 	local endpoint_keytab="$realm_dir/service.keytab" keepalive=off
 	local -a observer_pids=() listeners=() lanes=(a)
@@ -111,13 +111,15 @@ run_gss_config() (
 		cp "${TESTCONF_NM}.conf" "$stem.preamble" || error_exit 1
 		load_gss_fixture output-reset-default
 		if rsyslogd_config_check > "$stem.reset-validation" 2>&1; then
-			echo "GSS_LEGACY_CONFIG_OBSERVATION build=$build after_reset_builtin_template=available"
+			observation=available
 		elif grep -Fq "Could not find template 0 'RSYSLOG_TraditionalForwardFormat'" "$stem.reset-validation"; then
-			echo "GSS_LEGACY_CONFIG_OBSERVATION build=$build after_reset_builtin_template=missing"
+			observation=missing
 		else
 			cat "$stem.reset-validation" >&2
 			error_exit 1
 		fi
+		printf 'GSS_LEGACY_CONFIG_OBSERVATION build=%s after_reset_builtin_template=%s\n' "$build" "$observation" | \
+			tee -a "${RSYSLOG_TEST_GSSAPI_CONFIG_SUMMARY:-/dev/null}" || error_exit 1
 		mv "$stem.preamble" "${TESTCONF_NM}.conf" || error_exit 1
 	fi
 	load_gss_fixture "output-$scenario"
@@ -162,5 +164,6 @@ s.sendall((sys.argv[2] + "\n").encode()); s.close()' "$receiver_port" "$plain" |
 	done
 	frontend=$(cat "${stem}_a.ready")
 	printf 'GSS_LEGACY_CONFIG_PASS build=%s case=%s config=N1 input=%s actions=%d mode=%s keepalive=%s messages=%d\n' \
-		"$build" "$scenario" "$frontend" "${#lanes[@]}" "$mode" "$observed" "$((NUMMESSAGES * ${#lanes[@]}))"
+		"$build" "$scenario" "$frontend" "${#lanes[@]}" "$mode" "$observed" "$((NUMMESSAGES * ${#lanes[@]}))" |
+		tee -a "${RSYSLOG_TEST_GSSAPI_CONFIG_SUMMARY:-/dev/null}"
 )

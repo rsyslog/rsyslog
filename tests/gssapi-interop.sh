@@ -120,7 +120,12 @@ KDC
 			kadmin.local -q "ktadd -k $realm_dir/sender.keytab sender" || return 1
 			kadmin.local -q "ktadd -k $realm_dir/service.keytab host/localhost" || return 1
 		fi
-		LC_ALL=C krb5kdc -n -P "$pidfile" > "$realm_dir/kdc.stderr" 2>&1 &
+		(
+			if [[ -n "${RSYSLOG_TEST_GSSAPI_PHASE_FD:-}" ]]; then
+				exec {RSYSLOG_TEST_GSSAPI_PHASE_FD}>&-
+			fi
+			LC_ALL=C exec krb5kdc -n -P "$pidfile"
+		) > "$realm_dir/kdc.stderr" 2>&1 &
 		kdc_pid=$!
 		deadline=$((SECONDS + 10))
 		while kill -0 "$kdc_pid" 2>/dev/null; do
@@ -224,14 +229,20 @@ if $msg contains "msgnum:" then action(type="omfwd" protocol="tcp" target="local
 }
 
 start_realm || error_exit 1
+kadmin.local -q "addprinc -randkey rsyslogfixture/localhost" || error_exit 1
+kadmin.local -q "ktadd -k $realm_dir/custom.keytab rsyslogfixture/localhost" || error_exit 1
+# CI supplies a dedicated descriptor for this marker. The testbench's normal
+# diagnostics can contain process listings and stay outside the CI job log.
+if [[ -n "${RSYSLOG_TEST_GSSAPI_PHASE_FD:-}" ]]; then
+	(cd "$new_tests/.." && devtools/ci-flake-phase.sh begin gssapi-interop custom) >&"$RSYSLOG_TEST_GSSAPI_PHASE_FD" || exit 1
+	exec {RSYSLOG_TEST_GSSAPI_PHASE_FD}>&-
+fi
 if [ "${1:-}" != --reference ]; then
 	./runtime_unit_gss_stream --realm || error_exit 1
 fi
 for ((i = 0; i < NUMMESSAGES; ++i)); do printf ' msgnum:%08d:\n' "$i"; done > "$realm_dir/expected"
 test_prefix=$RSYSLOG_DYNNAME
 . "$fixture_src/helpers/gssapi-legacy-config.sh"
-kadmin.local -q "addprinc -randkey rsyslogfixture/localhost" || error_exit 1
-kadmin.local -q "ktadd -k $realm_dir/custom.keytab rsyslogfixture/localhost" || error_exit 1
 for scenario in default shared reset; do
 	if [[ "$old_tests" != "$new_tests" || "${1:-}" = --reference ]]; then
 		(cd "$old_tests" && run_gss_config "$scenario" reference) || error_exit 1
