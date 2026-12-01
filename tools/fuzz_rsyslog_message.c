@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
 /*
  * Exercise the real PRI, RFC 3164, and RFC 5424 parser implementations with
  * arbitrary byte strings. Each parser receives an independent message so one

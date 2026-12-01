@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: Apache-2.0
+# Provenance ledger entry; see doc/ai/relicensing/README.md for the format.
+file: runtime/queue.h
+spdx: Apache-2.0
+former_spdx: LGPL-3.0-or-later
+status: relicensed
+history_reviewed_at: 575a7a561 # main after PR 8110
+method: "git blame -w -M -C -C; git log --follow; whitespace-independent token and comment comparison against all C sources of the sysklogd 1.4.1 import (commit 8c0a18588)"
+note: >-
+  358 of 367 lines were Adiscon (including 2 lines by PascalWithopf) and
+  9 were external when the history was reviewed; 7 of those remain after
+  575a7a561.
+  The sysklogd comparison found no inherited-code match: no exact or normalised
+  token window matched, and the only comment match was a generic five-word
+  fragment.
+contributors:
+  - name: purnima
+    lines_surviving: 4
+    basis: non_protectable
+    note: smsg_t type name in declarations.
+  - name: alakatos (Red Hat)
+    commits: [452b62b4a]
+    lines_surviving: 1
+    lines_removed: 2
+    basis: removed_and_non_protectable
+    note: >-
+      The isRunning field and the cnf argument of the qqueueStart()
+      prototype were removed in 575a7a561 (#8110). What remains is the
+      prototype of qqueueCorrectParams(), a function that holds Rainer
+      Gerhards' code moved out of qqueueStart(); a declaration dictated by
+      its definition.
+  - name: PascalWithopf
+    lines_surviving: 2
+    basis: adiscon
+  - name: zacharyzhao
+    lines_surviving: 1
+    basis: non_protectable
+    note: the iSmpInterval field declaration, dictated by the neighbouring fields.
+  - name: Jérémie Jourdin
+    lines_surviving: 1
+    basis: non_protectable
+    note: STATSCOUNTER_DEF line for size.enqueued (fixed macro API).

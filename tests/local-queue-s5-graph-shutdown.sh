@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # Extend the reverse-declared shutdown fixture across a real downstream DA
 # boundary. Root ID1 remains owned upstream while leaf FE/BE/DA callbacks hold
 # IDs0/3/4; the disk store must exist before shutdown. Releasing callbacks only

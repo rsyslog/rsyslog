@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 #
 ## Start rsyslog Prometheus exporter (UDP mode)
 ##

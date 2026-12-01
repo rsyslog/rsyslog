@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Deterministic self-tests for benchmark workload and comparison plumbing."""
 
 import tempfile

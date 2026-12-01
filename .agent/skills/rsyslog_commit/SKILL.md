@@ -12,7 +12,7 @@ This skill standardizes the final step of the development workflow: committing a
 1.  **Format First**: For C/H changes, agents MUST run
     `devtools/format-code.sh --git-changed` to rewrite formatting when needed.
 2.  **Commit Message**: Follow the 62/72 rule and the mandatory "Why" structure.
-3.  **Attribution**: Include the AI-Agent footer.
+3.  **Attribution**: Include the `Assisted-by:` trailer when AI tools helped.
 
 ## Detailed Instructions
 
@@ -73,7 +73,10 @@ Rsyslog requires rich, structured commit messages (plain ASCII).
   - **Impact**: One line if behavior/tests changed.
   - **Before/After**: One-line summary.
   - **Technical Overview**: 4–12 lines describing the change conceptually.
-- **AI Footer**: `With the help of AI-Agents: <agent-name>`
+- **AI Trailer**: `Assisted-by: <agent-name>[:<model>]` (e.g.
+  `Assisted-by: Codex` or `Assisted-by: Claude:claude-sonnet-5-5`), placed in
+  the trailer block. This replaces the older
+  `With the help of AI-Agents: <agent-name>` footer; do not rewrite history.
 
 ### 3. Using the Assistant
 - **Offline/Agents**: Use the base prompt at `ai/rsyslog_commit_assistant/base_prompt.txt`.

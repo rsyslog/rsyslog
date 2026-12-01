@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # Force a publisher to pause after it marks publishing and before it rechecks
 # LOCAL_RUNNING. The testbench-only gate then lets qqueueLocalShutdown set
 # REDIRECT, so the real qqueueLocalSubmit() call must send its one reference to

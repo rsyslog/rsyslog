@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /* imsolaris.c
  * This input module is used to gather local log data under Solaris. This
  * includes messages from local applications AS WELL AS the kernel log.
@@ -36,31 +37,29 @@
  * understand that problem, I will follow the original code advise and do
  * one complete pull cycle on the log socket (until it has no further data
  * available) and only thereafter create the door file and start the "regular"
- * pull cycle. As of my understanding, there is a minimal race between the
- * point where the initial pull cycle has ended and the door file is created,
- * but that race is also present in OpenSolaris syslogd code, so it should
- * not matter that much (plus, I do not know how to avoid it...)
+ * pull cycle. A small race window remains between the end of that first
+ * pull cycle and the creation of the door file; OpenSolaris syslogd has the
+ * same window, so we accept it (we know of no way to close it).
  *
  * File begun on 2010-04-15 by RGerhards
  *
- * Copyright 2010 Rainer Gerhards and Adiscon GmbH.
+ * Copyright 2010-2026 Rainer Gerhards and Adiscon GmbH.
  *
  * This file is part of rsyslog.
  *
- * Rsyslog is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
  *
- * Rsyslog is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
+ *       http://www.apache.org/licenses/LICENSE-2.0
+ *       -or-
+ *       see COPYING.ASL20 in the source distribution
  *
- * You should have received a copy of the GNU General Public License
- * along with Rsyslog.  If not, see <http://www.gnu.org/licenses/>.
- *
- * A copy of the GPL can be found in the file "COPYING" in this distribution.
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
  */
 #include "config.h"
 #include "rsyslog.h"
@@ -162,6 +161,23 @@ static void tryRecover(void) {
 }
 
 
+/* Create a message whose time stamps are the time the log driver recorded
+ * for the record (log_ctl.ttime), not the time we read it. Records that
+ * queued up while rsyslog was not reading (e.g. during boot) keep their real
+ * time this way. The parser is told to ignore any date in the message text
+ * (IGNDATE), so this time is also the message time stamp.
+ */
+static rsRetVal ATTR_NONNULL() constructMsgAtLogTime(smsg_t **const ppMsg, const struct log_ctl *const pHdr) {
+    struct timeval logTime;
+    struct syslogTime st;
+
+    memset(&logTime, 0, sizeof(logTime));
+    logTime.tv_sec = pHdr->ttime;
+    datetime.timeval2syslogTime(&logTime, &st, TIME_IN_LOCALTIME);
+    return msgConstructWithTime(ppMsg, &st, (time_t)pHdr->ttime);
+}
+
+
 /* This function receives data from a socket indicated to be ready
  * to receive and submits the message received for processing.
  * rgerhards, 2007-12-20
@@ -174,7 +190,6 @@ static rsRetVal readLog(int fd, uchar *pRcv, int iMaxLine) {
     struct strbuf data;
     struct strbuf ctl;
     struct log_ctl hdr;
-    struct timeval tim;
     int flags;
     smsg_t *pMsg;
     int ret;
@@ -199,17 +214,12 @@ static rsRetVal readLog(int fd, uchar *pRcv, int iMaxLine) {
     } else {
         DBGPRINTF("imsolaris: message from log stream %d: %s\n", fd, pRcv);
         pRcv[data.len] = '\0'; /* make sure it is a valid C-String */
-        CHKiRet(msgConstruct(&pMsg));
+        CHKiRet(constructMsgAtLogTime(&pMsg, &hdr));
         MsgSetInputName(pMsg, pInputName);
         MsgSetRawMsg(pMsg, (char *)pRcv, strlen((char *)pRcv));
         MsgSetHOSTNAME(pMsg, glbl.GetLocalHostName(), ustrlen(glbl.GetLocalHostName()));
         msgSetPRI(pMsg, hdr.pri);
         pMsg->msgFlags = NEEDS_PARSING | NO_PRI_IN_RAW | IGNDATE;
-
-        /* Construct timestamp from msg ctl struct */
-        tim.tv_usec = 0;
-        tim.tv_sec = hdr.ttime;
-        datetime.timeval2syslogTime(&tim, &pMsg->tRcvdAt, TIME_IN_LOCALTIME);
         CHKiRet(submitMsg(pMsg));
     }
 

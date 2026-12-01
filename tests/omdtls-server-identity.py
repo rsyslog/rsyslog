@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Loopback DTLS controls for omdtls server identity verification."""
 import pathlib
 import os

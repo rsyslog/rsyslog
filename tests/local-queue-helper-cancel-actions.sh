@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # Cancel a helper inside the real transactional dispatch gate with populated
 # parameters and a BE-source lease. No FIFO release means the return path is
 # pthread cancellation, not cooperative FORCE_TERM; final conservation checks

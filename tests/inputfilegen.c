@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
 /* generate an input file suitable for use by the testbench
  * Copyright (C) 2018-2022 by Rainer Gerhards and Adiscon GmbH.
  * Copyright (C) 2016-2018 by Pascal Withopf and Adiscon GmbH.

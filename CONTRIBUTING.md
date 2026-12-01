@@ -50,11 +50,17 @@ Please report any issues, false positives, or suggestions about the AI review pr
 
 ## Commit Guidelines for AI Agents
 
-If you use an AI agent (e.g. GitHub Copilot, ChatGPT, Codex), include a commit footer tag:
+If you use an AI agent (e.g. GitHub Copilot, ChatGPT, Codex), include an `Assisted-by:` trailer
+in the commit message:
 
 ```
-AI-Agent: Codex 2025-06
+Assisted-by: Codex
 ```
+
+This follows the idea of the Linux kernel's `Assisted-by:` trailer; the
+optional `:<model>` suffix is rsyslog's own format. Optionally add the model, e.g. `Assisted-by: Claude:claude-sonnet-5-5`.
+The older `With the help of AI-Agents: ...` and `AI-Agent: ...` footers are
+no longer used for new commits.
 
 This helps us track and evaluate contributions and agent capabilities.
 

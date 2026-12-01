@@ -264,14 +264,6 @@ static __attribute__((noreturn)) void rsyslogd_usage(void) {
     exit(1); /* "good" exit - done to terminate usage() */
 }
 
-#ifndef HAVE_SETSID
-extern void untty(void); /* in syslogd.c, GPLv3 */
-static int setsid(void) {
-    untty();
-    return 0;
-}
-#endif
-
 /* helper for imdiag. Returns if HUP processing has been requested or is not
  * yet finished. We know this is racy, but imdiag handles this part by
  * repeating operations. sig_atomic_t keeps access signal-handler safe; callers
@@ -847,18 +839,37 @@ static rsRetVal preprocessBatch(batch_t *pBatch, wti_t *pWti) {
         pMsg = pBatch->pElem[i].pMsg;
         if ((pMsg->msgFlags & NEEDS_ACLCHK_U) != 0) {
             DBGPRINTF("msgConsumer: UDP ACL must be checked for message (hostname-based)\n");
-            if (net.cvthname(pMsg->rcvFrom.pfrominet, &localName, &fqdn, &ip) != RS_RET_OK) continue;
-            bIsPermitted = net.isAllowedSender2((uchar *)"UDP", (struct sockaddr *)pMsg->rcvFrom.pfrominet,
-                                                (char *)propGetSzStr(fqdn), 1);
-            if (!bIsPermitted) {
-                DBGPRINTF("Message from '%s' discarded, not a permitted sender host\n", propGetSzStr(fqdn));
-                pBatch->eltState[i] = BATCH_STATE_DISC;
+            bIsPermitted = 0; /* fail closed if we cannot check */
+            ip = fqdn = localName = NULL;
+            if ((pMsg->msgFlags & NEEDS_DNSRESOL) == 0) {
+                /* the sender address was already replaced by its resolved
+                 * name (e.g. by early ratelimiter processing), so the
+                 * address is no longer available for the check.
+                 */
+                DBGPRINTF("msgConsumer: sender address no longer available, cannot check ACL\n");
+            } else if (net.cvthname(pMsg->rcvFrom.pfrominet, &localName, &fqdn, &ip) == RS_RET_OK) {
+                bIsPermitted = net.isAllowedSender2((uchar *)"UDP", (struct sockaddr *)pMsg->rcvFrom.pfrominet,
+                                                    (char *)propGetSzStr(fqdn), 1);
+                if (!bIsPermitted) {
+                    DBGPRINTF("Message from '%s' discarded, not a permitted sender host\n", propGetSzStr(fqdn));
+                }
             } else {
-                /* save some of the info we obtained */
-                MsgSetRcvFrom(pMsg, localName);
-                CHKiRet(MsgSetRcvFromIP(pMsg, ip));
-                pMsg->msgFlags &= ~NEEDS_ACLCHK_U;
+                DBGPRINTF("msgConsumer: could not resolve sender, cannot check ACL\n");
             }
+            /* cvthname() hands out references even on failure */
+            if (localName != NULL) prop.Destruct(&localName);
+            if (fqdn != NULL) prop.Destruct(&fqdn);
+            if (ip != NULL) prop.Destruct(&ip);
+            if (!bIsPermitted) {
+                pBatch->eltState[i] = BATCH_STATE_DISC;
+                continue;
+            }
+            /* fromhost and friends are set later by the regular DNS
+             * resolution path (resolveDNS), which honors PRESERVE_CASE
+             * and also sets fromhost-port. The result comes from the
+             * DNS cache entry we just used.
+             */
+            pMsg->msgFlags &= ~NEEDS_ACLCHK_U;
         }
         if ((pMsg->msgFlags & NEEDS_PARSING) != 0) {
             if ((localRet = parser.ParseMsg(pMsg)) != RS_RET_OK) {
@@ -868,7 +879,6 @@ static rsRetVal preprocessBatch(batch_t *pBatch, wti_t *pWti) {
         }
     }
 
-finalize_it:
     RETiRet;
 }
 
@@ -1032,9 +1042,9 @@ finalize_it:
     RETiRet;
 }
 
-rsRetVal startMainQueue(rsconf_t *cnf, qqueue_t *const pQueue) {
+rsRetVal startMainQueue(qqueue_t *const pQueue) {
     DEFiRet;
-    CHKiRet_Hdlr(qqueueStart(cnf, pQueue)) {
+    CHKiRet_Hdlr(qqueueStart(pQueue)) {
         /* no queue is fatal, we need to give up in that case... */
         LogError(0, iRet, "could not start (ruleset) main message queue");
         if (pQueue->local_graph_conf != NULL) {
@@ -1058,7 +1068,7 @@ rsRetVal startMainQueue(rsconf_t *cnf, qqueue_t *const pQueue) {
             exit(1); /* "good" exit, this is intended here */
         }
         pQueue->qType = QUEUETYPE_DIRECT;
-        CHKiRet_Hdlr(qqueueStart(cnf, pQueue)) {
+        CHKiRet_Hdlr(qqueueStart(pQueue)) {
             /* no queue is fatal, we need to give up in that case... */
             LogError(0, iRet, "fatal error: could not even start queue in direct mode");
         }

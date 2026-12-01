@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+modules:
+  - load: "../plugins/omudpspoof/.libs/omudpspoof"
+
+rulesets:
+  - name: mtu_check
+    actions:
+      - type: omudpspoof
+        target: "127.0.0.1"
+        mtu: 67
+      - type: omudpspoof
+        target: "127.0.0.1"
+        mtu: 68
+      - type: omudpspoof
+        target: "127.0.0.1"
+        mtu: 65535
+      - type: omudpspoof
+        target: "127.0.0.1"
+        mtu: 65536

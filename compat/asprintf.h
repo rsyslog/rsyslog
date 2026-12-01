@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
 #ifndef INCLUDED_COMPAT_ASPRINTF_H
 #define INCLUDED_COMPAT_ASPRINTF_H
 

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # source/_ext/rsyslog_lexer.py
 
 from pygments.lexer import RegexLexer, bygroups
