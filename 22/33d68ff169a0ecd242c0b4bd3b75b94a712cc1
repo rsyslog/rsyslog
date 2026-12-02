@@ -1,0 +1,37 @@
+plugins/imuxsock/imuxsock.c
+  s_cc42942fd6b929::t_96ecb9cfb4faa6 970
+  s_cc42942fd6b929::t_0a85923e364465 967
+  s_cc42942fd6b929::t_322c98ad902593 1001
+  s_cc42942fd6b929::t_01efedd6955dca 984
+  s_cc42942fd6b929::t_a732d6b783682e 976
+  s_cc42942fd6b929::t_2eb5543bee0a95 1176
+  s_cc42942fd6b929::t_937bf97641ac07 1275-1277
+  s_cc42942fd6b929::t_8ac51f6f611b47 1174
+  s_cc42942fd6b929::t_0341bd2e1bf4c5 979
+  s_cc42942fd6b929::t_598b3165b84eea 1196-1199
+  s_cc42942fd6b929::t_bda9e7de4f7596 1,10,14-16,18-20,22-26,33-35,422,501-508,510-511,542-550,552-554,556-565,567-571,573-576,578-592,594-595,629,633,652-665,670-671,673-698,923-928,931-954,958-960,964-966,968-969,971-975,977-978,980,982-983,985-1000,1002-1020,1023-1051,1100,1119,1149,1170-1172,1175,1179-1180,1185-1187,1189-1192,1194-1195,1200,1202-1203,1205-1218,1222-1250,1252,1254-1257,1259-1264,1266-1269,1272,1274,1278,1280-1282,1292,1303,1670-1681,1683,1715-1717,1782
+  s_cc42942fd6b929::t_eed5c7a2da9c9a 961-962
+  s_cc42942fd6b929::t_404efd8f6d5357 1173
+tests/imuxsock-systemd-socket-activation.sh
+  s_cc42942fd6b929::t_c63088bb5ce26b 48
+  s_cc42942fd6b929::t_c9d3ea61e3991d 14-16,59
+doc/ai/relicensing/ledger/plugins__imuxsock__imuxsock.c.yaml
+  s_cc42942fd6b929::t_8c03b533211528 3-29,31-76,80,84-105,107-110
+  s_cc42942fd6b929::t_c63088bb5ce26b 77,79,81-83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2233d68ff169a0ecd242c0b4bd3b75b94a712cc1",
+  "prompts": {},
+  "sessions": {
+    "s_cc42942fd6b929": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a208a6-0a28-77b0-bee9-6562c45c5ed9",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}
