@@ -4070,28 +4070,28 @@ static rsRetVal propMapChars(uchar **const ppRes,
                              const propCharClass_t cls,
                              const uchar repl) {
     uchar *const pOld = *ppRes;
-    rs_size_t first = 0;
+    size_t first = 0;
     uchar *pNew;
     uchar *pDst;
     DEFiRet;
 
     propKnowLen(pOld, pLen);
-    const rs_size_t lenOld = *pLen;
+    const size_t lenOld = (*pLen > 0) ? (size_t)*pLen : 0;
     while (first < lenOld && !propCharIsIn(pOld[first], cls)) ++first;
     if (first == lenOld) FINALIZE; /* nothing to do */
 
     if (repl != '\0' && *pbMustBeFreed == 1) {
         /* same length, private buffer: change in place */
-        for (rs_size_t i = first; i < lenOld; ++i) {
+        for (size_t i = first; i < lenOld; ++i) {
             if (propCharIsIn(pOld[i], cls)) pOld[i] = repl;
         }
         FINALIZE;
     }
 
-    CHKmalloc(pNew = malloc((size_t)lenOld + 1));
-    memcpy(pNew, pOld, (size_t)first);
+    CHKmalloc(pNew = malloc(lenOld + 1));
+    memcpy(pNew, pOld, first);
     pDst = pNew + first;
-    for (rs_size_t i = first; i < lenOld; ++i) {
+    for (size_t i = first; i < lenOld; ++i) {
         if (!propCharIsIn(pOld[i], cls)) {
             *pDst++ = pOld[i];
         } else if (repl != '\0') {
@@ -4118,14 +4118,15 @@ static rsRetVal propEscapeControlChars(uchar **const ppRes,
     DEFiRet;
 
     propKnowLen(*ppRes, pLen);
-    const uchar *const pEnd = *ppRes + *pLen;
+    const size_t lenOld = (*pLen > 0) ? (size_t)*pLen : 0;
+    const uchar *const pEnd = *ppRes + lenOld;
     for (const uchar *p = *ppRes; p < pEnd; ++p) {
         if (iscntrl((int)*p)) ++nCntrl;
     }
     if (nCntrl == 0) FINALIZE;
 
     /* each escaped character grows from one to four bytes */
-    CHKmalloc(pNew = malloc((size_t)*pLen + 3 * nCntrl + 1));
+    CHKmalloc(pNew = malloc(lenOld + 3 * nCntrl + 1));
     pDst = pNew;
     for (const uchar *p = *ppRes; p < pEnd; ++p) {
         if (!iscntrl((int)*p)) {
