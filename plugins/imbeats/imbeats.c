@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Licensed under the Apache License, Version 2.0. See COPYING.ASL20. */
 /* imbeats.c
  * Input module for Elastic Beats / Lumberjack v2.
  *
@@ -53,7 +55,7 @@ MODULE_TYPE_INPUT;
 MODULE_TYPE_NOKEEP;
 MODULE_CNFNAME("imbeats")
 
-#define IMBEATS_DEFAULT_MAX_WINDOW_SIZE 2048
+#define IMBEATS_DEFAULT_MAX_WINDOW_SIZE 8192
 #define IMBEATS_MAX_WINDOW_SIZE_LIMIT 1000000
 #define IMBEATS_DEFAULT_MAX_FRAME_SIZE (10 * 1024 * 1024)
 #define IMBEATS_DEFAULT_MAX_DECOMPRESSED_SIZE (64 * 1024 * 1024)
@@ -101,7 +103,7 @@ enum imbeatsLogClass {
 
 /* At most one message per class and instance within this interval. */
 #define IMBEATS_LOG_INTERVAL_MS 10000u
-#define IMBEATS_CLOSE_REASON_LEN 128
+#define IMBEATS_CLOSE_REASON_LEN 192
 
 typedef struct instanceConf_s {
     struct instanceConf_s *next;
@@ -1171,7 +1173,9 @@ static void sessionLogClose(session_t *const sess, const rsRetVal closeRet) {
         logClass = IMBEATS_LOG_TIMEOUT;
         switch (tmoKind) {
             case IMBEATS_TMO_IDLE:
-                snprintf(tmoReason, sizeof(tmoReason), "idle timeout (idleTimeout %u s)", inst->idleTimeout);
+                snprintf(tmoReason, sizeof(tmoReason),
+                         "idle timeout (idleTimeout %u s), raise idleTimeout on this input or set 0 to disable",
+                         inst->idleTimeout);
                 break;
             case IMBEATS_TMO_FRAME:
                 snprintf(tmoReason, sizeof(tmoReason), "frame timeout (frameTimeout %u s)", inst->frameTimeout);
@@ -1255,8 +1259,12 @@ static rsRetVal sessionProcess(session_t *const sess) {
                 CHKiRet(iRet);
                 if (net32 > sess->inst->maxWindowSize) {
                     STATSCOUNTER_INC(statsCounter.ctrWindowsRejected, statsCounter.mutCtrWindowsRejected);
-                    sessionSetCloseReason(sess, IMBEATS_LOG_LIMIT, "window size %u exceeds maxWindowSize %u",
-                                          (unsigned)net32, (unsigned)sess->inst->maxWindowSize);
+                    sessionSetCloseReason(
+                        sess, IMBEATS_LOG_LIMIT,
+                        "window size %u exceeds maxWindowSize %u"
+                        " (raise maxWindowSize to at least %u, up to %u, or lower the sender batch size)",
+                        (unsigned)net32, (unsigned)sess->inst->maxWindowSize, (unsigned)net32,
+                        (unsigned)IMBEATS_MAX_WINDOW_SIZE_LIMIT);
                     ABORT_FINALIZE(RS_RET_INVALID_VALUE);
                 }
                 iRet = lj_batch_alloc(&sess->batch, net32, sess->inst->maxWindowSize, sess->inst->maxBatchBytes,
