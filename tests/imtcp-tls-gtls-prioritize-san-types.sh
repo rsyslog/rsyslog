@@ -1,5 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
+# This file is part of the rsyslog project, released under ASL 2.0
 # With StreamDriver.PrioritizeSAN="on" the gtls driver must not authorize a
 # peer by its CN when the certificate carries subject alternative names of
 # any type, and an over-long SAN entry must not hide the entries after it.
