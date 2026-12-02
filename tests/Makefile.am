@@ -5041,7 +5041,7 @@ openssl_sni_server_SOURCES = openssl_sni_server.c
 openssl_sni_server_CFLAGS = $(OPENSSL_CFLAGS)
 openssl_sni_server_CPPFLAGS = $(OPENSSL_CFLAGS)
 openssl_sni_server_LDADD = $(OPENSSL_LIBS) $(SOL_LIBS)
-openssl_mtls_server_SOURCES = openssl_mtls_server.c
+openssl_mtls_server_SOURCES = openssl_mtls_server.c minitcp_listener.c minitcp_listener.h
 openssl_mtls_server_CFLAGS = $(OPENSSL_CFLAGS)
 openssl_mtls_server_CPPFLAGS = $(OPENSSL_CFLAGS)
 openssl_mtls_server_LDADD = $(OPENSSL_LIBS) $(SOL_LIBS)
@@ -5303,7 +5303,7 @@ tcpflood_LDADD += $(OPENSSL_LIBS)
 endif
 endif
 
-minitcpsrv_SOURCES = minitcpsrvr.c
+minitcpsrv_SOURCES = minitcpsrvr.c minitcp_listener.c minitcp_listener.h
 minitcpsrv_LDADD = $(SOL_LIBS)
 
 syslog_caller_SOURCES = syslog_caller.c

@@ -21,6 +21,7 @@
  * limitations under the License.
  */
 #include "config.h"
+#include "minitcp_listener.h"
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -72,7 +73,6 @@ char *acceptReadyFileName = NULL;
 char *fixedResponse = NULL;
 size_t totalWritten = 0;
 int listen_fd, conn_fd, fd, file_fd, nfds, port = 8080;
-struct sockaddr_in server_addr;
 struct pollfd fds[MAX_CONNECTIONS + 1];  // +1 for the listen socket
 char buffer[MAX_CONNECTIONS + 1][BUFFER_SIZE];
 int buffer_offs[MAX_CONNECTIONS + 1];
@@ -185,69 +185,15 @@ static void setReceiveBuffer(int socket_fd) {
 }
 
 static void createListenSocket(void) {
-    struct sockaddr_in srvAddr;
-    unsigned int srvAddrLen;
-    int r;
-
-    listen_fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (listen_fd < 0) {
-        errout("Failed to create listen socket");
-    }
-    /* Set before listen() for TCP window negotiation, then repeat on accepted
-     * sockets so the helper does not rely on platform-specific inheritance. */
-    setReceiveBuffer(listen_fd);
-    /* Keep restart behavior by default. Offline reservations opt out so another
-     * SO_REUSEADDR listener cannot claim their bound-but-not-listening port. */
-    int opt = 1;
-    if (!exclusiveOffline && setsockopt(listen_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt)) < 0) {
-        errout("setsockopt failed for SO_REUSEADDR");
-    }
-    if (useReusePort) {
-#ifdef SO_REUSEPORT
-        if (setsockopt(listen_fd, SOL_SOCKET, SO_REUSEPORT, &opt, sizeof(opt)) < 0) {
-            errout("setsockopt failed for SO_REUSEPORT");
-        }
-#else
-        fprintf(stderr, "SO_REUSEPORT requested but not supported on this platform\n");
-        exit(1);
-#endif
-    }
-
     fprintf(stderr, "listen on target port %d\n", targetPort);
-    memset(&server_addr, 0, sizeof(server_addr));
-    server_addr.sin_family = AF_INET;
-    server_addr.sin_addr.s_addr = inet_addr(targetIP);  // htonl(INADDR_ANY);
-    server_addr.sin_port = htons(targetPort);
-    srvAddrLen = sizeof(server_addr);
-
-
-    int sockBound = 0;
-    int try = 0;
-    do {
-        r = bind(listen_fd, (struct sockaddr *)&server_addr, sizeof(server_addr));
-        if (r < 0) {
-            if (errno == EADDRINUSE) {
-                perror("minitcpsrv bind listen socket");
-                if (try++ < 10) {
-                    sleep(1);
-                } else {
-                    fprintf(stderr,
-                            "minitcpsrv could not bind socket "
-                            "after trying hard - terminating\n\n");
-                    exit(2);
-                }
-            } else {
-                errout("bind");
-            }
-        } else {
-            sockBound = 1;
+    listen_fd = minitcp_listener_open(targetIP, &targetPort, exclusiveOffline, useReusePort, receiveBufferSize, 10);
+    if (listen_fd < 0) {
+        if (errno == EADDRINUSE) {
+            perror("minitcpsrv bind listen socket");
+            exit(2);
         }
-    } while (!sockBound);
-
-    if (getsockname(listen_fd, (struct sockaddr *)&srvAddr, &srvAddrLen) == -1) {
-        errout("getsockname");
+        errout("minitcpsrv listener setup");
     }
-    targetPort = ntohs(srvAddr.sin_port);
 
     /* The socket is bound but not listening while this waits. TCP connects fail
      * with connection refused, while the selected port remains reserved.
