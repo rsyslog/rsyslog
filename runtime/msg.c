@@ -1597,50 +1597,39 @@ static void call_uuid_generate(uuid_t uuid) {
     pthread_cleanup_pop(1);
 }
 
-static void msgSetUUID(smsg_t *const pM) {
-    size_t lenRes = sizeof(uuid_t) * 2 + 1;
-    char hex_char[] = "0123456789ABCDEF";
-    unsigned int byte_nbr;
-    uuid_t uuid;
+/* Hand out the message's UUID as 32 upper-case hex digits, generating it
+ * on first use. If memory is short, "" (length 0) is returned and the next
+ * call tries again. The message lock covers check and creation, so
+ * concurrent callers see the same value.
+ */
+static void getUUID(smsg_t *const pM, uchar **const pBuf, int *const piLen) {
+    static const char hexDigit[] = "0123456789ABCDEF";
+    const size_t textLen = 2 * sizeof(uuid_t);
 
-    dbgprintf("[MsgSetUUID] START, lenRes %llu\n", (long long unsigned)lenRes);
-    assert(pM != NULL);
+    *pBuf = UCHAR_CONSTANT("");
+    *piLen = 0;
+    if (pM == NULL) return;
 
-    if ((pM->pszUUID = (uchar *)malloc(lenRes)) == NULL) {
-        pM->pszUUID = (uchar *)"";
-    } else {
-        call_uuid_generate(uuid);
-        for (byte_nbr = 0; byte_nbr < sizeof(uuid_t); byte_nbr++) {
-            pM->pszUUID[byte_nbr * 2 + 0] = hex_char[uuid[byte_nbr] >> 4];
-            pM->pszUUID[byte_nbr * 2 + 1] = hex_char[uuid[byte_nbr] & 15];
+    MsgLock(pM);
+    if (pM->pszUUID == NULL) {
+        uchar *const text = malloc(textLen + 1);
+        if (text != NULL) {
+            uuid_t raw;
+            call_uuid_generate(raw);
+            for (size_t i = 0; i < sizeof(uuid_t); ++i) {
+                text[2 * i] = (uchar)hexDigit[raw[i] >> 4];
+                text[2 * i + 1] = (uchar)hexDigit[raw[i] & 0x0f];
+            }
+            text[textLen] = '\0';
+            pM->pszUUID = text;
         }
-
-        pM->pszUUID[lenRes - 1] = '\0';
-        dbgprintf("[MsgSetUUID] UUID : %s LEN: %d \n", pM->pszUUID, (int)lenRes);
     }
-    dbgprintf("[MsgSetUUID] END\n");
-}
-
-static void getUUID(smsg_t *const pM, uchar **pBuf, int *piLen) {
-    dbgprintf("[getUUID] START\n");
-    if (pM == NULL) {
-        dbgprintf("[getUUID] pM is NULL\n");
-        *pBuf = UCHAR_CONSTANT("");
-        *piLen = 0;
-    } else {
-        if (pM->pszUUID == NULL) {
-            dbgprintf("[getUUID] pM->pszUUID is NULL\n");
-            MsgLock(pM);
-            /* re-query, things may have changed in the mean time... */
-            if (pM->pszUUID == NULL) msgSetUUID(pM);
-            MsgUnlock(pM);
-        } else { /* UUID already there we reuse it */
-            dbgprintf("[getUUID] pM->pszUUID already exists\n");
-        }
+    if (pM->pszUUID != NULL) {
+        /* may also come from a disk queue, so do not assume the length */
         *pBuf = pM->pszUUID;
-        *piLen = sizeof(uuid_t) * 2;
+        *piLen = (int)ustrlen(pM->pszUUID);
     }
-    dbgprintf("[getUUID] END\n");
+    MsgUnlock(pM);
 }
 #endif
 

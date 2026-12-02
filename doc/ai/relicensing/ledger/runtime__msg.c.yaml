@@ -10,8 +10,14 @@ note: >-
   single-commit pull requests, each replacing one group of outside
   contributions, followed by the header change. The goal (Rainer
   Gerhards, 2026-12-01) is that everything except Jérémie Jourdin's code
-  is Adiscon code or reimplemented; Jourdin agreed on 2026-11-30 to
-  relicense all his contributions under Apache-2.0. Of 5,879 lines on
+  is Adiscon code or reimplemented. Jérémie Jourdin agreed on 2026-11-30
+  to relicense all his contributions under Apache-2.0, and Advens legal
+  granted the same for all Advens contributions on 2026-12-01 (this
+  covers his commits made under his advens.fr address). Both are
+  e-mails to Rainer Gerhards (Adiscon), 2026-11-30 and 2026-12-01, kept
+  in Adiscon's licensing records. As agreed with
+  him, the final header change of msg.c/msg.h is to be committed by
+  Jérémie Jourdin himself once only Advens code is left. Of 5,879 lines on
   4580fa010, about 5,000 were Adiscon (Rainer Gerhards, Michael Meckelein,
   Andre Lorbach, Pascal Withopf, AI commits for Adiscon) and 404 Jourdin's.
   The sysklogd comparison found only #include lines and the SYSLOG_NAMES
@@ -123,6 +129,17 @@ contributors:
       whole $NOW family). Remaining: property name table entries and case
       labels for $WDAY (configuration interface), and AIX-related lines in
       the structured-data handling, still open.
+  - name: Jérôme Renard
+    commits: [744d7c426]
+    lines_before: 38
+    basis: replaced_and_non_protectable
+    note: >-
+      msgSetUUID() and getUUID() were replaced by a new getUUID() that
+      creates and reads the value under the message lock (the old code
+      read it unlocked and, if out of memory, stored a string constant that
+      the destructor then freed). Remaining: the uuid/uuid.h include, the
+      "uuid" property name mapping, field initialisation and
+      serialisation, case labels and calls to getUUID(), and braces.
 credited_in_adiscon_commits:
   - commit: 172c4a435
     credit: varmojfekoj (Tomas Heinrich, Red Hat), patch 2007
