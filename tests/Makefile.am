@@ -2269,7 +2269,8 @@ TESTS_MMJSONPARSE_PART1 = \
         mmjsonparse-find-json-invalid.sh \
         mmjsonparse-find-json-invalid-mode.sh \
         mmjsonparse-find-json-conflict.sh \
-        mmjsonparse-find-json-parser-validation.sh
+        mmjsonparse-find-json-parser-validation.sh \
+	json-array-index-forms.sh
 
 TESTS_MMJSONPARSE_IMPSTATS = \
 	mmjsonparse-invalid-containerName.sh \

@@ -140,6 +140,69 @@ contributors:
       the destructor then freed). Remaining: the uuid/uuid.h include, the
       "uuid" property name mapping, field initialisation and
       serialisation, case labels and calls to getUUID(), and braces.
+  - name: Janmejay Singh
+    commits: [9c28cc995, 2e3266b09, 4ca5e217e, 15afe8245, 9441bbd67]
+    lines_before: 45
+    basis: replaced_and_non_protectable
+    note: >-
+      jsonVarExtract() (array subscripts "name[N]") reimplemented with its
+      own digit parser and a strict decimal index; the member update rules
+      of msgAddJSON() moved into the new jsonStoreMember(); the
+      shared-reference copy for global variables rewritten (now also
+      checks the copy for out of memory). Remaining: prototypes, calls of
+      jsonVarExtract()/msgAddJSON() with the shared-reference argument, a
+      "*pjson = NULL;" initialisation and braces.
+  - name: zhuyan (Weibo)
+    commits: [59235f839]
+    lines_before: 21
+    basis: replaced_and_non_protectable
+    note: >-
+      jsonToString() rewritten as one conditional expression with a new
+      comment; msgSetPropViaJSON() now converts the value once and passes
+      it to the new msgSetTextPropByName() instead of nine separate
+      conversions. Remaining: the function head, its brace and three
+      strdup(jsonToString(...)) calls.
+  - name: Nate Brown / Nathan Brown
+    commits: [31728f339, 1cd1ace0f]
+    lines_before: 21
+    basis: replaced_and_non_protectable
+    note: >-
+      The "do not double escape" rule for the jsonr/jsonfr formats was
+      reimplemented with jsonIsEscapeChar(). Remaining: the escapeAll
+      argument passed through jsonAddVal() and the dispatch of the four
+      json format options (dictated by the option names).
+  - name: Peter Portante (Red Hat)
+    commits: [b7d7fc72e]
+    lines_before: 17
+    basis: replaced
+    note: >-
+      Allocation checks around $!all-json and $jsonmesg replaced by the
+      rewritten all-json case (one copy under the message lock, "{}" for
+      an empty tree). One closing brace remains. Portante's other commits
+      (d95508d31 property names, 2470f0f72 textpri) are still open.
+  - name: Dustin Koupal
+    commits: [4767f7aed]
+    lines_before: 7
+    basis: replaced_and_non_protectable
+    note: >-
+      Format selection for $!all-json-plain rewritten. Remaining: the
+      property name mapping and case labels (configuration interface).
+  - name: Derek DiFilippo (jSonar)
+    commits: [3592dc603]
+    lines_before: 8
+    basis: replaced_and_non_protectable
+    note: >-
+      msgAddMultiMetadata() body rewritten. Remaining: the public function
+      signature (used by imfile) and braces.
+  - name: Julien Thomas (Zenetys)
+    commits: [ce5c3c2d3, c54d3d5e8, 1a1117c73, e5dc93e07]
+    lines_before: 20
+    basis: replaced_and_non_protectable
+    note: >-
+      The JSON-null guard of msgSetPropViaJSON() and the error path of
+      msgAddJSON() were rewritten (one exit for path errors and
+      non-object parents). Remaining: the bCreate argument in
+      jsonPathFindParent() calls, one type test and braces.
 credited_in_adiscon_commits:
   - commit: 172c4a435
     credit: varmojfekoj (Tomas Heinrich, Red Hat), patch 2007
