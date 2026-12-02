@@ -6,8 +6,10 @@
 # afterwards, including fromhost-port (the former deferred main queue check
 # replaced fromhost and thereby lost fromhost-port).
 #
-# The wildcard is derived from the name 127.0.0.1 resolves to on this host
-# (first label plus "*"); the test is skipped if there is no such name.
+# The portable "?*" wildcard matches every non-empty name returned by
+# rsyslog's resolver. This deliberately avoids deriving a pattern with
+# getent: on some systems (notably Solaris), gethostbyaddr() and
+# getnameinfo() can select different canonical aliases for the same address.
 # Stimulus: NUMMESSAGES messages from 127.0.0.1 to the restricted listener.
 # Oracle: all messages must arrive (wait_file_lines), each with a non-empty
 # fromhost-port.
@@ -15,17 +17,7 @@
 . ${srcdir:=.}/diag.sh init
 require_plugin imudp
 
-if ! command -v getent >/dev/null 2>&1; then
-	echo "getent not available, cannot determine loopback host name - skipping"
-	skip_test
-fi
-LOOPBACK_NAME=$(getent hosts 127.0.0.1 | awk '{print $2; exit}')
-if [ -z "$LOOPBACK_NAME" ]; then
-	echo "127.0.0.1 has no host name - skipping"
-	skip_test
-fi
-LOOPBACK_PATTERN="${LOOPBACK_NAME%%.*}*"
-echo "using sender pattern '$LOOPBACK_PATTERN'"
+LOOPBACK_PATTERN='?*'
 
 export NUMMESSAGES=3
 generate_conf
