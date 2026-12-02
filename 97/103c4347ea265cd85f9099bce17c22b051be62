@@ -1,0 +1,87 @@
+runtime/nsd_mbedtls.h
+  s_cc42942fd6b929::t_820f3eaa824af3 55
+  s_cc42942fd6b929::t_980ed033c62ab0 75
+  s_cc42942fd6b929::t_54e3f692e9d099 53-54,56-62
+runtime/AGENTS.md
+  s_cc42942fd6b929::t_4d4a3b96fd15df 58-66
+runtime/nsd_tls_auth.h
+  s_cc42942fd6b929::t_894e120e2d5021 1,22-63
+  s_cc42942fd6b929::t_980ed033c62ab0 2-21
+tests/Makefile.am
+  s_cc42942fd6b929::t_66676f65c87974 3376-3377
+  s_cc42942fd6b929::t_d0cbfed4d48438 3370-3375
+  s_cc42942fd6b929::t_4d4a3b96fd15df 2167-2170,2400-2405,3009-3010,3172,3946-3948,4792
+tests/sndrcv_mbedtls_plain_credentials.sh
+  s_cc42942fd6b929::t_4d4a3b96fd15df 3
+  s_cc42942fd6b929::t_651de6e90f1e3e 1-2,4-35
+tests/imtcp-tls-mbedtls-authorized-peers.sh
+  s_cc42942fd6b929::t_651de6e90f1e3e 1-2,4-48
+  s_cc42942fd6b929::t_4d4a3b96fd15df 3
+tests/yaml-mbedtls-unsupported-options.sh
+  s_cc42942fd6b929::t_4d4a3b96fd15df 1-7
+tests/testsuites/yaml-mbedtls-unsupported-options.yaml
+  s_cc42942fd6b929::t_4d4a3b96fd15df 1-37
+tests/mbedtls-unsupported-options.sh
+  s_cc42942fd6b929::t_4d4a3b96fd15df 3,7,11-17,21,28-35
+  s_cc42942fd6b929::t_3f3dc14ce42567 1-2,4-6,8-10,18-20,22-27,36-47
+runtime/nsd_mbedtls_policy.h
+  s_cc42942fd6b929::t_303eb317701036 1-14,17-21
+  s_cc42942fd6b929::t_980ed033c62ab0 15-16
+tests/yaml-imtcp-tls-mbedtls-depth-expiry.sh
+  s_cc42942fd6b929::t_4d4a3b96fd15df 1-8
+runtime/nsd_gtls.c
+  s_cc42942fd6b929::t_b329a32077e569 57,1132,1660-1664,1666,1674
+  s_cc42942fd6b929::t_980ed033c62ab0 1129-1130
+runtime/nsd_mbedtls.c
+  s_cc42942fd6b929::t_4925d38389f82e 1-3,5-8,11-12,15,28,33,37-38,41-44,47-51,54-55,57,59-65,67-68,72-85,87-88,90-91,94-97,99-129,132-143,146-148,154-179,183-185,187-191,194-197,200-203,206-209,212-216,219-221,223-224,226-227,229-230,232-233,235-236,238-239,241-242,244-245,247-248,250-251,255-277,280,283-289,292-296,308-309
+  s_cc42942fd6b929::t_820f3eaa824af3 131,149-153,181
+tests/unit/mbedtls_io_test.c
+  s_cc42942fd6b929::t_16313b87de9f26 121
+  s_cc42942fd6b929::t_738c0f7036cdb9 28-29,39-45,90-96,101
+  s_cc42942fd6b929::t_4d4a3b96fd15df 2,80
+  s_cc42942fd6b929::t_d0cbfed4d48438 1,3-27,30-38,46-79,81-89,97-100,102-120,122-204
+tests/imtcp-tls-mbedtls-depth-expiry.sh
+  s_cc42942fd6b929::t_4d4a3b96fd15df 3,38-43,50-52
+  s_cc42942fd6b929::t_16313b87de9f26 61
+  s_cc42942fd6b929::t_738c0f7036cdb9 1-2,4-37,44-49,53-60,62-75
+doc/source/concepts/ns_mbedtls.rst
+  s_cc42942fd6b929::t_c6dcfbbdb1e9ac 7-10,21-22,26-27,69-70,115-118,120-121
+tests/testsuites/yaml-imtcp-tls-mbedtls-depth-expiry.yaml
+  s_cc42942fd6b929::t_4d4a3b96fd15df 1-24
+runtime/Makefile.am
+  s_cc42942fd6b929::t_f0290a435dd6d9 265,276-277
+runtime/nsd_mbedtls_policy.c
+  s_ea3ab5279060c9::t_8c928aa5c8c6c1 250,252-254
+  s_cc42942fd6b929::t_8acf98cbf1be03 1-249,251,255-313,315-320,322-380,382,384-403,405-409,411-417
+  s_cc42942fd6b929::t_980ed033c62ab0 314,321,381,383,404,410
+runtime/nsd_mbedtls_io.h
+  s_cc42942fd6b929::t_382802550132b6 1,5-74,76-102,107-120
+  s_cc42942fd6b929::t_820f3eaa824af3 2-4,75,103-104
+  s_cc42942fd6b929::t_dbac7c6c302134 105-106
+doc/ai/relicensing/ledger/runtime__nsd_mbedtls.c.yaml
+  s_cc42942fd6b929::t_738c0f7036cdb9 1-64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "97103c4347ea265cd85f9099bce17c22b051be62",
+  "prompts": {},
+  "sessions": {
+    "s_cc42942fd6b929": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a208a6-0a28-77b0-bee9-6562c45c5ed9",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": null
+    },
+    "s_ea3ab5279060c9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a230c0-979e-7d52-be6f-2691e4d40cef",
+        "model": "unknown"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}
