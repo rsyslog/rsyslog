@@ -1,4 +1,4 @@
-/*
+/* SPDX-License-Identifier: Apache-2.0
  * Log-structured serial queue store.
  *
  * Concurrency & locking: callers hold the owning queue mutex for every public
