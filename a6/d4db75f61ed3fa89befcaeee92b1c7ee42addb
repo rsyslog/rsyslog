@@ -1,0 +1,28 @@
+runtime/wtp.c
+  s_cc42942fd6b929::t_e8f303e989c31f 1-2,4,8-10,12-14,16-20,22,83-94,102,292,295-297,554-562,611,646,723-726
+  s_10ddb04d3ce675::t_440396c2336021 728-729
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a6d4db75f61ed3fa89befcaeee92b1c7ee42addb",
+  "prompts": {},
+  "sessions": {
+    "s_10ddb04d3ce675": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a237fa-2002-72e3-893b-0a0d17212cfd",
+        "model": "unknown"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    },
+    "s_cc42942fd6b929": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a208a6-0a28-77b0-bee9-6562c45c5ed9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}
