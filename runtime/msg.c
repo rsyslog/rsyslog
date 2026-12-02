@@ -143,7 +143,7 @@ static const char *two_digits[100] = {
 
 static const char *wdayNames[7] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
 
-/* Table of days in a year, needed for getYearDay */
+/* "001" .. "366": zero-padded day of the year, indexed by getOrdinal() */
 static const char *daysInYear[366] = {
     "001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011", "012", "013", "014", "015", "016",
     "017", "018", "019", "020", "021", "022", "023", "024", "025", "026", "027", "028", "029", "030", "031", "032",
@@ -1747,21 +1747,41 @@ const char *getPRI(smsg_t *const pM) {
 }
 
 
+/* ISO 8601 week number ("01".."53") or the year that week belongs to,
+ * which differs from the calendar year around New Year. The text tables
+ * cover 1967..2099; values outside 1970..2099 are rejected.
+ */
 static const char *formatISOWeekOrYear(enum tplFormatTypes eFmt, struct syslogTime *pTm) {
-    if (pTm->year >= 1970 && pTm->year <= 2099) {
-        int isoWeekYear;
-        int isoWeek;
+    int weekYear;
+    int week;
 
-        isoWeek = getISOWeek(pTm, &isoWeekYear);
+    if (pTm->year < 1970 || pTm->year > 2099) return "YEAR OUT OF RANGE(1970-2099)";
+    week = getISOWeek(pTm, &weekYear);
+    return (eFmt == tplFmtISOWeekYear) ? years[weekYear - 1967] : two_digits[week];
+}
 
-        if (eFmt == tplFmtISOWeek) {
-            return two_digits[isoWeek];
-        } else {
-            return years[isoWeekYear - 1967];
+/* Return a timestamp text that is formatted on first use and then kept in
+ * the message (*ppCache, a buffer of bufSize bytes). Returns "" if the
+ * buffer cannot be allocated.
+ */
+static const char *msgCachedTimeText(smsg_t *const pM,
+                                     struct syslogTime *const pTm,
+                                     char **const ppCache,
+                                     const size_t bufSize,
+                                     int (*const fmtFunc)(struct syslogTime *, char *)) {
+    const char *res;
+
+    MsgLock(pM);
+    if (*ppCache == NULL) {
+        char *const buf = malloc(bufSize);
+        if (buf != NULL) {
+            fmtFunc(pTm, buf);
+            *ppCache = buf;
         }
-    } else {
-        return "YEAR OUT OF RANGE(1970-2099)";
     }
+    res = (*ppCache == NULL) ? "" : *ppCache;
+    MsgUnlock(pM);
+    return res;
 }
 
 const char *getTimeReported(smsg_t *const pM, enum tplFormatTypes eFmt) {
@@ -1778,28 +1798,10 @@ const char *getTimeReported(smsg_t *const pM, enum tplFormatTypes eFmt) {
             }
             MsgUnlock(pM);
             return (pM->pszTIMESTAMP3164);
-        case tplFmtMySQLDate:
-            MsgLock(pM);
-            if (pM->pszTIMESTAMP_MySQL == NULL) {
-                if ((pM->pszTIMESTAMP_MySQL = malloc(15)) == NULL) {
-                    MsgUnlock(pM);
-                    return "";
-                }
-                datetime.formatTimestampToMySQL(&pM->tTIMESTAMP, pM->pszTIMESTAMP_MySQL);
-            }
-            MsgUnlock(pM);
-            return (pM->pszTIMESTAMP_MySQL);
-        case tplFmtPgSQLDate:
-            MsgLock(pM);
-            if (pM->pszTIMESTAMP_PgSQL == NULL) {
-                if ((pM->pszTIMESTAMP_PgSQL = malloc(21)) == NULL) {
-                    MsgUnlock(pM);
-                    return "";
-                }
-                datetime.formatTimestampToPgSQL(&pM->tTIMESTAMP, pM->pszTIMESTAMP_PgSQL);
-            }
-            MsgUnlock(pM);
-            return (pM->pszTIMESTAMP_PgSQL);
+        case tplFmtMySQLDate: /* YYYYMMDDhhmmss */
+            return msgCachedTimeText(pM, &pM->tTIMESTAMP, &pM->pszTIMESTAMP_MySQL, 15, datetime.formatTimestampToMySQL);
+        case tplFmtPgSQLDate: /* YYYY-MM-DD hh:mm:ss */
+            return msgCachedTimeText(pM, &pM->tTIMESTAMP, &pM->pszTIMESTAMP_PgSQL, 21, datetime.formatTimestampToPgSQL);
         case tplFmtRFC3339Date:
             MsgLock(pM);
             if (pM->pszTIMESTAMP3339 == NULL) {
@@ -1986,28 +1988,10 @@ static const char *getTimeGenerated(smsg_t *const __restrict__ pM, const enum tp
             }
             MsgUnlock(pM);
             return (pM->pszRcvdAt3164);
-        case tplFmtMySQLDate:
-            MsgLock(pM);
-            if (pM->pszRcvdAt_MySQL == NULL) {
-                if ((pM->pszRcvdAt_MySQL = malloc(15)) == NULL) {
-                    MsgUnlock(pM);
-                    return "";
-                }
-                datetime.formatTimestampToMySQL(pTm, pM->pszRcvdAt_MySQL);
-            }
-            MsgUnlock(pM);
-            return (pM->pszRcvdAt_MySQL);
-        case tplFmtPgSQLDate:
-            MsgLock(pM);
-            if (pM->pszRcvdAt_PgSQL == NULL) {
-                if ((pM->pszRcvdAt_PgSQL = malloc(21)) == NULL) {
-                    MsgUnlock(pM);
-                    return "";
-                }
-                datetime.formatTimestampToPgSQL(pTm, pM->pszRcvdAt_PgSQL);
-            }
-            MsgUnlock(pM);
-            return (pM->pszRcvdAt_PgSQL);
+        case tplFmtMySQLDate: /* YYYYMMDDhhmmss */
+            return msgCachedTimeText(pM, pTm, &pM->pszRcvdAt_MySQL, 15, datetime.formatTimestampToMySQL);
+        case tplFmtPgSQLDate: /* YYYY-MM-DD hh:mm:ss */
+            return msgCachedTimeText(pM, pTm, &pM->pszRcvdAt_PgSQL, 21, datetime.formatTimestampToPgSQL);
         case tplFmtRFC3164Date:
         case tplFmtRFC3164BuggyDate:
             MsgLock(pM);
@@ -3043,84 +3027,115 @@ static uchar *textpri(const smsg_t *const __restrict__ pMsg) {
 }
 
 
-/* This function returns the current date in different
- * variants. It is used to construct the $NOW series of
- * system properties. The returned buffer must be freed
- * by the caller when no longer needed. If the function
- * can not allocate memory, it returns a NULL pointer.
- * Added 2007-07-10 rgerhards
+/* The $NOW family of system properties ($NOW, $YEAR, $MONTH, $DAY, $HOUR,
+ * $HHOUR, $QHOUR, $MINUTE, $WDAY and their -UTC variants). Each renders
+ * one part of the current time. ttNow holds the time taken for the
+ * message being processed, so that all parts of one template agree.
  */
-typedef enum ENOWType {
-    NOW_NOW,
-    NOW_YEAR,
-    NOW_MONTH,
-    NOW_DAY,
-    NOW_HOUR,
-    NOW_HHOUR,
-    NOW_QHOUR,
-    NOW_MINUTE,
-    NOW_WDAY
-} eNOWType;
-#define tmpBUFSIZE 16 /* size of formatting buffer */
-static uchar *getNOW(eNOWType eNow, struct syslogTime *t, const int inUTC) {
-    uchar *pBuf;
-    struct syslogTime tt;
+typedef enum { NOW_DATE, NOW_YEAR, NOW_MONTH, NOW_DAY, NOW_HOUR, NOW_HHOUR, NOW_QHOUR, NOW_MINUTE, NOW_WDAY } nowPart_t;
 
-    if ((pBuf = (uchar *)malloc(tmpBUFSIZE)) == NULL) {
-        return NULL;
-    }
+struct nowPropSpec {
+    unsigned char part; /* a nowPart_t */
+    unsigned char inUTC; /* TIME_IN_UTC or TIME_IN_LOCALTIME */
+};
 
-    if (t == NULL) { /* can happen if called via script engine */
-        datetime.getCurrTime(&tt, NULL, inUTC);
-        t = &tt;
-    }
+/* indexed by property id minus PROP_SYS_NOW */
+#define NOW_SPEC(id, part, utc) [(id) - PROP_SYS_NOW] = {(part), (utc)}
+static const struct nowPropSpec nowPropSpecs[] = {
+    NOW_SPEC(PROP_SYS_NOW, NOW_DATE, TIME_IN_LOCALTIME),    NOW_SPEC(PROP_SYS_YEAR, NOW_YEAR, TIME_IN_LOCALTIME),
+    NOW_SPEC(PROP_SYS_MONTH, NOW_MONTH, TIME_IN_LOCALTIME), NOW_SPEC(PROP_SYS_DAY, NOW_DAY, TIME_IN_LOCALTIME),
+    NOW_SPEC(PROP_SYS_HOUR, NOW_HOUR, TIME_IN_LOCALTIME),   NOW_SPEC(PROP_SYS_HHOUR, NOW_HHOUR, TIME_IN_LOCALTIME),
+    NOW_SPEC(PROP_SYS_QHOUR, NOW_QHOUR, TIME_IN_LOCALTIME), NOW_SPEC(PROP_SYS_MINUTE, NOW_MINUTE, TIME_IN_LOCALTIME),
+    NOW_SPEC(PROP_SYS_WDAY, NOW_WDAY, TIME_IN_LOCALTIME),   NOW_SPEC(PROP_SYS_NOW_UTC, NOW_DATE, TIME_IN_UTC),
+    NOW_SPEC(PROP_SYS_YEAR_UTC, NOW_YEAR, TIME_IN_UTC),     NOW_SPEC(PROP_SYS_MONTH_UTC, NOW_MONTH, TIME_IN_UTC),
+    NOW_SPEC(PROP_SYS_DAY_UTC, NOW_DAY, TIME_IN_UTC),       NOW_SPEC(PROP_SYS_HOUR_UTC, NOW_HOUR, TIME_IN_UTC),
+    NOW_SPEC(PROP_SYS_HHOUR_UTC, NOW_HHOUR, TIME_IN_UTC),   NOW_SPEC(PROP_SYS_QHOUR_UTC, NOW_QHOUR, TIME_IN_UTC),
+    NOW_SPEC(PROP_SYS_MINUTE_UTC, NOW_MINUTE, TIME_IN_UTC), NOW_SPEC(PROP_SYS_WDAY_UTC, NOW_WDAY, TIME_IN_UTC),
+};
+#undef NOW_SPEC
 
-    if (t->year == 0 || t->inUTC != inUTC) { /* not yet set! */
+/* append two decimal digits (0..99) */
+static inline uchar *nowPut2(uchar *const p, const int v) {
+    memcpy(p, two_digits[v], 2);
+    return p + 2;
+}
+
+/* Render the $NOW family property `id` into a new buffer and store its
+ * length in *pLen. `t` may be NULL (script engine); otherwise it is filled
+ * on first use. Returns NULL if out of memory.
+ */
+static uchar *getNowProp(const propid_t id, struct syslogTime *t, rs_size_t *const pLen) {
+    const struct nowPropSpec *const spec = &nowPropSpecs[id - PROP_SYS_NOW];
+    const int inUTC = spec->inUTC;
+    struct syslogTime tLocal;
+    uchar *buf;
+    uchar *p;
+
+    if (t == NULL) {
+        datetime.getCurrTime(&tLocal, NULL, inUTC);
+        t = &tLocal;
+    } else if (t->year == 0 || t->inUTC != inUTC) {
+        /* not yet taken for this message, or taken for the other zone */
         datetime.getCurrTime(t, NULL, inUTC);
     }
 
-    switch (eNow) {
-        case NOW_NOW:
-            memcpy(pBuf, two_digits[t->year / 100], 2);
-            memcpy(pBuf + 2, two_digits[t->year % 100], 2);
-            pBuf[4] = '-';
-            memcpy(pBuf + 5, two_digits[(int)t->month], 2);
-            pBuf[7] = '-';
-            memcpy(pBuf + 8, two_digits[(int)t->day], 3);
+    /* longest value is the date "YYYY-MM-DD": 10 characters plus NUL */
+    if ((buf = malloc(11)) == NULL) return NULL;
+    p = buf;
+    switch ((nowPart_t)spec->part) {
+        case NOW_DATE:
+            p = nowPut2(p, t->year / 100);
+            p = nowPut2(p, t->year % 100);
+            *p++ = '-';
+            p = nowPut2(p, t->month);
+            *p++ = '-';
+            p = nowPut2(p, t->day);
             break;
         case NOW_YEAR:
-            memcpy(pBuf, two_digits[t->year / 100], 2);
-            memcpy(pBuf + 2, two_digits[t->year % 100], 3);
+            p = nowPut2(p, t->year / 100);
+            p = nowPut2(p, t->year % 100);
             break;
         case NOW_MONTH:
-            memcpy(pBuf, two_digits[(int)t->month], 3);
+            p = nowPut2(p, t->month);
             break;
         case NOW_DAY:
-            memcpy(pBuf, two_digits[(int)t->day], 3);
+            p = nowPut2(p, t->day);
             break;
         case NOW_HOUR:
-            memcpy(pBuf, two_digits[(int)t->hour], 3);
+            p = nowPut2(p, t->hour);
             break;
-        case NOW_HHOUR:
-            memcpy(pBuf, two_digits[t->minute / 30], 3);
+        case NOW_HHOUR: /* half hour of the hour: 00 or 01 */
+            p = nowPut2(p, t->minute / 30);
             break;
-        case NOW_QHOUR:
-            memcpy(pBuf, two_digits[t->minute / 15], 3);
+        case NOW_QHOUR: /* quarter of the hour: 00..03 */
+            p = nowPut2(p, t->minute / 15);
             break;
         case NOW_MINUTE:
-            memcpy(pBuf, two_digits[(int)t->minute], 3);
+            p = nowPut2(p, t->minute);
             break;
-        case NOW_WDAY:
-            memcpy(pBuf, one_digit[(int)t->wday], 2);
+        case NOW_WDAY: /* 0 = Sunday */
+            *p++ = (uchar)('0' + t->wday);
             break;
         default:
-            // We need to satisfy compiler which does not properly handle enum
             break;
     }
-
-    return (pBuf);
+    *p = '\0';
+    *pLen = (rs_size_t)(p - buf);
+    return buf;
 }
-#undef tmpBUFSIZE /* clean up */
+
+#ifdef HAVE_SYSINFO_UPTIME
+/* Seconds since the system was booted, or -1 if the OS call fails. */
+static long msgSystemUptime(void) {
+    #if defined(__FreeBSD__)
+    struct timespec ts;
+    return (clock_gettime(CLOCK_UPTIME, &ts) == 0) ? (long)ts.tv_sec : -1;
+    #else
+    struct sysinfo si;
+    return (sysinfo(&si) == 0) ? (long)si.uptime : -1;
+    #endif
+}
+#endif
 
 
 #ifdef HAVE_LOGNORM_TURBO
@@ -4388,148 +4403,25 @@ uchar *MsgGetProp(smsg_t *__restrict__ const pMsg,
             pRes = (uchar *)getParseSuccess(pMsg);
             break;
         case PROP_SYS_NOW:
-            if ((pRes = getNOW(NOW_NOW, ttNow, TIME_IN_LOCALTIME)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 10;
-            }
-            break;
         case PROP_SYS_YEAR:
-            if ((pRes = getNOW(NOW_YEAR, ttNow, TIME_IN_LOCALTIME)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 4;
-            }
-            break;
         case PROP_SYS_MONTH:
-            if ((pRes = getNOW(NOW_MONTH, ttNow, TIME_IN_LOCALTIME)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 2;
-            }
-            break;
         case PROP_SYS_DAY:
-            if ((pRes = getNOW(NOW_DAY, ttNow, TIME_IN_LOCALTIME)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 2;
-            }
-            break;
         case PROP_SYS_HOUR:
-            if ((pRes = getNOW(NOW_HOUR, ttNow, TIME_IN_LOCALTIME)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 2;
-            }
-            break;
         case PROP_SYS_HHOUR:
-            if ((pRes = getNOW(NOW_HHOUR, ttNow, TIME_IN_LOCALTIME)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 2;
-            }
-            break;
         case PROP_SYS_QHOUR:
-            if ((pRes = getNOW(NOW_QHOUR, ttNow, TIME_IN_LOCALTIME)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 2;
-            }
-            break;
         case PROP_SYS_MINUTE:
-            if ((pRes = getNOW(NOW_MINUTE, ttNow, TIME_IN_LOCALTIME)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 2;
-            }
-            break;
         case PROP_SYS_NOW_UTC:
-            if ((pRes = getNOW(NOW_NOW, ttNow, TIME_IN_UTC)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 10;
-            }
-            break;
         case PROP_SYS_YEAR_UTC:
-            if ((pRes = getNOW(NOW_YEAR, ttNow, TIME_IN_UTC)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 4;
-            }
-            break;
         case PROP_SYS_MONTH_UTC:
-            if ((pRes = getNOW(NOW_MONTH, ttNow, TIME_IN_UTC)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 2;
-            }
-            break;
         case PROP_SYS_DAY_UTC:
-            if ((pRes = getNOW(NOW_DAY, ttNow, TIME_IN_UTC)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 2;
-            }
-            break;
         case PROP_SYS_HOUR_UTC:
-            if ((pRes = getNOW(NOW_HOUR, ttNow, TIME_IN_UTC)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 2;
-            }
-            break;
         case PROP_SYS_HHOUR_UTC:
-            if ((pRes = getNOW(NOW_HHOUR, ttNow, TIME_IN_UTC)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 2;
-            }
-            break;
         case PROP_SYS_QHOUR_UTC:
-            if ((pRes = getNOW(NOW_QHOUR, ttNow, TIME_IN_UTC)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 2;
-            }
-            break;
         case PROP_SYS_MINUTE_UTC:
-            if ((pRes = getNOW(NOW_MINUTE, ttNow, TIME_IN_UTC)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 2;
-            }
-            break;
         case PROP_SYS_WDAY:
-            if ((pRes = getNOW(NOW_WDAY, ttNow, TIME_IN_LOCALTIME)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 1;
-            }
-            break;
         case PROP_SYS_WDAY_UTC:
-            if ((pRes = getNOW(NOW_WDAY, ttNow, TIME_IN_UTC)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 1;
-            }
+            if ((pRes = getNowProp(pProp->id, ttNow, &bufLen)) == NULL) RET_OUT_OF_MEMORY;
+            *pbMustBeFreed = 1;
             break;
         case PROP_SYS_NOW_UXTIMESTAMP:
             if ((pRes = malloc(16)) == NULL) {
@@ -4590,55 +4482,22 @@ uchar *MsgGetProp(smsg_t *__restrict__ const pMsg,
             pRes = (uchar *)"\xEF\xBB\xBF";
             *pbMustBeFreed = 0;
             break;
-        case PROP_SYS_UPTIME:
-#ifndef HAVE_SYSINFO_UPTIME
-            /* An alternative on some systems (eg Solaris) is to scan
-             * /var/adm/utmpx for last boot time.
-             */
-            pRes = (uchar *)"UPTIME NOT available on this system";
-            *pbMustBeFreed = 0;
-
-#elif defined(__FreeBSD__)
-
-        {
-            struct timespec tp;
-
-            if ((pRes = (uchar *)malloc(32)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            }
-
-            if (clock_gettime(CLOCK_UPTIME, &tp) == -1) {
-                free(pRes);
+        case PROP_SYS_UPTIME: {
+#ifdef HAVE_SYSINFO_UPTIME
+            const long secs = msgSystemUptime();
+            if (secs < 0) {
                 *pPropLen = sizeof("**SYSCALL FAILED**") - 1;
-                return (UCHAR_CONSTANT("**SYSCALL FAILED**"));
+                return UCHAR_CONSTANT("**SYSCALL FAILED**");
             }
-
+            if ((pRes = malloc(24)) == NULL) RET_OUT_OF_MEMORY;
+            bufLen = snprintf((char *)pRes, 24, "%ld", secs);
             *pbMustBeFreed = 1;
-
-            snprintf((char *)pRes, 32, "%ld", tp.tv_sec);
-        }
-
 #else
-
-        {
-            struct sysinfo s_info;
-
-            if ((pRes = (uchar *)malloc(32)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            }
-
-            if (sysinfo(&s_info) < 0) {
-                free(pRes);
-                *pPropLen = sizeof("**SYSCALL FAILED**") - 1;
-                return (UCHAR_CONSTANT("**SYSCALL FAILED**"));
-            }
-
-            *pbMustBeFreed = 1;
-
-            snprintf((char *)pRes, 32, "%ld", s_info.uptime);
-        }
+            /* no uptime source known for this platform */
+            pRes = UCHAR_CONSTANT("UPTIME NOT available on this system");
 #endif
             break;
+        }
         default:
             /* there is no point in continuing, we may even otherwise render the
              * error message unreadable. rgerhards, 2007-07-10

@@ -60,6 +60,69 @@ contributors:
       build never defines. The dead block was removed from msg.c. The
       matching declarations in template.c/template.h are outside this
       file.
+  - name: Mattia Barbon (Booking.com)
+    commits: [a11ad1a45]
+    lines_before: 26
+    basis: replaced_and_non_protectable
+    note: >-
+      formatISOWeekOrYear() was rewritten (early range check, one
+      conditional return, new comment); the range error text is a
+      user-visible interface and kept. Remaining: the case labels and calls
+      for the isoweek/isoweekyear date formats in the three timestamp
+      getters (dictated by the format enum), braces and blank lines.
+  - name: Steven A. Falco
+    commits: [d4c048af3]
+    lines_before: 20
+    basis: replaced_and_non_protectable
+    note: >-
+      $uptime evaluation reimplemented: msgSystemUptime() returns seconds or
+      -1, MsgGetProp() formats them and records the length. Remaining: the
+      sys/sysinfo.h include, the PROP_SYS_UPTIME name mapping, the
+      "**SYSCALL FAILED**" error text (user-visible) and a break.
+  - name: Peter Portante (Red Hat), uptime part
+    commits: [2470f0f72]
+    lines_before: 2
+    basis: replaced
+    note: >-
+      The two snprintf() calls that format the uptime (sizeof cleanup)
+      went with the old uptime code. The other five lines of this commit
+      (textpri sizing) are still open.
+  - name: Tomas Heinrich (Red Hat)
+    commits: [54212d06c]
+    lines_before: 6
+    basis: replaced
+    note: Free/ownership fixes in the old uptime code, replaced with it. One "*pbMustBeFreed = 1;" line is still matched.
+  - name: Martin Carpenter
+    commits: [218b0c033]
+    lines_before: 5
+    basis: replaced
+    note: >-
+      HAVE_SYSINFO_UPTIME guard and comment in the uptime code replaced
+      (Carpenter also consented in 2013). The closing "#endif" of the
+      include guard remains.
+  - name: Guillem Jover
+    commits: [9c62c6b22]
+    lines_before: 1
+    basis: replaced
+    note: The fallback assignment for platforms without uptime source was rewritten; the message text is unchanged (user-visible).
+  - name: RJ Bergeron
+    commits: [6d90af873, 32de3f674]
+    lines_before: 8
+    basis: reworded_and_non_protectable
+    note: >-
+      The comment on the day-of-year table was reworded. The table itself is
+      the list "001".."366". Remaining: case labels and table lookups for the
+      ordinal and week date formats, and a blank line.
+  - name: Philippe Duveau (PMU)
+    commits: [9ad7324df]
+    lines_before: 25
+    basis: partially_replaced
+    note: >-
+      The $WDAY rendering in getNOW() and the two MsgGetProp() cases were
+      replaced by the table-driven getNowProp() (one case group for the
+      whole $NOW family). Remaining: property name table entries and case
+      labels for $WDAY (configuration interface), and AIX-related lines in
+      the structured-data handling, still open.
 credited_in_adiscon_commits:
   - commit: 172c4a435
     credit: varmojfekoj (Tomas Heinrich, Red Hat), patch 2007
@@ -100,3 +163,11 @@ credited_in_adiscon_commits:
       and propRegexNoMatchValue(). The credit line in the MsgGetProp()
       header comment was removed with the code it described; this entry
       keeps the credit.
+  - commit: 83b91cb89
+    credit: sur5r (PostgreSQL output module, 2007), date-pgsql format
+    lines_before: 12
+    basis: replaced
+    note: >-
+      The lazily formatted, cached MySQL and PgSQL timestamp texts in
+      getTimeReported() and getTimeGenerated() now share
+      msgCachedTimeText(). The formatting itself lives in datetime.c.

@@ -72,6 +72,9 @@ collection, and process orchestration).
   one property, which reaches the in-place paths, by
   `tests/template-property-chained-transformations.sh` and its YAML twin
   `tests/yaml-template-property-chained-transformations.sh`.
+- The `$NOW` family of system properties (every part, local time and UTC) and
+  the `$uptime` format are covered by `tests/now-family-all-parts.sh`
+  (libfaketime required).
 - When changing exported symbols, update `runtime/Makefile.am` and ensure the library version script (if touched) remains consistent with existing SONAME policies.
 
 - Classic disk-queue serializer callback ABI and message round-trip coverage is
