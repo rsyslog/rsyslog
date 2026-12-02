@@ -228,6 +228,11 @@ struct tcpsrv_s {
         /* work queue */
         workQueue_t workQueue;
         int currWrkrs;
+#ifdef ENABLE_GSSAPI_STREAM_PROTOTYPE
+        struct tcpsrv_io_wait *io_wait; /* allocated only for drivers with timed I/O */
+        pthread_mutex_t io_wait_mutex;
+        int64_t next_io_sweep_ms; /* event-loop thread only */
+#endif
 };
 
 
