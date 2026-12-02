@@ -3886,7 +3886,11 @@ finalize_it:
  *
  * MsgGetProp() describes the current value of a property by three
  * variables: the buffer, whether the caller owns it (*pbMustBeFreed) and
- * its length (-1 while not yet known). Each helper below performs one
+ * its length (-1 while not yet known). The helpers work on that byte
+ * length, not on the C string: values from inputs that do not run the
+ * parser (e.g. imfile) can contain NUL bytes, and the template processor
+ * copies the whole length. Stopping at the first NUL would leave the rest
+ * unprocessed and the length out of step with the buffer contents. Each helper below performs one
  * template option on that triple. A helper either leaves the value alone
  * or installs a new one; when the old buffer was owned it is released.
  * Helpers that keep the length change the buffer in place if it is
@@ -3908,6 +3912,11 @@ static void propSetOwned(uchar **const ppRes,
 }
 
 /* Install a string constant as the new property value. */
+/* Make sure *pLen holds the byte length of the value. */
+static inline void propKnowLen(uchar *const pRes, rs_size_t *const pLen) {
+    if (*pLen == -1) *pLen = ustrlen(pRes);
+}
+
 static void propSetConst(uchar **const ppRes,
                          unsigned short *const pbMustBeFreed,
                          rs_size_t *const pLen,
@@ -4027,9 +4036,12 @@ static rsRetVal propConvertCase(uchar **const ppRes,
                                 rs_size_t *const pLen,
                                 const int toUpper) {
     DEFiRet;
+    propKnowLen(*ppRes, pLen);
+    if (*pLen == 0) FINALIZE;
     CHKiRet(propMakeWritable(ppRes, pbMustBeFreed, pLen));
-    for (uchar *p = *ppRes; *p != '\0'; ++p) {
-        *p = (uchar)(toUpper ? toupper((int)*p) : tolower((int)*p));
+    uchar *const p = *ppRes;
+    for (rs_size_t i = 0; i < *pLen; ++i) {
+        p[i] = (uchar)(toUpper ? toupper((int)p[i]) : tolower((int)p[i]));
     }
 finalize_it:
     RETiRet;
@@ -4038,11 +4050,14 @@ finalize_it:
 /* Character classes that propMapChars() can act on. */
 typedef enum {
     PROP_CHARS_CONTROL, /* control characters, as by iscntrl() */
-    PROP_CHARS_SLASH /* the path separator '/' */
+    PROP_CHARS_SLASH /* the path separator '/' and NUL, which cannot be part of a path either */
 } propCharClass_t;
 
+/* NUL is a control character (iscntrl(0) is true), so the control
+ * character options handle it as well.
+ */
 static inline int propCharIsIn(const uchar c, const propCharClass_t cls) {
-    return (cls == PROP_CHARS_CONTROL) ? iscntrl((int)c) : (c == '/');
+    return (cls == PROP_CHARS_CONTROL) ? iscntrl((int)c) : (c == '/' || c == '\0');
 }
 
 /* Remove every character of class `cls` from the value (repl == '\0') or
@@ -4055,30 +4070,30 @@ static rsRetVal propMapChars(uchar **const ppRes,
                              const propCharClass_t cls,
                              const uchar repl) {
     uchar *const pOld = *ppRes;
-    uchar *pHit = pOld;
+    rs_size_t first = 0;
     uchar *pNew;
     uchar *pDst;
-    size_t lenOld;
     DEFiRet;
 
-    while (*pHit != '\0' && !propCharIsIn(*pHit, cls)) ++pHit;
-    if (*pHit == '\0') FINALIZE; /* nothing to do */
+    propKnowLen(pOld, pLen);
+    const rs_size_t lenOld = *pLen;
+    while (first < lenOld && !propCharIsIn(pOld[first], cls)) ++first;
+    if (first == lenOld) FINALIZE; /* nothing to do */
 
     if (repl != '\0' && *pbMustBeFreed == 1) {
         /* same length, private buffer: change in place */
-        for (; *pHit != '\0'; ++pHit) {
-            if (propCharIsIn(*pHit, cls)) *pHit = repl;
+        for (rs_size_t i = first; i < lenOld; ++i) {
+            if (propCharIsIn(pOld[i], cls)) pOld[i] = repl;
         }
         FINALIZE;
     }
 
-    lenOld = (size_t)(pHit - pOld) + strlen((const char *)pHit);
-    CHKmalloc(pNew = malloc(lenOld + 1));
-    memcpy(pNew, pOld, (size_t)(pHit - pOld));
-    pDst = pNew + (pHit - pOld);
-    for (; *pHit != '\0'; ++pHit) {
-        if (!propCharIsIn(*pHit, cls)) {
-            *pDst++ = *pHit;
+    CHKmalloc(pNew = malloc((size_t)lenOld + 1));
+    memcpy(pNew, pOld, (size_t)first);
+    pDst = pNew + first;
+    for (rs_size_t i = first; i < lenOld; ++i) {
+        if (!propCharIsIn(pOld[i], cls)) {
+            *pDst++ = pOld[i];
         } else if (repl != '\0') {
             *pDst++ = repl;
         }
@@ -4097,21 +4112,22 @@ static rsRetVal propEscapeControlChars(uchar **const ppRes,
                                        rs_size_t *const pLen,
                                        const int octal) {
     const unsigned base = octal ? 8 : 10;
-    size_t lenOld = 0;
     size_t nCntrl = 0;
     uchar *pNew;
     uchar *pDst;
     DEFiRet;
 
-    for (const uchar *p = *ppRes; *p != '\0'; ++p, ++lenOld) {
+    propKnowLen(*ppRes, pLen);
+    const uchar *const pEnd = *ppRes + *pLen;
+    for (const uchar *p = *ppRes; p < pEnd; ++p) {
         if (iscntrl((int)*p)) ++nCntrl;
     }
     if (nCntrl == 0) FINALIZE;
 
     /* each escaped character grows from one to four bytes */
-    CHKmalloc(pNew = malloc(lenOld + 3 * nCntrl + 1));
+    CHKmalloc(pNew = malloc((size_t)*pLen + 3 * nCntrl + 1));
     pDst = pNew;
-    for (const uchar *p = *ppRes; *p != '\0'; ++p) {
+    for (const uchar *p = *ppRes; p < pEnd; ++p) {
         if (!iscntrl((int)*p)) {
             *pDst++ = *p;
             continue;
@@ -4129,13 +4145,16 @@ finalize_it:
 }
 
 /* A value used as a path component must not be empty, "." or "..";
- * these become "_", "_" and "_." respectively.
+ * these become "_", "_" and "_." respectively. Decided by length, so a
+ * value like ".\0x" is not mistaken for ".".
  */
 static void propFixPathDots(uchar **const ppRes, unsigned short *const pbMustBeFreed, rs_size_t *const pLen) {
+    propKnowLen(*ppRes, pLen);
     const uchar *const s = *ppRes;
-    if (s[0] == '\0' || (s[0] == '.' && s[1] == '\0')) {
+    const rs_size_t len = *pLen;
+    if (len == 0 || (len == 1 && s[0] == '.')) {
         propSetConst(ppRes, pbMustBeFreed, pLen, "_");
-    } else if (s[0] == '.' && s[1] == '.' && s[2] == '\0') {
+    } else if (len == 2 && s[0] == '.' && s[1] == '.') {
         propSetConst(ppRes, pbMustBeFreed, pLen, "_.");
     }
 }
@@ -4491,7 +4510,7 @@ uchar *MsgGetProp(smsg_t *__restrict__ const pMsg,
     /* case conversion: done after substring extraction, so it works on the
      * smallest possible buffer
      */
-    if (*pRes && pTpe->data.field.eCaseConv != tplCaseConvNo) {
+    if (pTpe->data.field.eCaseConv != tplCaseConvNo) {
         if (propConvertCase(&pRes, pbMustBeFreed, &bufLen, pTpe->data.field.eCaseConv == tplCaseConvUpper) != RS_RET_OK)
             PROP_OOM_EXIT;
     }
@@ -4534,51 +4553,36 @@ uchar *MsgGetProp(smsg_t *__restrict__ const pMsg,
      */
     if (pTpe->data.field.options.bCompressSP) {
         int needCompress = 0;
-        int hadSP = 0;
-        uchar *pB;
-        if (*pbMustBeFreed == 0) {
-            for (pB = pRes; *pB && needCompress == 0; ++pB) {
-                if (*pB == ' ') {
-                    if (hadSP) {
-                        uchar *const tmp = ustrdup(pRes);
-                        if (tmp == NULL)
-                            /* better not compress than
-                             * loose message. */
-                            break;
-                        *pbMustBeFreed = 1;
-                        pRes = tmp;
-                        needCompress = 1;
-                    } else {
-                        hadSP = 1;
-                    }
-                }
+        propKnowLen(pRes, &bufLen);
+        for (rs_size_t i = 1; i < bufLen; ++i) {
+            if (pRes[i] == ' ' && pRes[i - 1] == ' ') {
+                needCompress = 1;
+                break;
             }
-        } else {
-            /* If we can modify the buffer in any case, we
-             * do NOT check if we actually need to compress,
-             * but "just do it" - that's the quickest way
-             * to get it done.
-             */
-            needCompress = 1;
+        }
+        if (needCompress && *pbMustBeFreed == 0) {
+            uchar *const tmp = malloc((size_t)bufLen + 1);
+            if (tmp == NULL) {
+                needCompress = 0; /* better not compress than lose the message */
+            } else {
+                memcpy(tmp, pRes, (size_t)bufLen);
+                tmp[bufLen] = '\0';
+                *pbMustBeFreed = 1;
+                pRes = tmp;
+            }
         }
         if (needCompress) {
-            hadSP = 0;
+            int hadSP = 0;
             uchar *pDst = pRes;
-            int needCopy = 0;
-            for (pB = pRes; *pB; ++pB) {
-                if (*pB == ' ') {
-                    if (hadSP) {
-                        needCopy = 1;
-                    } else {
-                        hadSP = 1;
-                        if (needCopy) *pDst = *pB;
-                        ++pDst;
-                    }
+            for (rs_size_t i = 0; i < bufLen; ++i) {
+                const uchar c = pRes[i];
+                if (c == ' ') {
+                    if (hadSP) continue;
+                    hadSP = 1;
                 } else {
                     hadSP = 0;
-                    if (needCopy) *pDst = *pB;
-                    ++pDst;
                 }
+                *pDst++ = c;
             }
             *pDst = '\0';
             bufLen = pDst - pRes;
@@ -4606,7 +4610,7 @@ uchar *MsgGetProp(smsg_t *__restrict__ const pMsg,
         }
         pSrc = pRes;
         *pDst++ = '"'; /* starting quote */
-        while (*pSrc) {
+        for (int i = 0; i < iBufLen; ++i) {
             if (*pSrc == '"') *pDst++ = '"'; /* need to add double double quote (see RFC4180) */
             *pDst++ = *pSrc++;
         }
@@ -4614,7 +4618,7 @@ uchar *MsgGetProp(smsg_t *__restrict__ const pMsg,
         *pDst = '\0';
         if (*pbMustBeFreed == 1) free(pRes);
         pRes = pBStart;
-        bufLen = -1;
+        bufLen = (rs_size_t)(pDst - pBStart);
         *pbMustBeFreed = 1;
     } else if (pTpe->data.field.options.bJSON) {
         jsonEncode(&pRes, pbMustBeFreed, &bufLen, RSTRUE);

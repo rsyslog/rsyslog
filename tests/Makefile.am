@@ -2715,6 +2715,7 @@ TESTS_IMFILE_EXTENDED = \
 
 TESTS_IMFILE = \
 	imfile-basic.sh \
+	imfile-nul-byte-template-options.sh \
 	imfile-basic-legacy.sh \
 	imfile-delay-message.sh \
 	imfile-discard-truncated-line.sh \
