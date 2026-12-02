@@ -1,0 +1,21 @@
+runtime/rsyslog.c
+  s_cc42942fd6b929::t_179edb62a49ce3 1,43-45,47-49,51-55,104,119-136,138-159,162,165,167-174,184
+  s_cc42942fd6b929::t_8bedddbf27400c 61-63,137,161,163-164,166
+  s_cc42942fd6b929::t_45e1041192bd5d 160
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "596087f5d8c1b52d2a8f79f1545707500338b051",
+  "prompts": {},
+  "sessions": {
+    "s_cc42942fd6b929": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a208a6-0a28-77b0-bee9-6562c45c5ed9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}
