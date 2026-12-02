@@ -260,7 +260,7 @@ static void ATTR_NONNULL() escapeNameForLog(const char *const src, char *const d
     for (p = (const unsigned char *)src; *p != '\0' && j + 1 < lenDst; ++p) {
         if (*p < 0x20 || *p == 0x7f) {
             if (j + 5 > lenDst) break;
-            snprintf(dst + j, 5, "#%03o", *p);
+            snprintf(dst + j, 5, "#%03o", (unsigned int)*p);
             j += 4;
         } else {
             dst[j++] = (char)*p;
