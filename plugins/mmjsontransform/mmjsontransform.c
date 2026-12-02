@@ -637,6 +637,14 @@ BEGINdoAction_NoStrings
         bReported = 1;
         ABORT_FINALIZE(RS_RET_INVLD_SETOP);
     }
+    /* the result shares values with these private copies: drop them first,
+     * so that the stored result is their only owner, also in $/ */
+    json_object_put(input);
+    input = NULL;
+    if (policyAdjusted != NULL) {
+        json_object_put(policyAdjusted);
+        policyAdjusted = NULL;
+    }
 
     struct json_object *const toAdd = rewritten;
     rewritten = NULL;
