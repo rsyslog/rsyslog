@@ -1,35 +1,110 @@
 # SPDX-License-Identifier: Apache-2.0
-# Provenance ledger entry; see doc/ai/relicensing/README.md for the format.
 file: plugins/imuxsock/imuxsock.c
-spdx: GPL-3.0-or-later
-status: partially_cleared
-history_reviewed_at: 053bfab08 # main after PR 8088
-method: "git blame -w -M -C -C; git log --follow"
+spdx: Apache-2.0
+former_spdx: GPL-3.0-or-later
+status: relicensed
+history_reviewed_at: ff58624ea433abcb6fce422b5d00f5ff44848d3d
+method: >-
+  git blame -w -M -C -C before and after the change, git log --follow,
+  comparison with each outside author's original patch and its parent,
+  review of credits in commit messages, and token comparison with sysklogd
+  1.4.1 (8c0a18588, syslogd.c and klogd.c). No module-private header exists.
+replacement_sources:
+  - >-
+    A separate implementer received a behavior and interface description
+    without the old source, diffs or history. It used the rsyslog message,
+    datetime and configuration interfaces, libfastjson, POSIX socket APIs,
+    FreeBSD unix(4), IBM's AIX bind documentation and the imuxsock module
+    manual to write the socket construction, datagram receive, annotation,
+    timestamp and limiter-label routines. The integrator reviewed the old
+    code, preserved the existing diagnostic and platform contracts and
+    integrated these routines with the project-owned module.
+  - >-
+    The historic socket constructor shared sockaddr setup and binding code
+    with sysklogd. Its replacement was written from the socket interface
+    and behavior contract. The surviving matches against sysklogd are
+    header lists, conventional C syntax, standard socket/chmod calls and
+    pathname constants. The _PATH_LOG selections are operating-system
+    conventions. The independently written systemd handling from 93882660b
+    and b52e6d0e8 is retained.
 contributors:
-  - name: Marius Tomaschewski (SUSE)
-    commits: [1b84d5998, e31e840d5, 536c9370f]
-    basis: replaced
+  - name: Rainer Gerhards, Adiscon GmbH and Pascal Withopf
+    basis: project_owned
     note: >-
-      systemd socket activation and journal syslog socket detection were
-      reimplemented independently with new helpers (isSystemdFd,
-      findSystemdSocket, initSystemdSockets, journalSyslogSocketUsable) that
-      use the public sd_listen_fds/sd_is_socket_unix/sd_booted API. Remaining
-      lines (about 9) only carry API names or the fixed journal socket path
-      and are listed as non_protectable.
-  - name: Tomas Heinrich (Red Hat)
-    lines_surviving: 60
-    basis: open
-  - name: Milan Bartos
-    lines_surviving: 20
-    basis: open
-  - name: Jason Duerstock
-    lines_surviving: 15
-    basis: open
-  - name: Andy Goldstein
-    lines_surviving: 13
-    basis: open
-  - name: Jiri Vymazal
-    lines_surviving: 12
-    basis: open
-  - name: others
-    basis: open
+      Rainer Gerhards and Pascal Withopf (also PascalWithopf) are identified
+      as Adiscon authors in the imudp and msg.c ledgers. The commit under
+      the Claude identity ddbb1a84a identifies the work as an internal
+      Adiscon review and AI-assisted change. Its descriptor-cleanup behavior
+      and the zero-length-datagram handling in ad0416962 were included in
+      the independent receive routine's contract.
+  - name: Tomas Heinrich (also varmojfekoj), Milan Bartos and Miloslav Trmač (Red Hat)
+    basis: permission_and_replacement
+    commits: ["30c2e42ec", "4e0c33958", "6138ced6c", "f0124d126", "7e21d789a", "a8e83e494", "127e2cf09", "2e9d74010", "c27f5446c"]
+    note: >-
+      In correspondence retained by Adiscon dated 2014-05-27, Tomas Heinrich
+      answered Rainer's explicit question about changing Red Hat's rsyslog
+      contributions to ASL 2.0, referring to his consultation with Red Hat
+      Legal. These commits predate that confirmation and use Red Hat author
+      addresses. The older credited strerror_r adoption in 4becae174 was
+      also checked. This entry does not rely on the confirmation for later
+      contributions. Structured and text rendering are replaced in any case.
+  - name: Tomas Heinrich (later Red Hat commits), Jiri Vymazal, Tomas Sykora and Attila Lakatos (also Cropi)
+    basis: replaced_and_interface_only
+    commits: ["5a11a1d72", "775c0c306", "9b096d7ed", "02a83d61f", "134fc0cf7", "7a2e24734", "be4509957", "f46026ba8", "f4958b548", "0357dfbc1", "321fc76f0", "fa92d4b54"]
+    note: >-
+      Per-PID limiter construction and its label, annotation buffer and
+      error handling, empty-list handling and listener resource cleanup were
+      replaced. The syslog socket FD initializer was already performed by
+      the listener allocation loop. Lakatos's mechanical switch to the
+      per-configuration global API remains as two field accesses. Sykora's
+      empty-list early return is gone. Counters still distinguish submitted
+      and discarded messages.
+  - name: Michael Biebl
+    basis: permission
+    commits: ["6569133c7"]
+    note: >-
+      Spelling changes in diagnostics. Michael Biebl explicitly agreed to
+      the complete rsyslog ASL 2.0 change in correspondence with Rainer
+      Gerhards dated 2026-11-28, retained by Adiscon.
+  - name: Marius Tomaschewski (SUSE) and Lennart Poettering
+    basis: replaced_and_interface_only
+    commits: ["1b84d5998", "e31e840d5", "536c9370f", "413279926"]
+    note: >-
+      The systemd FD detection and journal socket lookup were replaced in
+      93882660b and b52e6d0e8 with implementations using sd_listen_fds,
+      sd_is_socket_unix and sd_booted. Remaining attributions are FD
+      sentinels, index bounds, preprocessor delimiters, braces and whitespace.
+  - name: Jason Duerstock, Sebastien Ponce, c6226 and c90006226
+    basis: replaced
+    commits: ["06a10dee3", "bfae69d68", "4b79d0132", "209dbc95e"]
+    note: >-
+      Aligned ancillary storage and credentials, both timestamp formats, and
+      ownership of the plain annotation buffer now use the separately
+      authored routines. The follow-up from c90006226 changed formatting.
+  - name: Andy Goldstein, Charles (Chas) Williams, Chris Martin and Deoren Moor
+    basis: mechanical_correction
+    commits: ["209b72d02", "9f0282c7b", "478a799b0", "5543aab1e"]
+    note: >-
+      Goldstein corrected the identifier modpblk to inppblk in 13 existing
+      expressions. Williams added the unsigned qualifier to existing fields.
+      Their patches show the surrounding expressions and comments were
+      already present. Martin fixed misspellings and Moor corrected a module
+      name in an existing comment.
+  - name: BSD Patch, purnima, Cristian Ionescu-Idbohrn, Janmejay Singh and Shane Lawrence
+    basis: interface_only_or_replaced
+    commits: ["e6bd65aad", "d45daa2af", "2d538f14e", "15afe8245", "ed5ea46a6"]
+    note: >-
+      Solaris requires the _XPG4_2 feature flag. AIX uses the platform
+      credential type and nonblocking flag. The receive path was replaced;
+      the other surviving attributed text consists of preprocessor
+      directives and a null pointer initializer. Singh's addition was one
+      argument to the message API. Copy-aware blame matched Lawrence's
+      single standard createInstance declaration in contrib/pmsnare.
+  - name: Brad Davis, Bojan Smojver, Pavel Levshin and Peter Portante
+    basis: no_surviving_expression
+    commits: ["a53c2bca4", "d1eb6e0ed", "d77a8b1b8", "2470f0f72"]
+    note: >-
+      Compile guard, module macro, removal of an incorrect early return,
+      and elimination of redundant sizeof(char) respectively. No authored
+      block survives. Historical patches were inspected in addition to
+      present-day blame.
