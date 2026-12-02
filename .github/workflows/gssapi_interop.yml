@@ -104,11 +104,11 @@ jobs:
             poll) backend=--disable-imtcp-epoll ;;
             *) exit 1 ;;
           esac
-          ./autogen.sh "${common[@]}" --enable-gssapi-stream-prototype "$backend"
+          ./autogen.sh "${common[@]}" "$backend"
           make -j"$jobs"
           make -C tests -j"$jobs" msleep diagtalker test_id runtime_unit_gss_stream
 
-      - name: Require the configuration corpus and eight live transport cells
+      - name: Require the configuration corpus and eighteen live transport cells
         id: interop
         run: |
           ulimit -c 0

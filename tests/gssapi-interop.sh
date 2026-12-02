@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Rainer Gerhards and Adiscon GmbH.
-# Compare legacy and netstream senders and receivers using the same private MIT
+# Compare reference legacy, candidate legacy and netstream senders and receivers using the same private MIT
 # realm. Each cell requires exact in-order delivery and checks the sealed bit of
 # every RFC 4121 Wrap token on the wire. The receiver must authenticate and
 # unwrap the data before it can log the expected messages.
@@ -10,7 +10,7 @@
 # Run with --reference to exercise only the two legacy-to-legacy cells. If
 # OLD_RSYSLOG points to a separate configured build, legacy endpoints execute
 # there with its matching daemon, runtime, plugins and test helpers.
-# Required CI mode must exercise all eight cells. Any prerequisite skip fails
+# Required CI mode must exercise all eighteen cells. Any prerequisite skip fails
 # the job. RSYSLOG_TEST_GSSAPI_SUMMARY optionally receives only completed
 # cell records (endpoint types, mode, message and Wrap counts, sealed flag).
 summary=${RSYSLOG_TEST_GSSAPI_SUMMARY:-}
@@ -45,6 +45,8 @@ require_plugin omgssapi
 require_plugin imdiag
 cd "$new_tests" || exit 1
 if [ "${1:-}" != --reference ]; then
+	require_plugin imgssapi
+	require_plugin omgssapi
 	require_plugin imtcp
 	require_plugin imdiag
 	require_plugin lmnsd_gssapi ../runtime
@@ -175,7 +177,7 @@ run_pair() {
 	echo "Testing $sender -> $receiver with $mode"
 	RSYSLOG_DYNNAME="${test_prefix}_${sender}_${receiver}_${mode}"
 	generate_conf
-	if [ "$receiver" = legacy ]; then
+	if [ "$receiver" != netstream ]; then
 		add_conf '
 module(load="../plugins/imgssapi/.libs/imgssapi")
 $InputGSSListenPortFileName '"$RSYSLOG_DYNNAME"'.port
@@ -199,7 +201,7 @@ if $msg contains "msgnum:" then action(type="omfile" file="'"$RSYSLOG_OUT_LOG"'"
 
 	cd "$sender_dir" || exit 1
 	generate_conf 2
-	if [ "$sender" = legacy ]; then
+	if [ "$sender" != netstream ]; then
 		add_conf '
 module(load="../plugins/omgssapi/.libs/omgssapi")
 $GSSMode '"$mode"'
@@ -240,6 +242,64 @@ fi
 if [ "${1:-}" != --reference ]; then
 	./runtime_unit_gss_stream --realm || error_exit 1
 fi
+# Mixed listeners historically become plain after one idle second. Wait three
+# seconds, longer than both that probe and the configured two-second GSS token
+# deadline, then require an octet-counted plaintext message. A second client
+# sends a leading NUL separately, waits past the selection timeout, then sends
+# another frame. Exact distinct markers prove buffered bytes are not lost and
+# an idle connection is not mistaken for an expired GSS exchange. A third
+# fragmented plausible GSS header after the idle boundary must close, proving
+# that it cannot be reclassified as plaintext. A two-byte plain frame plus EOF
+# must also be delivered, even though its prefix is shorter than four bytes.
+if [ "${1:-}" != --reference ]; then
+    test_prefix=$RSYSLOG_DYNNAME
+    RSYSLOG_DYNNAME="${test_prefix}_idle_plain"
+    generate_conf
+    add_conf '
+module(load="../plugins/imgssapi/.libs/imgssapi")
+$InputGSSServerPermitPlainTCP on
+$InputGSSServerTokenIOTimeout 2
+$InputGSSListenPortFileName '"$RSYSLOG_DYNNAME"'.port
+$InputGSSServerRun 0
+template(name="plainRaw" type="string" string="%rawmsg%\n")
+if $msg contains "plain-marker" or $rawmsg == "Q" then action(type="omfile" file="'"$RSYSLOG_OUT_LOG"'" template="plainRaw")'
+    start_gss_instance
+    idle_port=
+    assign_file_content idle_port "$RSYSLOG_DYNNAME.port"
+    "$PYTHON" - "$idle_port" <<'PYCLIENT'
+import socket, sys, time
+with socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=20) as peer:
+    time.sleep(3)
+    msg = b"<13>Dec  2 00:00:00 host app: delayed-plain-marker"
+    peer.sendall(str(len(msg)).encode() + b" " + msg)
+    peer.shutdown(socket.SHUT_WR)
+with socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=20) as peer:
+    peer.sendall(b"\0")
+    time.sleep(2)
+    msg = b"<13>Dec  2 00:00:00 host app: split-plain-marker"
+    peer.sendall(str(len(msg)).encode() + b" " + msg)
+    peer.shutdown(socket.SHUT_WR)
+with socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=20) as peer:
+    peer.sendall(b"\0")
+    time.sleep(2)
+    peer.sendall(b"\0\0\x04test")
+    try:
+        if peer.recv(1) != b"":
+            raise AssertionError("delayed GSS prefix was not closed")
+    except ConnectionResetError:
+        pass
+with socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=20) as peer:
+    peer.sendall(b"Q\n")
+    peer.shutdown(socket.SHUT_WR)
+PYCLIENT
+    wait_file_lines --abort-on-oversize "$RSYSLOG_OUT_LOG" 3
+    shutdown_when_empty
+    wait_shutdown
+    [[ $(grep -c 'delayed-plain-marker' "$RSYSLOG_OUT_LOG") = 1 ]] || error_exit 1
+    [[ $(grep -c 'split-plain-marker' "$RSYSLOG_OUT_LOG") = 1 ]] || error_exit 1
+    [[ $(grep -cx 'Q' "$RSYSLOG_OUT_LOG") = 1 ]] || error_exit 1
+    RSYSLOG_DYNNAME=$test_prefix
+fi
 for ((i = 0; i < NUMMESSAGES; ++i)); do printf ' msgnum:%08d:\n' "$i"; done > "$realm_dir/expected"
 test_prefix=$RSYSLOG_DYNNAME
 . "$fixture_src/helpers/gssapi-legacy-config.sh"
@@ -251,7 +311,7 @@ for scenario in default shared reset; do
 		run_gss_config "$scenario" candidate || error_exit 1
 	fi
 done
-peers=(legacy netstream)
+peers=(legacy candidate netstream)
 if [ "${1:-}" = --reference ]; then peers=(legacy); fi
 for sender in "${peers[@]}"; do
 	for receiver in "${peers[@]}"; do
@@ -261,7 +321,7 @@ for sender in "${peers[@]}"; do
 	done
 done
 # Each sender/receiver/mode tuple must appear once in the retained records.
-expected_cells=8
+expected_cells=18
 if [ "${1:-}" = --reference ]; then expected_cells=2; fi
 cells=$(wc -l < "$realm_dir/cells")
 unique_cells=$(cut -d' ' -f2-4 "$realm_dir/cells" | sort -u | wc -l)

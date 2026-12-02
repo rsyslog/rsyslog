@@ -100,16 +100,14 @@ BEGINinterface(nsd) /* name must also be changed in ENDinterface macro! */
     /* v19 -- TLS revocation checking (OCSP/CRL) */
     rsRetVal (*SetTlsRevocationCheck)(nsd_t *pThis, int enabled);
 
-#ifdef ENABLE_GSSAPI_STREAM_PROTOTYPE
     /* -1 disables the timer. Zero asks the event loop to wake this session. */
     int (*GetIoTimeoutMs)(nsd_t *pThis);
-#endif
+    /* Configure a GSS endpoint before connecting or processing an accepted peer. */
+    rsRetVal (*SetGSSParameters)(nsd_t *pThis, const char *service, unsigned timeout_secs, int allowGSS,
+                                 int allowPlain);
+    int (*IsGSSPlain)(nsd_t *pThis);
 ENDinterface(nsd)
-#ifdef ENABLE_GSSAPI_STREAM_PROTOTYPE
-    #define nsdCURR_IF_VERSION 22
-#else
-    #define nsdCURR_IF_VERSION 21
-#endif
+#define nsdCURR_IF_VERSION 23
     /* interface version 4 added GetRemAddr()
      * interface version 5 added EnableKeepAlive() -- rgerhards, 2009-06-02
      * interface version 6 changed return of CheckConnection from void to rsRetVal -- alorbach, 2012-09-06
@@ -121,6 +119,8 @@ ENDinterface(nsd)
      * interface version 18 added SetRemoteSNI -- jfcantu, 2020-01-15
      * interface version 20 added SetTcpUserTimeout
      * interface version 21 added SetTlsCAExtraFiles
+     * interface version 22 added GetIoTimeoutMs
+     * interface version 23 added SetGSSParameters and IsGSSPlain
      */
 
 #endif /* #ifndef INCLUDED_NSD_H */
