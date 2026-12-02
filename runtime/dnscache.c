@@ -241,7 +241,7 @@ done:
  * resolvers, /etc/hosts and NSS modules return them unchanged. Such a name
  * is not a usable host name, so we treat it like a malicious PTR record.
  */
-static int ATTR_NONNULL() nameHasControlChars(const char *const name) {
+static int ATTR_NONNULL() name_has_control_chars(const char *const name) {
     const unsigned char *p;
     for (p = (const unsigned char *)name; *p != '\0'; ++p) {
         if (*p < 0x20 || *p == 0x7f) return 1;
@@ -254,7 +254,7 @@ static int ATTR_NONNULL() nameHasControlChars(const char *const name) {
  * same notation the message parser uses. dst must hold 4*strlen(src)+1
  * bytes or it is truncated.
  */
-static void ATTR_NONNULL() escapeNameForLog(const char *const src, char *const dst, const size_t lenDst) {
+static void ATTR_NONNULL() escape_name_for_log(const char *const src, char *const dst, const size_t lenDst) {
     const unsigned char *p;
     size_t j = 0;
     for (p = (const unsigned char *)src; *p != '\0' && j + 1 < lenDst; ++p) {
@@ -317,9 +317,9 @@ static rsRetVal ATTR_NONNULL() resolveAddr(struct sockaddr_storage *addr, dnscac
                 freeaddrinfo(res);
                 bNumeric = 1;
             }
-            if (bNumeric || nameHasControlChars(fqdnBuf)) {
+            if (bNumeric || name_has_control_chars(fqdnBuf)) {
                 char escName[4 * NI_MAXHOST + 1];
-                escapeNameForLog(fqdnBuf, escName, sizeof(escName));
+                escape_name_for_log(fqdnBuf, escName, sizeof(escName));
                 /* OK, we know we have evil. The question now is what to do about
                  * it. One the one hand, the message might probably be intended
                  * to harm us. On the other hand, losing the message may also harm us.
