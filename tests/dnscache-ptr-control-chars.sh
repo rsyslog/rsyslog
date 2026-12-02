@@ -1,5 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
+# This file is part of the rsyslog project, released under ASL 2.0
 # A reverse lookup name with control characters must not become fromhost or
 # HOSTNAME. glibc's DNS resolver rejects such names, but /etc/hosts, NSS
 # modules and other resolvers return them. The DNS cache treats them like a
@@ -38,7 +39,7 @@ assign_file_content UDP_PORT "${RSYSLOG_DYNNAME}.udp_port"
 
 # no HOSTNAME in the messages, so hostname falls back to the resolved name
 tcpflood -Tudp -p"$UDP_PORT" -m"$NUMMESSAGES" -M "<13>msgnum:ptr-ctrl"
-wait_file_lines "$RSYSLOG_OUT_LOG" "$NUMMESSAGES" 100
+wait_file_lines --abort-on-oversize "$RSYSLOG_OUT_LOG" "$NUMMESSAGES" 100
 shutdown_when_empty
 wait_shutdown
 

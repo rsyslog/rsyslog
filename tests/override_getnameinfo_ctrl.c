@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /* LD_PRELOAD helper for the testbench: reverse resolution of any address
  * (NI_NAMEREQD) returns a host name that contains control characters, as
  * /etc/hosts entries, NSS modules or non-glibc resolvers can deliver. All
