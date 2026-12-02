@@ -55,6 +55,15 @@ collection, and process orchestration).
 - Partial local-graph startup failure, worker-pool rollback, DA child unwind,
   and legacy disabled-action cleanup are covered by
   `tests/local-queue-startup-failure.sh` (imtcp and imdiag required).
+- Mbed TLS authentication and transport tests are registered in `tests/Makefile.am`.
+  `imtcp-tls-mbedtls-authorized-peers.sh` covers SHA-256 pins, DNS SAN precedence,
+  and Common Name fallback. `imtcp-tls-mbedtls-depth-expiry.sh` and
+  `yaml-imtcp-tls-mbedtls-depth-expiry.sh` check the chain-depth boundary and
+  delivery with an expired leaf and a warning. `mbedtls-unsupported-options.sh`
+  and `yaml-mbedtls-unsupported-options.sh` check imtcp and omfwd diagnostics.
+  `sndrcv_mbedtls_plain_credentials.sh` checks plaintext forwarding with
+  irrelevant TLS credentials. `runtime_unit_mbedtls_io` checks that application
+  I/O waits for authorization and covers partial I/O, retry, and peer closure.
 - **Existing smoke coverage:** `tests/omfile-sizelimitcmd-async.sh` covers
   `stream.c` size-limit rotation with `asyncWriting="on"`, i.e. that the async
   writer thread survives a rotation. `tests/omfile-sizelimitcmd-many.sh` covers

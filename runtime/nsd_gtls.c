@@ -54,6 +54,7 @@
 #include "netstrms.h"
 #include "nsd_ptcp.h"
 #include "nsd_gtls.h"
+#include "nsd_tls_auth.h"
 #include "prop.h"
 #include "unicode-helper.h"
 #include "rsconf.h"
@@ -1125,40 +1126,11 @@ finalize_it:
 }
 
 
-/* Perform a match on ONE peer name obtained from the certificate. This name
- * is checked against the set of configured credentials. *pbFoundPositiveMatch is
- * set to 1 if the ID matches. *pbFoundPositiveMatch must have been initialized
- * to 0 by the caller (this is a performance enhancement as we expect to be
- * called multiple times).
- * TODO: implemet wildcards?
- * rgerhards, 2008-05-26
- */
+/* Set the output flag when a permitted peer matches the certificate identity.
+ * Without a permitted-peer list, compare it with the connect hostname. */
 static rsRetVal gtlsChkOnePeerName(nsd_gtls_t *pThis, uchar *pszPeerID, int *pbFoundPositiveMatch) {
-    permittedPeers_t *pPeer;
-    DEFiRet;
-
-    ISOBJ_TYPE_assert(pThis, nsd_gtls);
-    assert(pszPeerID != NULL);
-    assert(pbFoundPositiveMatch != NULL);
-
-    if (pThis->pPermPeers) { /* do we have configured peer IDs? */
-        pPeer = pThis->pPermPeers;
-        while (pPeer != NULL) {
-            CHKiRet(net.PermittedPeerWildcardMatch(pPeer, pszPeerID, pbFoundPositiveMatch));
-            if (*pbFoundPositiveMatch) break;
-            pPeer = pPeer->pNext;
-        }
-    } else {
-        /* we do not have configured peer IDs, so we use defaults */
-        if (pThis->pszConnectHost && !strcmp((char *)pszPeerID, (char *)pThis->pszConnectHost)) {
-            *pbFoundPositiveMatch = 1;
-        }
-    }
-
-finalize_it:
-    RETiRet;
+    return nsd_tls_match_name(&net, pThis->pPermPeers, pThis->pszConnectHost, pszPeerID, pbFoundPositiveMatch);
 }
-
 
 /* Check the peer's ID in name auth mode.
  * rgerhards, 2008-05-22
@@ -1685,16 +1657,13 @@ static rsRetVal SetAuthMode(nsd_t *pNsd, uchar *mode) {
     DEFiRet;
     nsd_gtls_t *pThis = nsd_gtls_from_nsd(pNsd);
 
+    static const int modes[] = {[NSD_TLS_AUTH_NAME] = GTLS_AUTH_CERTNAME,
+                                [NSD_TLS_AUTH_PIN] = GTLS_AUTH_CERTFINGERPRINT,
+                                [NSD_TLS_AUTH_CHAIN] = GTLS_AUTH_CERTVALID,
+                                [NSD_TLS_AUTH_ANON] = GTLS_AUTH_CERTANON};
+    const enum nsd_tls_auth selected = nsd_tls_parse_auth((const char *)mode);
     ISOBJ_TYPE_assert((pThis), nsd_gtls);
-    if (mode == NULL || !strcasecmp((char *)mode, "x509/name")) {
-        pThis->authMode = GTLS_AUTH_CERTNAME;
-    } else if (!strcasecmp((char *)mode, "x509/fingerprint")) {
-        pThis->authMode = GTLS_AUTH_CERTFINGERPRINT;
-    } else if (!strcasecmp((char *)mode, "x509/certvalid")) {
-        pThis->authMode = GTLS_AUTH_CERTVALID;
-    } else if (!strcasecmp((char *)mode, "anon")) {
-        pThis->authMode = GTLS_AUTH_CERTANON;
-    } else {
+    if (selected == NSD_TLS_AUTH_UNKNOWN) {
         LogError(0, RS_RET_VALUE_NOT_SUPPORTED,
                  "error: authentication mode '%s' not supported by "
                  "gtls netstream driver",
@@ -1702,6 +1671,7 @@ static rsRetVal SetAuthMode(nsd_t *pNsd, uchar *mode) {
         ABORT_FINALIZE(RS_RET_VALUE_NOT_SUPPORTED);
     }
 
+    pThis->authMode = modes[selected];
     dbgprintf("SetAuthMode to %s\n", (mode != NULL ? (char *)mode : "NULL"));
     /* TODO: clear stored IDs! */
 

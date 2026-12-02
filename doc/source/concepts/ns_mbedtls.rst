@@ -4,6 +4,10 @@
 mbedtls Network Stream Driver
 *****************************
 
+.. meta::
+   :description: Configure the rsyslog Mbed TLS netstream driver and its certificate authentication modes.
+   :keywords: rsyslog, Mbed TLS, netstream, TLS, X.509, fingerprint
+
 ===========================  ===========================================================================
 **Driver Name:**             **mbedtls**
 **Author:**                  Stéphane Adenot <stephane.adenot@csgroup.eu>
@@ -14,8 +18,12 @@ mbedtls Network Stream Driver
 Purpose
 =======
 
+.. summary-start
+
 This network stream driver implements a TLS protected transport
 via the `MbedTLS library <https://www.trustedfirmware.org/projects/mbed-tls/>`_.
+
+.. summary-end
 
 .. note::
 
@@ -58,7 +66,8 @@ Supported Authentication Modes
 -  **x509/fingerprint** - certificate fingerprint authentication as
    described in IETF's draft-ietf-syslog-transport-tls-12 Internet draft.
    The fingerprint must be provided as the SHA1 or the SHA256 hex string of
-   the certificate. Multiple values must be separated by comma (,).
+   the certificate. A SHA256 fingerprint works with a library built without
+   SHA1 support. Multiple values must be separated by comma (,).
    A valid configuration would be e.g.
    ::
 
@@ -103,14 +112,10 @@ PrioritizeSAN
    Subject Alternative Name or Common Name match is good and connection is
    allowed.
 
--  **on** - if you turn this option on, it will perform stricter name checking
-   as per newer RFC 6125, where, if any SAN is found, contents of CN are
-   completely ignored and name validity is decided based on SAN only.
+-  **on** - a certificate with a Subject Alternative Name extension must
+   match one of its DNS names. An extension containing only other name types,
+   such as IP addresses, cannot authorize a DNS name through the Common Name.
+   If the extension is absent, the driver checks the Common Name.
 
-.. note::
-
-   When set to "on" and the certificate contains *no* SAN entries at all,
-   validation falls back to checking the CN — certificates are not rejected
-   simply for lacking SANs. Also, this setting only affects name-checking
-   auth modes (``x509/name``). It has no effect when using ``x509/certvalid``,
-   which does not perform name matching.
+This setting applies to ``x509/name``. The ``x509/certvalid`` mode checks
+certificate validity without matching names.

@@ -2166,6 +2166,10 @@ TESTS_LIBYAML_IMTCP_OSSL = \
 TESTS_LIBYAML_IMTCP_GNUTLS = \
 	yaml-imtcp-tls-gtls-cn-attribute.sh
 
+TESTS_LIBYAML_IMTCP_MBEDTLS = \
+	yaml-imtcp-tls-mbedtls-depth-expiry.sh \
+	yaml-mbedtls-unsupported-options.sh
+
 TESTS_LIBYAML_OSSL = \
 	yaml-omfwd-tls-ossl-pkcs11-module-defaults.sh
 
@@ -2395,6 +2399,12 @@ TESTS_GNUTLS_OPENSSL = \
 	omfwd-tls-gtls-module-files-mtls.sh \
 	omfwd-tls-gtls-module-pkcs11-defaults-isolation.sh \
 	imtcp-multi-drvr-basic-ptcp_gtls_ossl.sh
+
+TESTS_IMTCP_MBEDTLS = \
+	imtcp-tls-mbedtls-authorized-peers.sh \
+	imtcp-tls-mbedtls-depth-expiry.sh \
+	mbedtls-unsupported-options.sh \
+	sndrcv_mbedtls_plain_credentials.sh
 
 TESTS_MBEDTLS = \
 	imtcp-multi-drvr-basic-ptcp_gtls_mbedtls.sh \
@@ -2999,6 +3009,8 @@ EXTRA_DIST += $(TESTS_LIBYAML)
 EXTRA_DIST += $(TESTS_RATELIMIT_WATCH)
 EXTRA_DIST += $(TESTS_LIBYAML_IMPTCP_MMJSONPARSE)
 EXTRA_DIST += $(TESTS_LIBYAML_IMTCP)
+EXTRA_DIST += $(TESTS_LIBYAML_IMTCP_MBEDTLS)
+EXTRA_DIST += testsuites/yaml-imtcp-tls-mbedtls-depth-expiry.yaml testsuites/yaml-mbedtls-unsupported-options.yaml
 EXTRA_DIST += $(TESTS_LIBYAML_IMTCP_OSSL)
 EXTRA_DIST += $(TESTS_LIBYAML_IMTCP_GNUTLS)
 EXTRA_DIST += $(TESTS_LIBYAML_OSSL)
@@ -3160,6 +3172,7 @@ EXTRA_DIST += $(TESTS_GNUTLS_VALGRIND)
 EXTRA_DIST += $(TESTS_GNUTLS_IMTCP)
 EXTRA_DIST += $(TESTS_GNUTLS_IMTCP_VALGRIND)
 EXTRA_DIST += $(TESTS_GNUTLS_OPENSSL)
+EXTRA_DIST += $(TESTS_IMTCP_MBEDTLS)
 EXTRA_DIST += $(TESTS_MBEDTLS)
 EXTRA_DIST += $(TESTS_MBEDTLS_VALGRIND)
 EXTRA_DIST += $(TESTS_OSSL)
@@ -3355,6 +3368,14 @@ runtime_unit_impcap_arp_parser_SOURCES = \
 runtime_unit_impcap_arp_parser_CPPFLAGS = \
 	$(runtime_unit_linkedlist_CPPFLAGS)
 runtime_unit_impcap_arp_parser_LDADD = $(LIBFASTJSON_LIBS) $(PTHREADS_LIBS) $(SOL_LIBS)
+endif
+
+if ENABLE_MBEDTLS
+check_PROGRAMS += runtime_unit_mbedtls_io
+TESTS += runtime_unit_mbedtls_io
+runtime_unit_mbedtls_io_SOURCES = unit/mbedtls_io_test.c
+runtime_unit_mbedtls_io_CPPFLAGS = $(runtime_unit_linkedlist_CPPFLAGS) $(MBEDTLS_CFLAGS)
+runtime_unit_mbedtls_io_LDADD = $(MBEDTLS_LIBS) $(SOL_LIBS)
 endif
 
 if ENABLE_GSSAPI
@@ -3925,6 +3946,9 @@ endif # ENABLE_MMJSONPARSE
 endif # ENABLE_IMPTCP
 if ENABLE_IMTCP_TESTS
 TESTS += $(TESTS_LIBYAML_IMTCP)
+if ENABLE_MBEDTLS
+TESTS += $(TESTS_LIBYAML_IMTCP_MBEDTLS)
+endif # ENABLE_MBEDTLS
 if ENABLE_OSSL
 TESTS += $(TESTS_LIBYAML_IMTCP_OSSL)
 endif # ENABLE_OSSL
@@ -4770,6 +4794,7 @@ endif
 if ENABLE_MBEDTLS
 TESTS += $(TESTS_MBEDTLS)
 if ENABLE_IMTCP_TESTS
+TESTS += $(TESTS_IMTCP_MBEDTLS)
 TESTS += $(TESTS_IMTCP_STREAM_ALWAYS_MBEDTLS)
 endif # ENABLE_IMTCP_TESTS
 if HAVE_VALGRIND

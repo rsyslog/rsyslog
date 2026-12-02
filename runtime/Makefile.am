@@ -262,7 +262,7 @@ endif
 #
 if ENABLE_GNUTLS
 pkglib_LTLIBRARIES += lmnsd_gtls.la
-lmnsd_gtls_la_SOURCES = nsd_gtls.c nsd_gtls.h
+lmnsd_gtls_la_SOURCES = nsd_gtls.c nsd_gtls.h nsd_tls_auth.h
 lmnsd_gtls_la_CPPFLAGS = $(PTHREADS_CFLAGS) $(RSRT_CFLAGS) $(GNUTLS_CFLAGS)
 lmnsd_gtls_la_LDFLAGS = -module -avoid-version
 lmnsd_gtls_la_LIBADD = $(GNUTLS_LIBS)
@@ -273,7 +273,8 @@ endif
 #
 if ENABLE_MBEDTLS
 pkglib_LTLIBRARIES += lmnsd_mbedtls.la
-lmnsd_mbedtls_la_SOURCES = nsd_mbedtls.c nsd_mbedtls.h
+lmnsd_mbedtls_la_SOURCES = nsd_mbedtls.c nsd_mbedtls.h nsd_mbedtls_io.h \
+	nsd_mbedtls_policy.c nsd_mbedtls_policy.h nsd_tls_auth.h
 lmnsd_mbedtls_la_CPPFLAGS = $(PTHREADS_CFLAGS) $(RSRT_CFLAGS) $(MBEDTLS_CFLAGS)
 lmnsd_mbedtls_la_LDFLAGS = -module -avoid-version
 lmnsd_mbedtls_la_LIBADD = $(MBEDTLS_LIBS)
