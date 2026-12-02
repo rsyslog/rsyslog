@@ -1,0 +1,30 @@
+doc/ai/relicensing/ledger/plugins__mmnormalize__mmnormalize.c.yaml
+  s_cc42942fd6b929::t_294ee9e08dc12a 1-103
+tests/mmnormalize-rawmsg-before-variable.sh
+  s_cc42942fd6b929::t_3510b1d6f7b549 1-23
+tests/Makefile.am
+  s_cc42942fd6b929::t_3510b1d6f7b549 2222
+plugins/mmnormalize/mmnormalize.c
+  s_cc42942fd6b929::t_01c6b66e2bcd9c 756-757
+  s_cc42942fd6b929::t_63aa09d4dae937 473-475
+  s_cc42942fd6b929::t_30151c3e1bdfc7 157-161,163,168,762,764,886,998
+  s_cc42942fd6b929::t_775be00efedfbb 128-156,162,164-167,169-177,765-766,860,882,884-885,891,893-894,896,905,960,996-997,999-1000
+  s_cc42942fd6b929::t_24c38e3dc0283b 122
+  s_cc42942fd6b929::t_294ee9e08dc12a 890
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "40c8ea7aac833d00287f6ce1cf9731fcfc8ed548",
+  "prompts": {},
+  "sessions": {
+    "s_cc42942fd6b929": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a208a6-0a28-77b0-bee9-6562c45c5ed9",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}
