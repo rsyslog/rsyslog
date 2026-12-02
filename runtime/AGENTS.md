@@ -90,6 +90,10 @@ collection, and process orchestration).
 - JSON variable array subscripts (`$!name[N]`: index, leading zero, past the
   end, empty or non-numeric index, literal fallback) are covered by
   `tests/json-array-index-forms.sh` (mmjsonparse required).
+- `msg.c` property name resolution (aliases, case-insensitive names, `!`/`$!`
+  JSON references), `pri-text` and the `date.inUTC` option are covered by
+  `tests/property-name-aliases.sh` and its YAML twin
+  `tests/yaml-property-name-aliases.sh`.
 - When changing exported symbols, update `runtime/Makefile.am` and ensure the library version script (if touched) remains consistent with existing SONAME policies.
 
 - Classic disk-queue serializer callback ABI and message round-trip coverage is

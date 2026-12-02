@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: Apache-2.0
+# Provenance ledger entry; see doc/ai/relicensing/README.md for the format.
+file: runtime/msg.h
+spdx: LGPL-3.0-or-later
+status: partially_cleared
+history_reviewed_at: a5f540344 # main after PR 8142
+method: "git blame -w -M -C -C; git log --follow; commit texts searched for contribution credits"
+note: >-
+  Companion of runtime/msg.c, handled in the same series. Of 372 lines,
+  all but the entries below are Adiscon (Rainer Gerhards and Adiscon
+  staff) or Advens code. Advens contributions are covered by the grant
+  recorded in runtime__msg.c.yaml; as agreed, Jérémie Jourdin commits the
+  final header change himself. The file has no sysklogd ancestry.
+contributors:
+  - name: Tim Gates
+    commits: [e3247d455]
+    lines_before: 6
+    basis: replaced
+    note: >-
+      Typo-fix commit on the comments of the cached time texts. The comments
+      were rewritten (this also fixes the 3164/3339 labels, which were
+      swapped).
+  - name: Jan Jeroným Zvánovec
+    commits: [c5e968dc3]
+    lines_before: 14
+    basis: replaced_and_non_protectable
+    note: >-
+      The doxygen blocks for MsgLock()/MsgUnlock() were replaced by one new
+      comment. Remaining: the two prototypes (exported API), a comment
+      terminator and a blank line.
+  - name: Noriko Hosoi (Red Hat)
+    commits: [9ac54f0d7]
+    lines_before: 2
+    basis: replaced_and_non_protectable
+    note: >-
+      Comment of PRESERVE_CASE rewritten. The define itself (name and flag
+      value) remains: it is interface between the inputs and msg.c.
+  - name: Jérôme Renard
+    commits: [744d7c426]
+    lines_before: 1
+    basis: replaced
+    note: Comment of the pszUUID field rewritten.
+  - name: Chris Metcalf
+    commits: [afafd9e0d]
+    lines_before: 1
+    basis: replaced
+    note: Comment of the iRefCount field rewritten.
+  - name: purnima (IBM, AIX port)
+    commits: [d45daa2af]
+    lines_before: 47
+    basis: non_protectable
+    note: >-
+      Mechanical rename of the type msg_t to smsg_t in Adiscon prototypes
+      (AIX has its own msg_t). Only the type name changed.
+  - name: single-line contributions
+    commits: [9c28cc995, 3592dc603, 454088780, 1c71b9628, f7a6bf755]
+    basis: non_protectable
+    note: >-
+      Janmejay Singh (MAX_VARIABLE_NAME_LEN define and a blank line), Derek
+      DiFilippo (msgAddMultiMetadata() prototype, used by imfile), Julien
+      Thomas (jsonDeepCopy() prototype), hwoarang (#include <json.h>), Tomas
+      Heinrich (NUL termination of the raw message in an inline setter).
+      Each is a single line (declaration, define, include, statement or
+      blank line) whose form is dictated by the API.

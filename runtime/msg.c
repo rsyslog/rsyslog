@@ -241,26 +241,26 @@ static struct {
     {UCHAR_CONSTANT("196")}, {UCHAR_CONSTANT("197")}, {UCHAR_CONSTANT("198")}, {UCHAR_CONSTANT("199")}};
 static char hexdigit[16] = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F'};
 
+/* Facility names in numerical order (RFC 5424). AIX names facilities 12
+ * and 15 differently, so only those two entries depend on the platform.
+ * The lengths of those two entries are taken from the strings.
+ */
 #if defined(_AIX)
-/* AIXPORT : replace facility names with aso and caa only for AIX */
-static const char *syslog_fac_names[LOG_NFACILITIES] = {
-    "kern",   "user",     "mail",   "daemon", "auth",   "syslog", "lpr",  "news",   "uucp",
-    "cron",   "authpriv", "ftp",    "aso",    "audit",  "alert",  "caa",  "local0", "local1",
-    "local2", "local3",   "local4", "local5", "local6", "local7", "invld"};
-/* length of the facility names string (for optimizatiions) */
-static short len_syslog_fac_names[LOG_NFACILITIES] = {4, 4, 4, 6, 4, 6, 3, 4, 4, 4, 8, 3, 3,
-                                                      5, 5, 3, 6, 6, 6, 6, 6, 6, 6, 6, 5};
-
+    #define FAC_NAME_12 "aso"
+    #define FAC_NAME_15 "caa"
 #else
-/*syslog facility names (as of RFC5424) */
-static const char *syslog_fac_names[LOG_NFACILITIES] = {
-    "kern",   "user",     "mail",   "daemon", "auth",   "syslog", "lpr",   "news",   "uucp",
-    "cron",   "authpriv", "ftp",    "ntp",    "audit",  "alert",  "clock", "local0", "local1",
-    "local2", "local3",   "local4", "local5", "local6", "local7", "invld"};
-/* length of the facility names string (for optimizatiions) */
-static short len_syslog_fac_names[LOG_NFACILITIES] = {4, 4, 4, 6, 4, 6, 3, 4, 4, 4, 8, 3, 3,
-                                                      5, 5, 5, 6, 6, 6, 6, 6, 6, 6, 6, 5};
+    #define FAC_NAME_12 "ntp"
+    #define FAC_NAME_15 "clock"
 #endif
+#define FAC_NAME_LEN(n) ((short)(sizeof(n) - 1))
+static const char *syslog_fac_names[LOG_NFACILITIES] = {
+    "kern",   "user",     "mail",   "daemon",    "auth",   "syslog", "lpr",       "news",   "uucp",
+    "cron",   "authpriv", "ftp",    FAC_NAME_12, "audit",  "alert",  FAC_NAME_15, "local0", "local1",
+    "local2", "local3",   "local4", "local5",    "local6", "local7", "invld"};
+static short len_syslog_fac_names[LOG_NFACILITIES] = {
+    4, 4, 4, 6, 4, 6, 3, 4, 4, 4, 8, 3, FAC_NAME_LEN(FAC_NAME_12), 5, 5, FAC_NAME_LEN(FAC_NAME_15),
+    6, 6, 6, 6, 6, 6, 6, 6, 5};
+#undef FAC_NAME_LEN
 
 /* table of severity names (in numerical order)*/
 static const char *syslog_severity_names[8] = {"emerg", "alert", "crit", "err", "warning", "notice", "info", "debug"};
@@ -369,11 +369,12 @@ static rsRetVal resolveDNS(smsg_t *const pMsg) {
     MsgLock(pMsg);
     CHKiRet(objUse(net, CORE_COMPONENT));
     if (pMsg->msgFlags & NEEDS_DNSRESOL) {
-        if (pMsg->msgFlags & PRESERVE_CASE) {
-            localRet = net.cvthname(pMsg->rcvFrom.pfrominet, NULL, &localName, &ip);
-        } else {
-            localRet = net.cvthname(pMsg->rcvFrom.pfrominet, &localName, NULL, &ip);
-        }
+        /* cvthname() returns either the normalised local name or the name
+         * exactly as resolved (case kept); the input's preservecase setting
+         * selects which one becomes fromhost. */
+        const int keepCase = (pMsg->msgFlags & PRESERVE_CASE) != 0;
+        localRet =
+            net.cvthname(pMsg->rcvFrom.pfrominet, keepCase ? NULL : &localName, keepCase ? &localName : NULL, &ip);
         if (localRet == RS_RET_OK) {
             pfrominet = pMsg->rcvFrom.pfrominet;
             if (pMsg->pRcvFromPort == NULL) {
@@ -451,240 +452,129 @@ uchar *getRcvFromPort(smsg_t *const pM) {
 }
 
 
+/* Property name table.
+ *
+ * Each property id appears once with its canonical name; that entry is
+ * what propIDToName() reports. Alternative spellings accepted in
+ * configurations (historic MonitorWare names and the like) follow in the
+ * alias part of the table and are only consulted by propNameToID().
+ * Lookups are case-insensitive and happen at config load time only.
+ */
+typedef struct {
+    const char *name;
+    propid_t id;
+} propNameEntry_t;
+
+static const propNameEntry_t propNames[] = {
+    /* canonical names - one entry per id */
+    {"msg", PROP_MSG},
+    {"timestamp", PROP_TIMESTAMP},
+    {"hostname", PROP_HOSTNAME},
+    {"syslogtag", PROP_SYSLOGTAG},
+    {"rawmsg", PROP_RAWMSG},
+    {"rawmsg-after-pri", PROP_RAWMSG_AFTER_PRI},
+    {"inputname", PROP_INPUTNAME},
+    {"fromhost", PROP_FROMHOST},
+    {"fromhost-ip", PROP_FROMHOST_IP},
+    {"fromhost-port", PROP_FROMHOST_PORT},
+    {"pri", PROP_PRI},
+    {"pri-text", PROP_PRI_TEXT},
+    {"iut", PROP_IUT},
+    {"syslogfacility", PROP_SYSLOGFACILITY},
+    {"syslogfacility-text", PROP_SYSLOGFACILITY_TEXT},
+    {"syslogseverity", PROP_SYSLOGSEVERITY},
+    {"syslogseverity-text", PROP_SYSLOGSEVERITY_TEXT},
+    {"timegenerated", PROP_TIMEGENERATED},
+    {"programname", PROP_PROGRAMNAME},
+    {"protocol-version", PROP_PROTOCOL_VERSION},
+    {"structured-data", PROP_STRUCTURED_DATA},
+    {"app-name", PROP_APP_NAME},
+    {"procid", PROP_PROCID},
+    {"msgid", PROP_MSGID},
+    {"jsonmesg", PROP_JSONMESG},
+    {"parsesuccess", PROP_PARSESUCCESS},
+#ifdef USE_LIBUUID
+    {"uuid", PROP_UUID},
+#endif
+    {"$NOW", PROP_SYS_NOW},
+    {"$YEAR", PROP_SYS_YEAR},
+    {"$MONTH", PROP_SYS_MONTH},
+    {"$DAY", PROP_SYS_DAY},
+    {"$HOUR", PROP_SYS_HOUR},
+    {"$HHOUR", PROP_SYS_HHOUR},
+    {"$QHOUR", PROP_SYS_QHOUR},
+    {"$MINUTE", PROP_SYS_MINUTE},
+    {"$WDAY", PROP_SYS_WDAY},
+    {"$NOW-UTC", PROP_SYS_NOW_UTC},
+    {"$YEAR-UTC", PROP_SYS_YEAR_UTC},
+    {"$MONTH-UTC", PROP_SYS_MONTH_UTC},
+    {"$DAY-UTC", PROP_SYS_DAY_UTC},
+    {"$HOUR-UTC", PROP_SYS_HOUR_UTC},
+    {"$HHOUR-UTC", PROP_SYS_HHOUR_UTC},
+    {"$QHOUR-UTC", PROP_SYS_QHOUR_UTC},
+    {"$MINUTE-UTC", PROP_SYS_MINUTE_UTC},
+    {"$WDAY-UTC", PROP_SYS_WDAY_UTC},
+    {"$NOW-UNIXTIMESTAMP", PROP_SYS_NOW_UXTIMESTAMP},
+    {"$MYHOSTNAME", PROP_SYS_MYHOSTNAME},
+    {"$!all-json", PROP_CEE_ALL_JSON},
+    {"$!all-json-plain", PROP_CEE_ALL_JSON_PLAIN},
+    {"$BOM", PROP_SYS_BOM},
+    {"$UPTIME", PROP_SYS_UPTIME},
+    /* aliases - accepted on input, never reported */
+    {"timereported", PROP_TIMESTAMP},
+    {"source", PROP_HOSTNAME},
+    {"syslogpriority", PROP_SYSLOGSEVERITY},
+    {"syslogpriority-text", PROP_SYSLOGSEVERITY_TEXT},
+    {"timereceived", PROP_TIMEGENERATED},
+};
+
+/* Variable families are recognised by their leading characters; the
+ * "$" is optional. Fixed names above take precedence, so "$!all-json"
+ * stays a property of its own.
+ */
+static propid_t propVarFamily(const uchar *const pName) {
+    const uchar *p = (pName[0] == '$') ? pName + 1 : pName;
+    switch (*p) {
+        case '!':
+            return PROP_CEE;
+        case '.':
+            return PROP_LOCAL_VAR;
+        case '/':
+            return PROP_GLOBAL_VAR;
+        default:
+            return PROP_INVALID;
+    }
+}
+
+
 /* map a property name (string) to a property ID */
 rsRetVal propNameToID(const uchar *const pName, propid_t *const pPropID) {
+    size_t i;
     DEFiRet;
 
-    /* sometimes there are aliases to the original MonitoWare
-     * property names. These come after || in the ifs below. */
-    if (!strcasecmp((char *)pName, "msg")) {
-        *pPropID = PROP_MSG;
-    } else if (!strcasecmp((char *)pName, "timestamp") || !strcasecmp((char *)pName, "timereported")) {
-        *pPropID = PROP_TIMESTAMP;
-    } else if (!strcasecmp((char *)pName, "hostname") || !strcasecmp((char *)pName, "source")) {
-        *pPropID = PROP_HOSTNAME;
-    } else if (!strcasecmp((char *)pName, "syslogtag")) {
-        *pPropID = PROP_SYSLOGTAG;
-    } else if (!strcasecmp((char *)pName, "rawmsg")) {
-        *pPropID = PROP_RAWMSG;
-    } else if (!strcasecmp((char *)pName, "rawmsg-after-pri")) {
-        *pPropID = PROP_RAWMSG_AFTER_PRI;
-    } else if (!strcasecmp((char *)pName, "inputname")) {
-        *pPropID = PROP_INPUTNAME;
-    } else if (!strcasecmp((char *)pName, "fromhost")) {
-        *pPropID = PROP_FROMHOST;
-    } else if (!strcasecmp((char *)pName, "fromhost-ip")) {
-        *pPropID = PROP_FROMHOST_IP;
-    } else if (!strcasecmp((char *)pName, "fromhost-port")) {
-        *pPropID = PROP_FROMHOST_PORT;
-    } else if (!strcasecmp((char *)pName, "pri")) {
-        *pPropID = PROP_PRI;
-    } else if (!strcasecmp((char *)pName, "pri-text")) {
-        *pPropID = PROP_PRI_TEXT;
-    } else if (!strcasecmp((char *)pName, "iut")) {
-        *pPropID = PROP_IUT;
-    } else if (!strcasecmp((char *)pName, "syslogfacility")) {
-        *pPropID = PROP_SYSLOGFACILITY;
-    } else if (!strcasecmp((char *)pName, "syslogfacility-text")) {
-        *pPropID = PROP_SYSLOGFACILITY_TEXT;
-    } else if (!strcasecmp((char *)pName, "syslogseverity") || !strcasecmp((char *)pName, "syslogpriority")) {
-        *pPropID = PROP_SYSLOGSEVERITY;
-    } else if (!strcasecmp((char *)pName, "syslogseverity-text") || !strcasecmp((char *)pName, "syslogpriority-text")) {
-        *pPropID = PROP_SYSLOGSEVERITY_TEXT;
-    } else if (!strcasecmp((char *)pName, "timegenerated") || !strcasecmp((char *)pName, "timereceived")) {
-        *pPropID = PROP_TIMEGENERATED;
-    } else if (!strcasecmp((char *)pName, "programname")) {
-        *pPropID = PROP_PROGRAMNAME;
-    } else if (!strcasecmp((char *)pName, "protocol-version")) {
-        *pPropID = PROP_PROTOCOL_VERSION;
-    } else if (!strcasecmp((char *)pName, "structured-data")) {
-        *pPropID = PROP_STRUCTURED_DATA;
-    } else if (!strcasecmp((char *)pName, "app-name")) {
-        *pPropID = PROP_APP_NAME;
-    } else if (!strcasecmp((char *)pName, "procid")) {
-        *pPropID = PROP_PROCID;
-    } else if (!strcasecmp((char *)pName, "msgid")) {
-        *pPropID = PROP_MSGID;
-    } else if (!strcasecmp((char *)pName, "jsonmesg")) {
-        *pPropID = PROP_JSONMESG;
-    } else if (!strcasecmp((char *)pName, "parsesuccess")) {
-        *pPropID = PROP_PARSESUCCESS;
-#ifdef USE_LIBUUID
-    } else if (!strcasecmp((char *)pName, "uuid")) {
-        *pPropID = PROP_UUID;
-#endif
-        /* here start system properties (those, that do not relate to the message itself */
-    } else if (!strcasecmp((char *)pName, "$NOW")) {
-        *pPropID = PROP_SYS_NOW;
-    } else if (!strcasecmp((char *)pName, "$YEAR")) {
-        *pPropID = PROP_SYS_YEAR;
-    } else if (!strcasecmp((char *)pName, "$MONTH")) {
-        *pPropID = PROP_SYS_MONTH;
-    } else if (!strcasecmp((char *)pName, "$DAY")) {
-        *pPropID = PROP_SYS_DAY;
-    } else if (!strcasecmp((char *)pName, "$HOUR")) {
-        *pPropID = PROP_SYS_HOUR;
-    } else if (!strcasecmp((char *)pName, "$HHOUR")) {
-        *pPropID = PROP_SYS_HHOUR;
-    } else if (!strcasecmp((char *)pName, "$QHOUR")) {
-        *pPropID = PROP_SYS_QHOUR;
-    } else if (!strcasecmp((char *)pName, "$MINUTE")) {
-        *pPropID = PROP_SYS_MINUTE;
-    } else if (!strcasecmp((char *)pName, "$WDAY")) {
-        *pPropID = PROP_SYS_WDAY;
-    } else if (!strcasecmp((char *)pName, "$now-utc")) {
-        *pPropID = PROP_SYS_NOW_UTC;
-    } else if (!strcasecmp((char *)pName, "$year-utc")) {
-        *pPropID = PROP_SYS_YEAR_UTC;
-    } else if (!strcasecmp((char *)pName, "$month-utc")) {
-        *pPropID = PROP_SYS_MONTH_UTC;
-    } else if (!strcasecmp((char *)pName, "$day-utc")) {
-        *pPropID = PROP_SYS_DAY_UTC;
-    } else if (!strcasecmp((char *)pName, "$hour-utc")) {
-        *pPropID = PROP_SYS_HOUR_UTC;
-    } else if (!strcasecmp((char *)pName, "$hhour-utc")) {
-        *pPropID = PROP_SYS_HHOUR_UTC;
-    } else if (!strcasecmp((char *)pName, "$qhour-utc")) {
-        *pPropID = PROP_SYS_QHOUR_UTC;
-    } else if (!strcasecmp((char *)pName, "$minute-utc")) {
-        *pPropID = PROP_SYS_MINUTE_UTC;
-    } else if (!strcasecmp((char *)pName, "$wday-utc")) {
-        *pPropID = PROP_SYS_WDAY_UTC;
-    } else if (!strcasecmp((char *)pName, "$now-unixtimestamp")) {
-        *pPropID = PROP_SYS_NOW_UXTIMESTAMP;
-    } else if (!strcasecmp((char *)pName, "$MYHOSTNAME")) {
-        *pPropID = PROP_SYS_MYHOSTNAME;
-    } else if (!strcasecmp((char *)pName, "$!all-json")) {
-        *pPropID = PROP_CEE_ALL_JSON;
-    } else if (!strcasecmp((char *)pName, "$!all-json-plain")) {
-        *pPropID = PROP_CEE_ALL_JSON_PLAIN;
-    } else if (!strcasecmp((char *)pName, "$BOM")) {
-        *pPropID = PROP_SYS_BOM;
-    } else if (!strcasecmp((char *)pName, "$UPTIME")) {
-        *pPropID = PROP_SYS_UPTIME;
-    } else if (!strncmp((char *)pName, "$!", 2) || pName[0] == '!') {
-        *pPropID = PROP_CEE;
-    } else if (!strncmp((char *)pName, "$.", 2) || pName[0] == '.') {
-        *pPropID = PROP_LOCAL_VAR;
-    } else if (!strncmp((char *)pName, "$/", 2) || pName[0] == '/') {
-        *pPropID = PROP_GLOBAL_VAR;
-    } else {
+    for (i = 0; i < sizeof(propNames) / sizeof(propNames[0]); ++i) {
+        if (!strcasecmp((const char *)pName, propNames[i].name)) {
+            *pPropID = propNames[i].id;
+            FINALIZE;
+        }
+    }
+
+    *pPropID = propVarFamily(pName);
+    if (*pPropID == PROP_INVALID) {
         DBGPRINTF("PROP_INVALID for name '%s'\n", pName);
-        *pPropID = PROP_INVALID;
         iRet = RS_RET_VAR_NOT_FOUND;
     }
 
+finalize_it:
     RETiRet;
 }
 
 
 /* map a property ID to a name string (useful for displaying) */
 uchar *propIDToName(propid_t propID) {
+    size_t i;
+
     switch (propID) {
-        case PROP_MSG:
-            return UCHAR_CONSTANT("msg");
-        case PROP_TIMESTAMP:
-            return UCHAR_CONSTANT("timestamp");
-        case PROP_HOSTNAME:
-            return UCHAR_CONSTANT("hostname");
-        case PROP_SYSLOGTAG:
-            return UCHAR_CONSTANT("syslogtag");
-        case PROP_RAWMSG:
-            return UCHAR_CONSTANT("rawmsg");
-        case PROP_RAWMSG_AFTER_PRI:
-            return UCHAR_CONSTANT("rawmsg-after-pri");
-        case PROP_INPUTNAME:
-            return UCHAR_CONSTANT("inputname");
-        case PROP_FROMHOST:
-            return UCHAR_CONSTANT("fromhost");
-        case PROP_FROMHOST_IP:
-            return UCHAR_CONSTANT("fromhost-ip");
-        case PROP_FROMHOST_PORT:
-            return UCHAR_CONSTANT("fromhost-port");
-        case PROP_PRI:
-            return UCHAR_CONSTANT("pri");
-        case PROP_PRI_TEXT:
-            return UCHAR_CONSTANT("pri-text");
-        case PROP_IUT:
-            return UCHAR_CONSTANT("iut");
-        case PROP_SYSLOGFACILITY:
-            return UCHAR_CONSTANT("syslogfacility");
-        case PROP_SYSLOGFACILITY_TEXT:
-            return UCHAR_CONSTANT("syslogfacility-text");
-        case PROP_SYSLOGSEVERITY:
-            return UCHAR_CONSTANT("syslogseverity");
-        case PROP_SYSLOGSEVERITY_TEXT:
-            return UCHAR_CONSTANT("syslogseverity-text");
-        case PROP_TIMEGENERATED:
-            return UCHAR_CONSTANT("timegenerated");
-        case PROP_PROGRAMNAME:
-            return UCHAR_CONSTANT("programname");
-        case PROP_PROTOCOL_VERSION:
-            return UCHAR_CONSTANT("protocol-version");
-        case PROP_STRUCTURED_DATA:
-            return UCHAR_CONSTANT("structured-data");
-        case PROP_APP_NAME:
-            return UCHAR_CONSTANT("app-name");
-        case PROP_PROCID:
-            return UCHAR_CONSTANT("procid");
-        case PROP_MSGID:
-            return UCHAR_CONSTANT("msgid");
-        case PROP_JSONMESG:
-            return UCHAR_CONSTANT("jsonmesg");
-        case PROP_PARSESUCCESS:
-            return UCHAR_CONSTANT("parsesuccess");
-#ifdef USE_LIBUUID
-        case PROP_UUID:
-            return UCHAR_CONSTANT("uuid");
-#endif
-        case PROP_SYS_NOW:
-            return UCHAR_CONSTANT("$NOW");
-        case PROP_SYS_YEAR:
-            return UCHAR_CONSTANT("$YEAR");
-        case PROP_SYS_MONTH:
-            return UCHAR_CONSTANT("$MONTH");
-        case PROP_SYS_DAY:
-            return UCHAR_CONSTANT("$DAY");
-        case PROP_SYS_HOUR:
-            return UCHAR_CONSTANT("$HOUR");
-        case PROP_SYS_HHOUR:
-            return UCHAR_CONSTANT("$HHOUR");
-        case PROP_SYS_QHOUR:
-            return UCHAR_CONSTANT("$QHOUR");
-        case PROP_SYS_MINUTE:
-            return UCHAR_CONSTANT("$MINUTE");
-        case PROP_SYS_NOW_UTC:
-            return UCHAR_CONSTANT("$NOW-UTC");
-        case PROP_SYS_YEAR_UTC:
-            return UCHAR_CONSTANT("$YEAR-UTC");
-        case PROP_SYS_MONTH_UTC:
-            return UCHAR_CONSTANT("$MONTH-UTC");
-        case PROP_SYS_DAY_UTC:
-            return UCHAR_CONSTANT("$DAY-UTC");
-        case PROP_SYS_HOUR_UTC:
-            return UCHAR_CONSTANT("$HOUR-UTC");
-        case PROP_SYS_HHOUR_UTC:
-            return UCHAR_CONSTANT("$HHOUR-UTC");
-        case PROP_SYS_QHOUR_UTC:
-            return UCHAR_CONSTANT("$QHOUR-UTC");
-        case PROP_SYS_MINUTE_UTC:
-            return UCHAR_CONSTANT("$MINUTE-UTC");
-        case PROP_SYS_WDAY:
-            return UCHAR_CONSTANT("$WDAY");
-        case PROP_SYS_WDAY_UTC:
-            return UCHAR_CONSTANT("$WDAY-UTC");
-        case PROP_SYS_NOW_UXTIMESTAMP:
-            return UCHAR_CONSTANT("$NOW-UNIXTIMESTAMP");
-        case PROP_SYS_MYHOSTNAME:
-            return UCHAR_CONSTANT("$MYHOSTNAME");
-        case PROP_CEE_ALL_JSON:
-            return UCHAR_CONSTANT("$!all-json");
-        case PROP_CEE_ALL_JSON_PLAIN:
-            return UCHAR_CONSTANT("$!all-json-plain");
-        case PROP_SYS_BOM:
-            return UCHAR_CONSTANT("$BOM");
-        case PROP_SYS_UPTIME:
-            return UCHAR_CONSTANT("$UPTIME");
         case PROP_CEE:
             return UCHAR_CONSTANT("*CEE-based property*");
         case PROP_LOCAL_VAR:
@@ -692,8 +582,12 @@ uchar *propIDToName(propid_t propID) {
         case PROP_GLOBAL_VAR:
             return UCHAR_CONSTANT("*GLOBAL_VARIABLE*");
         default:
-            return UCHAR_CONSTANT("*invalid property id*");
+            break;
     }
+    for (i = 0; i < sizeof(propNames) / sizeof(propNames[0]); ++i) {
+        if (propNames[i].id == propID) return (uchar *)propNames[i].name;
+    }
+    return UCHAR_CONSTANT("*invalid property id*");
 }
 
 
@@ -1460,16 +1354,13 @@ smsg_t *MsgAddRef(smsg_t *const pM) {
 }
 
 
-/* This functions tries to acquire the PROCID from TAG. Its primary use is
- * when a legacy syslog message has been received and should be forwarded as
- * syslog-protocol (or the PROCID is requested for any other reason).
- * In legacy syslog, the PROCID is considered to be the character sequence
- * between the first [ and the first ]. This usually are digits only, but we
- * do not check that. However, if there is no closing ], we do not assume we
- * can obtain a PROCID. Take in mind that not every legacy syslog message
- * actually has a PROCID.
+/* Derive PROCID from the TAG of a legacy (RFC 3164) message, e.g. when such
+ * a message is forwarded in RFC 5424 format. The PROCID is whatever stands
+ * between the first '[' and the following ']' of the TAG; the content is not
+ * checked to be numeric. Without a closing ']' there is no PROCID, and many
+ * legacy messages carry none at all.
  * rgerhards, 2005-11-24
- * THIS MUST be called with the message lock locked.
+ * Caller must hold the message lock.
  */
 static rsRetVal acquirePROCIDFromTAG(smsg_t *const pM) {
     register int i;
@@ -2188,8 +2079,8 @@ finalize_it:
 }
 
 
-/* check if we have a procid, and, if not, try to acquire/emulate it.
- * This must be called WITHOUT the message lock being held.
+/* Make sure PROCID is set, deriving it from the TAG if needed.
+ * The caller must not hold the message lock; bLockMutex selects locking.
  * rgerhards, 2009-06-26
  */
 static void preparePROCID(smsg_t *const pM, sbool bLockMutex) {
@@ -2458,7 +2349,7 @@ static void ATTR_NONNULL(1) tryEmulateTAG(smsg_t *const pM, const sbool bLockMut
             }
             MsgSetTAG(pM, bufTAG, lenTAG);
         }
-        /* Signal change in TAG for acquireProgramName */
+        /* TAG changed: programname must be derived again on next use */
         pM->iLenPROGNAME = -1;
     }
     if (bLockMutex == LOCK_MUTEX) MsgUnlock(pM);
@@ -2593,31 +2484,35 @@ void MsgGetStructuredData(smsg_t *const pM, uchar **pBuf, rs_size_t *len) {
     MsgUnlock(pM);
 }
 
+/* Derive the program name from the TAG on first use. The caller holds
+ * the message lock; iLenPROGNAME must only be tested under it, as another
+ * thread may be filling the buffer at the same time.
+ */
+static void msgEnsureProgramName(smsg_t *const pM) {
+    if (pM->iLenPROGNAME != -1) return;
+    if (pM->iLenTAG == 0) {
+        uchar *tag;
+        rs_size_t tagLen = -1;
+        getTAG(pM, &tag, &tagLen, MUTEX_ALREADY_LOCKED); /* sets up the TAG */
+    }
+    acquireProgramName(pM);
+}
+
 /* get the "programname" as sz string
  * rgerhards, 2005-10-19
  */
 uchar *ATTR_NONNULL(1) getProgramName(smsg_t *const pM, const sbool bLockMutex) {
-    if (bLockMutex == LOCK_MUTEX) {
-        MsgLock(pM);
-    }
+    uchar *name;
 
-    if (pM->iLenPROGNAME == -1) {
-        if (pM->iLenTAG == 0) {
-            uchar *pRes;
-            rs_size_t bufLen = -1;
-            getTAG(pM, &pRes, &bufLen, MUTEX_ALREADY_LOCKED);
-        }
-        acquireProgramName(pM);
-    }
-
-    if (bLockMutex == LOCK_MUTEX) {
-        MsgUnlock(pM);
-    }
-    return (pM->iLenPROGNAME < CONF_PROGNAME_BUFSIZE) ? pM->PROGNAME.szBuf : pM->PROGNAME.ptr;
+    if (bLockMutex == LOCK_MUTEX) MsgLock(pM);
+    msgEnsureProgramName(pM);
+    name = (pM->iLenPROGNAME < CONF_PROGNAME_BUFSIZE) ? pM->PROGNAME.szBuf : pM->PROGNAME.ptr;
+    if (bLockMutex == LOCK_MUTEX) MsgUnlock(pM);
+    return name;
 }
 
 
-/* check if we have a APPNAME, and, if not, try to acquire/emulate it.
+/* Make sure APPNAME is set; for legacy messages it defaults to programname.
  * rgerhards, 2009-06-26
  */
 static void ATTR_NONNULL(1) prepareAPPNAME(smsg_t *const pM, const sbool bLockMutex) {
@@ -2987,24 +2882,23 @@ void MsgSetRawMsgWOSize(smsg_t *const pMsg, char *pszRawMsg) {
 }
 
 
-/* create textual representation of facility and severity.
- * The variable pRes must point to a user-supplied buffer of
- * at least 20 characters.
+/* Render "facility.severity" (the pri-text property) into a new buffer
+ * that the caller must free. Returns NULL if out of memory.
  */
 static uchar *textpri(const smsg_t *const __restrict__ pMsg) {
     /* An unparsed message can retain the LOG_INVLD sentinel (192). */
     const unsigned int fac = pMsg->iFacility < LOG_NFACILITIES ? pMsg->iFacility : LOG_FAC_INVLD;
     const unsigned int sev = pMsg->iSeverity <= LOG_DEBUG ? pMsg->iSeverity : LOG_DEBUG;
-    int lenfac = len_syslog_fac_names[fac];
-    int lensev = len_syslog_severity_names[sev];
-    int totlen = lenfac + 1 + lensev + 1;
-    char *pRes = malloc(totlen);
-    if (pRes != NULL) {
-        memcpy(pRes, syslog_fac_names[fac], lenfac);
-        pRes[lenfac] = '.';
-        memcpy(pRes + lenfac + 1, syslog_severity_names[sev], lensev + 1 /* for \0! */);
-    }
-    return (uchar *)pRes;
+    const size_t facLen = (size_t)len_syslog_fac_names[fac];
+    const size_t sevLen = (size_t)len_syslog_severity_names[sev];
+    uchar *const text = malloc(facLen + 1 + sevLen + 1);
+
+    if (text == NULL) return NULL;
+    memcpy(text, syslog_fac_names[fac], facLen);
+    text[facLen] = '.';
+    memcpy(text + facLen + 1, syslog_severity_names[sev], sevLen);
+    text[facLen + 1 + sevLen] = '\0';
+    return text;
 }
 
 
@@ -4246,6 +4140,16 @@ static void propFixPathDots(uchar **const ppRes, unsigned short *const pbMustBeF
     }
 }
 
+/* Date options of a template field; a NULL entry (selector use) means the
+ * default format in local time.
+ */
+static inline enum tplFormatTypes propDateFormat(const struct templateEntry *const pTpe) {
+    return (pTpe == NULL) ? tplFmtDefault : pTpe->data.field.eDateFormat;
+}
+static inline int propDateOptionUTC(const struct templateEntry *const pTpe) {
+    return pTpe != NULL && pTpe->data.field.options.bDateInUTC;
+}
+
 /* Remove a single line feed at the very end of the value. */
 static rsRetVal propDropTrailingLF(uchar **const ppRes, unsigned short *const pbMustBeFreed, rs_size_t *const pLen) {
     DEFiRet;
@@ -4269,8 +4173,6 @@ uchar *MsgGetProp(smsg_t *__restrict__ const pMsg,
     uchar *pRes; /* result pointer */
     rs_size_t bufLen = -1; /* length of string or -1, if not known */
     int iLen;
-    enum tplFormatTypes datefmt;
-    int bDateInUTC;
 
     assert(pMsg != NULL);
     assert(pbMustBeFreed != NULL);
@@ -4283,18 +4185,8 @@ uchar *MsgGetProp(smsg_t *__restrict__ const pMsg,
             bufLen = getMSGLen(pMsg);
             break;
         case PROP_TIMESTAMP:
-            if (pTpe != NULL) {
-                datefmt = pTpe->data.field.eDateFormat;
-                bDateInUTC = pTpe->data.field.options.bDateInUTC;
-            } else {
-                datefmt = tplFmtDefault;
-                bDateInUTC = 0;
-            }
-            if (bDateInUTC) {
-                pRes = (uchar *)getTimeUTC(&pMsg->tTIMESTAMP, datefmt, pbMustBeFreed);
-            } else {
-                pRes = (uchar *)getTimeReported(pMsg, datefmt);
-            }
+            pRes = propDateOptionUTC(pTpe) ? (uchar *)getTimeUTC(&pMsg->tTIMESTAMP, propDateFormat(pTpe), pbMustBeFreed)
+                                           : (uchar *)getTimeReported(pMsg, propDateFormat(pTpe));
             break;
         case PROP_HOSTNAME:
             pRes = (uchar *)getHOSTNAME(pMsg);
@@ -4346,18 +4238,8 @@ uchar *MsgGetProp(smsg_t *__restrict__ const pMsg,
             pRes = (uchar *)getSeverityStr(pMsg);
             break;
         case PROP_TIMEGENERATED:
-            if (pTpe != NULL) {
-                datefmt = pTpe->data.field.eDateFormat;
-                bDateInUTC = pTpe->data.field.options.bDateInUTC;
-            } else {
-                datefmt = tplFmtDefault;
-                bDateInUTC = 0;
-            }
-            if (bDateInUTC) {
-                pRes = (uchar *)getTimeUTC(&pMsg->tRcvdAt, datefmt, pbMustBeFreed);
-            } else {
-                pRes = (uchar *)getTimeGenerated(pMsg, datefmt);
-            }
+            pRes = propDateOptionUTC(pTpe) ? (uchar *)getTimeUTC(&pMsg->tRcvdAt, propDateFormat(pTpe), pbMustBeFreed)
+                                           : (uchar *)getTimeGenerated(pMsg, propDateFormat(pTpe));
             break;
         case PROP_PROGRAMNAME:
             pRes = getProgramName(pMsg, LOCK_MUTEX);
@@ -5402,22 +5284,21 @@ finalize_it:
     RETiRet;
 }
 
+/* Append toadd (len bytes) to the structured data. A missing value or the
+ * RFC 5424 NILVALUE "-" is replaced rather than appended to.
+ */
 rsRetVal MsgAddToStructuredData(smsg_t *const pMsg, uchar *toadd, rs_size_t len) {
-    uchar *newptr;
-    rs_size_t newlen;
-    int empty;
+    const uchar *const cur = pMsg->pszStrucData;
+    const rs_size_t keep = (cur == NULL || cur[0] == '-') ? 0 : pMsg->lenStrucData;
+    uchar *buf;
     DEFiRet;
-    empty = pMsg->pszStrucData == NULL || pMsg->pszStrucData[0] == '-';
-    newlen = (empty) ? len : pMsg->lenStrucData + len;
-    CHKmalloc(newptr = (uchar *)realloc(pMsg->pszStrucData, newlen + 1));
-    if (empty) {
-        memcpy(newptr, toadd, len);
-    } else {
-        memcpy(newptr + pMsg->lenStrucData, toadd, len);
-    }
-    pMsg->pszStrucData = newptr;
-    pMsg->pszStrucData[newlen] = '\0';
-    pMsg->lenStrucData = newlen;
+
+    CHKmalloc(buf = (uchar *)realloc(pMsg->pszStrucData, keep + len + 1));
+    memcpy(buf + keep, toadd, len);
+    buf[keep + len] = '\0';
+    pMsg->pszStrucData = buf;
+    pMsg->lenStrucData = keep + len;
+
 finalize_it:
     RETiRet;
 }

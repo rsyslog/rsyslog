@@ -626,6 +626,7 @@ TESTS_DEFAULT = \
 	$(TESTS_RSCRIPT_OBJECT_STRINGS) \
 	template-property-transformations.sh \
 	template-property-chained-transformations.sh \
+	property-name-aliases.sh \
 	$(TESTS_TEMPLATE_PARAMETER_ERRORS) \
         template-pure-json.sh \
 	template-jsonf-nested.sh \
@@ -1156,6 +1157,7 @@ TESTS_LIBYAML = \
 	yaml-timestamp-unixtimestamp-offset.sh \
 	$(TESTS_TEMPLATE_REGEX_BOUNDS_LIBYAML) \
 	yaml-template-property-chained-transformations.sh \
+	yaml-property-name-aliases.sh \
 	yaml-template-subtree.sh \
 	yaml-allowed-sender-modern.sh \
 	yaml-imudp-timerequery-negative.sh \
