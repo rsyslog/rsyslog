@@ -117,6 +117,28 @@ class FlakeEvidenceTests(unittest.TestCase):
             log = (root / "evidence/logs/oracle-output.log").read_text()
             self.assertIn("oracle-detail", log)
 
+    def test_phase_only_does_not_attach_process_logs_or_cores(self):
+        # A failed credential-bearing test may create both. Only its parsed
+        # phase status should be present in the artifact, even if logs exist.
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            env = os.environ | self.github_env()
+            failed = subprocess.run([str(PHASE), "run", "realm", "custom", "--",
+                                     "sh", "-c", "echo private-phase-diagnostics; exit 1"],
+                                    cwd=root, env=env, capture_output=True)
+            self.assertEqual(1, failed.returncode)
+            self.assertIn("private-phase-diagnostics", (root / ".ci/flake-evidence/logs/realm.log").read_text())
+            (root / "tests").mkdir()
+            (root / "tests/fixture.log").write_text("private fixture diagnostics")
+            (root / "core").write_bytes(b"private memory")
+            subprocess.run([str(PREPARE), "--phase-only"], cwd=root, env=env, check=True)
+            bundle = root / "flake-evidence"
+            manifest = bundle / "flake-evidence.json"
+            entry, = json.loads(manifest.read_text())["entries"]
+            self.assertEqual("failure", entry["phases"][0]["status"])
+            self.assertEqual([], entry["files"])
+            self.assertEqual([manifest], [path for path in bundle.rglob("*") if path.is_file()])
+
     def test_prepare_ignores_pre_test_failure(self):
         with tempfile.TemporaryDirectory() as temp:
             completed = subprocess.run(
@@ -174,11 +196,17 @@ class FlakeEvidenceTests(unittest.TestCase):
                 # The phase runner captures actual driver console output with tee.
                 (root / "evidence/logs/distcheck.log").write_text(driven.stdout)
                 subprocess.run([str(PHASE), "end", "distcheck", "distcheck", "2"], cwd=temp, env=env, check=True)
-                prepared = subprocess.run([str(PREPARE)], cwd=temp, env=env, text=True, capture_output=True)
-                self.assertEqual(0, prepared.returncode, prepared.stderr)
-                with self.subTest(collector="in-job"):
-                    self.assertIn("eligible=" + str(eligible).lower(), prepared.stdout)
-                    self.assertEqual(eligible, (root / "flake-evidence/flake-evidence.json").is_file())
+                for option in ([], ["--phase-only"]):
+                    with self.subTest(collector="in-job", option=option):
+                        prepared = subprocess.run([str(PREPARE), *option], cwd=temp, env=env,
+                                                  text=True, capture_output=True)
+                        self.assertEqual(0, prepared.returncode, prepared.stderr)
+                        self.assertIn("eligible=" + str(eligible).lower(), prepared.stdout)
+                        manifest = root / "flake-evidence/flake-evidence.json"
+                        self.assertEqual(eligible, manifest.is_file())
+                        if option and eligible:
+                            self.assertEqual([], json.loads(manifest.read_text())["entries"][0]["files"])
+                            self.assertEqual([manifest], [p for p in manifest.parent.rglob("*") if p.is_file()])
                 with self.subTest(collector="legacy-fallback"):
                     self.assertEqual(eligible, bool(collector.phases_from_log(driven.stdout, "legacy-job")))
 
@@ -215,6 +243,48 @@ class FlakeEvidenceTests(unittest.TestCase):
         self.assertEqual("interrupted", interrupted[0]["status"])
         self.assertEqual([], success_then_late_failure)
         self.assertEqual("legacy-old-job", legacy[0]["name"])
+
+    def test_fallback_retention_follows_source_workflow(self):
+        # Both event-driven and manual harvests look up the source run. Its
+        # identity controls whether the artifact may contain a job log.
+        collector = load_collector()
+        begin = "RSYSLOG_FLAKE_PHASE_BEGIN name=gssapi-interop type=custom"
+        end = "RSYSLOG_FLAKE_PHASE_END name=gssapi-interop type=custom"
+        path = ".github/workflows/gssapi_interop.yml"
+        cases = [
+            ("GSSAPI interoperability", path, begin, "interrupted", False),
+            ("renamed workflow", path, begin + "\n" + end + " status=failure exit_code=2", "failure", False),
+            ("GSSAPI interoperability", "renamed.yml", "FAIL: setup", None, False),
+            ("GSSAPI interoperability", path, begin + "\n" + end + " status=success exit_code=0", None, False),
+            ("GSSAPI interoperability", path, "RSYSLOG_FLAKE_PHASE_BEGIN name=other type=custom", None, False),
+            ("ordinary workflow", "ordinary.yml", begin, "interrupted", True),
+        ]
+        for workflow, source_path, marker, status, attach_log in cases:
+            with self.subTest(workflow=workflow, marker=marker), tempfile.TemporaryDirectory() as temp:
+                output = Path(temp) / "bundle"
+                run = dict(name=workflow, path=source_path, head_sha="a" * 40, event="pull_request", html_url="run")
+                job = dict(id=45, name="job", conclusion="timed_out")
+                client = mock.Mock()
+                client.json.side_effect = [run, {"jobs": [job]}]
+                client.get.return_value = ("private-job-detail\n" + marker + "\n").encode()
+                argv = [str(COLLECT), "--repo", "rsyslog/rsyslog", "--run-id", "123", "--attempt", "2",
+                        "--output", str(output)]
+                with mock.patch.object(collector, "GitHub", return_value=client), mock.patch("sys.argv", argv), \
+                        mock.patch.dict(os.environ, {"GITHUB_TOKEN": "fixture"}), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(0, collector.main())
+                manifest = output / "flake-evidence.json"
+                self.assertEqual(status is not None, manifest.exists())
+                if status is not None:
+                    entry, = json.loads(manifest.read_text())["entries"]
+                    self.assertEqual(status, entry["phases"][0]["status"])
+                    self.assertEqual(["jobs/45/job.log"] if attach_log else [], entry["files"])
+                files = [p for p in output.rglob("*") if p.is_file()]
+                if attach_log:
+                    self.assertIn("private-job-detail", (output / "jobs/45/job.log").read_text())
+                else:
+                    self.assertEqual([manifest] if status else [], files)
+                    self.assertFalse(any("private-job-detail" in p.read_text() for p in files))
 
     def test_fallback_decodes_job_log_zip(self):
         collector = load_collector()

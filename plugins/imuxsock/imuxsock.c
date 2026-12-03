@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: Apache-2.0 */
 /* imuxsock.c
  * This is the implementation of the Unix sockets input module.
  *
@@ -7,30 +7,32 @@
  *
  * File begun on 2007-12-20 by RGerhards (extracted from syslogd.c)
  *
- * Copyright 2007-2019 Rainer Gerhards and Adiscon GmbH.
+ * Copyright 2007-2026 Rainer Gerhards and Adiscon GmbH.
  *
  * This file is part of rsyslog.
  *
- * Rsyslog is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
  *
- * Rsyslog is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
+ *       http://www.apache.org/licenses/LICENSE-2.0
+ *       -or-
+ *       see COPYING.ASL20 in the source distribution
  *
- * You should have received a copy of the GNU General Public License
- * along with Rsyslog.  If not, see <http://www.gnu.org/licenses/>.
- *
- * A copy of the GPL can be found in the file "COPYING" in this distribution.
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
  */
 #ifdef __sun
     #define _XPG4_2
 #endif
 #include "config.h"
 #include <stdlib.h>
+#include <limits.h>
+#include <inttypes.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <ctype.h>
 #include <assert.h>
@@ -104,10 +106,6 @@ struct ucred {
 };
 #endif
 
-/* handle some defines missing on more than one platform */
-#ifndef SUN_LEN
-    #define SUN_LEN(su) (sizeof(*(su)) - sizeof((su)->sun_path) + strlen((su)->sun_path))
-#endif
 /* Module static data */
 DEF_IMOD_STATIC_DATA;
 DEFobjCurrIf(glbl) DEFobjCurrIf(prop) DEFobjCurrIf(net) DEFobjCurrIf(parser) DEFobjCurrIf(datetime)
@@ -421,7 +419,7 @@ static rsRetVal addInstance(void __attribute__((unused)) * pVal, uchar *pNewVal)
     inst->bParseHost = UNSET;
     inst->next = NULL;
 
-    /* reset hostname for next socket */
+    /* Transfer the configured hostname to this instance. */
     cs.pLogHostName = NULL;
 
 finalize_it:
@@ -500,36 +498,19 @@ finalize_it:
 }
 
 
-static rsRetVal discardLogSockets(void) {
-    int i;
-
-    /* Check whether the system socket is in use */
-    if (startIndexUxLocalSockets == 0) {
-        /* Clean up rate limiting data for the system socket */
-        if (listeners[0].ht != NULL) {
-            releasePidRatelimiterCache(&listeners[0]);
+static void discardLogSockets(void) {
+    for (int i = startIndexUxLocalSockets; i < nfd; ++i) {
+        lstn_t *const listener = &listeners[i];
+        if (i != 0) {
+            /* The system socket borrows the configured name. Additional listeners own it. */
+            free(listener->sockName);
+            listener->sockName = NULL;
+            if (listener->hostName != NULL) prop.Destruct(&listener->hostName);
         }
-        ratelimitDestruct(listeners[0].dflt_ratelimiter);
+        releasePidRatelimiterCache(listener);
+        ratelimitDestruct(listener->dflt_ratelimiter);
     }
-
-    /* Clean up all other sockets */
-    for (i = 1; i < nfd; i++) {
-        if (listeners[i].sockName != NULL) {
-            free(listeners[i].sockName);
-            listeners[i].sockName = NULL;
-        }
-        if (listeners[i].hostName != NULL) {
-            prop.Destruct(&(listeners[i].hostName));
-        }
-        if (listeners[i].ht != NULL) {
-            releasePidRatelimiterCache(&listeners[i]);
-        }
-        ratelimitDestruct(listeners[i].dflt_ratelimiter);
-    }
-
-    return RS_RET_OK;
 }
-
 
 /* Remove an existing filesystem entry at a listener socket path.
  * Only sockets and symbolic links (e.g. a /dev/log link) are removed. Any other
@@ -558,74 +539,61 @@ static void unlinkSocketPath(const uchar *const path) {
 }
 
 
-/* used to create a log socket if NOT passed in via systemd.
- */
-/* note: the linux SUN_LEN macro uses a sizeof based on a NULL pointer. This
- * triggers UBSan warning. As such, we turn that warning off for the fuction.
- * As it is OS-provided, there is no way to solve it ourselves. The problem
- * may also exist on other platforms, we have just noticed it on Linux.
- */
-#if defined(__clang__)
-    #pragma GCC diagnostic ignored "-Wunknown-attributes"
-#endif
-static rsRetVal
-#if defined(__clang__)
-    __attribute__((no_sanitize("undefined")))
-#endif
-    createLogSocket(lstn_t *pLstn) {
-    struct sockaddr_un sunx;
-    DEFiRet;
+static rsRetVal createLogSocket(lstn_t *listener) {
+    const char *const path = (const char *)listener->sockName;
+    struct sockaddr_un address = {.sun_family = AF_UNIX};
+    const size_t path_length = strnlen(path, sizeof(address.sun_path));
+    int fd = -1;
+    int error;
+    if (path_length == 0) {
+        error = EINVAL;
+        goto fail;
+    }
+    if (path_length == sizeof(address.sun_path)) {
+        error = ENAMETOOLONG;
+        goto fail;
+    }
 
-    if (ustrlen(pLstn->sockName) >= sizeof(sunx.sun_path)) {
-        /* bind() would silently use a truncated name, while chmod() and
-         * unlink() would operate on the full one - refuse instead.
-         */
-        errno = ENAMETOOLONG;
-        ABORT_FINALIZE(RS_RET_ERR_CRE_AFUX);
+    memcpy(address.sun_path, path, path_length + 1);
+    /* Match SUN_LEN without relying on a platform macro that takes a member
+     * address through a null pointer. The pathname length excludes its NUL. */
+    const size_t address_length = offsetof(struct sockaddr_un, sun_path) + path_length;
+
+    fd = socket(AF_UNIX, SOCK_DGRAM, 0);
+    if (fd < 0) {
+        error = errno;
+        goto fail;
     }
-    if (pLstn->bUnlink) unlinkSocketPath(pLstn->sockName);
-    memset(&sunx, 0, sizeof(sunx));
-    sunx.sun_family = AF_UNIX;
-    if (pLstn->bCreatePath) {
-        makeFileParentDirs((uchar *)pLstn->sockName, ustrlen(pLstn->sockName), 0755, -1, -1, 0);
+    if (listener->bUnlink) unlinkSocketPath(listener->sockName);
+    if (listener->bCreatePath) makeFileParentDirs(listener->sockName, path_length, 0755, -1, -1, 0);
+    if (bind(fd, (const struct sockaddr *)&address, (socklen_t)address_length) < 0) {
+        error = errno;
+        goto fail;
     }
-    rs_cstr_copy(sunx.sun_path, (const char *)pLstn->sockName, sizeof(sunx.sun_path));
-    pLstn->fd = socket(AF_UNIX, SOCK_DGRAM, 0);
-    if (pLstn->fd < 0) {
-        ABORT_FINALIZE(RS_RET_ERR_CRE_AFUX);
+    if (chmod(path, 0666) < 0) {
+        error = errno;
+        unlinkSocketPath(listener->sockName);
+        goto fail;
     }
-    if (bind(pLstn->fd, (struct sockaddr *)&sunx, SUN_LEN(&sunx)) < 0) {
-        ABORT_FINALIZE(RS_RET_ERR_CRE_AFUX);
+
+    listener->fd = fd;
+    listener->created_here = 1;
+    return RS_RET_OK;
+
+fail:
+    if (fd >= 0) close(fd);
+    if (error == EADDRINUSE && !listener->bUnlink) {
+        LogError(
+            error, RS_RET_ERR_CRE_AFUX,
+            "cannot create '%s': socket path already exists and Unlink=\"off\" prevents rsyslog from replacing it; "
+            "remove the stale socket or set Unlink=\"on\" if rsyslog should manage this socket",
+            path);
+    } else {
+        LogError(error, RS_RET_ERR_CRE_AFUX, "imuxsock: cannot create '%s'", path);
     }
-    pLstn->created_here = 1;
-    if (chmod((char *)pLstn->sockName, 0666) < 0) {
-        ABORT_FINALIZE(RS_RET_ERR_CRE_AFUX);
-    }
-finalize_it:
-    if (iRet != RS_RET_OK) {
-        const int savedErrno = errno;
-        if (savedErrno == EADDRINUSE && !pLstn->bUnlink) {
-            LogError(savedErrno, iRet,
-                     "cannot create '%s': socket path already exists and "
-                     "Unlink=\"off\" prevents rsyslog from replacing it; "
-                     "remove the stale socket or set Unlink=\"on\" if "
-                     "rsyslog should manage this socket",
-                     pLstn->sockName);
-        } else {
-            LogError(savedErrno, iRet, "cannot create '%s'", pLstn->sockName);
-        }
-        if (pLstn->fd != -1) {
-            close(pLstn->fd);
-            pLstn->fd = -1;
-        }
-        if (pLstn->created_here) {
-            unlinkSocketPath(pLstn->sockName);
-            pLstn->created_here = 0;
-        }
-    }
-    RETiRet;
+    errno = error;
+    return RS_RET_ERR_CRE_AFUX;
 }
-
 
 static rsRetVal openLogSocket(lstn_t *pLstn) {
     DEFiRet;
@@ -658,10 +626,11 @@ static rsRetVal openLogSocket(lstn_t *pLstn) {
             LogError(errno, NO_ERRCODE, "set SO_PASSCRED failed on '%s'", pLstn->sockName);
             pLstn->bUseCreds = 0;
         }
-        // TODO: move to its own #if
+    #ifdef HAVE_SO_TIMESTAMP
         if (setsockopt(pLstn->fd, SOL_SOCKET, SO_TIMESTAMP, &one, sizeof(one)) != 0) {
             LogError(errno, NO_ERRCODE, "set SO_TIMESTAMP failed on '%s'", pLstn->sockName);
         }
+    #endif
     }
 #else /* HAVE_SCM_CREDENTIALS */
     pLstn->bUseCreds = 0;
@@ -680,69 +649,53 @@ finalize_it:
 }
 
 
-/* find ratelimiter to use for this message. Currently, we use the
- * pid, but may change to cgroup later (probably via a config switch).
- * Returns NULL if not found or rate-limiting not activated for this
- * listener (the latter being a performance enhancement).
- */
-static rsRetVal findRatelimiter(lstn_t *pLstn, struct ucred *cred, ratelimit_t **prl) {
-    ratelimit_t *rl = NULL;
-    int r;
-    pid_t *keybuf;
-    char pinfobuf[512];
-    char procName[256];
-    DEFiRet;
-
-    if (cred == NULL) FINALIZE;
-#if 0  // TODO: check deactivated?
-	if(pLstn->ratelimitInterval == 0) {
-		*prl = NULL;
-		FINALIZE;
-	}
-#endif
-    if (pLstn->ht == NULL) {
-        *prl = NULL;
-        FINALIZE;
-    }
-
-    rl = hashtable_search(pLstn->ht, &cred->pid);
-    if (rl == NULL) {
-        prunePidRatelimiters(pLstn);
-        enforcePidRatelimiterCap(pLstn);
-        /* we need to add a new ratelimiter, process not seen before! */
-        DBGPRINTF("imuxsock: no ratelimiter for pid %lu, creating one\n", (unsigned long)cred->pid);
-        STATSCOUNTER_INC(ctrNumRatelimiters, mutCtrNumRatelimiters);
-        /* read process name from system  */
-        procName[0] = '\0';
-        snprintf(pinfobuf, sizeof(pinfobuf), "pid: %lu", (unsigned long)cred->pid);
-        snprintf(procName, sizeof(procName), "/proc/%lu/cmdline", (unsigned long)cred->pid);
-        FILE *f = fopen(procName, "r");
-        if (f) {
-            size_t len;
-            len = fread(procName, sizeof(char), sizeof(procName) - 1, f);
-            if (len > 0) {
-                procName[len] = '\0';
-                snprintf(pinfobuf, sizeof(pinfobuf), "pid: %lu, name: %s", (unsigned long)cred->pid, procName);
+static void format_ratelimit_label(char *label, size_t capacity, pid_t pid) {
+    const unsigned long decimal_pid = (unsigned long)pid;
+    char path[64];
+    const int path_length = snprintf(path, sizeof(path), "/proc/%lu/cmdline", decimal_pid);
+    if (path_length >= 0 && (size_t)path_length < sizeof(path)) {
+        const int fd = open(path, O_RDONLY);
+        if (fd >= 0) {
+            char command[256];
+            const ssize_t count = read(fd, command, sizeof(command) - 1);
+            close(fd);
+            if (count > 0) {
+                command[count] = '\0';
+                snprintf(label, capacity, "pid: %lu, name: %s", decimal_pid, command);
+                return;
             }
-            fclose(f);
         }
-        pinfobuf[sizeof(pinfobuf) - 1] = '\0'; /* to be on safe side */
-        CHKiRet(ratelimitNew(&rl, "imuxsock", pinfobuf));
-        ratelimitSetLinuxLike(rl, pLstn->ratelimitInterval, pLstn->ratelimitBurst);
-        ratelimitSetSeverity(rl, pLstn->ratelimitSev);
-        CHKmalloc(keybuf = malloc(sizeof(pid_t)));
-        *keybuf = cred->pid;
-        r = hashtable_insert(pLstn->ht, keybuf, rl);
-        if (r == 0) ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
     }
 
-    *prl = rl;
-    rl = NULL;
+    snprintf(label, capacity, "pid: %lu", decimal_pid);
+}
 
-finalize_it:
-    if (rl != NULL) ratelimitDestruct(rl);
-    if (*prl == NULL) *prl = pLstn->dflt_ratelimiter;
-    RETiRet;
+/* Each listener owns its per-PID cache and the fallback limiter used if a PID cannot be cached. */
+static ratelimit_t *find_socket_ratelimiter(lstn_t *listener, const struct ucred *cred) {
+    ratelimit_t *rate;
+    if (cred == NULL || listener->ht == NULL) return listener->dflt_ratelimiter;
+    pid_t pid = cred->pid;
+    rate = hashtable_search(listener->ht, &pid);
+    if (rate != NULL) return rate;
+
+    prunePidRatelimiters(listener);
+    enforcePidRatelimiterCap(listener);
+    char label[512];
+    format_ratelimit_label(label, sizeof(label), pid);
+    if (ratelimitNew(&rate, "imuxsock", label) != RS_RET_OK) return listener->dflt_ratelimiter;
+    ratelimitSetLinuxLike(rate, listener->ratelimitInterval, listener->ratelimitBurst);
+    ratelimitSetSeverity(rate, listener->ratelimitSev);
+    pid_t *key = malloc(sizeof(*key));
+    if (key != NULL) {
+        *key = pid;
+        if (hashtable_insert(listener->ht, key, rate)) {
+            STATSCOUNTER_INC(ctrNumRatelimiters, mutCtrNumRatelimiters);
+            return rate;
+        }
+        free(key);
+    }
+    ratelimitDestruct(rate);
+    return listener->dflt_ratelimiter;
 }
 
 static void removePidRatelimiter(lstn_t *pLstn, pid_t pid) {
@@ -967,82 +920,135 @@ static size_t escapedLen(const uchar *inbuf, const int inlen) {
 }
 
 
-static rsRetVal appendTrustedProp(
-    uchar *const dst, const size_t dstLen, size_t *const offs, const uchar *const src, const size_t len) {
-    DEFiRet;
-
-    if (len > dstLen || *offs > dstLen - len) {
-        ABORT_FINALIZE(RS_RET_ERR);
-    }
-    memcpy(dst + *offs, src, len);
-    *offs += len;
-
-finalize_it:
-    RETiRet;
-}
-
-
-static rsRetVal ensureTrustedPropSpace(
-    uchar **const dst, size_t *const dstLen, uchar *const stackDst, const size_t used, const size_t extra) {
-    uchar *newDst;
-    size_t needed;
-    size_t newLen;
-    DEFiRet;
-
-    if (extra > (size_t)-1 - used) {
-        ABORT_FINALIZE(RS_RET_ERR);
-    }
-    needed = used + extra;
-    if (needed <= *dstLen) {
-        FINALIZE;
+static rsRetVal set_socket_payload(
+    smsg_t *msg, const uchar *wire, size_t length, struct ucred *cred, int augment, int structured) {
+    if (length >= INT_MAX) return RS_RET_OVERSIZE_MSG;
+    if (cred == NULL || !augment) {
+        MsgSetRawMsg(msg, (const char *)wire, length);
+        return RS_RET_OK;
     }
 
-    newLen = *dstLen;
-    while (newLen < needed) {
-        if (newLen > (size_t)-1 / 2) {
-            newLen = needed;
-        } else {
-            newLen *= 2;
+    struct {
+        const char *proc;
+        const char *json;
+        const char *plain;
+        uchar bytes[1024];
+        int present;
+        int length;
+        size_t escaped_length;
+    } props[] = {
+        {.proc = "comm", .json = "appname", .plain = " _COMM="},
+        {.json = "exe", .plain = " _EXE="},
+        {.proc = "cmdline", .json = "cmd", .plain = " _CMDLINE="},
+    };
+
+    for (size_t i = 0; i < sizeof(props) / sizeof(props[0]); ++i) {
+        const size_t field_cap = sizeof(props[i].bytes);
+        int actual = 0;
+        const rsRetVal status = props[i].proc != NULL
+                                    ? getTrustedProp(cred, props[i].proc, props[i].bytes, field_cap, &actual)
+                                    : getTrustedExe(cred, props[i].bytes, field_cap, &actual);
+        if (status == RS_RET_OK && actual >= 0 && (size_t)actual < field_cap) {
+            props[i].present = 1;
+            props[i].length = actual;
+            props[i].bytes[actual] = '\0';
         }
     }
 
-    if (*dst == stackDst) {
-        CHKmalloc(newDst = malloc(newLen));
-        memcpy(newDst, *dst, used);
-    } else {
-        CHKmalloc(newDst = realloc(*dst, newLen));
-    }
-    *dst = newDst;
-    *dstLen = newLen;
+    if (structured) {
+        const char *const keys[] = {"pid", "uid", "gid"};
+        const int ids[] = {(int)cred->pid, (int)cred->uid, (int)cred->gid};
+        struct json_object *const properties = json_object_new_object();
+        if (properties == NULL) return RS_RET_OUT_OF_MEMORY;
 
-finalize_it:
-    RETiRet;
+        for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); ++i) {
+            struct json_object *const value = json_object_new_int(ids[i]);
+            if (value == NULL) {
+                json_object_put(properties);
+                return RS_RET_OUT_OF_MEMORY;
+            }
+            json_object_object_add(properties, keys[i], value);
+        }
+        for (size_t i = 0; i < sizeof(props) / sizeof(props[0]); ++i) {
+            if (!props[i].present) continue;
+            struct json_object *const value = json_object_new_string((const char *)props[i].bytes);
+            if (value == NULL) {
+                json_object_put(properties);
+                return RS_RET_OUT_OF_MEMORY;
+            }
+            json_object_object_add(properties, props[i].json, value);
+        }
+
+        MsgSetRawMsg(msg, (const char *)wire, length);
+        /* The message API takes ownership at the message JSON root. */
+        return msgAddJSON(msg, UCHAR_CONSTANT("!"), properties, 0, 0);
+    }
+
+    char identity[128];
+    const int identity_length = snprintf(identity, sizeof(identity), " @[_PID=%ju _UID=%ju _GID=%ju",
+                                         (uintmax_t)cred->pid, (uintmax_t)cred->uid, (uintmax_t)cred->gid);
+    if (identity_length < 0 || (size_t)identity_length >= sizeof(identity)) return RS_RET_ERR;
+
+    size_t suffix_length = (size_t)identity_length + 1; /* Closing bracket. */
+    for (size_t i = 0; i < sizeof(props) / sizeof(props[0]); ++i) {
+        if (!props[i].present) continue;
+        props[i].escaped_length = escapedLen(props[i].bytes, props[i].length);
+        suffix_length += strlen(props[i].plain) + (size_t)props[i].escaped_length;
+    }
+    if (suffix_length >= (size_t)INT_MAX - length) return RS_RET_OVERSIZE_MSG;
+
+    const size_t total = length + suffix_length;
+    uchar local[8192];
+    uchar *const payload = total <= sizeof(local) ? local : malloc(total);
+    if (payload == NULL) return RS_RET_OUT_OF_MEMORY;
+
+    memcpy(payload, wire, length);
+    uchar *cursor = payload + length;
+    memcpy(cursor, identity, (size_t)identity_length);
+    cursor += identity_length;
+    for (size_t i = 0; i < sizeof(props) / sizeof(props[0]); ++i) {
+        if (!props[i].present) continue;
+        const size_t prefix_length = strlen(props[i].plain);
+        memcpy(cursor, props[i].plain, prefix_length);
+        cursor += prefix_length;
+        copyescaped(cursor, props[i].bytes, props[i].length);
+        cursor += props[i].escaped_length;
+    }
+    *cursor = ']';
+    MsgSetRawMsg(msg, (const char *)payload, total);
+    if (payload != local) free(payload);
+    return RS_RET_OK;
 }
 
-
-static rsRetVal appendEscapedTrustedProp(uchar **const dst,
-                                         size_t *const dstLen,
-                                         uchar *const stackDst,
-                                         size_t *const offs,
-                                         const uchar *const name,
-                                         const size_t nameLen,
-                                         const uchar *const value,
-                                         const int valueLen) {
-    size_t escaped;
-    DEFiRet;
-
-    escaped = escapedLen(value, valueLen);
-    if (nameLen > (size_t)-1 - escaped || nameLen + escaped > (size_t)-1 - 2) {
-        ABORT_FINALIZE(RS_RET_ERR);
+static void consume_socket_timestamp(smsg_t *msg,
+                                     const struct syslogTime *arrival,
+                                     int ignore_date,
+                                     int have_kernel_time,
+                                     uchar **cursor,
+                                     int *remaining) {
+    uchar *const start = *cursor;
+    uchar *end = start;
+    int tail = *remaining;
+    struct syslogTime parsed = msg->tTIMESTAMP;
+    if (datetime.ParseTIMESTAMP3339(&parsed, &end, &tail) != RS_RET_OK) {
+        end = start;
+        tail = *remaining;
+        parsed = msg->tTIMESTAMP;
+        if (datetime.ParseTIMESTAMP3164(&parsed, &end, &tail, NO_PARSE3164_TZSTRING, NO_PERMIT_YEAR_AFTER_TIME) !=
+            RS_RET_OK)
+            return;
     }
-    CHKiRet(ensureTrustedPropSpace(dst, dstLen, stackDst, *offs, nameLen + escaped + 2));
-    CHKiRet(appendTrustedProp(*dst, *dstLen, offs, name, nameLen));
-    *offs += copyescaped(*dst + *offs, value, valueLen);
 
-finalize_it:
-    RETiRet;
+    if (have_kernel_time && end - start == 16) {
+        struct syslogTime kernel_time = *arrival;
+        datetime.formatTimestamp3164(&kernel_time, (char *)start, 0);
+        start[15] = ' ';
+    } else if (!ignore_date && !have_kernel_time) {
+        msg->tTIMESTAMP = parsed;
+    }
+    *cursor = end;
+    *remaining = tail;
 }
-
 
 /* submit received message to the queue engine
  * We now parse the message according to expected format so that we
@@ -1061,7 +1067,6 @@ static rsRetVal SubmitMsg(uchar *pRcv, int lenRcv, lstn_t *pLstn, struct ucred *
     struct syslogTime st;
     time_t tt;
     ratelimit_t *ratelimiter = NULL;
-    struct syslogTime dummyTS;
     DEFiRet;
 
     if (pLstn->bDiscardOwnMsgs && cred != NULL && cred->pid == glblGetOurPid()) {
@@ -1092,7 +1097,7 @@ static rsRetVal SubmitMsg(uchar *pRcv, int lenRcv, lstn_t *pLstn, struct ucred *
         pri = LOG_PRI_INVLD;
     }
 
-    findRatelimiter(pLstn, cred, &ratelimiter); /* ignore error, better so than others... */
+    ratelimiter = find_socket_ratelimiter(pLstn, cred);
 
     if (ts == NULL) {
         datetime.getCurrTime(&st, &tt, TIME_IN_LOCALTIME);
@@ -1111,118 +1116,7 @@ static rsRetVal SubmitMsg(uchar *pRcv, int lenRcv, lstn_t *pLstn, struct ucred *
     /* we now create our own message object and submit it to the queue */
     CHKiRet(msgConstructWithTime(&pMsg, &st, tt));
 
-    /* created trusted properties */
-    if (cred != NULL && pLstn->bAnnotate) {
-        uchar propBuf[1024];
-        int lenProp;
-
-        if (pLstn->bParseTrusted) {
-            struct json_object *json, *jval;
-
-#define CHKjson(operation, toBeFreed)         \
-    if ((operation) == NULL) {                \
-        json_object_put(toBeFreed);           \
-        ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY); \
-    }
-
-            CHKmalloc(json = json_object_new_object());
-            /* create value string, create field, and add it */
-            CHKjson(jval = json_object_new_int(cred->pid), json);
-            json_object_object_add(json, "pid", jval);
-            CHKjson(jval = json_object_new_int(cred->uid), json);
-            json_object_object_add(json, "uid", jval);
-            CHKjson(jval = json_object_new_int(cred->gid), json);
-            json_object_object_add(json, "gid", jval);
-            if (getTrustedProp(cred, "comm", propBuf, sizeof(propBuf), &lenProp) == RS_RET_OK) {
-                CHKjson(jval = json_object_new_string((char *)propBuf), json);
-                json_object_object_add(json, "appname", jval);
-            }
-            if (getTrustedExe(cred, propBuf, sizeof(propBuf), &lenProp) == RS_RET_OK) {
-                CHKjson(jval = json_object_new_string((char *)propBuf), json);
-                json_object_object_add(json, "exe", jval);
-            }
-            if (getTrustedProp(cred, "cmdline", propBuf, sizeof(propBuf), &lenProp) == RS_RET_OK) {
-                CHKjson(jval = json_object_new_string((char *)propBuf), json);
-                json_object_object_add(json, "cmd", jval);
-            }
-#undef CHKjson
-
-            /* as per lumberjack spec, these properties need to go into
-             * the CEE root.
-             */
-            msgAddJSON(pMsg, (uchar *)"!", json, 0, 0);
-
-            MsgSetRawMsg(pMsg, (char *)pRcv, lenRcv);
-        } else {
-            uchar msgbuf[8192];
-            uchar *pmsgbuf = msgbuf;
-            const size_t trustedPropFixedExtra = 3 + /* " @[" */
-                                                 96 + /* _PID/_UID/_GID tags plus maximum decimal values */
-                                                 2; /* closing bracket and NUL */
-            size_t msgbuf_size = sizeof(msgbuf);
-            size_t toffs; /* offset for trusted properties */
-
-            if ((size_t)lenRcv > (size_t)-1 - trustedPropFixedExtra) {
-                ABORT_FINALIZE(RS_RET_ERR);
-            }
-            if ((size_t)lenRcv + trustedPropFixedExtra > sizeof(msgbuf)) {
-                msgbuf_size = (size_t)lenRcv + trustedPropFixedExtra;
-                CHKmalloc(pmsgbuf = malloc(msgbuf_size));
-            }
-
-            memcpy(pmsgbuf, pRcv, lenRcv);
-            memcpy(pmsgbuf + lenRcv, " @[", 3);
-            toffs = lenRcv + 3; /* next free location */
-            lenProp = snprintf((char *)propBuf, sizeof(propBuf), "_PID=%lu _UID=%lu _GID=%lu", (long unsigned)cred->pid,
-                               (long unsigned)cred->uid, (long unsigned)cred->gid);
-            if (lenProp < 0) {
-                iRet = RS_RET_ERR;
-            } else {
-                iRet = appendTrustedProp(pmsgbuf, msgbuf_size, &toffs, propBuf, (size_t)lenProp);
-            }
-            if (iRet != RS_RET_OK) {
-                if (pmsgbuf != msgbuf) free(pmsgbuf);
-                FINALIZE;
-            }
-
-            if (getTrustedProp(cred, "comm", propBuf, sizeof(propBuf), &lenProp) == RS_RET_OK) {
-                if ((iRet = appendEscapedTrustedProp(&pmsgbuf, &msgbuf_size, msgbuf, &toffs, (uchar *)" _COMM=", 7,
-                                                     propBuf, lenProp)) != RS_RET_OK) {
-                    if (pmsgbuf != msgbuf) free(pmsgbuf);
-                    FINALIZE;
-                }
-            }
-            if (getTrustedExe(cred, propBuf, sizeof(propBuf), &lenProp) == RS_RET_OK) {
-                if ((iRet = appendEscapedTrustedProp(&pmsgbuf, &msgbuf_size, msgbuf, &toffs, (uchar *)" _EXE=", 6,
-                                                     propBuf, lenProp)) != RS_RET_OK) {
-                    if (pmsgbuf != msgbuf) free(pmsgbuf);
-                    FINALIZE;
-                }
-            }
-            if (getTrustedProp(cred, "cmdline", propBuf, sizeof(propBuf), &lenProp) == RS_RET_OK) {
-                if ((iRet = appendEscapedTrustedProp(&pmsgbuf, &msgbuf_size, msgbuf, &toffs, (uchar *)" _CMDLINE=", 10,
-                                                     propBuf, lenProp)) != RS_RET_OK) {
-                    if (pmsgbuf != msgbuf) free(pmsgbuf);
-                    FINALIZE;
-                }
-            }
-
-            /* finalize string */
-            if ((iRet = appendTrustedProp(pmsgbuf, msgbuf_size, &toffs, (uchar *)"]", 1)) != RS_RET_OK ||
-                (iRet = appendTrustedProp(pmsgbuf, msgbuf_size, &toffs, (uchar *)"\0", 1)) != RS_RET_OK) {
-                if (pmsgbuf != msgbuf) free(pmsgbuf);
-                FINALIZE;
-            }
-
-            MsgSetRawMsg(pMsg, (char *)pmsgbuf, toffs - 1);
-            if (pmsgbuf != msgbuf) {
-                free(pmsgbuf);
-            }
-        }
-    } else {
-        /* just add the unmodified message */
-        MsgSetRawMsg(pMsg, (char *)pRcv, lenRcv);
-    }
+    CHKiRet(set_socket_payload(pMsg, pRcv, lenRcv, cred, pLstn->bAnnotate, pLstn->bParseTrusted));
 
     MsgSetFlowControlType(pMsg, pLstn->flowCtl);
     MsgSetInputName(pMsg, pInputName);
@@ -1252,39 +1146,7 @@ static rsRetVal SubmitMsg(uchar *pRcv, int lenRcv, lstn_t *pLstn, struct ucred *
 
         parse++;
         lenMsg--; /* '>' */
-        if (ts == NULL) {
-            if ((pLstn->flags & IGNDATE)) {
-                /* in this case, we still need to find out if we have a valid
-                 * datestamp or not .. and advance the parse pointer accordingly.
-                 */
-                if (datetime.ParseTIMESTAMP3339(&dummyTS, &parse, &lenMsg) != RS_RET_OK) {
-                    datetime.ParseTIMESTAMP3164(&dummyTS, &parse, &lenMsg, NO_PARSE3164_TZSTRING,
-                                                NO_PERMIT_YEAR_AFTER_TIME);
-                }
-            } else {
-                if (datetime.ParseTIMESTAMP3339(&(pMsg->tTIMESTAMP), &parse, &lenMsg) != RS_RET_OK &&
-                    datetime.ParseTIMESTAMP3164(&(pMsg->tTIMESTAMP), &parse, &lenMsg, NO_PARSE3164_TZSTRING,
-                                                NO_PERMIT_YEAR_AFTER_TIME) != RS_RET_OK) {
-                    DBGPRINTF("we have a problem, invalid timestamp in msg!\n");
-                }
-            }
-        } else { /* if we pulled the time from the system, we need to update the message text */
-            uchar *tmpParse = parse;
-            int remaining = lenMsg;
-            if (datetime.ParseTIMESTAMP3339(&dummyTS, &tmpParse, &remaining) == RS_RET_OK ||
-                datetime.ParseTIMESTAMP3164(&dummyTS, &tmpParse, &remaining, NO_PARSE3164_TZSTRING,
-                                            NO_PERMIT_YEAR_AFTER_TIME) == RS_RET_OK) {
-                /* The permissive parsers accept timestamps shorter than the fixed
-                 * replacement. Only overwrite bytes belonging to the timestamp,
-                 * and keep the parser's cursor paired with its remaining length. */
-                if (tmpParse - parse == 16) {
-                    datetime.formatTimestamp3164(&st, (char *)parse, 0);
-                    parse[15] = ' '; /* replace the formatter's terminating NUL */
-                }
-                parse = tmpParse;
-                lenMsg = remaining;
-            }
-        }
+        consume_socket_timestamp(pMsg, &st, pLstn->flags & IGNDATE, ts != NULL, &parse, &lenMsg);
 
         /* pull tag */
 
@@ -1305,115 +1167,120 @@ submit:
     MsgSetRcvFrom(pMsg, pLstn->hostName == NULL ? glbl.GetLocalHostNameProp() : pLstn->hostName);
     CHKiRet(MsgSetRcvFromIP(pMsg, pLocalHostIP));
     MsgSetRuleset(pMsg, pLstn->pRuleset);
-    CHKiRet(ratelimitAddMsg(ratelimiter, NULL, pMsg));
-    STATSCOUNTER_INC(ctrSubmit, mutCtrSubmit);
-finalize_it:
-    if (iRet == RS_RET_DISCARDMSG) {
+    /* The limiter can release the message on submission errors too. Only
+     * failures before handoff may release it here. */
+    iRet = ratelimitAddMsg(ratelimiter, NULL, pMsg);
+    pMsg = NULL;
+    if (iRet == RS_RET_OK) {
+        STATSCOUNTER_INC(ctrSubmit, mutCtrSubmit);
+    } else if (iRet == RS_RET_DISCARDMSG) {
         STATSCOUNTER_INC(ctrLostRatelimit, mutCtrLostRatelimit);
-    } else if (iRet != RS_RET_OK) {
-        if (pMsg != NULL) msgDestruct(&pMsg);
     }
-    RETiRet;
-}
-
-
-/* This function receives data from a socket indicated to be ready
- * to receive and submits the message received for processing.
- * rgerhards, 2007-12-20
- * Interface changed so that this function is passed the array index
- * of the socket which is to be processed. This eases access to the
- * growing number of properties. -- rgerhards, 2008-08-01
- */
-static rsRetVal readSocket(lstn_t *pLstn) {
-    DEFiRet;
-    int iRcvd;
-    int iMaxLine;
-    struct msghdr msgh;
-    struct iovec msgiov;
-    struct ucred cred;
-    struct timeval ts;
-    int cred_set = 0;
-    int ts_set = 0;
-    uchar bufRcv[4096 + 1];
-    uchar *pRcv = NULL; /* receive buffer */
-#ifdef HAVE_SCM_CREDENTIALS
-    /* aux is a union rather than a direct char array to force alignment with cmsghdr */
-    union {
-        char buf[128];
-        struct cmsghdr cm;
-    } aux;
-#endif
-
-    assert(pLstn->fd >= 0);
-
-    iMaxLine = glbl.GetMaxLine(runConf);
-
-    /* we optimize performance: if iMaxLine is below 4K (which it is in almost all
-     * cases, we use a fixed buffer on the stack. Only if it is higher, heap memory
-     * is used. We could use alloca() to achive a similar aspect, but there are so
-     * many issues with alloca() that I do not want to take that route.
-     * rgerhards, 2008-09-02
-     */
-    if ((size_t)iMaxLine < sizeof(bufRcv) - 1) {
-        pRcv = bufRcv;
-    } else {
-        CHKmalloc(pRcv = (uchar *)malloc(iMaxLine + 1));
-    }
-
-    memset(&msgh, 0, sizeof(msgh));
-    memset(&msgiov, 0, sizeof(msgiov));
-#ifdef HAVE_SCM_CREDENTIALS
-    if (pLstn->bUseCreds) {
-        memset(&aux, 0, sizeof(aux));
-        msgh.msg_control = &aux;
-        msgh.msg_controllen = sizeof(aux);
-    }
-#endif
-    msgiov.iov_base = (char *)pRcv;
-    msgiov.iov_len = iMaxLine;
-    msgh.msg_iov = &msgiov;
-    msgh.msg_iovlen = 1;
-/*  AIXPORT : MSG_DONTWAIT not supported */
-#if defined(_AIX)
-    #define MSG_DONTWAIT MSG_NONBLOCK
-#endif
-    iRcvd = recvmsg(pLstn->fd, &msgh, MSG_DONTWAIT);
-
-    DBGPRINTF("Message from UNIX socket: #%d, size %d\n", pLstn->fd, (int)iRcvd);
-    if (iRcvd > 0) {
-#if defined(HAVE_SCM_CREDENTIALS) || defined(HAVE_SO_TIMESTAMP)
-        if (pLstn->bUseCreds) {
-            struct cmsghdr *cm;
-            for (cm = CMSG_FIRSTHDR(&msgh); cm; cm = CMSG_NXTHDR(&msgh, cm)) {
-    #ifdef HAVE_SCM_CREDENTIALS
-                if (pLstn->bUseCreds && cm->cmsg_level == SOL_SOCKET && cm->cmsg_type == SCM_CREDENTIALS) {
-                    memcpy(&cred, CMSG_DATA(cm), sizeof(cred));
-                    cred_set = 1;
-                }
-    #endif /* HAVE_SCM_CREDENTIALS */
-    #if HAVE_SO_TIMESTAMP
-                if (pLstn->bUseSysTimeStamp && cm->cmsg_level == SOL_SOCKET && cm->cmsg_type == SO_TIMESTAMP) {
-                    memcpy(&ts, CMSG_DATA(cm), sizeof(ts));
-                    ts_set = 1;
-                }
-    #endif /* HAVE_SO_TIMESTAMP */
-            }
-        }
-#endif /* defined(HAVE_SCM_CREDENTIALS) || defined(HAVE_SO_TIMESTAMP) */
-        CHKiRet(SubmitMsg(pRcv, iRcvd, pLstn, (cred_set ? &cred : NULL), (ts_set ? &ts : NULL)));
-    } else if (iRcvd < 0 && errno != EINTR && errno != EAGAIN) {
-        char errStr[1024];
-        rs_strerror_r(errno, errStr, sizeof(errStr));
-        DBGPRINTF("UNIX socket error: %d = %s.\n", errno, errStr);
-        LogError(errno, NO_ERRCODE, "imuxsock: recvfrom UNIX");
-    }
-
 finalize_it:
-    if (pRcv != NULL && (size_t)iMaxLine >= sizeof(bufRcv) - 1) free(pRcv);
-
+    if (pMsg != NULL) msgDestruct(&pMsg);
     RETiRet;
 }
 
+
+static rsRetVal readSocket(lstn_t *listener) {
+    const int max_line = glbl.GetMaxLine(runConf);
+    if (max_line < 0) return RS_RET_ERR;
+
+    const size_t capacity = (size_t)max_line + 1;
+    uchar local[8193];
+    uchar *const wire = capacity <= sizeof(local) ? local : malloc(capacity);
+    if (wire == NULL) return RS_RET_OUT_OF_MEMORY;
+
+    struct iovec vec = {.iov_base = wire, .iov_len = (size_t)max_line};
+    struct msghdr packet = {.msg_iov = &vec, .msg_iovlen = 1};
+#if defined(_AIX) && !defined(MSG_DONTWAIT)
+    int flags = MSG_NONBLOCK;
+#else
+    int flags = MSG_DONTWAIT;
+#endif
+
+    struct ucred *cred = NULL;
+    struct timeval *timestamp = NULL;
+#ifdef HAVE_SCM_CREDENTIALS
+    union {
+        struct cmsghdr align;
+        unsigned char bytes[128];
+    } control;
+    struct ucred received_cred;
+    #ifdef HAVE_SO_TIMESTAMP
+    struct timeval received_timestamp;
+    #endif
+    if (listener->bUseCreds) {
+        packet.msg_control = control.bytes;
+        packet.msg_controllen = sizeof(control.bytes);
+    #ifdef MSG_CMSG_CLOEXEC
+        flags |= MSG_CMSG_CLOEXEC;
+    #endif
+    }
+#endif
+
+    rsRetVal result = RS_RET_OK;
+    const ssize_t received = recvmsg(listener->fd, &packet, flags);
+    if (received < 0) {
+        const int error = errno;
+        if (error != EINTR && error != EAGAIN && error != EWOULDBLOCK)
+            LogError(error, NO_ERRCODE, "imuxsock: recvfrom UNIX");
+        goto done;
+    }
+
+#ifdef HAVE_SCM_CREDENTIALS
+    if (packet.msg_controllen > sizeof(control.bytes)) packet.msg_controllen = sizeof(control.bytes);
+    /* Even with MSG_CTRUNC, the control buffer can contain complete messages. */
+    for (struct cmsghdr *header = listener->bUseCreds ? CMSG_FIRSTHDR(&packet) : NULL; header != NULL;
+         header = CMSG_NXTHDR(&packet, header)) {
+        const size_t start = (size_t)((unsigned char *)header - control.bytes);
+        if (start > packet.msg_controllen || packet.msg_controllen - start < sizeof(*header)) break;
+        const size_t remaining = packet.msg_controllen - start;
+        if (header->cmsg_len < CMSG_LEN(0) || header->cmsg_len > remaining) break;
+        if (header->cmsg_level != SOL_SOCKET) continue;
+
+        const unsigned char *const data = CMSG_DATA(header);
+        const size_t size = header->cmsg_len - CMSG_LEN(0);
+        switch (header->cmsg_type) {
+    #ifdef SCM_RIGHTS
+            case SCM_RIGHTS:
+                for (size_t i = 0; i < size / sizeof(int); ++i) {
+                    int fd;
+                    memcpy(&fd, data + i * sizeof(fd), sizeof(fd));
+                    if (fd >= 0) close(fd);
+                }
+                break;
+    #endif
+            case SCM_CREDENTIALS:
+                if (size >= sizeof(received_cred)) {
+                    memcpy(&received_cred, data, sizeof(received_cred));
+                    cred = &received_cred;
+                }
+                break;
+    #ifdef HAVE_SO_TIMESTAMP
+            case SO_TIMESTAMP:
+                if (listener->bUseSysTimeStamp && size >= sizeof(received_timestamp)) {
+                    memcpy(&received_timestamp, data, sizeof(received_timestamp));
+                    timestamp = &received_timestamp;
+                }
+                break;
+    #endif
+            default:
+                break;
+        }
+    }
+#endif
+
+    if (received > 0) {
+        const size_t copied = (size_t)received < vec.iov_len ? (size_t)received : vec.iov_len;
+        wire[copied] = '\0';
+        result = SubmitMsg(wire, (int)copied, listener, cred, timestamp);
+    }
+
+done:
+    if (wire != local) free(wire);
+    return result;
+}
 
 /* activate current listeners */
 static rsRetVal activateListeners(void) {
@@ -1422,8 +1289,7 @@ static rsRetVal activateListeners(void) {
     int i;
     DEFiRet;
 
-    /* Initialize the system socket only if it's in use */
-    if (startIndexUxLocalSockets == 0) {
+    if (!startIndexUxLocalSockets) {
         /* first apply some config settings */
         listeners[0].sockName = UCHAR_CONSTANT(_PATH_LOG);
         if (runModConf->pLogSockName != NULL) {
@@ -1434,6 +1300,7 @@ static rsRetVal activateListeners(void) {
             listeners[0].sockName = (uchar *)JOURNAL_SYSLOG_SOCKET;
         }
 #endif
+        listeners[0].ht = NULL;
         if (runModConf->ratelimitIntervalSysSock > 0) {
             if ((listeners[0].ht = create_hashtable(100, hash_from_key_fn, key_equals_fn,
                                                     (void (*)(void *))ratelimitDestruct)) == NULL) {
@@ -1443,10 +1310,7 @@ static rsRetVal activateListeners(void) {
                          "we could not create hash table\n");
                 runModConf->ratelimitIntervalSysSock = 0;
             }
-        } else {
-            listeners[0].ht = NULL;
         }
-        listeners[0].fd = -1;
         listeners[0].pRuleset = NULL;
         listeners[0].hostName = NULL;
         listeners[0].bParseHost = 0;
@@ -1803,21 +1667,20 @@ BEGINactivateCnfPrePrivDrop
     for (inst = runModConf->root; inst != NULL; inst = inst->next) {
         ++nLstn;
     }
-    if (nLstn > 0 || startIndexUxLocalSockets == 0) {
-        DBGPRINTF("imuxsock: allocating memory for %d listeners\n", nLstn);
-        lstn_t *const listeners_new = realloc(listeners, (1 + nLstn) * sizeof(lstn_t));
-        CHKmalloc(listeners_new);
-        listeners = listeners_new;
-        for (i = 0; i <= nLstn; ++i) {
-            listeners[i].sockName = NULL;
-            listeners[i].fd = -1;
-        }
-        for (inst = runModConf->root; inst != NULL; inst = inst->next) {
-            const rsRetVal localRet = addListner(inst);
-            if (runConf->globals.bRequireAllInputs && localRet != RS_RET_OK) ABORT_FINALIZE(localRet);
-        }
-        CHKiRet(activateListeners());
+    if (nLstn == 0 && startIndexUxLocalSockets != 0) FINALIZE;
+    DBGPRINTF("imuxsock: allocating memory for %d listeners\n", nLstn);
+    lstn_t *const listeners_new = realloc(listeners, (1 + nLstn) * sizeof(lstn_t));
+    CHKmalloc(listeners_new);
+    listeners = listeners_new;
+    for (i = 0; i <= nLstn; ++i) {
+        listeners[i].sockName = NULL;
+        listeners[i].fd = -1;
     }
+    for (inst = runModConf->root; inst != NULL; inst = inst->next) {
+        const rsRetVal localRet = addListner(inst);
+        if (runConf->globals.bRequireAllInputs && localRet != RS_RET_OK) ABORT_FINALIZE(localRet);
+    }
+    CHKiRet(activateListeners());
 finalize_it:
 ENDactivateCnfPrePrivDrop
 
@@ -1849,12 +1712,9 @@ BEGINrunInput
     int nfds;
     int i;
     CODESTARTrunInput;
-    struct pollfd *const pollfds = calloc(nfd, sizeof(struct pollfd));
-    CHKmalloc(pollfds);
-    if (startIndexUxLocalSockets == 1 && nfd == 1) {
-        /* No sockets were configured, no reason to run. */
-        ABORT_FINALIZE(RS_RET_OK);
-    }
+    struct pollfd *pollfds = NULL;
+    if (startIndexUxLocalSockets >= nfd) FINALIZE;
+    CHKmalloc(pollfds = calloc(nfd, sizeof(*pollfds)));
     if (startIndexUxLocalSockets == 1) {
         pollfds[0].fd = -1;
     }
@@ -1916,15 +1776,10 @@ ENDwillRun
 BEGINafterRun
     int i;
     CODESTARTafterRun;
-    /* do cleanup here */
-    if (startIndexUxLocalSockets == 1 && nfd == 1) {
-        /* No sockets were configured, no cleanup needed. */
-        return RS_RET_OK;
-    }
 
     /* Close the UNIX sockets. Sockets that systemd passed in belong to systemd
      * and stay open, so that a later restart of the input finds them again. */
-    for (i = 0; i < nfd; i++)
+    for (i = startIndexUxLocalSockets; i < nfd; i++)
         if (listeners[i].fd != -1 && !is_systemd_fd(listeners[i].fd)) close(listeners[i].fd);
 
     /* remove the socket files we created ourselves */

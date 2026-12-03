@@ -28,6 +28,7 @@
 #include <stdlib.h>
 #include <assert.h>
 #include <string.h>
+#include <ctype.h>
 #include <gnutls/gnutls.h>
 #include <gnutls/x509.h>
 #if GNUTLS_VERSION_NUMBER <= 0x020b00
@@ -53,6 +54,7 @@
 #include "netstrms.h"
 #include "nsd_ptcp.h"
 #include "nsd_gtls.h"
+#include "nsd_tls_auth.h"
 #include "prop.h"
 #include "unicode-helper.h"
 #include "rsconf.h"
@@ -1015,78 +1017,48 @@ finalize_it:
 }
 
 
-/* Obtain the CN from the DN field and hand it back to the caller
- * (which is responsible for destructing it). We try to follow
- * RFC2253 as far as it makes sense for our use-case. This function
- * is considered a compromise providing good-enough correctness while
- * limiting code size and complexity. If a problem occurs, we may enhance
- * this function. A (pointer to a) certificate must be caller-provided.
- * If no CN is contained in the cert, no string is returned
- * (*ppstrCN remains NULL). *ppstrCN MUST be NULL on entry!
- * rgerhards, 2008-05-22
+/* Obtain the actual Common Name attribute, not a CN= substring in another
+ * subject attribute's value. GnuTLS returns the value in RFC4514 form, so
+ * decode its escapes before comparing it with a configured peer name.
+ * If no CN is present, *ppstrCN remains NULL.
  */
 static rsRetVal gtlsGetCN(gnutls_x509_crt_t *pCert, cstr_t **ppstrCN) {
     DEFiRet;
     int gnuRet;
-    int i;
-    int bFound;
     cstr_t *pstrCN = NULL;
-    size_t size;
-    /* big var the last, so we hope to have all we usually neeed within one mem cache line */
-    uchar szDN[1024]; /* this should really be large enough for any non-malicious case... */
+    uchar szCN[1024];
+    size_t size = sizeof(szCN);
 
     assert(pCert != NULL);
     assert(ppstrCN != NULL);
     assert(*ppstrCN == NULL);
 
-    size = sizeof(szDN);
-    CHKgnutls(gnutls_x509_crt_get_dn(*pCert, (char *)szDN, &size));
+    gnuRet = gnutls_x509_crt_get_dn_by_oid(*pCert, GNUTLS_OID_X520_COMMON_NAME, 0, 0, szCN, &size);
+    if (gnuRet == GNUTLS_E_REQUESTED_DATA_NOT_AVAILABLE) FINALIZE;
+    CHKgnutls(gnuRet);
+    if (size == 0 || size >= sizeof(szCN) || memchr(szCN, '\0', size) != NULL) ABORT_FINALIZE(RS_RET_CERT_INVALID_DN);
 
-    /* now search for the CN part */
-    i = 0;
-    bFound = 0;
-    while (!bFound && szDN[i] != '\0') {
-        /* note that we do not overrun our string due to boolean shortcut
-         * operations. If we have '\0', the if does not match and evaluation
-         * stops. Order of checks is obviously important!
-         */
-        if (szDN[i] == 'C' && szDN[i + 1] == 'N' && szDN[i + 2] == '=') {
-            bFound = 1;
-            i += 2;
-        }
-        i++;
-    }
-
-    if (!bFound) {
-        FINALIZE; /* we are done */
-    }
-
-    /* we found a common name, now extract it */
     CHKiRet(cstrConstruct(&pstrCN));
-    while (szDN[i] != '\0' && szDN[i] != ',') {
-        if (szDN[i] == '\\') {
-            /* hex escapes are not implemented */
-            ++i; /* escape char processed */
-            if (szDN[i] == '\0') ABORT_FINALIZE(RS_RET_CERT_INVALID_DN);
-            CHKiRet(cstrAppendChar(pstrCN, szDN[i]));
-        } else {
-            CHKiRet(cstrAppendChar(pstrCN, szDN[i]));
+    for (size_t i = 0; i < size; ++i) {
+        uchar ch = szCN[i];
+        if (ch == '\\') {
+            if (++i == size) ABORT_FINALIZE(RS_RET_CERT_INVALID_DN);
+            ch = szCN[i];
+            if (i + 1 < size && isxdigit(ch) && isxdigit(szCN[i + 1])) {
+                const unsigned hi = isdigit(ch) ? ch - '0' : tolower(ch) - 'a' + 10;
+                const uchar loChar = szCN[++i];
+                const unsigned lo = isdigit(loChar) ? loChar - '0' : tolower(loChar) - 'a' + 10;
+                ch = (uchar)((hi << 4) | lo);
+            }
         }
-        ++i; /* char processed */
+        if (ch == '\0') ABORT_FINALIZE(RS_RET_CERT_INVALID_DN);
+        CHKiRet(cstrAppendChar(pstrCN, ch));
     }
     cstrFinalize(pstrCN);
-
-    /* we got it - we ignore the rest of the DN string (if any). So we may
-     * not detect if it contains more than one CN
-     */
-
     *ppstrCN = pstrCN;
 
 finalize_it:
-    if (iRet != RS_RET_OK) {
-        if (pstrCN != NULL) cstrDestruct(&pstrCN);
-    }
-
+    if (iRet != RS_RET_OK && pstrCN != NULL) cstrDestruct(&pstrCN);
     RETiRet;
 }
 
@@ -1154,40 +1126,11 @@ finalize_it:
 }
 
 
-/* Perform a match on ONE peer name obtained from the certificate. This name
- * is checked against the set of configured credentials. *pbFoundPositiveMatch is
- * set to 1 if the ID matches. *pbFoundPositiveMatch must have been initialized
- * to 0 by the caller (this is a performance enhancement as we expect to be
- * called multiple times).
- * TODO: implemet wildcards?
- * rgerhards, 2008-05-26
- */
+/* Set the output flag when a permitted peer matches the certificate identity.
+ * Without a permitted-peer list, compare it with the connect hostname. */
 static rsRetVal gtlsChkOnePeerName(nsd_gtls_t *pThis, uchar *pszPeerID, int *pbFoundPositiveMatch) {
-    permittedPeers_t *pPeer;
-    DEFiRet;
-
-    ISOBJ_TYPE_assert(pThis, nsd_gtls);
-    assert(pszPeerID != NULL);
-    assert(pbFoundPositiveMatch != NULL);
-
-    if (pThis->pPermPeers) { /* do we have configured peer IDs? */
-        pPeer = pThis->pPermPeers;
-        while (pPeer != NULL) {
-            CHKiRet(net.PermittedPeerWildcardMatch(pPeer, pszPeerID, pbFoundPositiveMatch));
-            if (*pbFoundPositiveMatch) break;
-            pPeer = pPeer->pNext;
-        }
-    } else {
-        /* we do not have configured peer IDs, so we use defaults */
-        if (pThis->pszConnectHost && !strcmp((char *)pszPeerID, (char *)pThis->pszConnectHost)) {
-            *pbFoundPositiveMatch = 1;
-        }
-    }
-
-finalize_it:
-    RETiRet;
+    return nsd_tls_match_name(&net, pThis->pPermPeers, pThis->pszConnectHost, pszPeerID, pbFoundPositiveMatch);
 }
-
 
 /* Check the peer's ID in name auth mode.
  * rgerhards, 2008-05-22
@@ -1714,16 +1657,13 @@ static rsRetVal SetAuthMode(nsd_t *pNsd, uchar *mode) {
     DEFiRet;
     nsd_gtls_t *pThis = nsd_gtls_from_nsd(pNsd);
 
+    static const int modes[] = {[NSD_TLS_AUTH_NAME] = GTLS_AUTH_CERTNAME,
+                                [NSD_TLS_AUTH_PIN] = GTLS_AUTH_CERTFINGERPRINT,
+                                [NSD_TLS_AUTH_CHAIN] = GTLS_AUTH_CERTVALID,
+                                [NSD_TLS_AUTH_ANON] = GTLS_AUTH_CERTANON};
+    const enum nsd_tls_auth selected = nsd_tls_parse_auth((const char *)mode);
     ISOBJ_TYPE_assert((pThis), nsd_gtls);
-    if (mode == NULL || !strcasecmp((char *)mode, "x509/name")) {
-        pThis->authMode = GTLS_AUTH_CERTNAME;
-    } else if (!strcasecmp((char *)mode, "x509/fingerprint")) {
-        pThis->authMode = GTLS_AUTH_CERTFINGERPRINT;
-    } else if (!strcasecmp((char *)mode, "x509/certvalid")) {
-        pThis->authMode = GTLS_AUTH_CERTVALID;
-    } else if (!strcasecmp((char *)mode, "anon")) {
-        pThis->authMode = GTLS_AUTH_CERTANON;
-    } else {
+    if (selected == NSD_TLS_AUTH_UNKNOWN) {
         LogError(0, RS_RET_VALUE_NOT_SUPPORTED,
                  "error: authentication mode '%s' not supported by "
                  "gtls netstream driver",
@@ -1731,6 +1671,7 @@ static rsRetVal SetAuthMode(nsd_t *pNsd, uchar *mode) {
         ABORT_FINALIZE(RS_RET_VALUE_NOT_SUPPORTED);
     }
 
+    pThis->authMode = modes[selected];
     dbgprintf("SetAuthMode to %s\n", (mode != NULL ? (char *)mode : "NULL"));
     /* TODO: clear stored IDs! */
 

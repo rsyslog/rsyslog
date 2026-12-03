@@ -162,22 +162,11 @@ GCRY_THREAD_OPTION_PTHREAD_IMPL;
         #endif
     #endif
 
-    #ifdef ENABLE_WOLFSSL
+    #if defined(ENABLE_WOLFSSL) || OPENSSL_VERSION_NUMBER >= 0x10100000L
         #define RSYSLOG_X509_NAME_oneline(X509CERT) X509_get_subject_name(X509CERT)
     #else
-        /* OpenSSL API differences */
-        #if OPENSSL_VERSION_NUMBER >= 0x10100000L
-            #define RSYSLOG_X509_NAME_oneline(X509CERT) X509_get_subject_name(X509CERT)
-            #define RSYSLOG_BIO_method_name(SSLBIO) BIO_method_name(SSLBIO)
-            #define RSYSLOG_BIO_number_read(SSLBIO) BIO_number_read(SSLBIO)
-            #define RSYSLOG_BIO_number_written(SSLBIO) BIO_number_written(SSLBIO)
-        #else
-            #define RSYSLOG_X509_NAME_oneline(X509CERT) (X509CERT != NULL ? X509CERT->cert_info->subject : NULL)
-            #define RSYSLOG_BIO_method_name(SSLBIO) SSLBIO->method->name
-            #define RSYSLOG_BIO_number_read(SSLBIO) SSLBIO->num
-            #define RSYSLOG_BIO_number_written(SSLBIO) SSLBIO->num
-        #endif
-    #endif /* ENABLE_WOLFSSL */
+        #define RSYSLOG_X509_NAME_oneline(X509CERT) (X509CERT != NULL ? X509CERT->cert_info->subject : NULL)
+    #endif
 
 #endif
 
@@ -1269,96 +1258,40 @@ static int runTests(void) {
 }
 
 #if defined(ENABLE_OSSL)
-    /* OpenSSL implementation of TLS funtions.
-     * alorbach, 2018-06-11
-     */
     #ifndef ENABLE_WOLFSSL
         #if OPENSSL_VERSION_NUMBER >= 0x30000000L && !defined(LIBRESSL_VERSION_NUMBER)
-long BIO_debug_callback_ex(BIO *bio,
-                           int cmd,
-                           const char __attribute__((unused)) * argp,
-                           size_t __attribute__((unused)) len,
-                           int argi,
-                           long __attribute__((unused)) argl,
-                           int ret,
-                           size_t __attribute__((unused)) * processed)
+static long traceSocketBio(
+    BIO *bio, int event, const char *data, size_t length, int argument, long control, int result, size_t *processed) {
+    (void)length;
+    (void)processed;
         #else
-long BIO_debug_callback(
-    BIO *bio, int cmd, const char __attribute__((unused)) * argp, int argi, long __attribute__((unused)) argl, long ret)
+static long traceSocketBio(BIO *bio, int event, const char *data, int argument, long control, long result) {
         #endif
-{
-    long r = 1;
-
-    if (BIO_CB_RETURN & cmd) {
-        r = ret;
-    }
-
-    printf("tcpflood: openssl debugmsg: BIO[%p]: ", (void *)bio);
-
-    switch (cmd) {
-        case BIO_CB_FREE:
-            printf("Free - %s\n", RSYSLOG_BIO_method_name(bio));
-            break;
-        /* Disabled due API changes for OpenSSL 1.1.0+ */
-        #if OPENSSL_VERSION_NUMBER < 0x10100000L
-        case BIO_CB_READ:
-            if (bio->method->type & BIO_TYPE_DESCRIPTOR) {
-                printf("read(%d,%lu) - %s fd=%d\n", RSYSLOG_BIO_number_read(bio), (unsigned long)argi,
-                       RSYSLOG_BIO_method_name(bio), RSYSLOG_BIO_number_read(bio));
-            } else {
-                printf("read(%d,%lu) - %s\n", RSYSLOG_BIO_number_read(bio), (unsigned long)argi,
-                       RSYSLOG_BIO_method_name(bio));
-            }
-            break;
-        case BIO_CB_WRITE:
-            if (bio->method->type & BIO_TYPE_DESCRIPTOR) {
-                printf("write(%d,%lu) - %s fd=%d\n", RSYSLOG_BIO_number_written(bio), (unsigned long)argi,
-                       RSYSLOG_BIO_method_name(bio), RSYSLOG_BIO_number_written(bio));
-            } else {
-                printf("write(%d,%lu) - %s\n", RSYSLOG_BIO_number_written(bio), (unsigned long)argi,
-                       RSYSLOG_BIO_method_name(bio));
-            }
-            break;
-        #else
-        case BIO_CB_READ:
-            printf("read %s\n", RSYSLOG_BIO_method_name(bio));
-            break;
-        case BIO_CB_WRITE:
-            printf("write %s\n", RSYSLOG_BIO_method_name(bio));
-            break;
-        #endif
-        case BIO_CB_PUTS:
-            printf("puts() - %s\n", RSYSLOG_BIO_method_name(bio));
-            break;
-        case BIO_CB_GETS:
-            printf("gets(%lu) - %s\n", (unsigned long)argi, RSYSLOG_BIO_method_name(bio));
-            break;
-        case BIO_CB_CTRL:
-            printf("ctrl(%lu) - %s\n", (unsigned long)argi, RSYSLOG_BIO_method_name(bio));
-            break;
-        case BIO_CB_RETURN | BIO_CB_READ:
-            printf("read return %d\n", (int)ret);
-            break;
-        case BIO_CB_RETURN | BIO_CB_WRITE:
-            printf("write return %d\n", (int)ret);
-            break;
-        case BIO_CB_RETURN | BIO_CB_GETS:
-            printf("gets return %d\n", (int)ret);
-            break;
-        case BIO_CB_RETURN | BIO_CB_PUTS:
-            printf("puts return %d\n", (int)ret);
-            break;
-        case BIO_CB_RETURN | BIO_CB_CTRL:
-            printf("ctrl return %d\n", (int)ret);
-            break;
-        default:
-            printf("bio callback - unknown type (%d)\n", cmd);
-            break;
-    }
-
-    return r;
+    (void)data;
+    (void)control;
+    static const char *const operations[] = {
+        [BIO_CB_CTRL] = "control", [BIO_CB_FREE] = "free", [BIO_CB_GETS] = "gets",
+        [BIO_CB_PUTS] = "puts",    [BIO_CB_READ] = "read", [BIO_CB_WRITE] = "write",
+    };
+    const bool completed = (event & BIO_CB_RETURN) != 0;
+    const unsigned operation = event & ~BIO_CB_RETURN;
+    const char *name = operation < sizeof(operations) / sizeof(operations[0]) ? operations[operation] : NULL;
+    const int savedError = errno;
+    printf("tcpflood: BIO %p %s %s (operation %u, argument %d, status %ld)\n", (void *)bio,
+           completed ? "finished" : "starting", name != NULL ? name : "unknown", operation, argument, (long)result);
+    errno = savedError;
+    return completed ? result : 1;
 }
-    #endif /* !ENABLE_WOLFSSL */
+
+static void traceBioWhenRequested(BIO *bio) {
+    if (tlsLogLevel <= 0) return;
+        #if OPENSSL_VERSION_NUMBER >= 0x30000000L && !defined(LIBRESSL_VERSION_NUMBER)
+    BIO_set_callback_ex(bio, traceSocketBio);
+        #else
+    BIO_set_callback(bio, traceSocketBio);
+        #endif
+}
+    #endif
 
 void osslLastSSLErrorMsg(int ret, SSL *ssl, const char *pszCallSource) {
     unsigned long un_error = 0;
@@ -1634,16 +1567,9 @@ static void initTLSSess(const int i) {
         //	printf("initTLSSess: Init client BIO[%p] done\n", (void *)bio_client);
     }
 
-    if (tlsLogLevel > 0) {
     #ifndef ENABLE_WOLFSSL
-            /* Set debug Callback for client BIO as well! */
-        #if OPENSSL_VERSION_NUMBER >= 0x30000000L && !defined(LIBRESSL_VERSION_NUMBER)
-        BIO_set_callback_ex(bio_client, BIO_debug_callback_ex);
-        #else
-        BIO_set_callback(bio_client, BIO_debug_callback);
-        #endif  // OPENSSL_VERSION_NUMBER >= 0x10100000L
+    traceBioWhenRequested(bio_client);
     #endif
-    }
 
     BIO_set_nbio(bio_client, handshakeOnly ? 1 : 0);
     SSL_set_bio(sslArray[i], bio_client, bio_client);
@@ -1722,11 +1648,6 @@ static int sendTLS(int i, char *buf, size_t lenBuf) {
         } else {
             err = SSL_get_error(sslArray[i], r);
             if (err != SSL_ERROR_ZERO_RETURN && err != SSL_ERROR_WANT_READ && err != SSL_ERROR_WANT_WRITE) {
-                /*SSL_ERROR_ZERO_RETURN: TLS connection has been closed. This
-                 * result code is returned only if a closure alert has occurred
-                 * in the protocol, i.e. if the connection has been closed cleanly.
-                 *SSL_ERROR_WANT_READ/WRITE: The operation did not complete, try
-                 * again later. */
                 printf("Error while sending data: [%d] %s", err, ERR_error_string(err, NULL));
                 printf("Error is: %s", ERR_reason_error_string(err));
             } else {
@@ -1795,16 +1716,7 @@ static void initDTLSSess(void) {
     SSL_set_bio(sslArray[0], bio_client, bio_client);
 
 
-    if (tlsLogLevel > 0) {
-        #ifndef ENABLE_WOLFSSL
-                /* Set debug Callback for client BIO as well! */
-            #if OPENSSL_VERSION_NUMBER >= 0x30000000L && !defined(LIBRESSL_VERSION_NUMBER)
-        BIO_set_callback_ex(bio_client, BIO_debug_callback_ex);
-            #else
-        BIO_set_callback(bio_client, BIO_debug_callback);
-            #endif  // OPENSSL_VERSION_NUMBER >= 0x10100000L
-        #endif
-    }
+    traceBioWhenRequested(bio_client);
 
     /* Blocking socket */
     //	BIO_set_nbio( bio_client, 0 );

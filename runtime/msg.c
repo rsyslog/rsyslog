@@ -143,7 +143,7 @@ static const char *two_digits[100] = {
 
 static const char *wdayNames[7] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
 
-/* Table of days in a year, needed for getYearDay */
+/* "001" .. "366": zero-padded day of the year, indexed by getOrdinal() */
 static const char *daysInYear[366] = {
     "001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011", "012", "013", "014", "015", "016",
     "017", "018", "019", "020", "021", "022", "023", "024", "025", "026", "027", "028", "029", "030", "031", "032",
@@ -241,26 +241,26 @@ static struct {
     {UCHAR_CONSTANT("196")}, {UCHAR_CONSTANT("197")}, {UCHAR_CONSTANT("198")}, {UCHAR_CONSTANT("199")}};
 static char hexdigit[16] = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F'};
 
+/* Facility names in numerical order (RFC 5424). AIX names facilities 12
+ * and 15 differently, so only those two entries depend on the platform.
+ * The lengths of those two entries are taken from the strings.
+ */
 #if defined(_AIX)
-/* AIXPORT : replace facility names with aso and caa only for AIX */
-static const char *syslog_fac_names[LOG_NFACILITIES] = {
-    "kern",   "user",     "mail",   "daemon", "auth",   "syslog", "lpr",  "news",   "uucp",
-    "cron",   "authpriv", "ftp",    "aso",    "audit",  "alert",  "caa",  "local0", "local1",
-    "local2", "local3",   "local4", "local5", "local6", "local7", "invld"};
-/* length of the facility names string (for optimizatiions) */
-static short len_syslog_fac_names[LOG_NFACILITIES] = {4, 4, 4, 6, 4, 6, 3, 4, 4, 4, 8, 3, 3,
-                                                      5, 5, 3, 6, 6, 6, 6, 6, 6, 6, 6, 5};
-
+    #define FAC_NAME_12 "aso"
+    #define FAC_NAME_15 "caa"
 #else
-/*syslog facility names (as of RFC5424) */
-static const char *syslog_fac_names[LOG_NFACILITIES] = {
-    "kern",   "user",     "mail",   "daemon", "auth",   "syslog", "lpr",   "news",   "uucp",
-    "cron",   "authpriv", "ftp",    "ntp",    "audit",  "alert",  "clock", "local0", "local1",
-    "local2", "local3",   "local4", "local5", "local6", "local7", "invld"};
-/* length of the facility names string (for optimizatiions) */
-static short len_syslog_fac_names[LOG_NFACILITIES] = {4, 4, 4, 6, 4, 6, 3, 4, 4, 4, 8, 3, 3,
-                                                      5, 5, 5, 6, 6, 6, 6, 6, 6, 6, 6, 5};
+    #define FAC_NAME_12 "ntp"
+    #define FAC_NAME_15 "clock"
 #endif
+#define FAC_NAME_LEN(n) ((short)(sizeof(n) - 1))
+static const char *syslog_fac_names[LOG_NFACILITIES] = {
+    "kern",   "user",     "mail",   "daemon",    "auth",   "syslog", "lpr",       "news",   "uucp",
+    "cron",   "authpriv", "ftp",    FAC_NAME_12, "audit",  "alert",  FAC_NAME_15, "local0", "local1",
+    "local2", "local3",   "local4", "local5",    "local6", "local7", "invld"};
+static short len_syslog_fac_names[LOG_NFACILITIES] = {
+    4, 4, 4, 6, 4, 6, 3, 4, 4, 4, 8, 3, FAC_NAME_LEN(FAC_NAME_12), 5, 5, FAC_NAME_LEN(FAC_NAME_15),
+    6, 6, 6, 6, 6, 6, 6, 6, 5};
+#undef FAC_NAME_LEN
 
 /* table of severity names (in numerical order)*/
 static const char *syslog_severity_names[8] = {"emerg", "alert", "crit", "err", "warning", "notice", "info", "debug"};
@@ -369,11 +369,12 @@ static rsRetVal resolveDNS(smsg_t *const pMsg) {
     MsgLock(pMsg);
     CHKiRet(objUse(net, CORE_COMPONENT));
     if (pMsg->msgFlags & NEEDS_DNSRESOL) {
-        if (pMsg->msgFlags & PRESERVE_CASE) {
-            localRet = net.cvthname(pMsg->rcvFrom.pfrominet, NULL, &localName, &ip);
-        } else {
-            localRet = net.cvthname(pMsg->rcvFrom.pfrominet, &localName, NULL, &ip);
-        }
+        /* cvthname() returns either the normalised local name or the name
+         * exactly as resolved (case kept); the input's preservecase setting
+         * selects which one becomes fromhost. */
+        const int keepCase = (pMsg->msgFlags & PRESERVE_CASE) != 0;
+        localRet =
+            net.cvthname(pMsg->rcvFrom.pfrominet, keepCase ? NULL : &localName, keepCase ? &localName : NULL, &ip);
         if (localRet == RS_RET_OK) {
             pfrominet = pMsg->rcvFrom.pfrominet;
             if (pMsg->pRcvFromPort == NULL) {
@@ -451,240 +452,129 @@ uchar *getRcvFromPort(smsg_t *const pM) {
 }
 
 
+/* Property name table.
+ *
+ * Each property id appears once with its canonical name; that entry is
+ * what propIDToName() reports. Alternative spellings accepted in
+ * configurations (historic MonitorWare names and the like) follow in the
+ * alias part of the table and are only consulted by propNameToID().
+ * Lookups are case-insensitive and happen at config load time only.
+ */
+typedef struct {
+    const char *name;
+    propid_t id;
+} propNameEntry_t;
+
+static const propNameEntry_t propNames[] = {
+    /* canonical names - one entry per id */
+    {"msg", PROP_MSG},
+    {"timestamp", PROP_TIMESTAMP},
+    {"hostname", PROP_HOSTNAME},
+    {"syslogtag", PROP_SYSLOGTAG},
+    {"rawmsg", PROP_RAWMSG},
+    {"rawmsg-after-pri", PROP_RAWMSG_AFTER_PRI},
+    {"inputname", PROP_INPUTNAME},
+    {"fromhost", PROP_FROMHOST},
+    {"fromhost-ip", PROP_FROMHOST_IP},
+    {"fromhost-port", PROP_FROMHOST_PORT},
+    {"pri", PROP_PRI},
+    {"pri-text", PROP_PRI_TEXT},
+    {"iut", PROP_IUT},
+    {"syslogfacility", PROP_SYSLOGFACILITY},
+    {"syslogfacility-text", PROP_SYSLOGFACILITY_TEXT},
+    {"syslogseverity", PROP_SYSLOGSEVERITY},
+    {"syslogseverity-text", PROP_SYSLOGSEVERITY_TEXT},
+    {"timegenerated", PROP_TIMEGENERATED},
+    {"programname", PROP_PROGRAMNAME},
+    {"protocol-version", PROP_PROTOCOL_VERSION},
+    {"structured-data", PROP_STRUCTURED_DATA},
+    {"app-name", PROP_APP_NAME},
+    {"procid", PROP_PROCID},
+    {"msgid", PROP_MSGID},
+    {"jsonmesg", PROP_JSONMESG},
+    {"parsesuccess", PROP_PARSESUCCESS},
+#ifdef USE_LIBUUID
+    {"uuid", PROP_UUID},
+#endif
+    {"$NOW", PROP_SYS_NOW},
+    {"$YEAR", PROP_SYS_YEAR},
+    {"$MONTH", PROP_SYS_MONTH},
+    {"$DAY", PROP_SYS_DAY},
+    {"$HOUR", PROP_SYS_HOUR},
+    {"$HHOUR", PROP_SYS_HHOUR},
+    {"$QHOUR", PROP_SYS_QHOUR},
+    {"$MINUTE", PROP_SYS_MINUTE},
+    {"$WDAY", PROP_SYS_WDAY},
+    {"$NOW-UTC", PROP_SYS_NOW_UTC},
+    {"$YEAR-UTC", PROP_SYS_YEAR_UTC},
+    {"$MONTH-UTC", PROP_SYS_MONTH_UTC},
+    {"$DAY-UTC", PROP_SYS_DAY_UTC},
+    {"$HOUR-UTC", PROP_SYS_HOUR_UTC},
+    {"$HHOUR-UTC", PROP_SYS_HHOUR_UTC},
+    {"$QHOUR-UTC", PROP_SYS_QHOUR_UTC},
+    {"$MINUTE-UTC", PROP_SYS_MINUTE_UTC},
+    {"$WDAY-UTC", PROP_SYS_WDAY_UTC},
+    {"$NOW-UNIXTIMESTAMP", PROP_SYS_NOW_UXTIMESTAMP},
+    {"$MYHOSTNAME", PROP_SYS_MYHOSTNAME},
+    {"$!all-json", PROP_CEE_ALL_JSON},
+    {"$!all-json-plain", PROP_CEE_ALL_JSON_PLAIN},
+    {"$BOM", PROP_SYS_BOM},
+    {"$UPTIME", PROP_SYS_UPTIME},
+    /* aliases - accepted on input, never reported */
+    {"timereported", PROP_TIMESTAMP},
+    {"source", PROP_HOSTNAME},
+    {"syslogpriority", PROP_SYSLOGSEVERITY},
+    {"syslogpriority-text", PROP_SYSLOGSEVERITY_TEXT},
+    {"timereceived", PROP_TIMEGENERATED},
+};
+
+/* Variable families are recognised by their leading characters; the
+ * "$" is optional. Fixed names above take precedence, so "$!all-json"
+ * stays a property of its own.
+ */
+static propid_t propVarFamily(const uchar *const pName) {
+    const uchar *p = (pName[0] == '$') ? pName + 1 : pName;
+    switch (*p) {
+        case '!':
+            return PROP_CEE;
+        case '.':
+            return PROP_LOCAL_VAR;
+        case '/':
+            return PROP_GLOBAL_VAR;
+        default:
+            return PROP_INVALID;
+    }
+}
+
+
 /* map a property name (string) to a property ID */
 rsRetVal propNameToID(const uchar *const pName, propid_t *const pPropID) {
+    size_t i;
     DEFiRet;
 
-    /* sometimes there are aliases to the original MonitoWare
-     * property names. These come after || in the ifs below. */
-    if (!strcasecmp((char *)pName, "msg")) {
-        *pPropID = PROP_MSG;
-    } else if (!strcasecmp((char *)pName, "timestamp") || !strcasecmp((char *)pName, "timereported")) {
-        *pPropID = PROP_TIMESTAMP;
-    } else if (!strcasecmp((char *)pName, "hostname") || !strcasecmp((char *)pName, "source")) {
-        *pPropID = PROP_HOSTNAME;
-    } else if (!strcasecmp((char *)pName, "syslogtag")) {
-        *pPropID = PROP_SYSLOGTAG;
-    } else if (!strcasecmp((char *)pName, "rawmsg")) {
-        *pPropID = PROP_RAWMSG;
-    } else if (!strcasecmp((char *)pName, "rawmsg-after-pri")) {
-        *pPropID = PROP_RAWMSG_AFTER_PRI;
-    } else if (!strcasecmp((char *)pName, "inputname")) {
-        *pPropID = PROP_INPUTNAME;
-    } else if (!strcasecmp((char *)pName, "fromhost")) {
-        *pPropID = PROP_FROMHOST;
-    } else if (!strcasecmp((char *)pName, "fromhost-ip")) {
-        *pPropID = PROP_FROMHOST_IP;
-    } else if (!strcasecmp((char *)pName, "fromhost-port")) {
-        *pPropID = PROP_FROMHOST_PORT;
-    } else if (!strcasecmp((char *)pName, "pri")) {
-        *pPropID = PROP_PRI;
-    } else if (!strcasecmp((char *)pName, "pri-text")) {
-        *pPropID = PROP_PRI_TEXT;
-    } else if (!strcasecmp((char *)pName, "iut")) {
-        *pPropID = PROP_IUT;
-    } else if (!strcasecmp((char *)pName, "syslogfacility")) {
-        *pPropID = PROP_SYSLOGFACILITY;
-    } else if (!strcasecmp((char *)pName, "syslogfacility-text")) {
-        *pPropID = PROP_SYSLOGFACILITY_TEXT;
-    } else if (!strcasecmp((char *)pName, "syslogseverity") || !strcasecmp((char *)pName, "syslogpriority")) {
-        *pPropID = PROP_SYSLOGSEVERITY;
-    } else if (!strcasecmp((char *)pName, "syslogseverity-text") || !strcasecmp((char *)pName, "syslogpriority-text")) {
-        *pPropID = PROP_SYSLOGSEVERITY_TEXT;
-    } else if (!strcasecmp((char *)pName, "timegenerated") || !strcasecmp((char *)pName, "timereceived")) {
-        *pPropID = PROP_TIMEGENERATED;
-    } else if (!strcasecmp((char *)pName, "programname")) {
-        *pPropID = PROP_PROGRAMNAME;
-    } else if (!strcasecmp((char *)pName, "protocol-version")) {
-        *pPropID = PROP_PROTOCOL_VERSION;
-    } else if (!strcasecmp((char *)pName, "structured-data")) {
-        *pPropID = PROP_STRUCTURED_DATA;
-    } else if (!strcasecmp((char *)pName, "app-name")) {
-        *pPropID = PROP_APP_NAME;
-    } else if (!strcasecmp((char *)pName, "procid")) {
-        *pPropID = PROP_PROCID;
-    } else if (!strcasecmp((char *)pName, "msgid")) {
-        *pPropID = PROP_MSGID;
-    } else if (!strcasecmp((char *)pName, "jsonmesg")) {
-        *pPropID = PROP_JSONMESG;
-    } else if (!strcasecmp((char *)pName, "parsesuccess")) {
-        *pPropID = PROP_PARSESUCCESS;
-#ifdef USE_LIBUUID
-    } else if (!strcasecmp((char *)pName, "uuid")) {
-        *pPropID = PROP_UUID;
-#endif
-        /* here start system properties (those, that do not relate to the message itself */
-    } else if (!strcasecmp((char *)pName, "$NOW")) {
-        *pPropID = PROP_SYS_NOW;
-    } else if (!strcasecmp((char *)pName, "$YEAR")) {
-        *pPropID = PROP_SYS_YEAR;
-    } else if (!strcasecmp((char *)pName, "$MONTH")) {
-        *pPropID = PROP_SYS_MONTH;
-    } else if (!strcasecmp((char *)pName, "$DAY")) {
-        *pPropID = PROP_SYS_DAY;
-    } else if (!strcasecmp((char *)pName, "$HOUR")) {
-        *pPropID = PROP_SYS_HOUR;
-    } else if (!strcasecmp((char *)pName, "$HHOUR")) {
-        *pPropID = PROP_SYS_HHOUR;
-    } else if (!strcasecmp((char *)pName, "$QHOUR")) {
-        *pPropID = PROP_SYS_QHOUR;
-    } else if (!strcasecmp((char *)pName, "$MINUTE")) {
-        *pPropID = PROP_SYS_MINUTE;
-    } else if (!strcasecmp((char *)pName, "$WDAY")) {
-        *pPropID = PROP_SYS_WDAY;
-    } else if (!strcasecmp((char *)pName, "$now-utc")) {
-        *pPropID = PROP_SYS_NOW_UTC;
-    } else if (!strcasecmp((char *)pName, "$year-utc")) {
-        *pPropID = PROP_SYS_YEAR_UTC;
-    } else if (!strcasecmp((char *)pName, "$month-utc")) {
-        *pPropID = PROP_SYS_MONTH_UTC;
-    } else if (!strcasecmp((char *)pName, "$day-utc")) {
-        *pPropID = PROP_SYS_DAY_UTC;
-    } else if (!strcasecmp((char *)pName, "$hour-utc")) {
-        *pPropID = PROP_SYS_HOUR_UTC;
-    } else if (!strcasecmp((char *)pName, "$hhour-utc")) {
-        *pPropID = PROP_SYS_HHOUR_UTC;
-    } else if (!strcasecmp((char *)pName, "$qhour-utc")) {
-        *pPropID = PROP_SYS_QHOUR_UTC;
-    } else if (!strcasecmp((char *)pName, "$minute-utc")) {
-        *pPropID = PROP_SYS_MINUTE_UTC;
-    } else if (!strcasecmp((char *)pName, "$wday-utc")) {
-        *pPropID = PROP_SYS_WDAY_UTC;
-    } else if (!strcasecmp((char *)pName, "$now-unixtimestamp")) {
-        *pPropID = PROP_SYS_NOW_UXTIMESTAMP;
-    } else if (!strcasecmp((char *)pName, "$MYHOSTNAME")) {
-        *pPropID = PROP_SYS_MYHOSTNAME;
-    } else if (!strcasecmp((char *)pName, "$!all-json")) {
-        *pPropID = PROP_CEE_ALL_JSON;
-    } else if (!strcasecmp((char *)pName, "$!all-json-plain")) {
-        *pPropID = PROP_CEE_ALL_JSON_PLAIN;
-    } else if (!strcasecmp((char *)pName, "$BOM")) {
-        *pPropID = PROP_SYS_BOM;
-    } else if (!strcasecmp((char *)pName, "$UPTIME")) {
-        *pPropID = PROP_SYS_UPTIME;
-    } else if (!strncmp((char *)pName, "$!", 2) || pName[0] == '!') {
-        *pPropID = PROP_CEE;
-    } else if (!strncmp((char *)pName, "$.", 2) || pName[0] == '.') {
-        *pPropID = PROP_LOCAL_VAR;
-    } else if (!strncmp((char *)pName, "$/", 2) || pName[0] == '/') {
-        *pPropID = PROP_GLOBAL_VAR;
-    } else {
+    for (i = 0; i < sizeof(propNames) / sizeof(propNames[0]); ++i) {
+        if (!strcasecmp((const char *)pName, propNames[i].name)) {
+            *pPropID = propNames[i].id;
+            FINALIZE;
+        }
+    }
+
+    *pPropID = propVarFamily(pName);
+    if (*pPropID == PROP_INVALID) {
         DBGPRINTF("PROP_INVALID for name '%s'\n", pName);
-        *pPropID = PROP_INVALID;
         iRet = RS_RET_VAR_NOT_FOUND;
     }
 
+finalize_it:
     RETiRet;
 }
 
 
 /* map a property ID to a name string (useful for displaying) */
 uchar *propIDToName(propid_t propID) {
+    size_t i;
+
     switch (propID) {
-        case PROP_MSG:
-            return UCHAR_CONSTANT("msg");
-        case PROP_TIMESTAMP:
-            return UCHAR_CONSTANT("timestamp");
-        case PROP_HOSTNAME:
-            return UCHAR_CONSTANT("hostname");
-        case PROP_SYSLOGTAG:
-            return UCHAR_CONSTANT("syslogtag");
-        case PROP_RAWMSG:
-            return UCHAR_CONSTANT("rawmsg");
-        case PROP_RAWMSG_AFTER_PRI:
-            return UCHAR_CONSTANT("rawmsg-after-pri");
-        case PROP_INPUTNAME:
-            return UCHAR_CONSTANT("inputname");
-        case PROP_FROMHOST:
-            return UCHAR_CONSTANT("fromhost");
-        case PROP_FROMHOST_IP:
-            return UCHAR_CONSTANT("fromhost-ip");
-        case PROP_FROMHOST_PORT:
-            return UCHAR_CONSTANT("fromhost-port");
-        case PROP_PRI:
-            return UCHAR_CONSTANT("pri");
-        case PROP_PRI_TEXT:
-            return UCHAR_CONSTANT("pri-text");
-        case PROP_IUT:
-            return UCHAR_CONSTANT("iut");
-        case PROP_SYSLOGFACILITY:
-            return UCHAR_CONSTANT("syslogfacility");
-        case PROP_SYSLOGFACILITY_TEXT:
-            return UCHAR_CONSTANT("syslogfacility-text");
-        case PROP_SYSLOGSEVERITY:
-            return UCHAR_CONSTANT("syslogseverity");
-        case PROP_SYSLOGSEVERITY_TEXT:
-            return UCHAR_CONSTANT("syslogseverity-text");
-        case PROP_TIMEGENERATED:
-            return UCHAR_CONSTANT("timegenerated");
-        case PROP_PROGRAMNAME:
-            return UCHAR_CONSTANT("programname");
-        case PROP_PROTOCOL_VERSION:
-            return UCHAR_CONSTANT("protocol-version");
-        case PROP_STRUCTURED_DATA:
-            return UCHAR_CONSTANT("structured-data");
-        case PROP_APP_NAME:
-            return UCHAR_CONSTANT("app-name");
-        case PROP_PROCID:
-            return UCHAR_CONSTANT("procid");
-        case PROP_MSGID:
-            return UCHAR_CONSTANT("msgid");
-        case PROP_JSONMESG:
-            return UCHAR_CONSTANT("jsonmesg");
-        case PROP_PARSESUCCESS:
-            return UCHAR_CONSTANT("parsesuccess");
-#ifdef USE_LIBUUID
-        case PROP_UUID:
-            return UCHAR_CONSTANT("uuid");
-#endif
-        case PROP_SYS_NOW:
-            return UCHAR_CONSTANT("$NOW");
-        case PROP_SYS_YEAR:
-            return UCHAR_CONSTANT("$YEAR");
-        case PROP_SYS_MONTH:
-            return UCHAR_CONSTANT("$MONTH");
-        case PROP_SYS_DAY:
-            return UCHAR_CONSTANT("$DAY");
-        case PROP_SYS_HOUR:
-            return UCHAR_CONSTANT("$HOUR");
-        case PROP_SYS_HHOUR:
-            return UCHAR_CONSTANT("$HHOUR");
-        case PROP_SYS_QHOUR:
-            return UCHAR_CONSTANT("$QHOUR");
-        case PROP_SYS_MINUTE:
-            return UCHAR_CONSTANT("$MINUTE");
-        case PROP_SYS_NOW_UTC:
-            return UCHAR_CONSTANT("$NOW-UTC");
-        case PROP_SYS_YEAR_UTC:
-            return UCHAR_CONSTANT("$YEAR-UTC");
-        case PROP_SYS_MONTH_UTC:
-            return UCHAR_CONSTANT("$MONTH-UTC");
-        case PROP_SYS_DAY_UTC:
-            return UCHAR_CONSTANT("$DAY-UTC");
-        case PROP_SYS_HOUR_UTC:
-            return UCHAR_CONSTANT("$HOUR-UTC");
-        case PROP_SYS_HHOUR_UTC:
-            return UCHAR_CONSTANT("$HHOUR-UTC");
-        case PROP_SYS_QHOUR_UTC:
-            return UCHAR_CONSTANT("$QHOUR-UTC");
-        case PROP_SYS_MINUTE_UTC:
-            return UCHAR_CONSTANT("$MINUTE-UTC");
-        case PROP_SYS_WDAY:
-            return UCHAR_CONSTANT("$WDAY");
-        case PROP_SYS_WDAY_UTC:
-            return UCHAR_CONSTANT("$WDAY-UTC");
-        case PROP_SYS_NOW_UXTIMESTAMP:
-            return UCHAR_CONSTANT("$NOW-UNIXTIMESTAMP");
-        case PROP_SYS_MYHOSTNAME:
-            return UCHAR_CONSTANT("$MYHOSTNAME");
-        case PROP_CEE_ALL_JSON:
-            return UCHAR_CONSTANT("$!all-json");
-        case PROP_CEE_ALL_JSON_PLAIN:
-            return UCHAR_CONSTANT("$!all-json-plain");
-        case PROP_SYS_BOM:
-            return UCHAR_CONSTANT("$BOM");
-        case PROP_SYS_UPTIME:
-            return UCHAR_CONSTANT("$UPTIME");
         case PROP_CEE:
             return UCHAR_CONSTANT("*CEE-based property*");
         case PROP_LOCAL_VAR:
@@ -692,8 +582,12 @@ uchar *propIDToName(propid_t propID) {
         case PROP_GLOBAL_VAR:
             return UCHAR_CONSTANT("*GLOBAL_VARIABLE*");
         default:
-            return UCHAR_CONSTANT("*invalid property id*");
+            break;
     }
+    for (i = 0; i < sizeof(propNames) / sizeof(propNames[0]); ++i) {
+        if (propNames[i].id == propID) return (uchar *)propNames[i].name;
+    }
+    return UCHAR_CONSTANT("*invalid property id*");
 }
 
 
@@ -1150,23 +1044,15 @@ ENDobjDestruct
  * or destruction of @json, make a copy (e.g., strdup()).
  */
 static const char *jsonToString(struct json_object *const json) {
-    if (!json) {
-        return NULL;
-    }
-
-    if (json_object_get_type(json) == json_type_string) {
-        /* Direct pointer to internal string storage.
-         * - Stable across repeated json_object_get_string() calls.
-         * - Invalidated once the object is modified or fjson_object_put().
-         */
-        return json_object_get_string(json);
-    }
-
-    /* Non-string types serialize into json->_pb.
-     * - json->_pb is reset/overwritten on every serialization or mutation.
-     * - The returned pointer becomes invalid immediately after that.
+    /* A string is handed out as its raw value (no quotes, no escapes), via
+     * a pointer into the object's own storage that stays valid until the
+     * object changes or is released. Every other type is serialized with
+     * the configured format options into the object's print buffer, which
+     * the next serialization or change overwrites.
      */
-    return json_object_to_json_string_ext(json, glblJsonFormatOpt);
+    if (json == NULL) return NULL;
+    return json_object_is_type(json, json_type_string) ? json_object_get_string(json)
+                                                       : json_object_to_json_string_ext(json, glblJsonFormatOpt);
 }
 
 /* Serialize one JSON root of a message. Another holder may mutate or free
@@ -1468,16 +1354,13 @@ smsg_t *MsgAddRef(smsg_t *const pM) {
 }
 
 
-/* This functions tries to acquire the PROCID from TAG. Its primary use is
- * when a legacy syslog message has been received and should be forwarded as
- * syslog-protocol (or the PROCID is requested for any other reason).
- * In legacy syslog, the PROCID is considered to be the character sequence
- * between the first [ and the first ]. This usually are digits only, but we
- * do not check that. However, if there is no closing ], we do not assume we
- * can obtain a PROCID. Take in mind that not every legacy syslog message
- * actually has a PROCID.
+/* Derive PROCID from the TAG of a legacy (RFC 3164) message, e.g. when such
+ * a message is forwarded in RFC 5424 format. The PROCID is whatever stands
+ * between the first '[' and the following ']' of the TAG; the content is not
+ * checked to be numeric. Without a closing ']' there is no PROCID, and many
+ * legacy messages carry none at all.
  * rgerhards, 2005-11-24
- * THIS MUST be called with the message lock locked.
+ * Caller must hold the message lock.
  */
 static rsRetVal acquirePROCIDFromTAG(smsg_t *const pM) {
     register int i;
@@ -1597,50 +1480,39 @@ static void call_uuid_generate(uuid_t uuid) {
     pthread_cleanup_pop(1);
 }
 
-static void msgSetUUID(smsg_t *const pM) {
-    size_t lenRes = sizeof(uuid_t) * 2 + 1;
-    char hex_char[] = "0123456789ABCDEF";
-    unsigned int byte_nbr;
-    uuid_t uuid;
+/* Hand out the message's UUID as 32 upper-case hex digits, generating it
+ * on first use. If memory is short, "" (length 0) is returned and the next
+ * call tries again. The message lock covers check and creation, so
+ * concurrent callers see the same value.
+ */
+static void getUUID(smsg_t *const pM, uchar **const pBuf, int *const piLen) {
+    static const char hexDigit[] = "0123456789ABCDEF";
+    const size_t textLen = 2 * sizeof(uuid_t);
 
-    dbgprintf("[MsgSetUUID] START, lenRes %llu\n", (long long unsigned)lenRes);
-    assert(pM != NULL);
+    *pBuf = UCHAR_CONSTANT("");
+    *piLen = 0;
+    if (pM == NULL) return;
 
-    if ((pM->pszUUID = (uchar *)malloc(lenRes)) == NULL) {
-        pM->pszUUID = (uchar *)"";
-    } else {
-        call_uuid_generate(uuid);
-        for (byte_nbr = 0; byte_nbr < sizeof(uuid_t); byte_nbr++) {
-            pM->pszUUID[byte_nbr * 2 + 0] = hex_char[uuid[byte_nbr] >> 4];
-            pM->pszUUID[byte_nbr * 2 + 1] = hex_char[uuid[byte_nbr] & 15];
+    MsgLock(pM);
+    if (pM->pszUUID == NULL) {
+        uchar *const text = malloc(textLen + 1);
+        if (text != NULL) {
+            uuid_t raw;
+            call_uuid_generate(raw);
+            for (size_t i = 0; i < sizeof(uuid_t); ++i) {
+                text[2 * i] = (uchar)hexDigit[raw[i] >> 4];
+                text[2 * i + 1] = (uchar)hexDigit[raw[i] & 0x0f];
+            }
+            text[textLen] = '\0';
+            pM->pszUUID = text;
         }
-
-        pM->pszUUID[lenRes - 1] = '\0';
-        dbgprintf("[MsgSetUUID] UUID : %s LEN: %d \n", pM->pszUUID, (int)lenRes);
     }
-    dbgprintf("[MsgSetUUID] END\n");
-}
-
-static void getUUID(smsg_t *const pM, uchar **pBuf, int *piLen) {
-    dbgprintf("[getUUID] START\n");
-    if (pM == NULL) {
-        dbgprintf("[getUUID] pM is NULL\n");
-        *pBuf = UCHAR_CONSTANT("");
-        *piLen = 0;
-    } else {
-        if (pM->pszUUID == NULL) {
-            dbgprintf("[getUUID] pM->pszUUID is NULL\n");
-            MsgLock(pM);
-            /* re-query, things may have changed in the mean time... */
-            if (pM->pszUUID == NULL) msgSetUUID(pM);
-            MsgUnlock(pM);
-        } else { /* UUID already there we reuse it */
-            dbgprintf("[getUUID] pM->pszUUID already exists\n");
-        }
+    if (pM->pszUUID != NULL) {
+        /* may also come from a disk queue, so do not assume the length */
         *pBuf = pM->pszUUID;
-        *piLen = sizeof(uuid_t) * 2;
+        *piLen = (int)ustrlen(pM->pszUUID);
     }
-    dbgprintf("[getUUID] END\n");
+    MsgUnlock(pM);
 }
 #endif
 
@@ -1747,21 +1619,41 @@ const char *getPRI(smsg_t *const pM) {
 }
 
 
+/* ISO 8601 week number ("01".."53") or the year that week belongs to,
+ * which differs from the calendar year around New Year. The text tables
+ * cover 1967..2099; values outside 1970..2099 are rejected.
+ */
 static const char *formatISOWeekOrYear(enum tplFormatTypes eFmt, struct syslogTime *pTm) {
-    if (pTm->year >= 1970 && pTm->year <= 2099) {
-        int isoWeekYear;
-        int isoWeek;
+    int weekYear;
+    int week;
 
-        isoWeek = getISOWeek(pTm, &isoWeekYear);
+    if (pTm->year < 1970 || pTm->year > 2099) return "YEAR OUT OF RANGE(1970-2099)";
+    week = getISOWeek(pTm, &weekYear);
+    return (eFmt == tplFmtISOWeekYear) ? years[weekYear - 1967] : two_digits[week];
+}
 
-        if (eFmt == tplFmtISOWeek) {
-            return two_digits[isoWeek];
-        } else {
-            return years[isoWeekYear - 1967];
+/* Return a timestamp text that is formatted on first use and then kept in
+ * the message (*ppCache, a buffer of bufSize bytes). Returns "" if the
+ * buffer cannot be allocated.
+ */
+static const char *msgCachedTimeText(smsg_t *const pM,
+                                     struct syslogTime *const pTm,
+                                     char **const ppCache,
+                                     const size_t bufSize,
+                                     int (*const fmtFunc)(struct syslogTime *, char *)) {
+    const char *res;
+
+    MsgLock(pM);
+    if (*ppCache == NULL) {
+        char *const buf = malloc(bufSize);
+        if (buf != NULL) {
+            fmtFunc(pTm, buf);
+            *ppCache = buf;
         }
-    } else {
-        return "YEAR OUT OF RANGE(1970-2099)";
     }
+    res = (*ppCache == NULL) ? "" : *ppCache;
+    MsgUnlock(pM);
+    return res;
 }
 
 const char *getTimeReported(smsg_t *const pM, enum tplFormatTypes eFmt) {
@@ -1778,28 +1670,10 @@ const char *getTimeReported(smsg_t *const pM, enum tplFormatTypes eFmt) {
             }
             MsgUnlock(pM);
             return (pM->pszTIMESTAMP3164);
-        case tplFmtMySQLDate:
-            MsgLock(pM);
-            if (pM->pszTIMESTAMP_MySQL == NULL) {
-                if ((pM->pszTIMESTAMP_MySQL = malloc(15)) == NULL) {
-                    MsgUnlock(pM);
-                    return "";
-                }
-                datetime.formatTimestampToMySQL(&pM->tTIMESTAMP, pM->pszTIMESTAMP_MySQL);
-            }
-            MsgUnlock(pM);
-            return (pM->pszTIMESTAMP_MySQL);
-        case tplFmtPgSQLDate:
-            MsgLock(pM);
-            if (pM->pszTIMESTAMP_PgSQL == NULL) {
-                if ((pM->pszTIMESTAMP_PgSQL = malloc(21)) == NULL) {
-                    MsgUnlock(pM);
-                    return "";
-                }
-                datetime.formatTimestampToPgSQL(&pM->tTIMESTAMP, pM->pszTIMESTAMP_PgSQL);
-            }
-            MsgUnlock(pM);
-            return (pM->pszTIMESTAMP_PgSQL);
+        case tplFmtMySQLDate: /* YYYYMMDDhhmmss */
+            return msgCachedTimeText(pM, &pM->tTIMESTAMP, &pM->pszTIMESTAMP_MySQL, 15, datetime.formatTimestampToMySQL);
+        case tplFmtPgSQLDate: /* YYYY-MM-DD hh:mm:ss */
+            return msgCachedTimeText(pM, &pM->tTIMESTAMP, &pM->pszTIMESTAMP_PgSQL, 21, datetime.formatTimestampToPgSQL);
         case tplFmtRFC3339Date:
             MsgLock(pM);
             if (pM->pszTIMESTAMP3339 == NULL) {
@@ -1986,28 +1860,10 @@ static const char *getTimeGenerated(smsg_t *const __restrict__ pM, const enum tp
             }
             MsgUnlock(pM);
             return (pM->pszRcvdAt3164);
-        case tplFmtMySQLDate:
-            MsgLock(pM);
-            if (pM->pszRcvdAt_MySQL == NULL) {
-                if ((pM->pszRcvdAt_MySQL = malloc(15)) == NULL) {
-                    MsgUnlock(pM);
-                    return "";
-                }
-                datetime.formatTimestampToMySQL(pTm, pM->pszRcvdAt_MySQL);
-            }
-            MsgUnlock(pM);
-            return (pM->pszRcvdAt_MySQL);
-        case tplFmtPgSQLDate:
-            MsgLock(pM);
-            if (pM->pszRcvdAt_PgSQL == NULL) {
-                if ((pM->pszRcvdAt_PgSQL = malloc(21)) == NULL) {
-                    MsgUnlock(pM);
-                    return "";
-                }
-                datetime.formatTimestampToPgSQL(pTm, pM->pszRcvdAt_PgSQL);
-            }
-            MsgUnlock(pM);
-            return (pM->pszRcvdAt_PgSQL);
+        case tplFmtMySQLDate: /* YYYYMMDDhhmmss */
+            return msgCachedTimeText(pM, pTm, &pM->pszRcvdAt_MySQL, 15, datetime.formatTimestampToMySQL);
+        case tplFmtPgSQLDate: /* YYYY-MM-DD hh:mm:ss */
+            return msgCachedTimeText(pM, pTm, &pM->pszRcvdAt_PgSQL, 21, datetime.formatTimestampToPgSQL);
         case tplFmtRFC3164Date:
         case tplFmtRFC3164BuggyDate:
             MsgLock(pM);
@@ -2223,8 +2079,8 @@ finalize_it:
 }
 
 
-/* check if we have a procid, and, if not, try to acquire/emulate it.
- * This must be called WITHOUT the message lock being held.
+/* Make sure PROCID is set, deriving it from the TAG if needed.
+ * The caller must not hold the message lock; bLockMutex selects locking.
  * rgerhards, 2009-06-26
  */
 static void preparePROCID(smsg_t *const pM, sbool bLockMutex) {
@@ -2493,7 +2349,7 @@ static void ATTR_NONNULL(1) tryEmulateTAG(smsg_t *const pM, const sbool bLockMut
             }
             MsgSetTAG(pM, bufTAG, lenTAG);
         }
-        /* Signal change in TAG for acquireProgramName */
+        /* TAG changed: programname must be derived again on next use */
         pM->iLenPROGNAME = -1;
     }
     if (bLockMutex == LOCK_MUTEX) MsgUnlock(pM);
@@ -2628,31 +2484,35 @@ void MsgGetStructuredData(smsg_t *const pM, uchar **pBuf, rs_size_t *len) {
     MsgUnlock(pM);
 }
 
+/* Derive the program name from the TAG on first use. The caller holds
+ * the message lock; iLenPROGNAME must only be tested under it, as another
+ * thread may be filling the buffer at the same time.
+ */
+static void msgEnsureProgramName(smsg_t *const pM) {
+    if (pM->iLenPROGNAME != -1) return;
+    if (pM->iLenTAG == 0) {
+        uchar *tag;
+        rs_size_t tagLen = -1;
+        getTAG(pM, &tag, &tagLen, MUTEX_ALREADY_LOCKED); /* sets up the TAG */
+    }
+    acquireProgramName(pM);
+}
+
 /* get the "programname" as sz string
  * rgerhards, 2005-10-19
  */
 uchar *ATTR_NONNULL(1) getProgramName(smsg_t *const pM, const sbool bLockMutex) {
-    if (bLockMutex == LOCK_MUTEX) {
-        MsgLock(pM);
-    }
+    uchar *name;
 
-    if (pM->iLenPROGNAME == -1) {
-        if (pM->iLenTAG == 0) {
-            uchar *pRes;
-            rs_size_t bufLen = -1;
-            getTAG(pM, &pRes, &bufLen, MUTEX_ALREADY_LOCKED);
-        }
-        acquireProgramName(pM);
-    }
-
-    if (bLockMutex == LOCK_MUTEX) {
-        MsgUnlock(pM);
-    }
-    return (pM->iLenPROGNAME < CONF_PROGNAME_BUFSIZE) ? pM->PROGNAME.szBuf : pM->PROGNAME.ptr;
+    if (bLockMutex == LOCK_MUTEX) MsgLock(pM);
+    msgEnsureProgramName(pM);
+    name = (pM->iLenPROGNAME < CONF_PROGNAME_BUFSIZE) ? pM->PROGNAME.szBuf : pM->PROGNAME.ptr;
+    if (bLockMutex == LOCK_MUTEX) MsgUnlock(pM);
+    return name;
 }
 
 
-/* check if we have a APPNAME, and, if not, try to acquire/emulate it.
+/* Make sure APPNAME is set; for legacy messages it defaults to programname.
  * rgerhards, 2009-06-26
  */
 static void ATTR_NONNULL(1) prepareAPPNAME(smsg_t *const pM, const sbool bLockMutex) {
@@ -3022,105 +2882,135 @@ void MsgSetRawMsgWOSize(smsg_t *const pMsg, char *pszRawMsg) {
 }
 
 
-/* create textual representation of facility and severity.
- * The variable pRes must point to a user-supplied buffer of
- * at least 20 characters.
+/* Render "facility.severity" (the pri-text property) into a new buffer
+ * that the caller must free. Returns NULL if out of memory.
  */
 static uchar *textpri(const smsg_t *const __restrict__ pMsg) {
     /* An unparsed message can retain the LOG_INVLD sentinel (192). */
     const unsigned int fac = pMsg->iFacility < LOG_NFACILITIES ? pMsg->iFacility : LOG_FAC_INVLD;
     const unsigned int sev = pMsg->iSeverity <= LOG_DEBUG ? pMsg->iSeverity : LOG_DEBUG;
-    int lenfac = len_syslog_fac_names[fac];
-    int lensev = len_syslog_severity_names[sev];
-    int totlen = lenfac + 1 + lensev + 1;
-    char *pRes = malloc(totlen);
-    if (pRes != NULL) {
-        memcpy(pRes, syslog_fac_names[fac], lenfac);
-        pRes[lenfac] = '.';
-        memcpy(pRes + lenfac + 1, syslog_severity_names[sev], lensev + 1 /* for \0! */);
-    }
-    return (uchar *)pRes;
+    const size_t facLen = (size_t)len_syslog_fac_names[fac];
+    const size_t sevLen = (size_t)len_syslog_severity_names[sev];
+    uchar *const text = malloc(facLen + 1 + sevLen + 1);
+
+    if (text == NULL) return NULL;
+    memcpy(text, syslog_fac_names[fac], facLen);
+    text[facLen] = '.';
+    memcpy(text + facLen + 1, syslog_severity_names[sev], sevLen);
+    text[facLen + 1 + sevLen] = '\0';
+    return text;
 }
 
 
-/* This function returns the current date in different
- * variants. It is used to construct the $NOW series of
- * system properties. The returned buffer must be freed
- * by the caller when no longer needed. If the function
- * can not allocate memory, it returns a NULL pointer.
- * Added 2007-07-10 rgerhards
+/* The $NOW family of system properties ($NOW, $YEAR, $MONTH, $DAY, $HOUR,
+ * $HHOUR, $QHOUR, $MINUTE, $WDAY and their -UTC variants). Each renders
+ * one part of the current time. ttNow holds the time taken for the
+ * message being processed, so that all parts of one template agree.
  */
-typedef enum ENOWType {
-    NOW_NOW,
-    NOW_YEAR,
-    NOW_MONTH,
-    NOW_DAY,
-    NOW_HOUR,
-    NOW_HHOUR,
-    NOW_QHOUR,
-    NOW_MINUTE,
-    NOW_WDAY
-} eNOWType;
-#define tmpBUFSIZE 16 /* size of formatting buffer */
-static uchar *getNOW(eNOWType eNow, struct syslogTime *t, const int inUTC) {
-    uchar *pBuf;
-    struct syslogTime tt;
+typedef enum { NOW_DATE, NOW_YEAR, NOW_MONTH, NOW_DAY, NOW_HOUR, NOW_HHOUR, NOW_QHOUR, NOW_MINUTE, NOW_WDAY } nowPart_t;
 
-    if ((pBuf = (uchar *)malloc(tmpBUFSIZE)) == NULL) {
-        return NULL;
-    }
+struct nowPropSpec {
+    unsigned char part; /* a nowPart_t */
+    unsigned char inUTC; /* TIME_IN_UTC or TIME_IN_LOCALTIME */
+};
 
-    if (t == NULL) { /* can happen if called via script engine */
-        datetime.getCurrTime(&tt, NULL, inUTC);
-        t = &tt;
-    }
+/* indexed by property id minus PROP_SYS_NOW */
+#define NOW_SPEC(id, part, utc) [(id) - PROP_SYS_NOW] = {(part), (utc)}
+static const struct nowPropSpec nowPropSpecs[] = {
+    NOW_SPEC(PROP_SYS_NOW, NOW_DATE, TIME_IN_LOCALTIME),    NOW_SPEC(PROP_SYS_YEAR, NOW_YEAR, TIME_IN_LOCALTIME),
+    NOW_SPEC(PROP_SYS_MONTH, NOW_MONTH, TIME_IN_LOCALTIME), NOW_SPEC(PROP_SYS_DAY, NOW_DAY, TIME_IN_LOCALTIME),
+    NOW_SPEC(PROP_SYS_HOUR, NOW_HOUR, TIME_IN_LOCALTIME),   NOW_SPEC(PROP_SYS_HHOUR, NOW_HHOUR, TIME_IN_LOCALTIME),
+    NOW_SPEC(PROP_SYS_QHOUR, NOW_QHOUR, TIME_IN_LOCALTIME), NOW_SPEC(PROP_SYS_MINUTE, NOW_MINUTE, TIME_IN_LOCALTIME),
+    NOW_SPEC(PROP_SYS_WDAY, NOW_WDAY, TIME_IN_LOCALTIME),   NOW_SPEC(PROP_SYS_NOW_UTC, NOW_DATE, TIME_IN_UTC),
+    NOW_SPEC(PROP_SYS_YEAR_UTC, NOW_YEAR, TIME_IN_UTC),     NOW_SPEC(PROP_SYS_MONTH_UTC, NOW_MONTH, TIME_IN_UTC),
+    NOW_SPEC(PROP_SYS_DAY_UTC, NOW_DAY, TIME_IN_UTC),       NOW_SPEC(PROP_SYS_HOUR_UTC, NOW_HOUR, TIME_IN_UTC),
+    NOW_SPEC(PROP_SYS_HHOUR_UTC, NOW_HHOUR, TIME_IN_UTC),   NOW_SPEC(PROP_SYS_QHOUR_UTC, NOW_QHOUR, TIME_IN_UTC),
+    NOW_SPEC(PROP_SYS_MINUTE_UTC, NOW_MINUTE, TIME_IN_UTC), NOW_SPEC(PROP_SYS_WDAY_UTC, NOW_WDAY, TIME_IN_UTC),
+};
+#undef NOW_SPEC
 
-    if (t->year == 0 || t->inUTC != inUTC) { /* not yet set! */
+/* append two decimal digits (0..99) */
+static inline uchar *nowPut2(uchar *const p, const int v) {
+    memcpy(p, two_digits[v], 2);
+    return p + 2;
+}
+
+/* Render the $NOW family property `id` into a new buffer and store its
+ * length in *pLen. `t` may be NULL (script engine); otherwise it is filled
+ * on first use. Returns NULL if out of memory.
+ */
+static uchar *getNowProp(const propid_t id, struct syslogTime *t, rs_size_t *const pLen) {
+    const struct nowPropSpec *const spec = &nowPropSpecs[id - PROP_SYS_NOW];
+    const int inUTC = spec->inUTC;
+    struct syslogTime tLocal;
+    uchar *buf;
+    uchar *p;
+
+    if (t == NULL) {
+        datetime.getCurrTime(&tLocal, NULL, inUTC);
+        t = &tLocal;
+    } else if (t->year == 0 || t->inUTC != inUTC) {
+        /* not yet taken for this message, or taken for the other zone */
         datetime.getCurrTime(t, NULL, inUTC);
     }
 
-    switch (eNow) {
-        case NOW_NOW:
-            memcpy(pBuf, two_digits[t->year / 100], 2);
-            memcpy(pBuf + 2, two_digits[t->year % 100], 2);
-            pBuf[4] = '-';
-            memcpy(pBuf + 5, two_digits[(int)t->month], 2);
-            pBuf[7] = '-';
-            memcpy(pBuf + 8, two_digits[(int)t->day], 3);
+    /* longest value is the date "YYYY-MM-DD": 10 characters plus NUL */
+    if ((buf = malloc(11)) == NULL) return NULL;
+    p = buf;
+    switch ((nowPart_t)spec->part) {
+        case NOW_DATE:
+            p = nowPut2(p, t->year / 100);
+            p = nowPut2(p, t->year % 100);
+            *p++ = '-';
+            p = nowPut2(p, t->month);
+            *p++ = '-';
+            p = nowPut2(p, t->day);
             break;
         case NOW_YEAR:
-            memcpy(pBuf, two_digits[t->year / 100], 2);
-            memcpy(pBuf + 2, two_digits[t->year % 100], 3);
+            p = nowPut2(p, t->year / 100);
+            p = nowPut2(p, t->year % 100);
             break;
         case NOW_MONTH:
-            memcpy(pBuf, two_digits[(int)t->month], 3);
+            p = nowPut2(p, t->month);
             break;
         case NOW_DAY:
-            memcpy(pBuf, two_digits[(int)t->day], 3);
+            p = nowPut2(p, t->day);
             break;
         case NOW_HOUR:
-            memcpy(pBuf, two_digits[(int)t->hour], 3);
+            p = nowPut2(p, t->hour);
             break;
-        case NOW_HHOUR:
-            memcpy(pBuf, two_digits[t->minute / 30], 3);
+        case NOW_HHOUR: /* half hour of the hour: 00 or 01 */
+            p = nowPut2(p, t->minute / 30);
             break;
-        case NOW_QHOUR:
-            memcpy(pBuf, two_digits[t->minute / 15], 3);
+        case NOW_QHOUR: /* quarter of the hour: 00..03 */
+            p = nowPut2(p, t->minute / 15);
             break;
         case NOW_MINUTE:
-            memcpy(pBuf, two_digits[(int)t->minute], 3);
+            p = nowPut2(p, t->minute);
             break;
-        case NOW_WDAY:
-            memcpy(pBuf, one_digit[(int)t->wday], 2);
+        case NOW_WDAY: /* 0 = Sunday */
+            *p++ = (uchar)('0' + t->wday);
             break;
         default:
-            // We need to satisfy compiler which does not properly handle enum
             break;
     }
-
-    return (pBuf);
+    *p = '\0';
+    *pLen = (rs_size_t)(p - buf);
+    return buf;
 }
-#undef tmpBUFSIZE /* clean up */
+
+#ifdef HAVE_SYSINFO_UPTIME
+/* Seconds since the system was booted, or -1 if the OS call fails. */
+static long msgSystemUptime(void) {
+    #if defined(__FreeBSD__)
+    struct timespec ts;
+    return (clock_gettime(CLOCK_UPTIME, &ts) == 0) ? (long)ts.tv_sec : -1;
+    #else
+    struct sysinfo si;
+    return (sysinfo(&si) == 0) ? (long)si.uptime : -1;
+    #endif
+}
+#endif
 
 
 #ifdef HAVE_LOGNORM_TURBO
@@ -3575,6 +3465,27 @@ finalize_it:
 }
 
 
+/* Character that may follow a backslash in a JSON escape sequence. The
+ * "jsonr"/"jsonfr" formats use this to pass such sequences through
+ * unchanged instead of escaping the backslash again.
+ */
+static inline int jsonIsEscapeChar(const uchar c) {
+    switch (c) {
+        case '"':
+        case '/':
+        case '\\':
+        case 'b':
+        case 'f':
+        case 'n':
+        case 'r':
+        case 't':
+        case 'u':
+            return 1;
+        default:
+            return 0;
+    }
+}
+
 /* Helper for jsonAddVal(), to be called onces we know there are actually
  * json escapes inside the string. If so, this function takes over.
  * Splitting the functions permits us to make some performance optimizations.
@@ -3588,8 +3499,6 @@ static rsRetVal ATTR_NONNULL(1, 4) jsonAddVal_escaped(uchar *const pSrc,
     unsigned char c;
     es_size_t i;
     char numbuf[4];
-    unsigned ni;
-    unsigned char nc;
     int j;
     uchar wrkbuf[100000];
     size_t dst_realloc_size;
@@ -3663,23 +3572,13 @@ static rsRetVal ATTR_NONNULL(1, 4) jsonAddVal_escaped(uchar *const pSrc,
                     *dst_w++ = '/';
                     break;
                 case '\\':
-                    if (escapeAll == RSFALSE) {
-                        ni = i + 1;
-                        if (ni < buflen) {
-                            nc = pSrc[ni];
-
-                            /* Attempt to not double encode */
-                            if (nc == '"' || nc == '/' || nc == '\\' || nc == 'b' || nc == 'f' || nc == 'n' ||
-                                nc == 'r' || nc == 't' || nc == 'u') {
-                                *dst_w++ = c;
-                                *dst_w++ = nc;
-                                i = ni;
-                                break;
-                            }
-                        }
+                    *dst_w++ = '\\';
+                    if (!escapeAll && i + 1 < buflen && jsonIsEscapeChar(pSrc[i + 1])) {
+                        /* already a JSON escape sequence: keep it as it is */
+                        *dst_w++ = pSrc[++i];
+                    } else {
+                        *dst_w++ = '\\';
                     }
-                    *dst_w++ = '\\';
-                    *dst_w++ = '\\';
                     break;
                 case '\010':
                     *dst_w++ = '\\';
@@ -3923,8 +3822,6 @@ finalize_it:
  * a memory leak of a program abort (do to double-frees or frees on
  * the constant memory pool). So be careful to do it right.
  * rgerhards 2004-11-23
- * regular expression support contributed by Andres Riancho merged
- * on 2005-09-13
  * changed so that it now an be called without a template entry (NULL).
  * In this case, only the (unmodified) property is returned. This will
  * be used in selector line processing.
@@ -3936,6 +3833,12 @@ finalize_it:
         *pbMustBeFreed = 0;                           \
         *pPropLen = sizeof("**OUT OF MEMORY**") - 1;  \
         return (UCHAR_CONSTANT("**OUT OF MEMORY**")); \
+    }
+/* release the current value, then report out of memory */
+#define PROP_OOM_EXIT                        \
+    {                                        \
+        if (*pbMustBeFreed == 1) free(pRes); \
+        RET_OUT_OF_MEMORY;                   \
     }
 
 /**
@@ -3979,6 +3882,288 @@ finalize_it:
     RETiRet;
 }
 
+/* Property replacer post-processing helpers.
+ *
+ * MsgGetProp() describes the current value of a property by three
+ * variables: the buffer, whether the caller owns it (*pbMustBeFreed) and
+ * its length (-1 while not yet known). Each helper below performs one
+ * template option on that triple. A helper either leaves the value alone
+ * or installs a new one; when the old buffer was owned it is released.
+ * Helpers that keep the length change the buffer in place if it is
+ * already owned, because nothing else can see an owned buffer.
+ * On failure the triple is left unchanged so that the caller can release
+ * it.
+ */
+
+/* Install a freshly allocated buffer as the new property value. */
+static void propSetOwned(uchar **const ppRes,
+                         unsigned short *const pbMustBeFreed,
+                         rs_size_t *const pLen,
+                         uchar *const pNew,
+                         const rs_size_t newLen) {
+    if (*pbMustBeFreed == 1) free(*ppRes);
+    *ppRes = pNew;
+    *pbMustBeFreed = 1;
+    *pLen = newLen;
+}
+
+/* Install a string constant as the new property value. */
+static void propSetConst(uchar **const ppRes,
+                         unsigned short *const pbMustBeFreed,
+                         rs_size_t *const pLen,
+                         const char *sz) {
+    if (*pbMustBeFreed == 1) free(*ppRes);
+    *ppRes = UCHAR_CONSTANT(sz);
+    *pbMustBeFreed = 0;
+    *pLen = (rs_size_t)strlen(sz);
+}
+
+/* Make sure the value is held in a buffer owned by the caller, so that it
+ * may be modified in place.
+ */
+static rsRetVal propMakeWritable(uchar **const ppRes, unsigned short *const pbMustBeFreed, rs_size_t *const pLen) {
+    DEFiRet;
+    if (*pbMustBeFreed == 1) FINALIZE;
+    if (*pLen == -1) *pLen = ustrlen(*ppRes);
+    iRet = msgPropStrGen(ppRes, pbMustBeFreed, pLen, *ppRes, (size_t)*pLen);
+finalize_it:
+    RETiRet;
+}
+
+#ifdef FEATURE_REGEXP
+/* Value to use when a regex gives no usable match. NULL means "keep the
+ * value that was searched".
+ */
+static const char *propRegexNoMatchValue(const struct templateEntry *const pTpe) {
+    switch (pTpe->data.field.nomatchAction) {
+        case TPL_REGEX_NOMATCH_USE_WHOLE_FIELD:
+            return NULL;
+        case TPL_REGEX_NOMATCH_USE_DFLTSTR:
+            return "**NO MATCH**";
+        case TPL_REGEX_NOMATCH_USE_ZERO:
+            return "0";
+        case TPL_REGEX_NOMATCH_USE_BLANK:
+        default:
+            return "";
+    }
+}
+
+/* Replace the value by the part selected by the template entry's regex:
+ * submatch iSubMatchToUse of match number iMatchToUse (counted from 0).
+ * Each further match is searched for behind the end of the previous one.
+ * Returns NULL on success, otherwise a constant error text; in that case
+ * the value is unchanged.
+ */
+static uchar *propApplyRegex(struct templateEntry *const pTpe,
+                             uchar **const ppRes,
+                             unsigned short *const pbMustBeFreed,
+                             rs_size_t *const pLen) {
+    regmatch_t m[TPL_REGEX_MAX_MATCHES];
+    const int sub = pTpe->data.field.iSubMatchToUse;
+    const uchar *pos = *ppRes;
+    int matchNr = 0;
+    int found = 0;
+
+    if (pTpe->data.field.has_regex == 2) {
+        /* the expression failed to compile when the config was loaded */
+        return UCHAR_CONSTANT("**NO MATCH** **BAD REGULAR EXPRESSION**");
+    }
+    if (objUse(regexp, LM_REGEXP_FILENAME) != RS_RET_OK) {
+        /* config processing loaded the module, so this should not happen */
+        dbgprintf("msgGetProp: regexp support not available, cannot apply regex\n");
+        return UCHAR_CONSTANT("***REGEXP NOT AVAILABLE***");
+    }
+
+    dbgprintf("msgGetProp: applying regex to '%s'\n", *ppRes);
+    while (regexp.regexec(&pTpe->data.field.re, (const char *)pos, TPL_REGEX_MAX_MATCHES, m, 0) == 0 &&
+           m[0].rm_so != -1) {
+        if (matchNr >= pTpe->data.field.iMatchToUse) {
+            found = 1;
+            break;
+        }
+        pos += m[0].rm_eo;
+        ++matchNr;
+    }
+    dbgprintf("msgGetProp: regex match %d %s\n", matchNr, found ? "found" : "not found");
+
+    if (!found || m[sub].rm_so == -1) {
+        const char *const sz = propRegexNoMatchValue(pTpe);
+        if (sz != NULL) propSetConst(ppRes, pbMustBeFreed, pLen, sz);
+        return NULL;
+    }
+    if (msgPropStrGen(ppRes, pbMustBeFreed, pLen, pos + m[sub].rm_so, (size_t)(m[sub].rm_eo - m[sub].rm_so)) !=
+        RS_RET_OK) {
+        return UCHAR_CONSTANT("**OUT OF MEMORY**");
+    }
+    return NULL;
+}
+#endif /* #ifdef FEATURE_REGEXP */
+
+/* Replace the value by `count` characters starting at the zero-based
+ * position `start`. The value is treated as a C string. Positions behind
+ * its end are filled with spaces, which gives fixed-width output.
+ */
+static rsRetVal propSubstring(
+    uchar **const ppRes, unsigned short *const pbMustBeFreed, rs_size_t *const pLen, const int start, const int count) {
+    const size_t avail = strnlen((const char *)*ppRes, (size_t)*pLen);
+    const size_t first = ((size_t)start < avail) ? (size_t)start : avail;
+    size_t nCopy = avail - first;
+    uchar *pNew;
+    DEFiRet;
+
+    if (nCopy > (size_t)count) nCopy = (size_t)count;
+    CHKmalloc(pNew = malloc((size_t)count + 1));
+    memcpy(pNew, *ppRes + first, nCopy);
+    memset(pNew + nCopy, ' ', (size_t)count - nCopy);
+    pNew[count] = '\0';
+    propSetOwned(ppRes, pbMustBeFreed, pLen, pNew, count);
+finalize_it:
+    RETiRet;
+}
+
+/* Convert the value to upper or lower case. */
+static rsRetVal propConvertCase(uchar **const ppRes,
+                                unsigned short *const pbMustBeFreed,
+                                rs_size_t *const pLen,
+                                const int toUpper) {
+    DEFiRet;
+    CHKiRet(propMakeWritable(ppRes, pbMustBeFreed, pLen));
+    for (uchar *p = *ppRes; *p != '\0'; ++p) {
+        *p = (uchar)(toUpper ? toupper((int)*p) : tolower((int)*p));
+    }
+finalize_it:
+    RETiRet;
+}
+
+/* Character classes that propMapChars() can act on. */
+typedef enum {
+    PROP_CHARS_CONTROL, /* control characters, as by iscntrl() */
+    PROP_CHARS_SLASH /* the path separator '/' */
+} propCharClass_t;
+
+static inline int propCharIsIn(const uchar c, const propCharClass_t cls) {
+    return (cls == PROP_CHARS_CONTROL) ? iscntrl((int)c) : (c == '/');
+}
+
+/* Remove every character of class `cls` from the value (repl == '\0') or
+ * replace each of them by `repl`. A value without such characters is not
+ * copied.
+ */
+static rsRetVal propMapChars(uchar **const ppRes,
+                             unsigned short *const pbMustBeFreed,
+                             rs_size_t *const pLen,
+                             const propCharClass_t cls,
+                             const uchar repl) {
+    uchar *const pOld = *ppRes;
+    uchar *pHit = pOld;
+    uchar *pNew;
+    uchar *pDst;
+    size_t lenOld;
+    DEFiRet;
+
+    while (*pHit != '\0' && !propCharIsIn(*pHit, cls)) ++pHit;
+    if (*pHit == '\0') FINALIZE; /* nothing to do */
+
+    if (repl != '\0' && *pbMustBeFreed == 1) {
+        /* same length, private buffer: change in place */
+        for (; *pHit != '\0'; ++pHit) {
+            if (propCharIsIn(*pHit, cls)) *pHit = repl;
+        }
+        FINALIZE;
+    }
+
+    lenOld = (size_t)(pHit - pOld) + strlen((const char *)pHit);
+    CHKmalloc(pNew = malloc(lenOld + 1));
+    memcpy(pNew, pOld, (size_t)(pHit - pOld));
+    pDst = pNew + (pHit - pOld);
+    for (; *pHit != '\0'; ++pHit) {
+        if (!propCharIsIn(*pHit, cls)) {
+            *pDst++ = *pHit;
+        } else if (repl != '\0') {
+            *pDst++ = repl;
+        }
+    }
+    *pDst = '\0';
+    propSetOwned(ppRes, pbMustBeFreed, pLen, pNew, (rs_size_t)(pDst - pNew));
+finalize_it:
+    RETiRet;
+}
+
+/* Replace each control character by '#' followed by its code as three
+ * decimal or octal digits, e.g. "#010" (decimal) or "#012" (octal) for LF.
+ */
+static rsRetVal propEscapeControlChars(uchar **const ppRes,
+                                       unsigned short *const pbMustBeFreed,
+                                       rs_size_t *const pLen,
+                                       const int octal) {
+    const unsigned base = octal ? 8 : 10;
+    size_t lenOld = 0;
+    size_t nCntrl = 0;
+    uchar *pNew;
+    uchar *pDst;
+    DEFiRet;
+
+    for (const uchar *p = *ppRes; *p != '\0'; ++p, ++lenOld) {
+        if (iscntrl((int)*p)) ++nCntrl;
+    }
+    if (nCntrl == 0) FINALIZE;
+
+    /* each escaped character grows from one to four bytes */
+    CHKmalloc(pNew = malloc(lenOld + 3 * nCntrl + 1));
+    pDst = pNew;
+    for (const uchar *p = *ppRes; *p != '\0'; ++p) {
+        if (!iscntrl((int)*p)) {
+            *pDst++ = *p;
+            continue;
+        }
+        const unsigned code = *p;
+        *pDst++ = '#';
+        *pDst++ = (uchar)('0' + code / (base * base) % base);
+        *pDst++ = (uchar)('0' + code / base % base);
+        *pDst++ = (uchar)('0' + code % base);
+    }
+    *pDst = '\0';
+    propSetOwned(ppRes, pbMustBeFreed, pLen, pNew, (rs_size_t)(pDst - pNew));
+finalize_it:
+    RETiRet;
+}
+
+/* A value used as a path component must not be empty, "." or "..";
+ * these become "_", "_" and "_." respectively.
+ */
+static void propFixPathDots(uchar **const ppRes, unsigned short *const pbMustBeFreed, rs_size_t *const pLen) {
+    const uchar *const s = *ppRes;
+    if (s[0] == '\0' || (s[0] == '.' && s[1] == '\0')) {
+        propSetConst(ppRes, pbMustBeFreed, pLen, "_");
+    } else if (s[0] == '.' && s[1] == '.' && s[2] == '\0') {
+        propSetConst(ppRes, pbMustBeFreed, pLen, "_.");
+    }
+}
+
+/* Date options of a template field; a NULL entry (selector use) means the
+ * default format in local time.
+ */
+static inline enum tplFormatTypes propDateFormat(const struct templateEntry *const pTpe) {
+    return (pTpe == NULL) ? tplFmtDefault : pTpe->data.field.eDateFormat;
+}
+static inline int propDateOptionUTC(const struct templateEntry *const pTpe) {
+    return pTpe != NULL && pTpe->data.field.options.bDateInUTC;
+}
+
+/* Remove a single line feed at the very end of the value. */
+static rsRetVal propDropTrailingLF(uchar **const ppRes, unsigned short *const pbMustBeFreed, rs_size_t *const pLen) {
+    DEFiRet;
+    if (*pLen == -1) *pLen = ustrlen(*ppRes);
+    if (*pLen == 0 || (*ppRes)[*pLen - 1] != '\n') FINALIZE;
+    if (*pbMustBeFreed == 1) {
+        (*ppRes)[--(*pLen)] = '\0';
+    } else {
+        CHKiRet(msgPropStrGen(ppRes, pbMustBeFreed, pLen, *ppRes, (size_t)*pLen - 1));
+    }
+finalize_it:
+    RETiRet;
+}
+
 uchar *MsgGetProp(smsg_t *__restrict__ const pMsg,
                   struct templateEntry *__restrict__ const pTpe,
                   msgPropDescr_t *pProp,
@@ -3987,21 +4172,10 @@ uchar *MsgGetProp(smsg_t *__restrict__ const pMsg,
                   struct syslogTime *const ttNow) {
     uchar *pRes; /* result pointer */
     rs_size_t bufLen = -1; /* length of string or -1, if not known */
-    uchar *pBufStart;
-    uchar *pBuf;
     int iLen;
-    int iOffs; /* must hold any offset into a maxMessageSize string; short wrapped at 32K */
-    enum tplFormatTypes datefmt;
-    int bDateInUTC;
 
     assert(pMsg != NULL);
     assert(pbMustBeFreed != NULL);
-
-#ifdef FEATURE_REGEXP
-    /* Variables necessary for regular expression matching */
-    size_t nmatch = TPL_REGEX_MAX_MATCHES;
-    regmatch_t pmatch[TPL_REGEX_MAX_MATCHES];
-#endif
 
     *pbMustBeFreed = 0;
 
@@ -4011,18 +4185,8 @@ uchar *MsgGetProp(smsg_t *__restrict__ const pMsg,
             bufLen = getMSGLen(pMsg);
             break;
         case PROP_TIMESTAMP:
-            if (pTpe != NULL) {
-                datefmt = pTpe->data.field.eDateFormat;
-                bDateInUTC = pTpe->data.field.options.bDateInUTC;
-            } else {
-                datefmt = tplFmtDefault;
-                bDateInUTC = 0;
-            }
-            if (bDateInUTC) {
-                pRes = (uchar *)getTimeUTC(&pMsg->tTIMESTAMP, datefmt, pbMustBeFreed);
-            } else {
-                pRes = (uchar *)getTimeReported(pMsg, datefmt);
-            }
+            pRes = propDateOptionUTC(pTpe) ? (uchar *)getTimeUTC(&pMsg->tTIMESTAMP, propDateFormat(pTpe), pbMustBeFreed)
+                                           : (uchar *)getTimeReported(pMsg, propDateFormat(pTpe));
             break;
         case PROP_HOSTNAME:
             pRes = (uchar *)getHOSTNAME(pMsg);
@@ -4074,18 +4238,8 @@ uchar *MsgGetProp(smsg_t *__restrict__ const pMsg,
             pRes = (uchar *)getSeverityStr(pMsg);
             break;
         case PROP_TIMEGENERATED:
-            if (pTpe != NULL) {
-                datefmt = pTpe->data.field.eDateFormat;
-                bDateInUTC = pTpe->data.field.options.bDateInUTC;
-            } else {
-                datefmt = tplFmtDefault;
-                bDateInUTC = 0;
-            }
-            if (bDateInUTC) {
-                pRes = (uchar *)getTimeUTC(&pMsg->tRcvdAt, datefmt, pbMustBeFreed);
-            } else {
-                pRes = (uchar *)getTimeGenerated(pMsg, datefmt);
-            }
+            pRes = propDateOptionUTC(pTpe) ? (uchar *)getTimeUTC(&pMsg->tRcvdAt, propDateFormat(pTpe), pbMustBeFreed)
+                                           : (uchar *)getTimeGenerated(pMsg, propDateFormat(pTpe));
             break;
         case PROP_PROGRAMNAME:
             pRes = getProgramName(pMsg, LOCK_MUTEX);
@@ -4106,10 +4260,7 @@ uchar *MsgGetProp(smsg_t *__restrict__ const pMsg,
             pRes = (uchar *)getMSGID(pMsg);
             break;
         case PROP_JSONMESG:
-            pRes = (uchar *)msgGetJSONMESG(pMsg);
-            if (pRes == NULL) {
-                RET_OUT_OF_MEMORY;
-            }
+            if ((pRes = (uchar *)msgGetJSONMESG(pMsg)) == NULL) RET_OUT_OF_MEMORY;
             *pbMustBeFreed = 1;
             break;
 #ifdef USE_LIBUUID
@@ -4121,148 +4272,25 @@ uchar *MsgGetProp(smsg_t *__restrict__ const pMsg,
             pRes = (uchar *)getParseSuccess(pMsg);
             break;
         case PROP_SYS_NOW:
-            if ((pRes = getNOW(NOW_NOW, ttNow, TIME_IN_LOCALTIME)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 10;
-            }
-            break;
         case PROP_SYS_YEAR:
-            if ((pRes = getNOW(NOW_YEAR, ttNow, TIME_IN_LOCALTIME)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 4;
-            }
-            break;
         case PROP_SYS_MONTH:
-            if ((pRes = getNOW(NOW_MONTH, ttNow, TIME_IN_LOCALTIME)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 2;
-            }
-            break;
         case PROP_SYS_DAY:
-            if ((pRes = getNOW(NOW_DAY, ttNow, TIME_IN_LOCALTIME)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 2;
-            }
-            break;
         case PROP_SYS_HOUR:
-            if ((pRes = getNOW(NOW_HOUR, ttNow, TIME_IN_LOCALTIME)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 2;
-            }
-            break;
         case PROP_SYS_HHOUR:
-            if ((pRes = getNOW(NOW_HHOUR, ttNow, TIME_IN_LOCALTIME)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 2;
-            }
-            break;
         case PROP_SYS_QHOUR:
-            if ((pRes = getNOW(NOW_QHOUR, ttNow, TIME_IN_LOCALTIME)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 2;
-            }
-            break;
         case PROP_SYS_MINUTE:
-            if ((pRes = getNOW(NOW_MINUTE, ttNow, TIME_IN_LOCALTIME)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 2;
-            }
-            break;
         case PROP_SYS_NOW_UTC:
-            if ((pRes = getNOW(NOW_NOW, ttNow, TIME_IN_UTC)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 10;
-            }
-            break;
         case PROP_SYS_YEAR_UTC:
-            if ((pRes = getNOW(NOW_YEAR, ttNow, TIME_IN_UTC)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 4;
-            }
-            break;
         case PROP_SYS_MONTH_UTC:
-            if ((pRes = getNOW(NOW_MONTH, ttNow, TIME_IN_UTC)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 2;
-            }
-            break;
         case PROP_SYS_DAY_UTC:
-            if ((pRes = getNOW(NOW_DAY, ttNow, TIME_IN_UTC)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 2;
-            }
-            break;
         case PROP_SYS_HOUR_UTC:
-            if ((pRes = getNOW(NOW_HOUR, ttNow, TIME_IN_UTC)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 2;
-            }
-            break;
         case PROP_SYS_HHOUR_UTC:
-            if ((pRes = getNOW(NOW_HHOUR, ttNow, TIME_IN_UTC)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 2;
-            }
-            break;
         case PROP_SYS_QHOUR_UTC:
-            if ((pRes = getNOW(NOW_QHOUR, ttNow, TIME_IN_UTC)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 2;
-            }
-            break;
         case PROP_SYS_MINUTE_UTC:
-            if ((pRes = getNOW(NOW_MINUTE, ttNow, TIME_IN_UTC)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 2;
-            }
-            break;
         case PROP_SYS_WDAY:
-            if ((pRes = getNOW(NOW_WDAY, ttNow, TIME_IN_LOCALTIME)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 1;
-            }
-            break;
         case PROP_SYS_WDAY_UTC:
-            if ((pRes = getNOW(NOW_WDAY, ttNow, TIME_IN_UTC)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            } else {
-                *pbMustBeFreed = 1;
-                bufLen = 1;
-            }
+            if ((pRes = getNowProp(pProp->id, ttNow, &bufLen)) == NULL) RET_OUT_OF_MEMORY;
+            *pbMustBeFreed = 1;
             break;
         case PROP_SYS_NOW_UXTIMESTAMP:
             if ((pRes = malloc(16)) == NULL) {
@@ -4278,40 +4306,29 @@ uchar *MsgGetProp(smsg_t *__restrict__ const pMsg,
             pRes = glbl.GetLocalHostName();
             break;
         case PROP_CEE_ALL_JSON:
-        case PROP_CEE_ALL_JSON_PLAIN:
+        case PROP_CEE_ALL_JSON_PLAIN: {
+            /* the whole $! tree as text, "{}" while it is empty; copied
+             * because the serialization buffer belongs to the tree
+             */
+            const int fmtFlags =
+                (pProp->id == PROP_CEE_ALL_JSON_PLAIN) ? JSON_C_TO_STRING_PLAIN : JSON_C_TO_STRING_SPACED;
+            int treeReady = 1;
             MsgLock(pMsg);
 #ifdef HAVE_LOGNORM_TURBO
-            if (!msgMaterializeTurboJSON(pMsg)) {
-                MsgUnlock(pMsg);
-                RET_OUT_OF_MEMORY;
-            }
+            treeReady = msgMaterializeTurboJSON(pMsg);
 #endif
-            if (pMsg->json == NULL) {
-                MsgUnlock(pMsg);
-                pRes = (uchar *)"{}";
-                bufLen = 2;
-                *pbMustBeFreed = 0;
+            if (treeReady) {
+                const char *const text =
+                    (pMsg->json == NULL) ? "{}" : json_object_to_json_string_ext(pMsg->json, fmtFlags);
+                pRes = (text == NULL) ? NULL : (uchar *)strdup(text);
             } else {
-                const char *jstr;
-                int jflag = 0;
-                if (pProp->id == PROP_CEE_ALL_JSON) {
-                    jflag = JSON_C_TO_STRING_SPACED;
-                } else if (pProp->id == PROP_CEE_ALL_JSON_PLAIN) {
-                    jflag = JSON_C_TO_STRING_PLAIN;
-                }
-                jstr = json_object_to_json_string_ext(pMsg->json, jflag);
-                if (jstr == NULL) {
-                    MsgUnlock(pMsg);
-                    RET_OUT_OF_MEMORY;
-                }
-                pRes = (uchar *)strdup(jstr);
-                MsgUnlock(pMsg);
-                if (pRes == NULL) {
-                    RET_OUT_OF_MEMORY;
-                }
-                *pbMustBeFreed = 1;
+                pRes = NULL;
             }
+            MsgUnlock(pMsg);
+            if (pRes == NULL) RET_OUT_OF_MEMORY;
+            *pbMustBeFreed = 1;
             break;
+        }
         case PROP_CEE:
         case PROP_LOCAL_VAR:
         case PROP_GLOBAL_VAR:
@@ -4323,55 +4340,22 @@ uchar *MsgGetProp(smsg_t *__restrict__ const pMsg,
             pRes = (uchar *)"\xEF\xBB\xBF";
             *pbMustBeFreed = 0;
             break;
-        case PROP_SYS_UPTIME:
-#ifndef HAVE_SYSINFO_UPTIME
-            /* An alternative on some systems (eg Solaris) is to scan
-             * /var/adm/utmpx for last boot time.
-             */
-            pRes = (uchar *)"UPTIME NOT available on this system";
-            *pbMustBeFreed = 0;
-
-#elif defined(__FreeBSD__)
-
-        {
-            struct timespec tp;
-
-            if ((pRes = (uchar *)malloc(32)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            }
-
-            if (clock_gettime(CLOCK_UPTIME, &tp) == -1) {
-                free(pRes);
+        case PROP_SYS_UPTIME: {
+#ifdef HAVE_SYSINFO_UPTIME
+            const long secs = msgSystemUptime();
+            if (secs < 0) {
                 *pPropLen = sizeof("**SYSCALL FAILED**") - 1;
-                return (UCHAR_CONSTANT("**SYSCALL FAILED**"));
+                return UCHAR_CONSTANT("**SYSCALL FAILED**");
             }
-
+            if ((pRes = malloc(24)) == NULL) RET_OUT_OF_MEMORY;
+            bufLen = snprintf((char *)pRes, 24, "%ld", secs);
             *pbMustBeFreed = 1;
-
-            snprintf((char *)pRes, 32, "%ld", tp.tv_sec);
-        }
-
 #else
-
-        {
-            struct sysinfo s_info;
-
-            if ((pRes = (uchar *)malloc(32)) == NULL) {
-                RET_OUT_OF_MEMORY;
-            }
-
-            if (sysinfo(&s_info) < 0) {
-                free(pRes);
-                *pPropLen = sizeof("**SYSCALL FAILED**") - 1;
-                return (UCHAR_CONSTANT("**SYSCALL FAILED**"));
-            }
-
-            *pbMustBeFreed = 1;
-
-            snprintf((char *)pRes, 32, "%ld", s_info.uptime);
-        }
+            /* no uptime source known for this platform */
+            pRes = UCHAR_CONSTANT("UPTIME NOT available on this system");
 #endif
             break;
+        }
         default:
             /* there is no point in continuing, we may even otherwise render the
              * error message unreadable. rgerhards, 2007-07-10
@@ -4411,13 +4395,6 @@ uchar *MsgGetProp(smsg_t *__restrict__ const pMsg,
             while (*pFld && (uchar)*pFld != pTpe->data.field.field_delim) ++pFld; /* skip to field terminator */
             if (*pFld == pTpe->data.field.field_delim) {
                 ++pFld; /* eat it */
-#ifdef STRICT_GPLV3
-                if (pTpe->data.field.field_expand != 0) {
-                    while (*pFld == pTpe->data.field.field_delim) {
-                        ++pFld;
-                    }
-                }
-#endif
                 ++iCurrFld;
             }
         }
@@ -4447,132 +4424,21 @@ uchar *MsgGetProp(smsg_t *__restrict__ const pMsg,
             *pPropLen = sizeof("**FIELD NOT FOUND**") - 1;
             return UCHAR_CONSTANT("**FIELD NOT FOUND**");
         }
-#ifdef FEATURE_REGEXP
-    } else {
-        /* Check for regular expressions */
-        if (pTpe->data.field.has_regex != 0) {
-            if (pTpe->data.field.has_regex == 2) {
-                /* Could not compile regex before! */
-                if (*pbMustBeFreed == 1) {
-                    free(pRes);
-                    *pbMustBeFreed = 0;
-                }
-                *pPropLen = sizeof("**NO MATCH** **BAD REGULAR EXPRESSION**") - 1;
-                return UCHAR_CONSTANT("**NO MATCH** **BAD REGULAR EXPRESSION**");
-            }
-
-            dbgprintf("string to match for regex is: %s\n", pRes);
-
-            if (objUse(regexp, LM_REGEXP_FILENAME) == RS_RET_OK) {
-                short iTry = 0;
-                uchar bFound = 0;
-                iOffs = 0;
-                /* first see if we find a match, iterating through the series of
-                 * potential matches over the string.
-                 */
-                while (!bFound) {
-                    int iREstat;
-                    iREstat = regexp.regexec(&pTpe->data.field.re, (char *)(pRes + iOffs), nmatch, pmatch, 0);
-                    dbgprintf("regexec return is %d\n", iREstat);
-                    if (iREstat == 0) {
-                        if (pmatch[0].rm_so == -1) {
-                            dbgprintf(
-                                "oops ... start offset of successful "
-                                "regexec is -1\n");
-                            break;
-                        }
-                        if (iTry == pTpe->data.field.iMatchToUse) {
-                            bFound = 1;
-                        } else {
-                            dbgprintf(
-                                "regex found at offset %d, new offset %d, "
-                                "tries %d\n",
-                                iOffs, (int)(iOffs + pmatch[0].rm_eo), iTry);
-                            iOffs += pmatch[0].rm_eo;
-                            ++iTry;
-                        }
-                    } else {
-                        break;
-                    }
-                }
-                dbgprintf("regex: end search, found %d\n", bFound);
-                if (!bFound) {
-                    /* we got no match! */
-                    if (pTpe->data.field.nomatchAction != TPL_REGEX_NOMATCH_USE_WHOLE_FIELD) {
-                        if (*pbMustBeFreed == 1) {
-                            free(pRes);
-                            *pbMustBeFreed = 0;
-                        }
-                        if (pTpe->data.field.nomatchAction == TPL_REGEX_NOMATCH_USE_DFLTSTR) {
-                            bufLen = sizeof("**NO MATCH**") - 1;
-                            pRes = UCHAR_CONSTANT("**NO MATCH**");
-                        } else if (pTpe->data.field.nomatchAction == TPL_REGEX_NOMATCH_USE_ZERO) {
-                            bufLen = 1;
-                            pRes = UCHAR_CONSTANT("0");
-                        } else {
-                            bufLen = 0;
-                            pRes = UCHAR_CONSTANT("");
-                        }
-                    }
-                } else {
-                    /* Match- but did it match the one we wanted? */
-                    /* we got no match! */
-                    if (pmatch[pTpe->data.field.iSubMatchToUse].rm_so == -1) {
-                        if (pTpe->data.field.nomatchAction != TPL_REGEX_NOMATCH_USE_WHOLE_FIELD) {
-                            if (*pbMustBeFreed == 1) {
-                                free(pRes);
-                                *pbMustBeFreed = 0;
-                            }
-                            if (pTpe->data.field.nomatchAction == TPL_REGEX_NOMATCH_USE_DFLTSTR) {
-                                bufLen = sizeof("**NO MATCH**") - 1;
-                                pRes = UCHAR_CONSTANT("**NO MATCH**");
-                            } else if (pTpe->data.field.nomatchAction == TPL_REGEX_NOMATCH_USE_ZERO) {
-                                bufLen = 1;
-                                pRes = UCHAR_CONSTANT("0");
-                            } else {
-                                bufLen = 0;
-                                pRes = UCHAR_CONSTANT("");
-                            }
-                        }
-                    } else {
-                        /* OK, we have a usable match - we now need to malloc pB */
-                        int iLenBuf;
-
-                        iLenBuf = pmatch[pTpe->data.field.iSubMatchToUse].rm_eo -
-                                  pmatch[pTpe->data.field.iSubMatchToUse].rm_so;
-
-                        if (msgPropStrGen(&pRes, pbMustBeFreed, &bufLen,
-                                          pRes + iOffs + pmatch[pTpe->data.field.iSubMatchToUse].rm_so,
-                                          iLenBuf) != RS_RET_OK) {
-                            if (*pbMustBeFreed == 1) {
-                                free(pRes);
-                                *pbMustBeFreed = 0;
-                            }
-                            RET_OUT_OF_MEMORY;
-                        }
-                    }
-                }
-            } else {
-                /* we could not load regular expression support. This is quite unexpected at
-                 * this stage of processing (after all, the config parser found it), but so
-                 * it is. We return an error in that case. -- rgerhards, 2008-03-07
-                 */
-                dbgprintf("could not get regexp object pointer, so regexp can not be evaluated\n");
-                if (*pbMustBeFreed == 1) {
-                    free(pRes);
-                    *pbMustBeFreed = 0;
-                }
-                *pPropLen = sizeof("***REGEXP NOT AVAILABLE***") - 1;
-                return UCHAR_CONSTANT("***REGEXP NOT AVAILABLE***");
-            }
-        }
-#endif /* #ifdef FEATURE_REGEXP */
     }
+#ifdef FEATURE_REGEXP
+    else if (pTpe->data.field.has_regex != 0) {
+        uchar *const pErr = propApplyRegex(pTpe, &pRes, pbMustBeFreed, &bufLen);
+        if (pErr != NULL) {
+            if (*pbMustBeFreed == 1) free(pRes);
+            *pbMustBeFreed = 0;
+            *pPropLen = (rs_size_t)ustrlen(pErr);
+            return pErr;
+        }
+    }
+#endif
 
     if (pTpe->data.field.iFromPos != 0 || pTpe->data.field.iToPos != 0) {
-        /* we need to obtain a private copy */
         int iFrom, iTo;
-        uchar *pSb;
         iFrom = pTpe->data.field.iFromPos;
         iTo = pTpe->data.field.iToPos;
         if (bufLen == -1) bufLen = ustrlen(pRes);
@@ -4596,10 +4462,7 @@ uchar *MsgGetProp(smsg_t *__restrict__ const pMsg,
         }
         if (iFrom >= bufLen && pTpe->data.field.options.bFixedWidth == 0) {
             DBGPRINTF("msgGetProp: iFrom %d >= buflen %d, returning empty string\n", iFrom, bufLen);
-            if (*pbMustBeFreed == 1) free(pRes);
-            pRes = (uchar *)"";
-            *pbMustBeFreed = 0;
-            bufLen = 0;
+            propSetConst(&pRes, pbMustBeFreed, &bufLen, "");
         } else if (iFrom == 0 && iTo >= bufLen && pTpe->data.field.options.bFixedWidth == 0) {
             /* in this case, the requested string is a superset of what we already have,
              * so there is no need to do any processing. This is a frequent case for size-limited
@@ -4608,335 +4471,61 @@ uchar *MsgGetProp(smsg_t *__restrict__ const pMsg,
              */
             ; /*DO NOTHING*/
         } else {
-            if (iTo >= bufLen) /* iTo is very large, if no to-position is set in the template! */
-                if (pTpe->data.field.options.bFixedWidth == 0) iTo = bufLen - 1;
-
-            if (iTo < iFrom) {
-                /* A negative position.to may push iTo in front of iFrom, e.g.
-                 * position.from="5" position.to="-2" on a 5-character value.
-                 * The requested substring is empty in that case. Without this
-                 * guard iLen stays negative, malloc(0) succeeds and the copy
-                 * loop below never terminates.
-                 */
-                DBGPRINTF(
-                    "msgGetProp: iTo %d is in front of iFrom %d, "
-                    "returning empty string\n",
-                    iTo, iFrom);
-                iLen = 0;
-            } else {
-                iLen = iTo - iFrom + 1; /* the +1 is for an actual char, NOT \0! */
-            }
-            pBufStart = pBuf = malloc(iLen + 1);
-            if (pBuf == NULL) {
-                if (*pbMustBeFreed == 1) free(pRes);
-                RET_OUT_OF_MEMORY;
-            }
-            pSb = pRes;
-            if (iFrom) {
-                /* skip to the start of the substring (can't do pointer arithmetic
-                 * because the whole string might be smaller!!)
-                 */
-                while (*pSb && iFrom) {
-                    --iFrom;
-                    ++pSb;
-                }
-            }
-            /* OK, we are at the begin - now let's copy... */
-            bufLen = iLen;
-            while (iLen) {
-                if (*pSb) {
-                    *pBuf++ = *pSb;
-                    ++pSb;
-                } else {
-                    *pBuf++ = ' ';
-                }
-                --iLen;
-            }
-            *pBuf = '\0';
-            bufLen -= iLen; /* subtract remaining length if the string was smaller! */
-            if (*pbMustBeFreed == 1) free(pRes);
-            pRes = pBufStart;
-            *pbMustBeFreed = 1;
+            /* Unless fixed width is requested, the substring cannot reach
+             * beyond the value. An unset to-position arrives here as a very
+             * large number. A to-position in front of the from-position
+             * (possible with negative to-positions) selects nothing.
+             */
+            if (iTo >= bufLen && pTpe->data.field.options.bFixedWidth == 0) iTo = bufLen - 1;
+            const int count = (iTo >= iFrom) ? iTo - iFrom + 1 : 0;
+            if (propSubstring(&pRes, pbMustBeFreed, &bufLen, iFrom, count) != RS_RET_OK) PROP_OOM_EXIT;
         }
     }
 
     /* now check if we need to do our "SP if first char is non-space" hack logic */
     if (*pRes && pTpe->data.field.options.bSPIffNo1stSP) {
         /* here, we always destruct the buffer and return a new one */
-        uchar cFirst = *pRes; /* save first char */
-        if (*pbMustBeFreed == 1) free(pRes);
-        pRes = (cFirst == ' ') ? UCHAR_CONSTANT("") : UCHAR_CONSTANT(" ");
-        bufLen = (cFirst == ' ') ? 0 : 1;
-        *pbMustBeFreed = 0;
+        propSetConst(&pRes, pbMustBeFreed, &bufLen, (*pRes == ' ') ? "" : " ");
     }
 
-    if (*pRes) {
-        /* case conversations (should go after substring, because so we are able to
-         * work on the smallest possible buffer).
-         */
-        if (pTpe->data.field.eCaseConv != tplCaseConvNo) {
-            /* we need to obtain a private copy */
-            if (bufLen == -1) bufLen = ustrlen(pRes);
-            uchar *pBStart;
-            uchar *pB;
-            uchar *pSrc;
-            pBStart = pB = malloc(bufLen + 1);
-            if (pB == NULL) {
-                if (*pbMustBeFreed == 1) free(pRes);
-                RET_OUT_OF_MEMORY;
-            }
-            pSrc = pRes;
-            while (*pSrc) {
-                *pB++ = (pTpe->data.field.eCaseConv == tplCaseConvUpper) ? (uchar)toupper((int)*pSrc)
-                                                                         : (uchar)tolower((int)*pSrc);
-                /* currently only these two exist */
-                ++pSrc;
-            }
-            *pB = '\0';
-            if (*pbMustBeFreed == 1) free(pRes);
-            pRes = pBStart;
-            *pbMustBeFreed = 1;
-        }
+    /* case conversion: done after substring extraction, so it works on the
+     * smallest possible buffer
+     */
+    if (*pRes && pTpe->data.field.eCaseConv != tplCaseConvNo) {
+        if (propConvertCase(&pRes, pbMustBeFreed, &bufLen, pTpe->data.field.eCaseConv == tplCaseConvUpper) != RS_RET_OK)
+            PROP_OOM_EXIT;
+    }
 
-        /* now do control character dropping/escaping/replacement
-         * Only one of these can be used. If multiple options are given, the
-         * result is random (though currently there obviously is an order of
-         * preferrence, see code below. But this is NOT guaranteed.
-         * RGerhards, 2006-11-17
-         * We must copy the strings if we modify them, because they may either
-         * point to static memory or may point into the message object, in which
-         * case we would actually modify the original property (which of course
-         * is wrong).
-         * This was found and fixed by varmojefkoj on 2007-09-11
-         */
+    /* Control characters: drop, replace by space or escape. The options
+     * exclude each other; if a config sets more than one, the first one in
+     * this order is used.
+     */
+    {
+        rsRetVal ccRet = RS_RET_OK;
         if (pTpe->data.field.options.bDropCC) {
-            int iLenBuf = 0;
-            uchar *pSrc = pRes;
-            uchar *pDstStart;
-            uchar *pDst;
-            uchar bDropped = 0;
-
-            while (*pSrc) {
-                if (!iscntrl((int)*pSrc++))
-                    iLenBuf++;
-                else
-                    bDropped = 1;
-            }
-
-            if (bDropped) {
-                pDst = pDstStart = malloc(iLenBuf + 1);
-                if (pDst == NULL) {
-                    if (*pbMustBeFreed == 1) free(pRes);
-                    RET_OUT_OF_MEMORY;
-                }
-                for (pSrc = pRes; *pSrc; pSrc++) {
-                    if (!iscntrl((int)*pSrc)) *pDst++ = *pSrc;
-                }
-                *pDst = '\0';
-                if (*pbMustBeFreed == 1) free(pRes);
-                pRes = pDstStart;
-                bufLen = iLenBuf;
-                *pbMustBeFreed = 1;
-            }
+            ccRet = propMapChars(&pRes, pbMustBeFreed, &bufLen, PROP_CHARS_CONTROL, '\0');
         } else if (pTpe->data.field.options.bSpaceCC) {
-            uchar *pSrc;
-            uchar *pDstStart;
-            uchar *pDst;
-
-            if (*pbMustBeFreed == 1) {
-                /* in this case, we already work on dynamic
-                 * memory, so there is no need to copy it - we can
-                 * modify it in-place without any harm. This is a
-                 * performance optiomization.
-                 */
-                for (pDst = pRes; *pDst; pDst++) {
-                    if (iscntrl((int)*pDst)) *pDst = ' ';
-                }
-            } else {
-                if (bufLen == -1) bufLen = ustrlen(pRes);
-                pDst = pDstStart = malloc(bufLen + 1);
-                if (pDst == NULL) {
-                    if (*pbMustBeFreed == 1) free(pRes);
-                    RET_OUT_OF_MEMORY;
-                }
-                for (pSrc = pRes; *pSrc; pSrc++) {
-                    if (iscntrl((int)*pSrc))
-                        *pDst++ = ' ';
-                    else
-                        *pDst++ = *pSrc;
-                }
-                *pDst = '\0';
-                pRes = pDstStart;
-                *pbMustBeFreed = 1;
-            }
+            ccRet = propMapChars(&pRes, pbMustBeFreed, &bufLen, PROP_CHARS_CONTROL, ' ');
         } else if (pTpe->data.field.options.bEscapeCC || pTpe->data.field.options.bEscapeCCOctal) {
-            /* we must first count how many control charactes are
-             * present, because we need this to compute the new string
-             * buffer length. While doing so, we also compute the string
-             * length.
-             */
-            int iNumCC = 0;
-            int iLenBuf = 0;
-            uchar *pSrc;
-            uchar *pB;
-
-            for (pB = pRes; *pB; ++pB) {
-                ++iLenBuf;
-                if (iscntrl((int)*pB)) ++iNumCC;
-            }
-
-            if (iNumCC > 0) { /* if 0, there is nothing to escape, so we are done */
-                /* OK, let's do the escaping... */
-                uchar *pBStart;
-                uchar szCCEsc[8]; /* buffer for escape sequence */
-                int i;
-
-                iLenBuf += iNumCC * 4;
-                pBStart = pB = malloc(iLenBuf + 1);
-                if (pB == NULL) {
-                    if (*pbMustBeFreed == 1) free(pRes);
-                    RET_OUT_OF_MEMORY;
-                }
-                for (pSrc = pRes; *pSrc; pSrc++) {
-                    if (iscntrl((int)*pSrc)) {
-                        const unsigned cc = (unsigned char)*pSrc;
-                        szCCEsc[0] = '#';
-                        if (pTpe->data.field.options.bEscapeCCOctal) {
-                            szCCEsc[1] = (uchar)('0' + ((cc >> 6) & 7));
-                            szCCEsc[2] = (uchar)('0' + ((cc >> 3) & 7));
-                            szCCEsc[3] = (uchar)('0' + (cc & 7));
-                        } else {
-                            szCCEsc[1] = (uchar)('0' + (cc / 100));
-                            szCCEsc[2] = (uchar)('0' + ((cc / 10) % 10));
-                            szCCEsc[3] = (uchar)('0' + (cc % 10));
-                        }
-                        for (i = 0; i < 4; ++i) *pB++ = szCCEsc[i];
-                    } else {
-                        *pB++ = *pSrc;
-                    }
-                }
-                *pB = '\0';
-                if (*pbMustBeFreed == 1) free(pRes);
-                pRes = pBStart;
-                bufLen = -1;
-                *pbMustBeFreed = 1;
-            }
+            ccRet = propEscapeControlChars(&pRes, pbMustBeFreed, &bufLen, pTpe->data.field.options.bEscapeCCOctal);
         }
+        if (ccRet != RS_RET_OK) PROP_OOM_EXIT;
     }
 
-    /* Take care of spurious characters to make the property safe
-     * for a path definition
+    /* Make the value usable as a single path component: drop or replace
+     * '/' (drop wins if both are set) and neutralise "." and "..".
      */
     if (pTpe->data.field.options.bSecPathDrop || pTpe->data.field.options.bSecPathReplace) {
-        if (pTpe->data.field.options.bSecPathDrop) {
-            int iLenBuf = 0;
-            uchar *pSrc = pRes;
-            uchar *pDstStart;
-            uchar *pDst;
-            uchar bDropped = 0;
-
-            while (*pSrc) {
-                if (*pSrc++ != '/')
-                    iLenBuf++;
-                else
-                    bDropped = 1;
-            }
-
-            if (bDropped) {
-                pDst = pDstStart = malloc(iLenBuf + 1);
-                if (pDst == NULL) {
-                    if (*pbMustBeFreed == 1) free(pRes);
-                    RET_OUT_OF_MEMORY;
-                }
-                for (pSrc = pRes; *pSrc; pSrc++) {
-                    if (*pSrc != '/') *pDst++ = *pSrc;
-                }
-                *pDst = '\0';
-                if (*pbMustBeFreed == 1) free(pRes);
-                pRes = pDstStart;
-                bufLen = -1; /* TODO: can we do better? */
-                *pbMustBeFreed = 1;
-            }
-        } else {
-            uchar *pSrc;
-            uchar *pDstStart;
-            uchar *pDst;
-
-            if (*pbMustBeFreed == 1) {
-                /* here, again, we can modify the string as we already obtained
-                 * a private buffer. As we do not change the size of that buffer,
-                 * in-place modification is possible. This is a performance
-                 * enhancement.
-                 */
-                for (pDst = pRes; *pDst; pDst++) {
-                    if (*pDst == '/') *pDst = '_';
-                }
-            } else {
-                if (bufLen == -1) bufLen = ustrlen(pRes);
-                pDst = pDstStart = malloc(bufLen + 1);
-                if (pDst == NULL) {
-                    if (*pbMustBeFreed == 1) free(pRes);
-                    RET_OUT_OF_MEMORY;
-                }
-                for (pSrc = pRes; *pSrc; pSrc++) {
-                    if (*pSrc == '/')
-                        *pDst++ = '_';
-                    else
-                        *pDst++ = *pSrc;
-                }
-                *pDst = '\0';
-                /* we must NOT check if it needs to be freed, because we have done
-                 * this in the if above. So if we come to hear, the pSrc string needs
-                 * not to be freed (and we do not need to care about it).
-                 */
-                pRes = pDstStart;
-                *pbMustBeFreed = 1;
-            }
-        }
-
-        /* check for "." and ".." (note the parenthesis in the if condition!) */
-        if (*pRes == '\0') {
-            if (*pbMustBeFreed == 1) free(pRes);
-            pRes = UCHAR_CONSTANT("_");
-            bufLen = 1;
-            *pbMustBeFreed = 0;
-        } else if ((*pRes == '.') && (*(pRes + 1) == '\0' || (*(pRes + 1) == '.' && *(pRes + 2) == '\0'))) {
-            uchar *pTmp = pRes;
-
-            if (*(pRes + 1) == '\0')
-                pRes = UCHAR_CONSTANT("_");
-            else
-                pRes = UCHAR_CONSTANT("_.");
-            ;
-            if (*pbMustBeFreed == 1) free(pTmp);
-            *pbMustBeFreed = 0;
-        }
+        const uchar repl = pTpe->data.field.options.bSecPathDrop ? '\0' : '_';
+        if (propMapChars(&pRes, pbMustBeFreed, &bufLen, PROP_CHARS_SLASH, repl) != RS_RET_OK) PROP_OOM_EXIT;
+        propFixPathDots(&pRes, pbMustBeFreed, &bufLen);
     }
 
-    /* Now drop last LF if present (pls note that this must not be done
-     * if bEscapeCC was set)!
+    /* Drop a trailing LF. Not with escapeCC: that option has already turned
+     * the LF into an escape sequence.
      */
     if (pTpe->data.field.options.bDropLastLF && !pTpe->data.field.options.bEscapeCC) {
-        int iLn;
-        uchar *pB;
-        if (bufLen == -1) bufLen = ustrlen(pRes);
-        iLn = bufLen;
-        if (iLn > 0 && *(pRes + iLn - 1) == '\n') {
-            /* we have a LF! */
-            /* check if we need to obtain a private copy */
-            if (*pbMustBeFreed == 0) {
-                /* ok, original copy, need a private one */
-                pB = malloc(iLn + 1);
-                if (pB == NULL) {
-                    RET_OUT_OF_MEMORY;
-                }
-                memcpy(pB, pRes, iLn - 1);
-                pRes = pB;
-                *pbMustBeFreed = 1;
-            }
-            *(pRes + iLn - 1) = '\0'; /* drop LF ;) */
-            --bufLen;
-        }
+        if (propDropTrailingLF(&pRes, pbMustBeFreed, &bufLen) != RS_RET_OK) PROP_OOM_EXIT;
     }
 
     /* Now everything is squased as much as possible and more or less ready to
@@ -5042,91 +4631,82 @@ uchar *MsgGetProp(smsg_t *__restrict__ const pMsg,
     return (pRes);
 }
 
-/* Set a single property based on the JSON object provided. The
- * property name is extracted from the JSON object.
+/* Set one of the message properties that take text. Returns 0 if `name`
+ * is not such a property.
+ */
+static int msgSetTextPropByName(smsg_t *const pMsg, const char *const name, const char *const text) {
+    const size_t len = strlen(text);
+    prop_t *propTmp = NULL;
+
+    if (!strcmp(name, "msg")) {
+        MsgReplaceMSG(pMsg, (const uchar *)text, len);
+    } else if (!strcmp(name, "rawmsg")) {
+        MsgSetRawMsg(pMsg, text, len);
+    } else if (!strcmp(name, "syslogtag")) {
+        MsgSetTAG(pMsg, (const uchar *)text, len);
+    } else if (!strcmp(name, "hostname") || !strcmp(name, "source")) {
+        MsgSetHOSTNAME(pMsg, (const uchar *)text, len);
+    } else if (!strcmp(name, "procid")) {
+        MsgSetPROCID(pMsg, text);
+    } else if (!strcmp(name, "msgid")) {
+        MsgSetMSGID(pMsg, text);
+    } else if (!strcmp(name, "structured-data")) {
+        MsgSetStructuredData(pMsg, text);
+    } else if (!strcmp(name, "fromhost")) {
+        MsgSetRcvFromStr(pMsg, (const uchar *)text, len, &propTmp);
+        prop.Destruct(&propTmp);
+    } else if (!strcmp(name, "fromhost-ip")) {
+        MsgSetRcvFromIPStr(pMsg, (const uchar *)text, len, &propTmp);
+        prop.Destruct(&propTmp);
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+/* Set the message property `name` from `json` (used by mmexternal); takes
+ * ownership of `json`. Unknown names are ignored. A JSON null leaves the
+ * property alone: core properties can be neither null nor unset.
  */
 static rsRetVal msgSetPropViaJSON(smsg_t *__restrict__ const pMsg,
                                   const char *name,
                                   struct json_object *json,
                                   int sharedReference) {
-    const char *psz;
-    int val;
-    prop_t *propFromHost = NULL;
-    prop_t *propRcvFromIP = NULL;
-    int bNeedFree = 1;
     DEFiRet;
 
-    /* note: jsonToString() manages the memory of the returned
-     *       string. So we MUST NOT free it!
-     */
-    dbgprintf("DDDD: msgSetPropViaJSON key: '%s'\n", name);
+    DBGPRINTF("msgSetPropViaJSON: key '%s'\n", name);
     if (json == NULL) {
-        /* Ignore a JSON null value: a core property can be neither null nor
-         * unset, and the setters below would otherwise crash on
-         * strlen(jsonToString(NULL)). */
-        DBGPRINTF("msgSetPropViaJSON: null value for property '%s' ignored\n", name);
-        return RS_RET_OK;
+        DBGPRINTF("msgSetPropViaJSON: '%s' is JSON null, property not changed\n", name);
+        FINALIZE;
     }
-    if (!strcmp(name, "rawmsg")) {
-        psz = jsonToString(json);
-        MsgSetRawMsg(pMsg, psz, strlen(psz));
-    } else if (!strcmp(name, "msg")) {
-        psz = jsonToString(json);
-        MsgReplaceMSG(pMsg, (const uchar *)psz, strlen(psz));
-    } else if (!strcmp(name, "syslogtag")) {
-        psz = jsonToString(json);
-        MsgSetTAG(pMsg, (const uchar *)psz, strlen(psz));
-    } else if (!strcmp(name, "pri")) {
-        val = json_object_get_int(json);
-        msgSetPRI(pMsg, val);
-    } else if (!strcmp(name, "syslogfacility")) {
-        val = json_object_get_int(json);
-        if (val >= 0 && val <= 24)
-            pMsg->iFacility = val;
-        else
-            DBGPRINTF("mmexternal: invalid fac %d requested -- ignored\n", val);
-    } else if (!strcmp(name, "syslogseverity")) {
-        val = json_object_get_int(json);
-        if (val >= 0 && val <= 7)
-            pMsg->iSeverity = val;
-        else
-            DBGPRINTF("mmexternal: invalid fac %d requested -- ignored\n", val);
-    } else if (!strcmp(name, "procid")) {
-        psz = jsonToString(json);
-        MsgSetPROCID(pMsg, psz);
-    } else if (!strcmp(name, "msgid")) {
-        psz = jsonToString(json);
-        MsgSetMSGID(pMsg, psz);
-    } else if (!strcmp(name, "structured-data")) {
-        psz = jsonToString(json);
-        MsgSetStructuredData(pMsg, psz);
-    } else if (!strcmp(name, "hostname") || !strcmp(name, "source")) {
-        psz = jsonToString(json);
-        MsgSetHOSTNAME(pMsg, (const uchar *)psz, strlen(psz));
-    } else if (!strcmp(name, "fromhost")) {
-        psz = jsonToString(json);
-        MsgSetRcvFromStr(pMsg, (const uchar *)psz, strlen(psz), &propFromHost);
-        prop.Destruct(&propFromHost);
-    } else if (!strcmp(name, "fromhost-ip")) {
-        psz = jsonToString(json);
-        MsgSetRcvFromIPStr(pMsg, (const uchar *)psz, strlen(psz), &propRcvFromIP);
-        prop.Destruct(&propRcvFromIP);
-    } else if (!strcmp(name, "$!")) {
-        /* msgAddJSON expects that it can keep the object without incremeting
-         * the json reference count. So we MUST NOT free (_put) the object in
-         * this case. -- rgerhards, 2018-09-14
-         */
-        bNeedFree = 0;
+
+    if (!strcmp(name, "$!")) {
+        /* msgAddJSON() keeps the object itself, so it is not released here */
         msgAddJSON(pMsg, (uchar *)"!", json, 0, sharedReference);
+        FINALIZE;
+    }
+
+    if (!strcmp(name, "pri")) {
+        msgSetPRI(pMsg, json_object_get_int(json));
+    } else if (!strcmp(name, "syslogfacility") || !strcmp(name, "syslogseverity")) {
+        const int isFac = (name[6] == 'f');
+        const int val = json_object_get_int(json);
+        if (val < 0 || val > (isFac ? 24 : 7)) {
+            DBGPRINTF("msgSetPropViaJSON: %s %d out of range, ignored\n", name, val);
+        } else if (isFac) {
+            pMsg->iFacility = val;
+        } else {
+            pMsg->iSeverity = val;
+        }
     } else {
-        /* we ignore unknown properties */
-        DBGPRINTF("msgSetPropViaJSON: unkonwn property ignored: %s\n", name);
+        const char *const text = jsonToString(json);
+        if (text == NULL || !msgSetTextPropByName(pMsg, name, text)) {
+            DBGPRINTF("msgSetPropViaJSON: property '%s' unknown or value not available, ignored\n", name);
+        }
     }
+    json_object_put(json);
 
-    if (bNeedFree) {
-        json_object_put(json);
-    }
-
+finalize_it:
     RETiRet;
 }
 
@@ -5226,34 +4806,35 @@ static uchar *jsonPathGetLeaf(uchar *name, int lenName) {
     return name + i;
 }
 
+/* Look up member `key` of the object `root`. A key of the form "name[N]",
+ * N being a decimal number and "]" the last character, selects element N
+ * of the array member "name". If "name" is not an array member, the key
+ * is looked up as it is.
+ */
 static json_bool jsonVarExtract(struct json_object *root, const char *key, struct json_object **value) {
-    char namebuf[MAX_VARIABLE_NAME_LEN];
-    const size_t key_len = strlen(key);
-    const char *array_idx_start = strstr(key, "[");
-    const char *array_idx_end = NULL;
-    char *array_idx_num_end_discovered = NULL;
-    struct json_object *arr = NULL;
-    if (array_idx_start != NULL) {
-        array_idx_end = strstr(array_idx_start, "]");
-    }
-    if (array_idx_end != NULL && (size_t)(array_idx_end - key + 1) == key_len) {
-        errno = 0;
-        const long idx = strtol(array_idx_start + 1, &array_idx_num_end_discovered, 10);
-        if (errno == 0 && idx >= 0 && array_idx_num_end_discovered == array_idx_end) {
-            const size_t name_len = (size_t)(array_idx_start - key);
-            if (name_len >= sizeof(namebuf)) {
-                return json_object_object_get_ex(root, key, value);
-            }
-            memcpy(namebuf, key, name_len);
-            namebuf[name_len] = '\0';
-            json_bool found_obj = json_object_object_get_ex(root, namebuf, &arr);
-            if (found_obj && json_object_is_type(arr, json_type_array)) {
-                const size_t len = json_object_array_length(arr);
-                if (len > (size_t)idx) {
-                    *value = json_object_array_get_idx(arr, (size_t)idx);
-                    if (*value != NULL) return TRUE;
-                }
-                return FALSE;
+    const size_t keyLen = strlen(key);
+    const char *const bracket = strchr(key, '[');
+
+    if (bracket != NULL && keyLen > 0 && key[keyLen - 1] == ']') {
+        const char *const digitsEnd = key + keyLen - 1;
+        const size_t nameLen = (size_t)(bracket - key);
+        size_t idx = 0;
+        const char *d = bracket + 1;
+
+        while (d < digitsEnd && isdigit((unsigned char)*d) && idx <= (SIZE_MAX - 9) / 10) {
+            idx = idx * 10 + (size_t)(*d - '0');
+            ++d;
+        }
+        if (d == digitsEnd && d > bracket + 1 && nameLen < MAX_VARIABLE_NAME_LEN) {
+            char name[MAX_VARIABLE_NAME_LEN];
+            struct json_object *arr;
+
+            memcpy(name, key, nameLen);
+            name[nameLen] = '\0';
+            if (json_object_object_get_ex(root, name, &arr) && json_object_is_type(arr, json_type_array)) {
+                const size_t arrLen = (size_t)json_object_array_length(arr);
+                *value = (idx < arrLen) ? json_object_array_get_idx(arr, idx) : NULL;
+                return (*value != NULL) ? TRUE : FALSE;
             }
         }
     }
@@ -5394,11 +4975,43 @@ finalize_it:
     RETiRet;
 }
 
+/* Store `json` as member `leaf` of the object `parent`; takes ownership
+ * of `json`. Without force_reset an existing object member is merged with
+ * a new object, and an object member is never replaced by a plain value
+ * (that is refused with RS_RET_INVLD_SETOP). Everything else replaces the
+ * old member.
+ */
+static rsRetVal jsonStoreMember(struct json_object *const parent,
+                                const char *const leaf,
+                                struct json_object *const json,
+                                const int force_reset,
+                                const uchar *const name) {
+    struct json_object *old = NULL;
+    DEFiRet;
+
+    if (!force_reset && jsonVarExtract(parent, leaf, &old) && old != NULL &&
+        json_object_is_type(old, json_type_object)) {
+        if (json_object_is_type(json, json_type_object)) {
+            CHKiRet(jsonMerge(old, json));
+            FINALIZE;
+        }
+        DBGPRINTF("msgAddJSON: '%s' is an object and cannot be replaced by a plain value\n", name);
+        json_object_put(json);
+        ABORT_FINALIZE(RS_RET_INVLD_SETOP);
+    }
+    /* json-c replaces an existing member of the same name on add. This is
+     * not documented as part of the interface spec, but it is faster than
+     * json_object_object_del() followed by the add. rgerhards, 2012-09-17
+     */
+    json_object_object_add(parent, leaf, json);
+finalize_it:
+    RETiRet;
+}
+
 rsRetVal msgAddJSON(smsg_t *const pM, uchar *name, struct json_object *json, int force_reset, int sharedReference) {
     /* TODO: error checks! This is a quick&dirty PoC! */
     struct json_object **jroot;
-    struct json_object *parent, *leafnode;
-    struct json_object *given = NULL;
+    struct json_object *parent;
     uchar *leaf;
     pthread_mutex_t *mut = NULL;
     DEFiRet;
@@ -5413,12 +5026,14 @@ rsRetVal msgAddJSON(smsg_t *const pM, uchar *name, struct json_object *json, int
     }
 #endif
 
-    if (name[0] == '/') { /* globl var special handling */
-        if (sharedReference) {
-            given = json;
-            json = jsonDeepCopy(json);
-            json_object_put(given);
-        }
+    if (sharedReference && name[0] == '/') {
+        /* Global variables are visible to all messages and threads, so they
+         * must not keep an object the caller still shares: store a copy.
+         */
+        struct json_object *const copy = jsonDeepCopy(json);
+        json_object_put(json);
+        if (copy == NULL) ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
+        json = copy;
     }
 
     if (name[1] == '\0') { /* full tree? */
@@ -5443,51 +5058,15 @@ rsRetVal msgAddJSON(smsg_t *const pM, uchar *name, struct json_object *json, int
         }
         leaf = jsonPathGetLeaf(name, ustrlen(name));
         iRet = jsonPathFindParent(*jroot, name, leaf, &parent, 1);
-        if (unlikely(iRet != RS_RET_OK)) {
+        if (iRet == RS_RET_OK && !json_object_is_type(parent, json_type_object)) {
+            DBGPRINTF("msgAddJSON: '%s': path does not lead to an object\n", name);
+            iRet = RS_RET_INVLD_SETOP;
+        }
+        if (iRet != RS_RET_OK) {
             json_object_put(json);
             FINALIZE;
         }
-        if (json_object_get_type(parent) != json_type_object) {
-            DBGPRINTF(
-                "msgAddJSON: not a container in json path,"
-                "name is '%s'\n",
-                name);
-            json_object_put(json);
-            ABORT_FINALIZE(RS_RET_INVLD_SETOP);
-        }
-        if (jsonVarExtract(parent, (char *)leaf, &leafnode) == FALSE) leafnode = NULL;
-        /* json-c code indicates we can simply replace a
-         * json type. Unfortunaltely, this is not documented
-         * as part of the interface spec. We still use it,
-         * because it speeds up processing. If it does not work
-         * at some point, use
-         * json_object_object_del(parent, (char*)leaf);
-         * before adding. rgerhards, 2012-09-17
-         */
-        if (force_reset || (leafnode == NULL)) {
-            json_object_object_add(parent, (char *)leaf, json);
-        } else {
-            if (json_object_get_type(json) == json_type_object) {
-                if (json_object_get_type(leafnode) == json_type_object) {
-                    CHKiRet(jsonMerge(leafnode, json));
-                } else {
-                    json_object_object_add(parent, (char *)leaf, json);
-                }
-            } else {
-                /* TODO: improve the code below, however, the current
-                 *       state is not really bad */
-                if (json_object_get_type(leafnode) == json_type_object) {
-                    DBGPRINTF(
-                        "msgAddJSON: trying to update a container "
-                        "node with a leaf, name is %s - "
-                        "forbidden",
-                        name);
-                    json_object_put(json);
-                    ABORT_FINALIZE(RS_RET_INVLD_SETOP);
-                }
-                json_object_object_add(parent, (char *)leaf, json);
-            }
-        }
+        CHKiRet(jsonStoreMember(parent, (const char *)leaf, json, force_reset, name));
     }
 
 finalize_it:
@@ -5578,17 +5157,18 @@ rsRetVal msgAddMultiMetadata(smsg_t *const __restrict__ pMsg,
                              const uchar **__restrict__ metaname,
                              const uchar **__restrict__ metaval,
                              const int count) {
+    struct json_object *json;
     DEFiRet;
-    int i = 0;
-    struct json_object *const json = json_object_new_object();
-    CHKmalloc(json);
-    for (i = 0; i < count; i++) {
-        struct json_object *const jval = json_object_new_string((char *)metaval[i]);
-        if (jval == NULL) {
+
+    /* collect all pairs in one object, then merge it into $!metadata once */
+    CHKmalloc(json = json_object_new_object());
+    for (int n = 0; n < count; ++n) {
+        struct json_object *const member = json_object_new_string((const char *)metaval[n]);
+        if (member == NULL) {
             json_object_put(json);
             ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
         }
-        json_object_object_add(json, (const char *const)metaname[i], jval);
+        json_object_object_add(json, (const char *)metaname[n], member);
     }
     iRet = msgAddJSON(pMsg, (uchar *)"!metadata", json, 0, 0);
 finalize_it:
@@ -5704,22 +5284,21 @@ finalize_it:
     RETiRet;
 }
 
+/* Append toadd (len bytes) to the structured data. A missing value or the
+ * RFC 5424 NILVALUE "-" is replaced rather than appended to.
+ */
 rsRetVal MsgAddToStructuredData(smsg_t *const pMsg, uchar *toadd, rs_size_t len) {
-    uchar *newptr;
-    rs_size_t newlen;
-    int empty;
+    const uchar *const cur = pMsg->pszStrucData;
+    const rs_size_t keep = (cur == NULL || cur[0] == '-') ? 0 : pMsg->lenStrucData;
+    uchar *buf;
     DEFiRet;
-    empty = pMsg->pszStrucData == NULL || pMsg->pszStrucData[0] == '-';
-    newlen = (empty) ? len : pMsg->lenStrucData + len;
-    CHKmalloc(newptr = (uchar *)realloc(pMsg->pszStrucData, newlen + 1));
-    if (empty) {
-        memcpy(newptr, toadd, len);
-    } else {
-        memcpy(newptr + pMsg->lenStrucData, toadd, len);
-    }
-    pMsg->pszStrucData = newptr;
-    pMsg->pszStrucData[newlen] = '\0';
-    pMsg->lenStrucData = newlen;
+
+    CHKmalloc(buf = (uchar *)realloc(pMsg->pszStrucData, keep + len + 1));
+    memcpy(buf + keep, toadd, len);
+    buf[keep + len] = '\0';
+    pMsg->pszStrucData = buf;
+    pMsg->lenStrucData = keep + len;
+
 finalize_it:
     RETiRet;
 }

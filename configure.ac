@@ -614,6 +614,21 @@ AC_SUBST(GSS_CFLAGS)
 AC_SUBST(GSS_LIBS)
 AM_CONDITIONAL(ENABLE_GSSAPI, test x$gssapi_found = xyes)
 
+# Keep accepting the former prototype option for existing build recipes. The
+# stream driver is now part of every GSSAPI build, including when that old
+# option is explicitly disabled, because the legacy module names depend on it.
+AC_ARG_ENABLE([gssapi-stream-prototype],
+    [AS_HELP_STRING([--enable-gssapi-stream-prototype], [Compatibility option; GSSAPI stream support follows --enable-gssapi-krb5])],
+    [], [enable_gssapi_stream_prototype=auto])
+AS_CASE([$enable_gssapi_stream_prototype],
+    [yes], [AS_IF([test "x$gssapi_found" != xyes],
+        [AC_MSG_ERROR([--enable-gssapi-stream-prototype requires --enable-gssapi-krb5])])],
+    [no|auto], [], [AC_MSG_ERROR([invalid --enable-gssapi-stream-prototype value])])
+enable_gssapi_stream_prototype=$gssapi_found
+AS_IF([test "x$gssapi_found" = xyes],
+    [AC_DEFINE([ENABLE_GSSAPI_STREAM_PROTOTYPE], [1], [Build the GSSAPI netstream interface.])])
+AM_CONDITIONAL([ENABLE_GSSAPI_STREAM_PROTOTYPE], [test "x$gssapi_found" = xyes])
+
 
 # shall the testbench try to run test that require root permissions?
 # This is uncommon. Test skip if run under non-root, but that pollutes the
@@ -828,6 +843,8 @@ AC_ARG_ENABLE(inet,
          esac],
         [enable_inet="yes"]
 )
+AS_IF([test "x$enable_gssapi_stream_prototype" = xyes && test "x$enable_inet" = xno],
+    [AC_MSG_ERROR([--enable-gssapi-krb5 requires --enable-inet])])
 AM_CONDITIONAL(ENABLE_INET, test x$enable_inet = xyes)
 if test "$enable_inet" = "yes"; then
         AC_DEFINE(SYSLOG_INET, 1, [network support is integrated.])

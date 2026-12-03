@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /**
  * @file mmsnareparse.c
  * @brief NXLog Snare Windows Security parser module.
@@ -12,7 +13,6 @@
  *       a pointer to the shared configuration, so no explicit locking is
  *       required.
  */
-
 #include "config.h"
 #include "rsyslog.h"
 

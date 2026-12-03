@@ -61,6 +61,8 @@ TESTS_DISK_QUEUE_SERIALIZER = \
 	diskqueue-serializer-abi.sh \
 	diskqueue-qi-reload-abi.sh
 EXTRA_DIST += $(TESTS_DISK_QUEUE_SERIALIZER)
+TESTS_UUID = uuid-property.sh
+EXTRA_DIST += $(TESTS_UUID)
 TESTS_IMKLOG_CONSOLELOGLEVEL = imklog-consoleloglevel-restore.sh
 EXTRA_DIST += $(TESTS_IMKLOG_CONSOLELOGLEVEL)
 TESTS_IMKLOG_KERNEL_TIMESTAMP = imklog-kernel-timestamp-range.sh
@@ -167,6 +169,13 @@ EXTRA_DIST += $(TESTS_OMFWD_UDP_SOURCE_FAMILY) $(TESTS_OMFWD_UDP_SOURCE_FAMILY_L
 TESTS_IMUDP_BUFFER_SIZING = imudp-batchsize-range.sh imudp-batchsize-runtime.sh
 TESTS_IMUDP_BUFFER_SIZING_LIBYAML = yaml-imudp-batchsize-range.sh yaml-imudp-ipfreebind.sh
 EXTRA_DIST += $(TESTS_IMUDP_BUFFER_SIZING) $(TESTS_IMUDP_BUFFER_SIZING_LIBYAML)
+
+TESTS_IMUDP_HOSTNAME_ACL = \
+	imudp-acl-hostname-legacy-deny.sh \
+	imudp-acl-hostname-legacy-ok.sh \
+	imudp-acl-hostname-legacy-ratelimit.sh \
+	imudp-acl-hostname-modern.sh
+EXTRA_DIST += $(TESTS_IMUDP_HOSTNAME_ACL)
 
 TESTS_OMUDPSPOOF_MODULE_TEMPLATE = omudpspoof-module-template-default.sh
 TESTS_OMUDPSPOOF_MODULE_TEMPLATE_YAML = yaml-omudpspoof-module-template-default.sh \
@@ -394,10 +403,19 @@ EXTRA_DIST += $(TESTS_IMFIFO)
 
 TESTS_GSSAPI = \
 	imgssapi-listen-port-file.sh \
+	imgssapi-plain-acl.sh \
 	imgssapi-maxsessions.sh
 TESTS_GSSAPI_LIBYAML = \
 	imgssapi-yaml-include-listen-port-file.sh
-EXTRA_DIST += $(TESTS_GSSAPI) $(TESTS_GSSAPI_LIBYAML) unit/gss_token_util_test.c
+EXTRA_DIST += $(TESTS_GSSAPI) $(TESTS_GSSAPI_LIBYAML) unit/gss_token_util_test.c \
+	gssapi-interop.sh helpers/gssapi-wire.py helpers/gssapi-legacy-config.sh \
+	testsuites/gssapi-legacy/input-custom.conf \
+	testsuites/gssapi-legacy/input-default.conf \
+	testsuites/gssapi-legacy/input-reset.conf \
+	testsuites/gssapi-legacy/output-default.conf \
+	testsuites/gssapi-legacy/output-reset-default.conf \
+	testsuites/gssapi-legacy/output-reset.conf \
+	testsuites/gssapi-legacy/output-shared.conf
 
 EXTRA_DIST += unit/impcap_arp_parser_test.c
 EXTRA_DIST += unit/imbeats_seq_test.c
@@ -608,6 +626,8 @@ TESTS_DEFAULT = \
 	template-json.sh \
 	$(TESTS_RSCRIPT_OBJECT_STRINGS) \
 	template-property-transformations.sh \
+	template-property-chained-transformations.sh \
+	property-name-aliases.sh \
 	$(TESTS_TEMPLATE_PARAMETER_ERRORS) \
         template-pure-json.sh \
 	template-jsonf-nested.sh \
@@ -793,6 +813,7 @@ TESTS_DEFAULT = \
 	imuxsock_logger_parserchain.sh \
 	imuxsock_annotate_large.sh \
 	imuxsock_annotate_escape.sh \
+	imuxsock_scm_rights.sh \
 	imuxsock-NUL.sh \
 	imuxsock-pri-digit-limit.sh \
 	imuxsock-timestamp-rewrite.sh \
@@ -1136,6 +1157,8 @@ TESTS_LIBYAML = \
 	yaml-template-fixedwidth-empty.sh \
 	yaml-timestamp-unixtimestamp-offset.sh \
 	$(TESTS_TEMPLATE_REGEX_BOUNDS_LIBYAML) \
+	yaml-template-property-chained-transformations.sh \
+	yaml-property-name-aliases.sh \
 	yaml-template-subtree.sh \
 	yaml-allowed-sender-modern.sh \
 	yaml-imudp-timerequery-negative.sh \
@@ -1445,6 +1468,7 @@ TESTS_CLICKHOUSE_HTTP_LIBYAML = \
 TESTS_LIBFAKETIME = \
 	action-retry-clock-jump.sh \
 	now_family_utc.sh \
+	now-family-all-parts.sh \
 	now-utc.sh \
 	now-utc-ymd.sh \
 	now-utc-casecmp.sh \
@@ -2150,6 +2174,13 @@ TESTS_LIBYAML_IMTCP_OSSL = \
 	yaml-tls-permittedpeer-invalid.sh \
 	yaml-imtcp-tls-ossl-prioritize-san-reject-cn.sh
 
+TESTS_LIBYAML_IMTCP_GNUTLS = \
+	yaml-imtcp-tls-gtls-cn-attribute.sh
+
+TESTS_LIBYAML_IMTCP_MBEDTLS = \
+	yaml-imtcp-tls-mbedtls-depth-expiry.sh \
+	yaml-mbedtls-unsupported-options.sh
+
 TESTS_LIBYAML_OSSL = \
 	yaml-omfwd-tls-ossl-pkcs11-module-defaults.sh
 
@@ -2253,7 +2284,8 @@ TESTS_MMJSONPARSE_PART1 = \
         mmjsonparse-find-json-invalid.sh \
         mmjsonparse-find-json-invalid-mode.sh \
         mmjsonparse-find-json-conflict.sh \
-        mmjsonparse-find-json-parser-validation.sh
+        mmjsonparse-find-json-parser-validation.sh \
+	json-array-index-forms.sh
 
 TESTS_MMJSONPARSE_IMPSTATS = \
 	mmjsonparse-invalid-containerName.sh \
@@ -2292,6 +2324,14 @@ TESTS_MMJSONPARSE_PART2 = \
 	json_null.sh \
         json_var_cmpr.sh \
         json_var_case.sh
+
+TESTS_MMJSONTRANSFORM = \
+        mmjsontransform-invalid-input.sh \
+        mmjsontransform-parsesuccess.sh \
+        mmjsontransform-reportfailures.sh
+
+TESTS_MMJSONTRANSFORM_YAML = \
+        yaml-mmjsontransform-reportfailures.sh
 
 TESTS_MMJSONTRANSFORM_IMTCP = \
         mmjsontransform-basic.sh
@@ -2352,6 +2392,7 @@ TESTS_GNUTLS = \
 	imtcp-tls-gtls-x509fingerprint.sh \
 	imtcp-tls-gtls-x509name-invld.sh \
 	imtcp-tls-gtls-x509name-nul-san.sh \
+	imtcp-tls-gtls-cn-attribute.sh \
 	imtcp-tls-gtls-x509name.sh \
 	imtcp-tls-gtls-x509name-legacy.sh \
 	omfwd-tls-gtls-no-sni.sh \
@@ -2377,6 +2418,12 @@ TESTS_GNUTLS_OPENSSL = \
 	omfwd-tls-gtls-module-files-mtls.sh \
 	omfwd-tls-gtls-module-pkcs11-defaults-isolation.sh \
 	imtcp-multi-drvr-basic-ptcp_gtls_ossl.sh
+
+TESTS_IMTCP_MBEDTLS = \
+	imtcp-tls-mbedtls-authorized-peers.sh \
+	imtcp-tls-mbedtls-depth-expiry.sh \
+	mbedtls-unsupported-options.sh \
+	sndrcv_mbedtls_plain_credentials.sh
 
 TESTS_MBEDTLS = \
 	imtcp-multi-drvr-basic-ptcp_gtls_mbedtls.sh \
@@ -2981,7 +3028,10 @@ EXTRA_DIST += $(TESTS_LIBYAML)
 EXTRA_DIST += $(TESTS_RATELIMIT_WATCH)
 EXTRA_DIST += $(TESTS_LIBYAML_IMPTCP_MMJSONPARSE)
 EXTRA_DIST += $(TESTS_LIBYAML_IMTCP)
+EXTRA_DIST += $(TESTS_LIBYAML_IMTCP_MBEDTLS)
+EXTRA_DIST += testsuites/yaml-imtcp-tls-mbedtls-depth-expiry.yaml testsuites/yaml-mbedtls-unsupported-options.yaml
 EXTRA_DIST += $(TESTS_LIBYAML_IMTCP_OSSL)
+EXTRA_DIST += $(TESTS_LIBYAML_IMTCP_GNUTLS)
 EXTRA_DIST += $(TESTS_LIBYAML_OSSL)
 EXTRA_DIST += $(TESTS_LIBYAML_IMHIREDIS)
 EXTRA_DIST += $(TESTS_LIBYAML_IMHTTP)
@@ -3130,6 +3180,8 @@ EXTRA_DIST += $(TESTS_MMJSONPARSE_IMTCP_IMPSTATS_YAML)
 EXTRA_DIST += $(TESTS_MMJSONPARSE_IMPTCP)
 EXTRA_DIST += $(TESTS_MMJSONPARSE_VALGRIND)
 EXTRA_DIST += $(TESTS_MMJSONPARSE_PART2)
+EXTRA_DIST += $(TESTS_MMJSONTRANSFORM)
+EXTRA_DIST += $(TESTS_MMJSONTRANSFORM_YAML)
 EXTRA_DIST += $(TESTS_MMJSONTRANSFORM_IMTCP)
 EXTRA_DIST += $(TESTS_MMJSONTRANSFORM_MMJSONPARSE)
 EXTRA_DIST += $(TESTS_MMJSONTRANSFORM_LIBYAML)
@@ -3141,6 +3193,7 @@ EXTRA_DIST += $(TESTS_GNUTLS_VALGRIND)
 EXTRA_DIST += $(TESTS_GNUTLS_IMTCP)
 EXTRA_DIST += $(TESTS_GNUTLS_IMTCP_VALGRIND)
 EXTRA_DIST += $(TESTS_GNUTLS_OPENSSL)
+EXTRA_DIST += $(TESTS_IMTCP_MBEDTLS)
 EXTRA_DIST += $(TESTS_MBEDTLS)
 EXTRA_DIST += $(TESTS_MBEDTLS_VALGRIND)
 EXTRA_DIST += $(TESTS_OSSL)
@@ -3338,6 +3391,14 @@ runtime_unit_impcap_arp_parser_CPPFLAGS = \
 runtime_unit_impcap_arp_parser_LDADD = $(LIBFASTJSON_LIBS) $(PTHREADS_LIBS) $(SOL_LIBS)
 endif
 
+if ENABLE_MBEDTLS
+check_PROGRAMS += runtime_unit_mbedtls_io
+TESTS += runtime_unit_mbedtls_io
+runtime_unit_mbedtls_io_SOURCES = unit/mbedtls_io_test.c
+runtime_unit_mbedtls_io_CPPFLAGS = $(runtime_unit_linkedlist_CPPFLAGS) $(MBEDTLS_CFLAGS)
+runtime_unit_mbedtls_io_LDADD = $(MBEDTLS_LIBS) $(SOL_LIBS)
+endif
+
 if ENABLE_GSSAPI
 check_PROGRAMS += runtime_unit_gss_token_util
 TESTS += runtime_unit_gss_token_util
@@ -3348,6 +3409,14 @@ runtime_unit_gss_token_util_SOURCES = \
 runtime_unit_gss_token_util_CPPFLAGS = \
 	$(runtime_unit_linkedlist_CPPFLAGS)
 runtime_unit_gss_token_util_LDADD = $(PTHREADS_LIBS) $(SOL_LIBS)
+
+if ENABLE_GSSAPI_STREAM_PROTOTYPE
+check_PROGRAMS += runtime_unit_gss_stream
+TESTS += runtime_unit_gss_stream
+runtime_unit_gss_stream_SOURCES = unit/gss_stream_test.c ../runtime/gss_stream.c
+runtime_unit_gss_stream_CPPFLAGS = -I$(top_srcdir)/runtime $(GSS_CFLAGS)
+runtime_unit_gss_stream_LDADD = $(GSS_LIBS) $(RT_LIBS) $(SOL_LIBS)
+endif
 endif
 
 if ENABLE_IMBEATS
@@ -3720,6 +3789,11 @@ endif
 
 if ENABLE_GSSAPI
 TESTS += $(TESTS_GSSAPI)
+if ENABLE_GSSAPI_STREAM_PROTOTYPE
+if ENABLE_IMTCP_TESTS
+TESTS += gssapi-interop.sh
+endif
+endif
 if HAVE_LIBYAML
 TESTS += $(TESTS_GSSAPI_LIBYAML)
 endif # HAVE_LIBYAML
@@ -3830,6 +3904,7 @@ TESTS += $(TESTS_IMUXSOCK_FIXPID)
 TESTS += $(TESTS_MERMAID_OFFLINE)
 TESTS += $(TESTS_QUEUE_BENCHMARK_ORACLE)
 TESTS += $(TESTS_QUEUE_LEASE)
+TESTS += $(TESTS_IMUDP_HOSTNAME_ACL)
 TESTS += $(TESTS_QUEUE_BENCHMARK_THROUGHPUT_CONFIG)
 if ENABLE_IMTCP_TESTS
 TESTS += $(TESTS_QUEUE_BENCHMARK_LATENCY_ORACLE)
@@ -3905,9 +3980,15 @@ endif # ENABLE_MMJSONPARSE
 endif # ENABLE_IMPTCP
 if ENABLE_IMTCP_TESTS
 TESTS += $(TESTS_LIBYAML_IMTCP)
+if ENABLE_MBEDTLS
+TESTS += $(TESTS_LIBYAML_IMTCP_MBEDTLS)
+endif # ENABLE_MBEDTLS
 if ENABLE_OSSL
 TESTS += $(TESTS_LIBYAML_IMTCP_OSSL)
 endif # ENABLE_OSSL
+if ENABLE_GNUTLS_TESTS
+TESTS += $(TESTS_LIBYAML_IMTCP_GNUTLS)
+endif # ENABLE_GNUTLS_TESTS
 endif # ENABLE_IMTCP_TESTS
 if ENABLE_OSSL
 TESTS += $(TESTS_LIBYAML_OSSL)
@@ -4137,7 +4218,9 @@ endif # VALGRIND
 endif # CLICKHOUSE_TESTS
 
 
-
+if ENABLE_UUID
+TESTS += $(TESTS_UUID)
+endif
 
 if ENABLE_LIBFAKETIME
 TESTS += $(TESTS_LIBFAKETIME)
@@ -4697,6 +4780,10 @@ endif
 
 
 if ENABLE_MMJSONTRANSFORM
+TESTS += $(TESTS_MMJSONTRANSFORM)
+if HAVE_LIBYAML
+TESTS += $(TESTS_MMJSONTRANSFORM_YAML)
+endif
 if ENABLE_IMTCP_TESTS
 TESTS += $(TESTS_MMJSONTRANSFORM_IMTCP)
 if HAVE_LIBYAML
@@ -4745,6 +4832,7 @@ endif
 if ENABLE_MBEDTLS
 TESTS += $(TESTS_MBEDTLS)
 if ENABLE_IMTCP_TESTS
+TESTS += $(TESTS_IMTCP_MBEDTLS)
 TESTS += $(TESTS_IMTCP_STREAM_ALWAYS_MBEDTLS)
 endif # ENABLE_IMTCP_TESTS
 if HAVE_VALGRIND

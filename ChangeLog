@@ -1,6 +1,11 @@
 --------------------------------------------------------------------------------------
 Scheduled Release 8.2612.0 (aka 2026.12) 2026-12-20
 
+- 2026-12-01: imbeats: raise default maxWindowSize to 8192
+  Beats senders such as the Elastic Agent can announce Lumberjack windows
+  larger than the Logstash-output default of 2048 events. imbeats closed
+  those connections without an ACK, so the sender reconnected repeatedly.
+
 - 2026-11-20: core: add experimental config.reloadOnHUP="report"
   On HUP, rsyslog can now check whether its configuration files changed and
   validate the changed files in a separate "rsyslogd -N1" process, logging
