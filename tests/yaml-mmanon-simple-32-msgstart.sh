@@ -1,5 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Rainer Gerhards and Adiscon GmbH.
 #
 # YAML companion of mmanon_simple_32_ipv4_msgstart.sh: the YAML frontend
 # passes ipv4.mode="simple", ipv4.bits="32" and ipv4.replacechar to mmanon,

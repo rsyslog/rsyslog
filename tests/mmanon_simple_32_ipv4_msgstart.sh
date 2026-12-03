@@ -1,5 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Rainer Gerhards and Adiscon GmbH.
 # Simple IPv4 anonymization with ipv4.bits=32 rewrites all four octets. The
 # walk over the octets runs backwards from the end of the address. When the
 # address is the very first thing in the message text (no blank after the
