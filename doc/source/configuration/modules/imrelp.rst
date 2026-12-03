@@ -196,10 +196,9 @@ Statistic Counter
 =================
 
 This plugin maintains :doc:`statistics <../rsyslog_statistic_counter>` for each listener.
-The statistic by default is named "imrelp" , followed by the listener port in
-parenthesis. For example, the counter for a listener on port 514 is called "imprelp(514)".
-If the input is given a name, that input name is used instead of "imrelp". This counter is
-available starting rsyslog 7.5.1
+By default, the statistic is named ``imrelp(<port>)``, such as ``imrelp(514)``.
+If the input has a custom name, that name replaces ``imrelp`` but the port
+suffix remains. This counter is available starting with rsyslog 7.5.1.
 
 The following properties are maintained for each listener:
 
