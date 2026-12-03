@@ -112,6 +112,8 @@ support expectations change.
   `tests/mmleefparse-delimiter-backslash.sh` and
   `tests/yaml-mmleefparse-delimiter-backslash.sh`; these check explicit
   backslash separators, recognised escapes, and ordinary-delimiter controls.
+- mmjsontransform output coverage: `tests/mmjsontransform-output-global.sh`
+  checks that an output in `$/` is refused at configuration.
 - When a module requires external services (databases, message queues, etc.),
   document setup steps in the module metadata and reference any helper scripts
   placed under `tests/`.

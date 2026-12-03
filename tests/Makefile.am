@@ -2328,7 +2328,8 @@ TESTS_MMJSONPARSE_PART2 = \
 TESTS_MMJSONTRANSFORM = \
         mmjsontransform-invalid-input.sh \
         mmjsontransform-parsesuccess.sh \
-        mmjsontransform-reportfailures.sh
+        mmjsontransform-reportfailures.sh \
+        mmjsontransform-output-global.sh
 
 TESTS_MMJSONTRANSFORM_YAML = \
         yaml-mmjsontransform-reportfailures.sh
