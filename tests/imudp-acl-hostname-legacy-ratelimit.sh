@@ -8,31 +8,22 @@
 # in dnscache addEntry via preprocessBatch); in non-ASan builds the lookup
 # failed and the message was delivered without any ACL check.
 #
-# The matching wildcard is derived from the name 127.0.0.1 resolves to on
-# this host (first label plus "*"); the test is skipped if there is no name.
+# The portable "?*" wildcard matches every non-empty name returned by
+# rsyslog's resolver. This deliberately avoids deriving a pattern with
+# getent: on some systems (notably Solaris), gethostbyaddr() and
+# getnameinfo() can select different canonical aliases for the same address.
 # Phase 1 (non-matching wildcard): one message to the restricted listener,
 # then a marker to a second listener whose listener-level allowedSender
 # permits 127.0.0.1. Both are served by the single imudp worker in socket
 # readiness order. Oracle: after the marker arrived and the main queue is
 # empty, the restricted listener's output file must not exist.
 # Phase 2 (matching wildcard): NUMMESSAGES messages. Oracle: all arrive
-# (wait_file_lines) and each carries the sender's resolved name as fromhost.
+# (wait_file_lines) and each carries a non-empty fromhost value.
 # This file is part of the rsyslog project, released under ASL 2.0
 . ${srcdir:=.}/diag.sh init
 require_plugin imudp
 
-if ! command -v getent >/dev/null 2>&1; then
-	echo "getent not available, cannot determine loopback host name - skipping"
-	skip_test
-fi
-LOOPBACK_NAME=$(getent hosts 127.0.0.1 | awk '{print $2; exit}')
-if [ -z "$LOOPBACK_NAME" ]; then
-	echo "127.0.0.1 has no host name - skipping"
-	skip_test
-fi
-LOOPBACK_LABEL="${LOOPBACK_NAME%%.*}"
-LOOPBACK_PATTERN="${LOOPBACK_LABEL}*"
-echo "using sender pattern '$LOOPBACK_PATTERN'"
+LOOPBACK_PATTERN='?*'
 
 export NUMMESSAGES=3
 DENY_LOG="${RSYSLOG_DYNNAME}.deny.must-not-exist"
@@ -44,7 +35,7 @@ make_conf() {
 	generate_conf
 	add_conf '
 module(load="../plugins/imudp/.libs/imudp")
-$AllowedSender UDP, '$1'
+$AllowedSender UDP, '"$1"'
 
 input(type="imudp" address="127.0.0.1" port="0" listenPortFileName="'$RSYSLOG_DYNNAME'.acl_port"
       ratelimit.interval="10" ratelimit.burst="1000" ruleset="acl")
@@ -83,9 +74,9 @@ wait_file_lines "$ALLOW_LOG" "$NUMMESSAGES" 100
 shutdown_when_empty
 wait_shutdown
 
-count=$(grep -c -i -E "^fromhost=${LOOPBACK_LABEL}[^|]*\|msgnum:ratelimit-allowed" "$ALLOW_LOG")
+count=$(grep -c -E '^fromhost=[^|]+\|msgnum:ratelimit-allowed' "$ALLOW_LOG")
 if [ "$count" != "$NUMMESSAGES" ]; then
-	echo "FAIL: expected $NUMMESSAGES messages with fromhost '${LOOPBACK_LABEL}...', found $count"
+	echo "FAIL: expected $NUMMESSAGES messages with a non-empty fromhost, found $count"
 	cat -n "$ALLOW_LOG"
 	error_exit 1
 fi

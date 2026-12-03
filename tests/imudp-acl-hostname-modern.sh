@@ -5,9 +5,10 @@
 # formerly the decision was deferred to a main queue check that only
 # consulted the (empty) legacy global list, so every sender was accepted.
 #
-# The "deny" listener allows *.nomatch.invalid, the "allow" listener a
-# wildcard derived from the name 127.0.0.1 resolves to on this host (first
-# label plus "*"); the test is skipped if there is no such name.
+# The "deny" listener allows *.nomatch.invalid, while the "allow" listener
+# uses the portable "?*" wildcard to match every non-empty resolver result.
+# This avoids assuming that gethostbyaddr() and getnameinfo() select the same
+# canonical alias, which is not guaranteed on Solaris.
 # Stimulus/oracle: the denied message is sent first, then the allowed ones; both
 # listeners are served by the single imudp worker in socket readiness order.
 # After all allowed messages arrived and the main queue is empty, the deny
@@ -17,17 +18,7 @@
 . ${srcdir:=.}/diag.sh init
 require_plugin imudp
 
-if ! command -v getent >/dev/null 2>&1; then
-	echo "getent not available, cannot determine loopback host name - skipping"
-	skip_test
-fi
-LOOPBACK_NAME=$(getent hosts 127.0.0.1 | awk '{print $2; exit}')
-if [ -z "$LOOPBACK_NAME" ]; then
-	echo "127.0.0.1 has no host name - skipping"
-	skip_test
-fi
-LOOPBACK_PATTERN="${LOOPBACK_NAME%%.*}*"
-echo "using sender pattern '$LOOPBACK_PATTERN'"
+LOOPBACK_PATTERN='?*'
 
 export NUMMESSAGES=3
 ALLOW_LOG="${RSYSLOG_DYNNAME}.allow.log"
