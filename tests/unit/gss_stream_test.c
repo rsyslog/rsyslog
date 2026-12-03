@@ -6,7 +6,8 @@
  * force delivery of cached plaintext. Counts, protection and byte identity
  * prove that retrying never duplicates or loses a plaintext prefix. Each
  * loop bound is a watchdog. Deadline tests wait for the advertised monotonic
- * timeout and require expiry without a new socket event. */
+ * timeout and require expiry without a new socket event. A long deadline must
+ * remain positive and saturate the poll interval rather than wrap. */
 #ifdef HAVE_CONFIG_H
     #include "config.h"
 #endif
@@ -16,6 +17,7 @@
 #include <errno.h>
 #include <stdint.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -37,7 +39,7 @@ struct peers {
     gss_stream_t *receiver;
 };
 
-static void open_peers(struct peers *p, int encrypt, int require_encryption, unsigned timeout) {
+static void open_peers(struct peers *p, int encrypt, int require_encryption, uint64_t timeout) {
     const int size = 1024;
     int i;
     CHECK(socketpair(AF_UNIX, SOCK_STREAM, 0, p->fd) == 0);
@@ -67,11 +69,26 @@ static void wait_for_deadline(gss_stream_t *s) {
 
 static void test_lifecycle(void) {
     struct peers p;
+    const unsigned char header[4] = {0, 0, 0, 1};
+    open_peers(&p, 1, 0, 100);
+    CHECK(gss_stream_initial_header(NULL, header) == -1);
+    CHECK(gss_stream_initial_header(p.sender, header) == -1);
+    CHECK(gss_stream_initial_header(p.receiver, NULL) == -1);
+    CHECK(gss_stream_initial_header(p.receiver, header) == 0);
+    CHECK(gss_stream_initial_header(p.receiver, header) == -1);
+    close_peers(&p);
     open_peers(&p, 1, 0, 100);
     CHECK(gss_stream_events(p.receiver) == POLLIN);
     wait_for_deadline(p.receiver);
     CHECK(gss_stream_handshake(p.receiver) == GSS_STREAM_ERROR);
     CHECK(strstr(gss_stream_error(p.receiver), "deadline"));
+    close_peers(&p);
+
+    open_peers(&p, 1, 0, UINT64_C(5000000000));
+    CHECK(gss_stream_timeout_ms(p.receiver) == INT_MAX);
+    close_peers(&p);
+    open_peers(&p, 1, 0, UINT64_MAX);
+    CHECK(gss_stream_timeout_ms(p.receiver) == INT_MAX);
     close_peers(&p);
 
     open_peers(&p, 1, 0, 0);
@@ -137,6 +154,27 @@ static void establish(struct peers *p) {
     CHECK(gss_stream_handshake(p->sender) == GSS_STREAM_OK);
     CHECK(gss_stream_timeout_ms(p->receiver) == -1);
     CHECK(gss_stream_timeout_ms(p->sender) == -1);
+}
+
+/* A protocol detector may consume the real initial header before handing
+ * the connection to the acceptor. The remaining bytes must still complete
+ * mutual authentication, and a second header must be rejected. */
+static void test_initial_header_handshake(void) {
+    struct peers p;
+    unsigned char header[4];
+    size_t got = 0;
+    open_peers(&p, 1, 0, 5000);
+    CHECK(gss_stream_handshake(p.sender) == GSS_STREAM_AGAIN);
+    while (got < sizeof(header)) {
+        ssize_t n = recv(p.fd[1], header + got, sizeof(header) - got, 0);
+        if (n < 0 && errno == EINTR) continue;
+        CHECK(n > 0);
+        got += (size_t)n;
+    }
+    CHECK(gss_stream_initial_header(p.receiver, header) == 0);
+    CHECK(gss_stream_initial_header(p.receiver, header) == -1);
+    establish(&p);
+    close_peers(&p);
 }
 
 /* Reinsert one real protected record in pieces on the same connection. No
@@ -266,6 +304,7 @@ int main(int argc, char **argv) {
     test_lifecycle();
     if (argc == 1) return 0;
     CHECK(argc == 2 && !strcmp(argv[1], "--realm"));
+    test_initial_header_handshake();
     test_transfer(0);
     test_transfer(1);
     test_partial_record_deadlines();

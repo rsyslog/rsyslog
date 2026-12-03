@@ -12,10 +12,10 @@ from pathlib import Path
 
 
 CELL = re.compile(
-    r"GSS_INTEROP_PASS sender=(legacy|netstream) receiver=(legacy|netstream) "
+    r"GSS_INTEROP_PASS sender=(legacy|candidate|netstream) receiver=(legacy|candidate|netstream) "
     r"mode=(encryption|integrity) messages=16 wraps=([1-9][0-9]{0,6}) sealed=(true|false)"
 )
-PEERS = ("legacy", "netstream")
+PEERS = ("legacy", "candidate", "netstream")
 BUILDS = ("reference", "candidate")
 EXPECTED_CELLS = set(itertools.product(PEERS, PEERS, ("encryption", "integrity")))
 CONFIG = re.compile(r"GSS_LEGACY_CONFIG_PASS build=(reference|candidate) case=(default|shared|reset) (.*)")
@@ -105,7 +105,7 @@ def main():
             print(report, file=stream)
     if (result.returncode or seen_cells != EXPECTED_CELLS or set(observations) != set(BUILDS) or
             seen_configs != set(itertools.product(BUILDS, EXPECTED_CONFIG))):
-        sys.exit(f"GSSAPI fixture exit {result.returncode}, {len(seen_cells)}/8 transport cells, "
+        sys.exit(f"GSSAPI fixture exit {result.returncode}, {len(seen_cells)}/18 transport cells, "
                  f"{len(seen_configs)}/6 configurations, {len(observations)}/2 reset-template observations")
 
 

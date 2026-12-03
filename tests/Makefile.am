@@ -403,6 +403,7 @@ EXTRA_DIST += $(TESTS_IMFIFO)
 
 TESTS_GSSAPI = \
 	imgssapi-listen-port-file.sh \
+	imgssapi-plain-acl.sh \
 	imgssapi-maxsessions.sh
 TESTS_GSSAPI_LIBYAML = \
 	imgssapi-yaml-include-listen-port-file.sh

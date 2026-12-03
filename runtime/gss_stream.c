@@ -42,7 +42,6 @@
 #include <sys/uio.h>
 #include <time.h>
 
-#define HANDSHAKE_LIMIT (1024U * 1024U)
 #define SEND_PLAIN_LIMIT (64U * 1024U)
 /* Legacy imgssapi accepts one wrapped plaintext record up to tcpsrv's
  * 128 KiB receive buffer. Larger syslog frames can span multiple records. */
@@ -58,10 +57,11 @@ struct gss_stream {
     enum gss_stream_role role;
     enum negotiation state;
     int complete;
+    int initial_header_allowed;
     OM_uint32 failure_major, failure_minor;
     int confidentiality;
     int last_confidential;
-    unsigned timeout;
+    uint64_t timeout;
     int64_t read_until, write_until;
     short events;
     char error[256];
@@ -103,7 +103,7 @@ static enum gss_stream_result arm(gss_stream_t *s, int64_t *deadline) {
     if (s->timeout && !*deadline) {
         const int64_t now = monotonic_ms();
         if (now < 0) return fail(s, "cannot read monotonic clock");
-        *deadline = now + s->timeout;
+        *deadline = s->timeout > (uint64_t)(INT64_MAX - now) ? INT64_MAX : now + (int64_t)s->timeout;
     }
     return GSS_STREAM_OK;
 }
@@ -141,7 +141,7 @@ gss_stream_t *gss_stream_new(int fd,
                              const char *service,
                              const char *host,
                              int confidentiality,
-                             unsigned timeout_ms) {
+                             uint64_t timeout_ms) {
     size_t service_len, host_len;
     gss_stream_t *s;
 #ifndef MSG_DONTWAIT
@@ -184,6 +184,7 @@ gss_stream_t *gss_stream_new(int fd,
     snprintf(s->service_name, service_len + host_len + 2, "%s%s%s", service, host ? "@" : "", host ? host : "");
     s->fd = fd;
     s->role = role;
+    s->initial_header_allowed = role == GSS_STREAM_ACCEPTOR;
     s->last_confidential = -1;
     s->confidentiality = !!confidentiality;
     s->timeout = timeout_ms;
@@ -207,6 +208,16 @@ void gss_stream_free(gss_stream_t *s) {
     free(s->in.value);
     free(s->service_name);
     free(s);
+}
+
+int gss_stream_initial_header(gss_stream_t *s, const unsigned char header[4]) {
+    if (s == NULL || header == NULL || s->role != GSS_STREAM_ACCEPTOR || s->state != READ_TOKEN ||
+        !s->initial_header_allowed || s->in_header_used)
+        return -1;
+    memcpy(&s->in_header, header, sizeof(s->in_header));
+    s->in_header_used = sizeof(s->in_header);
+    s->initial_header_allowed = 0;
+    return 0;
 }
 
 static enum gss_stream_result credentials(gss_stream_t *s) {
@@ -270,6 +281,7 @@ static enum gss_stream_result read_record(gss_stream_t *s, size_t limit) {
             return GSS_STREAM_EOF;
         }
         if (header) {
+            s->initial_header_allowed = 0;
             if (arm(s, &s->read_until) != GSS_STREAM_OK) return GSS_STREAM_ERROR;
             s->in_header_used += (size_t)n;
         } else {
@@ -361,7 +373,7 @@ static enum gss_stream_result negotiate(gss_stream_t *s) {
     if (s->complete && (flags & required) != required) return fail(s, "GSS context lacks required protection");
     if (s->out.length) {
         s->state = WRITE_TOKEN;
-        return queue_record(s, HANDSHAKE_LIMIT);
+        return queue_record(s, GSS_STREAM_HANDSHAKE_LIMIT);
     }
     release_token(&s->out);
     s->state = s->complete ? ESTABLISHED : READ_TOKEN;
@@ -380,7 +392,7 @@ enum gss_stream_result gss_stream_handshake(gss_stream_t *s) {
             if (!s->complete && arm(s, &s->read_until) != GSS_STREAM_OK) return GSS_STREAM_ERROR;
         } else {
             if (s->state == READ_TOKEN) {
-                rc = read_record(s, HANDSHAKE_LIMIT);
+                rc = read_record(s, GSS_STREAM_HANDSHAKE_LIMIT);
                 if (rc != GSS_STREAM_OK) return rc;
             }
             rc = negotiate(s);

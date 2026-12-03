@@ -954,6 +954,7 @@ done
 %files gssapi
 %defattr(-,root,root)
 %{_libdir}/rsyslog/lmgssutil.so
+%{_libdir}/rsyslog/lmnsd_gssapi.so
 %{_libdir}/rsyslog/imgssapi.so
 %{_libdir}/rsyslog/omgssapi.so
 

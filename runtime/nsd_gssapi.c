@@ -29,9 +29,13 @@
  * its worker, where omfwd expects a synchronous plaintext consumption count. */
 #include "config.h"
 #include <assert.h>
+#include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <stdint.h>
+#include <string.h>
+#include <time.h>
 #include <stdlib.h>
 #include <strings.h>
 #include <sys/socket.h>
@@ -50,12 +54,26 @@ MODULE_TYPE_NOKEEP;
 DEFobjStaticHelpers;
 DEFobjCurrIf(nsd_ptcp)
 
-    typedef struct {
+    enum protocol_selection {
+        SELECT_UNDECIDED,
+        SELECT_PLAIN,
+        SELECT_GSS,
+        SELECT_PLAIN_AFTER_IDLE
+    };
+
+typedef struct {
     BEGINobjInstance
         ;
         nsd_t *tcp;
         gss_stream_t *stream;
         int encrypt;
+        char *service;
+        unsigned timeout_secs;
+        int allow_gss, allow_plain;
+        enum protocol_selection selected;
+        int64_t select_deadline_ms;
+        unsigned char prefix[4];
+        size_t prefix_used, prefix_sent;
 } nsd_gssapi_t;
 typedef nsd_if_t nsd_gssapi_if_t;
 PROTOTYPEObjFull(nsd_gssapi);
@@ -70,6 +88,8 @@ static rsRetVal adopt_tcp(nsd_gssapi_t **result, nsd_t *tcp) {
     if (self == NULL) return RS_RET_OUT_OF_MEMORY;
     objConstructSetObjInfo(self);
     self->encrypt = 1;
+    self->timeout_secs = 10;
+    self->allow_gss = 1;
     self->tcp = tcp;
     *result = self;
     return RS_RET_OK;
@@ -95,6 +115,7 @@ static rsRetVal construct(nsd_t **result) {
 BEGINobjDestruct(nsd_gssapi)
     CODESTARTobjDestruct(nsd_gssapi);
     gss_stream_free(pThis->stream);
+    free(pThis->service);
     if (pThis->tcp != NULL) nsd_ptcp.Destruct(&pThis->tcp);
 ENDobjDestruct(nsd_gssapi)
 
@@ -119,7 +140,7 @@ static rsRetVal open_stream(nsd_gssapi_t *self, enum gss_stream_role role, const
         return RS_RET_IO_ERROR;
     }
 #endif
-    self->stream = gss_stream_new(fd, role, NULL, host, self->encrypt, 10000);
+    self->stream = gss_stream_new(fd, role, self->service, host, self->encrypt, (uint64_t)self->timeout_secs * 1000);
     if (self->stream == NULL) {
         LogError(errno, RS_RET_GSS_ERR, "gssapi stream: initializing connection");
         return RS_RET_GSS_ERR;
@@ -171,8 +192,100 @@ static rsRetVal stream_status(gss_stream_t *stream, enum gss_stream_result statu
     }
 }
 
+static int64_t monotonic_ms(void) {
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return -1;
+    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
 static rsRetVal receive(nsd_t *nsd, uchar *buf, ssize_t *len, int *oserr, unsigned *direction) {
-    gss_stream_t *stream = driver(nsd)->stream;
+    nsd_gssapi_t *self = driver(nsd);
+    if (!self->selected && self->select_deadline_ms && monotonic_ms() >= self->select_deadline_ms) {
+        self->select_deadline_ms = 0;
+        self->selected = SELECT_PLAIN_AFTER_IDLE;
+        gss_stream_free(self->stream);
+        self->stream = NULL;
+    }
+    if ((!self->selected || self->selected == SELECT_PLAIN_AFTER_IDLE) && self->allow_plain) {
+        int fd;
+        rsRetVal rc = nsd_ptcp.GetSock(self->tcp, &fd);
+        if (rc != RS_RET_OK) return rc;
+        int flags = 0;
+#ifdef MSG_DONTWAIT
+        flags |= MSG_DONTWAIT;
+#endif
+        for (;;) {
+            ssize_t n = recv(fd, self->prefix + self->prefix_used, sizeof(self->prefix) - self->prefix_used, flags);
+            if (n < 0 && errno == EINTR) continue;
+            if (n < 0 && (errno == EAGAIN
+#if EWOULDBLOCK != EAGAIN
+                          || errno == EWOULDBLOCK
+#endif
+                          )) {
+                if (self->select_deadline_ms && monotonic_ms() >= self->select_deadline_ms) {
+                    self->select_deadline_ms = 0;
+                    self->selected = SELECT_PLAIN_AFTER_IDLE; /* preserve an incomplete prefix */
+                    gss_stream_free(self->stream);
+                    self->stream = NULL;
+                }
+                *len = 0;
+                *oserr = 0;
+                *direction = NSDSEL_RD;
+                return RS_RET_RETRY;
+            }
+            if (n < 0) {
+                *oserr = errno;
+                return RS_RET_IO_ERROR;
+            }
+            if (n == 0) {
+                if (!self->prefix_used) return RS_RET_CLOSED;
+                self->selected = SELECT_PLAIN;
+                break;
+            }
+            self->prefix_used += (size_t)n;
+            /* The smallest length with this prefix already exceeds the
+             * supported token size: it cannot be a GSS handshake. */
+            uint64_t minimum = 0;
+            for (size_t i = 0; i < self->prefix_used; ++i) minimum = (minimum << 8) | self->prefix[i];
+            minimum <<= 8 * (sizeof(self->prefix) - self->prefix_used);
+            if (minimum > GSS_STREAM_HANDSHAKE_LIMIT) {
+                self->selected = SELECT_PLAIN;
+                break;
+            }
+            if (self->prefix_used == sizeof(self->prefix)) {
+                uint32_t wire;
+                memcpy(&wire, self->prefix, sizeof(wire));
+                uint32_t length = ntohl(wire);
+                if (length == 0 || length > GSS_STREAM_HANDSHAKE_LIMIT) {
+                    self->selected = SELECT_PLAIN;
+                    break;
+                }
+                if (!self->allow_gss || self->selected == SELECT_PLAIN_AFTER_IDLE) return RS_RET_HOST_NOT_PERMITTED;
+                if (gss_stream_initial_header(self->stream, self->prefix) != 0) return RS_RET_GSS_ERR;
+                self->prefix_used = 0;
+                self->selected = SELECT_GSS;
+                break;
+            }
+        }
+        if (self->selected == SELECT_PLAIN) {
+            gss_stream_free(self->stream);
+            self->stream = NULL;
+        }
+    }
+    if (self->selected == SELECT_PLAIN) {
+        if (self->prefix_sent < self->prefix_used) {
+            size_t remain = self->prefix_used - self->prefix_sent;
+            size_t count = (size_t)*len < remain ? (size_t)*len : remain;
+            memcpy(buf, self->prefix + self->prefix_sent, count);
+            self->prefix_sent += count;
+            *len = (ssize_t)count;
+            *oserr = 0;
+            *direction = NSDSEL_RD;
+            return RS_RET_OK;
+        }
+        return nsd_ptcp.Rcv(self->tcp, buf, len, oserr, direction);
+    }
+    gss_stream_t *stream = self->stream;
     size_t received = 0;
     enum gss_stream_result status = gss_stream_recv(stream, buf, *len, &received);
     *len = (ssize_t)received;
@@ -182,8 +295,11 @@ static rsRetVal receive(nsd_t *nsd, uchar *buf, ssize_t *len, int *oserr, unsign
 }
 
 static int timeout_ms(nsd_t *nsd) {
-    gss_stream_t *stream = driver(nsd)->stream;
-    return stream == NULL ? -1 : gss_stream_timeout_ms(stream);
+    nsd_gssapi_t *self = driver(nsd);
+    /* Mixed-mode expiry selects plaintext; tcpsrv treats driver deadlines as
+     * fatal socket shutdowns, so do not publish the selection deadline here. */
+    if (!self->selected && self->allow_plain) return -1;
+    return self->stream == NULL ? -1 : gss_stream_timeout_ms(self->stream);
 }
 
 static rsRetVal send_stream(nsd_t *nsd, uchar *buf, ssize_t *len) {
@@ -210,6 +326,39 @@ static rsRetVal send_stream(nsd_t *nsd, uchar *buf, ssize_t *len) {
             return RS_RET_IO_ERROR;
         }
     }
+}
+
+static rsRetVal set_gss_parameters(
+    nsd_t *nsd, const char *service, unsigned timeout_secs, int allow_gss, int allow_plain) {
+    nsd_gssapi_t *self = driver(nsd);
+    char *copy = service == NULL ? NULL : strdup(service);
+    if (service != NULL && copy == NULL) return RS_RET_OUT_OF_MEMORY;
+    if ((!allow_gss && !allow_plain) || self->selected) {
+        free(copy);
+        return RS_RET_VALUE_NOT_SUPPORTED;
+    }
+    free(self->service);
+    self->service = copy;
+    self->timeout_secs = timeout_secs;
+    self->allow_gss = !!allow_gss;
+    self->allow_plain = !!allow_plain;
+    self->select_deadline_ms = 0;
+    if (allow_gss && allow_plain && self->stream != NULL) {
+        int64_t now = monotonic_ms();
+        if (now < 0) return RS_RET_IO_ERROR;
+        /* Legacy mixed listeners switch to plaintext after one idle second. */
+        self->select_deadline_ms = now + 1000;
+    }
+    if (self->stream != NULL) {
+        gss_stream_free(self->stream);
+        self->stream = NULL;
+        return open_stream(self, GSS_STREAM_ACCEPTOR, NULL);
+    }
+    return RS_RET_OK;
+}
+
+static int is_gss_plain(nsd_t *nsd) {
+    return driver(nsd)->selected == SELECT_PLAIN;
 }
 
 static rsRetVal mode(nsd_t *nsd ATTR_UNUSED, int value) {
@@ -308,6 +457,8 @@ BEGINobjQueryInterface(nsd_gssapi)
     pIf->SetRemoteSNI = SetRemoteSNI;
     pIf->SetTlsRevocationCheck = SetTlsRevocationCheck;
     pIf->GetIoTimeoutMs = timeout_ms;
+    pIf->SetGSSParameters = set_gss_parameters;
+    pIf->IsGSSPlain = is_gss_plain;
 finalize_it:
 ENDobjQueryInterface(nsd_gssapi)
 

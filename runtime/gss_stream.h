@@ -27,6 +27,9 @@
 #define INCLUDED_GSS_STREAM_H
 
 #include <stddef.h>
+#include <stdint.h>
+
+#define GSS_STREAM_HANDSHAKE_LIMIT (1024U * 1024U)
 
 typedef struct gss_stream gss_stream_t;
 enum gss_stream_role { GSS_STREAM_INITIATOR, GSS_STREAM_ACCEPTOR };
@@ -37,8 +40,13 @@ enum gss_stream_result { GSS_STREAM_ERROR = -1, GSS_STREAM_OK, GSS_STREAM_AGAIN,
  * a NULL acceptor hostname uses the provider's host-based service matching.
  * A zero timeout disables deadlines. free() never closes or writes the fd. */
 gss_stream_t *gss_stream_new(
-    int fd, enum gss_stream_role role, const char *service, const char *host, int confidentiality, unsigned timeout_ms);
+    int fd, enum gss_stream_role role, const char *service, const char *host, int confidentiality, uint64_t timeout_ms);
 void gss_stream_free(gss_stream_t *stream);
+/* Supply four raw network-order header bytes consumed during protocol
+ * selection. Returns 0 on success; returns -1 for NULL arguments, a stream
+ * that is not an acceptor awaiting its first token, or a duplicate header.
+ * This argument-validation failure does not set gss_stream_error(). */
+int gss_stream_initial_header(gss_stream_t *stream, const unsigned char header[4]);
 
 enum gss_stream_result gss_stream_handshake(gss_stream_t *stream);
 /* Both calls advance an unfinished handshake. AGAIN consumes zero application
