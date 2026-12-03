@@ -35,8 +35,7 @@ expression during configuration and rejects other prefixes.
 
 If the referenced property is missing at runtime, the action simply returns
 without altering the message. When the property exists but is not a JSON
-object, the module reports an error and the action fails, leaving the output
-property untouched.
+object, the module leaves the message unchanged.
 
 Input usage
 -----------
