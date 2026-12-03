@@ -1,0 +1,229 @@
+# SPDX-License-Identifier: Apache-2.0
+# Context refresh of Ubuntu's GHSA-pw82-9r22-hjqg.patch for current main.
+# The functional change matches upstream PR 8146 and keeps the distribution
+# security backport active until that change is integrated upstream.
+diff --git a/plugins/imklog/bsd.c b/plugins/imklog/bsd.c
+index fd62cfc34..d615a25fb 100644
+--- a/plugins/imklog/bsd.c
++++ b/plugins/imklog/bsd.c
+@@ -48,6 +48,12 @@
+
+ /* globals */
+ static int fklog = -1; /* kernel log fd */
++/* nonzero if the next data read continues a line whose first part was
++ * already submitted (split at maxMessageSize or flushed when the read
++ * loop ended). Such a fragment has no kernel prefix: it must not be
++ * parsed for a PRI or a timestamp.
++ */
++static int bNextIsContinuation = 0;
+
+ #ifndef _PATH_KLOG
+     #ifdef OS_LINUX
+@@ -80,23 +86,29 @@ static int fklog = -1; /* kernel log fd */
+  * prevents us from doing so). However, the difference is very minor.
+  * rgerhards, 2011-06-24
+  */
+-static void submitSyslog(modConfData_t *pModConf, syslog_pri_t pri, uchar *buf) {
++static void submitSyslog(modConfData_t *pModConf, syslog_pri_t pri, uchar *buf, const int bContinuation) {
+     long secs;
+     long usecs;
+     long secOffs;
+     long usecOffs;
+     unsigned i;
+-    unsigned bufsize;
++    int endpri;
+     unsigned nDigits;
+     int bPlausible = 1; /* kernel timestamp value can be used as message time */
+     struct timespec monotonic, realtime;
+     struct timeval tv;
+     struct timeval *tp = NULL;
+
+-    /* find end of pri */
+-    int endpri = 1;
+-    while (buf[endpri] != '>' && endpri < 5) ++endpri;
+-    if (endpri > 4 || buf[endpri + 1] != '[') goto done;
++    if (bContinuation) goto done;
++
++    /* find end of pri. All scans below stop at the string terminator:
++     * buf may be empty or shorter than a kernel prefix, and the bytes
++     * behind its terminator are stale data or outside the buffer.
++     */
++    if (buf[0] != '<') goto done;
++    endpri = 1;
++    while (endpri < 5 && buf[endpri] != '\0' && buf[endpri] != '>') ++endpri;
++    if (endpri > 4 || buf[endpri] != '>' || buf[endpri + 1] != '[') goto done;
+     DBGPRINTF("imklog: kernel timestamp detected, extracting it\n");
+
+     /* we now try to parse the timestamp. iff it parses, we assume
+@@ -142,8 +154,7 @@ static void submitSyslog(modConfData_t *pModConf, syslog_pri_t pri, uchar *buf)
+     /* we have a timestamp */
+     DBGPRINTF("kernel timestamp is %ld %ld\n", secs, usecs);
+     if (!pModConf->bKeepKernelStamp) {
+-        bufsize = strlen((char *)buf);
+-        memmove(buf + endpri + 1, buf + i, bufsize - i + 1);
++        memmove(buf + endpri + 1, buf + i, strlen((char *)buf + i) + 1);
+     }
+
+     if (!pModConf->bParseKernelStamp) {
+@@ -187,11 +198,11 @@ static void submitSyslog(modConfData_t *pModConf, syslog_pri_t pri, uchar *buf)
+     tp = &tv;
+
+ done:
+-    Syslog(pModConf, pri, buf, tp);
++    Syslog(pModConf, pri, buf, tp, !bContinuation);
+ }
+ #else /* now comes the BSD "code" (just a shim) */
+-static void submitSyslog(modConfData_t *pModConf, syslog_pri_t pri, uchar *buf) {
+-    Syslog(pModConf, pri, buf, NULL);
++static void submitSyslog(modConfData_t *pModConf, syslog_pri_t pri, uchar *buf, const int bContinuation) {
++    Syslog(pModConf, pri, buf, NULL, !bContinuation);
+ }
+ #endif /* #ifdef LINUX */
+
+@@ -226,6 +237,7 @@ rsRetVal klogWillRunPrePrivDrop(modConfData_t *pModConf) {
+     char errmsg[2048];
+     DEFiRet;
+
++    bNextIsContinuation = 0;
+     fklog = open((char *)GetPath(pModConf), O_RDONLY, 0);
+     if (fklog < 0) {
+         imklogLogIntMsg(LOG_ERR, "imklog: cannot open kernel log (%s): %s.", GetPath(pModConf),
+@@ -338,16 +350,21 @@ static rsRetVal readklog(modConfData_t *pModConf) {
+
+         for (p = (char *)pRcv; (q = strchr(p, '\n')) != NULL; p = q + 1) {
+             *q = '\0';
+-            submitSyslog(pModConf, LOG_INFO, (uchar *)p);
++            submitSyslog(pModConf, LOG_INFO, (uchar *)p, bNextIsContinuation);
++            bNextIsContinuation = 0;
+         }
+         len = strlen(p);
+         if (len >= iMaxLine - 1) {
+-            submitSyslog(pModConf, LOG_INFO, (uchar *)p);
++            submitSyslog(pModConf, LOG_INFO, (uchar *)p, bNextIsContinuation);
++            bNextIsContinuation = 1;
+             len = 0;
+         }
+         if (len > 0) memmove(pRcv, p, len + 1);
+     }
+-    if (len > 0) submitSyslog(pModConf, LOG_INFO, pRcv);
++    if (len > 0) {
++        submitSyslog(pModConf, LOG_INFO, pRcv, bNextIsContinuation);
++        bNextIsContinuation = 1;
++    }
+
+     if (pRcv != bufRcv) free(pRcv);
+     RETiRet;
+diff --git a/plugins/imklog/imklog.c b/plugins/imklog/imklog.c
+index 22d41ac3c..d6fdc9768 100644
+--- a/plugins/imklog/imklog.c
++++ b/plugins/imklog/imklog.c
+@@ -56,6 +56,7 @@
+ #include "parserif.h"
+ #include "obj.h"
+ #include "msg.h"
++#include "parser.h"
+ #include "module-template.h"
+ #include "datetime.h"
+ #include "imklog.h"
+@@ -73,7 +74,8 @@ MODULE_CNFNAME("imklog")
+
+ /* Module static data */
+ DEF_IMOD_STATIC_DATA;
+-DEFobjCurrIf(datetime) DEFobjCurrIf(ruleset) DEFobjCurrIf(glbl) DEFobjCurrIf(prop) DEFobjCurrIf(net)
++DEFobjCurrIf(datetime) DEFobjCurrIf(ruleset) DEFobjCurrIf(glbl) DEFobjCurrIf(parser) DEFobjCurrIf(prop)
++    DEFobjCurrIf(net)
+
+     /* config settings */
+     typedef struct configSettings_s {
+@@ -160,6 +162,7 @@ static rsRetVal enqMsg(uchar *const __restrict__ msg,
+                        ratelimit_t *ratelimiter) {
+     struct syslogTime st;
+     smsg_t *pMsg;
++    size_t len;
+     DEFiRet;
+
+     assert(msg != NULL);
+@@ -173,7 +176,13 @@ static rsRetVal enqMsg(uchar *const __restrict__ msg,
+     }
+     MsgSetFlowControlType(pMsg, eFLOWCTL_LIGHT_DELAY);
+     MsgSetInputName(pMsg, pInputName);
+-    MsgSetRawMsgWOSize(pMsg, (char *)msg);
++    len = ustrlen(msg);
++    MsgSetRawMsg(pMsg, (char *)msg, len);
++    /* kernel text may contain bytes chosen by unprivileged processes (e.g.
++     * the task name). These messages are not run through the parser, so
++     * apply its control character handling here, as other inputs do.
++     */
++    if (len > 0) parser.SanitizeMsg(pMsg);
+     MsgSetRuleset(pMsg, runModConf->pBindRuleset);
+     MsgSetMSGoffs(pMsg, 0); /* we do not have a header... */
+     MsgSetRcvFrom(pMsg, glbl.GetLocalHostNameProp());
+@@ -245,30 +254,20 @@ rsRetVal imklogLogIntMsg(syslog_pri_t priority, const char *fmt, ...) {
+
+
+ /* log a kernel message. If tp is non-NULL, it contains the message creation
+- * time to use.
++ * time to use. If bParsePRI is set, a PRI at the start of pMsg is used;
++ * it is not set for the continuation of a split line, which has no prefix.
++ * Only the PRI that starts a kernel log line is honored. The text after
++ * it may contain strings chosen by unprivileged processes (for example
++ * the task name), so a "<NN>" there is message content, not a PRI. Writers
++ * to /dev/kmsg get their facility into that leading PRI from the kernel
++ * itself (Linux 3.5 and later).
+  * rgerhards, 2008-04-14
+  */
+-rsRetVal Syslog(modConfData_t *pModConf, syslog_pri_t priority, uchar *pMsg, struct timeval *tp) {
+-    syslog_pri_t pri;
+-    int bPRISet = 0;
++rsRetVal Syslog(modConfData_t *pModConf, syslog_pri_t priority, uchar *pMsg, struct timeval *tp, const int bParsePRI) {
+     rsRetVal localRet;
+     DEFiRet;
+
+-    /* then check if we have two PRIs. This can happen in case of systemd,
+-     * in which case the second PRI is the right one.
+-     */
+-    if (pMsg[3] == '<' || (pMsg[3] == ' ' && pMsg[4] == '<')) { /* could be a pri... */
+-        uchar *pMsgTmp = pMsg + ((pMsg[3] == '<') ? 3 : 4);
+-        localRet = parsePRI(&pMsgTmp, &pri);
+-        if (localRet == RS_RET_OK && pri >= 8 && pri <= LOG_MAXPRI) {
+-            /* *this* is our PRI */
+-            DBGPRINTF("imklog detected secondary PRI(%d) in klog msg\n", pri);
+-            pMsg = pMsgTmp;
+-            priority = pri;
+-            bPRISet = 1;
+-        }
+-    }
+-    if (!bPRISet) {
++    if (bParsePRI) {
+         localRet = parsePRI(&pMsg, &priority);
+         if (localRet != RS_RET_INVALID_PRI && localRet != RS_RET_OK) FINALIZE;
+     }
+@@ -477,6 +476,7 @@ BEGINmodExit
+     /* release objects we used */
+     objRelease(glbl, CORE_COMPONENT);
+     objRelease(net, CORE_COMPONENT);
++    objRelease(parser, CORE_COMPONENT);
+     objRelease(datetime, CORE_COMPONENT);
+     objRelease(ruleset, CORE_COMPONENT);
+     objRelease(prop, CORE_COMPONENT);
+@@ -508,6 +508,7 @@ BEGINmodInit()
+     *ipIFVersProvided = CURR_MOD_IF_VERSION; /* we only support the current interface specification */
+     CODEmodInit_QueryRegCFSLineHdlr CHKiRet(objUse(datetime, CORE_COMPONENT));
+     CHKiRet(objUse(glbl, CORE_COMPONENT));
++    CHKiRet(objUse(parser, CORE_COMPONENT));
+     CHKiRet(objUse(prop, CORE_COMPONENT));
+     CHKiRet(objUse(ruleset, CORE_COMPONENT));
+     CHKiRet(objUse(net, CORE_COMPONENT));
+diff --git a/plugins/imklog/imklog.h b/plugins/imklog/imklog.h
+index 7063f0fe7..f21719b9b 100644
+--- a/plugins/imklog/imklog.h
++++ b/plugins/imklog/imklog.h
+@@ -64,7 +64,7 @@ int klogFacilIntMsg(void);
+
+ /* the functions below may be called by the drivers */
+ rsRetVal imklogLogIntMsg(syslog_pri_t priority, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+-rsRetVal Syslog(modConfData_t *pModConf, syslog_pri_t priority, uchar *msg, struct timeval *tp);
++rsRetVal Syslog(modConfData_t *pModConf, syslog_pri_t priority, uchar *msg, struct timeval *tp, const int bParsePRI);
+
+ /* prototypes */
+ extern int klog_getMaxLine(void); /* work-around for klog drivers to get configured max line size */
