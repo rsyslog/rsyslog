@@ -425,7 +425,7 @@ BEGINnewActInst
                 memmove(name, name + 1, strlen(name));
             }
             if (name[0] != '!' && name[0] != '.' && name[0] != '/') {
-                parser_errmsg("mmjsontransform: output name '%s' must start with '$!', '$.' or '$/'", name);
+                parser_errmsg("mmjsontransform: output name '%s' must start with '$!' or '$.'", name);
                 free(name);
                 ABORT_FINALIZE(RS_RET_INVALID_VAR);
             }
@@ -478,6 +478,13 @@ BEGINnewActInst
     if (pData->inputProp == NULL || pData->outputProp == NULL) {
         parser_errmsg("mmjsontransform: both 'input' and 'output' parameters are required");
         ABORT_FINALIZE(RS_RET_MISSING_CNFPARAMS);
+    }
+    /* The output must not exist yet, and that check is not made with the
+     * store: workers sharing a $/ output could all find it missing. */
+    if (pData->outputProp->id == PROP_GLOBAL_VAR) {
+        parser_errmsg("mmjsontransform: output '$%s' is a global variable, which is not supported; use '$!' or '$.'",
+                      pData->outputProp->name);
+        ABORT_FINALIZE(RS_RET_INVALID_VAR);
     }
 
     if (pData->policyPath != NULL) {
