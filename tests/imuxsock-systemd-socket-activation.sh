@@ -11,7 +11,9 @@
 # create a second socket at the same path; and the socket file still exists
 # after rsyslogd has been terminated. wait_file_lines polls for the output, so
 # no fixed sleep is needed.
-# Clean termination is verified through the proper-termination marker file.
+# The input can deliver its first datagram before startup publishes the PID.
+# Wait for the nonempty PID file before signaling its owner. The termination
+# marker then confirms the daemon shut down cleanly.
 # Skipped without systemd-socket-activate or imuxsock built with libsystemd.
 # added 2026-11-28 by Rainer Gerhards with the help of AI-Agents: Claude
 # This file is part of the rsyslog project, released under ASL 2.0
@@ -43,7 +45,7 @@ activate_pid=$!
 trap 'kill "$activate_pid" 2> /dev/null' EXIT
 
 # systemd-socket-activate creates the socket before it listens; wait for it
-for i in $(seq 1 50); do
+for _ in {1..50}; do
 	[ -S "$sock" ] && break
 	./msleep 100
 done
@@ -54,6 +56,7 @@ done
 wait_file_lines "$RSYSLOG_OUT_LOG" 1 100
 content_check "hello via systemd"
 
+wait_file_exists "$RSYSLOG_PIDBASE.pid"
 rsyslog_pid="$(cat "$(pwd)/$RSYSLOG_PIDBASE.pid")"
 kill "$rsyslog_pid"
 wait_pid_termination "$rsyslog_pid"
