@@ -10,8 +10,11 @@
 # walk read one byte before the buffer for every such message. On a regular
 # glibc build that byte is not a digit, so the output alone does not show
 # the defect.
+# YAML companion: yaml-mmanon-simple-32-msgstart.sh.
 # This file is part of the rsyslog project, released under ASL 2.0
 . ${srcdir:=.}/diag.sh init
+require_plugin imtcp
+require_plugin mmanon
 generate_conf
 add_conf '
 template(name="outfmt" type="string" string="%msg%\n")
