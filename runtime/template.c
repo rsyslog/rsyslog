@@ -1121,7 +1121,7 @@ static void doEmergencyEscape(uchar *p, const rs_size_t len, int mode) {
                 *p = '\'';
             } else if (*p == '\\') {
                 *p = '/';
-            } else if (*p == '\0') {
+            } else if (*p < 0x20) {
                 *p = ' ';
             }
         } else if ((mode == SQL_ESCAPE) && *p == '\\') {
@@ -1159,6 +1159,8 @@ static void doEmergencyEscape(uchar *p, const rs_size_t len, int mode) {
  * like any other: for JSON it is encoded as \u0000 (a raw NUL is not valid
  * inside a JSON string), for the MySQL-style SQL mode as \0. Standard SQL
  * has no escape for it, so it is passed through unchanged there.
+ * JSON (RFC 8259, section 7) does not permit any character below 0x20 inside
+ * a string, so all of them are escaped in JSON mode.
  */
 static int escNeeded(const uchar c, const int mode) {
     switch (mode) {
@@ -1167,10 +1169,49 @@ static int escNeeded(const uchar c, const int mode) {
         case SQL_ESCAPE:
             return c == '\'' || c == '\\' || c == '\0';
         case JSON_ESCAPE:
-            return c == '"' || c == '\\' || c == '\0';
+            return c == '"' || c == '\\' || c < 0x20;
         default:
             return 0;
     }
+}
+
+
+/* Append control character c (below 0x20) in JSON notation: the short
+ * forms of RFC 8259 where one exists, \u00XX otherwise. This is the same
+ * encoding the "json" property option uses.
+ */
+static rsRetVal jsonEscapeCtlChar(cstr_t *const pStrB, const uchar c) {
+    static const char hex[] = "0123456789abcdef";
+    char buf[6];
+    DEFiRet;
+
+    switch (c) {
+        case '\b':
+            iRet = rsCStrAppendStrWithLen(pStrB, (uchar *)"\\b", 2);
+            break;
+        case '\f':
+            iRet = rsCStrAppendStrWithLen(pStrB, (uchar *)"\\f", 2);
+            break;
+        case '\n':
+            iRet = rsCStrAppendStrWithLen(pStrB, (uchar *)"\\n", 2);
+            break;
+        case '\r':
+            iRet = rsCStrAppendStrWithLen(pStrB, (uchar *)"\\r", 2);
+            break;
+        case '\t':
+            iRet = rsCStrAppendStrWithLen(pStrB, (uchar *)"\\t", 2);
+            break;
+        default:
+            buf[0] = '\\';
+            buf[1] = 'u';
+            buf[2] = '0';
+            buf[3] = '0';
+            buf[4] = hex[(c >> 4) & 0x0f];
+            buf[5] = hex[c & 0x0f];
+            iRet = rsCStrAppendStrWithLen(pStrB, (uchar *)buf, sizeof(buf));
+            break;
+    }
+    RETiRet;
 }
 
 
@@ -1201,11 +1242,11 @@ rsRetVal doEscape(uchar **pp, rs_size_t *pLen, unsigned short *pbMustBeFreed, in
 
     for (i = 0; i < iLen; ++i) {
         const uchar c = p[i];
-        if (c == '\0') {
-            if (mode == JSON_ESCAPE) {
-                CHKiRet(rsCStrAppendStrWithLen(pStrB, (uchar *)"\\u0000", 6));
-                continue;
-            } else if (mode == SQL_ESCAPE) {
+        if (mode == JSON_ESCAPE && c < 0x20) {
+            CHKiRet(jsonEscapeCtlChar(pStrB, c));
+            continue;
+        } else if (c == '\0') {
+            if (mode == SQL_ESCAPE) {
                 CHKiRet(rsCStrAppendStrWithLen(pStrB, (uchar *)"\\0", 2));
                 continue;
             }
