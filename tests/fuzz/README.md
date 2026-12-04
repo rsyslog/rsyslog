@@ -76,6 +76,11 @@ decompressed-byte limit (`64`, `4096`, `65536`, or `1048576`), and bits 5-6
 for the zstd window budget (`0`, `65536`, `262144`, or `2097152`). Unassigned
 bits are ignored.
 
+Compressed inputs are size-capped so that one run decompresses a bounded
+amount of data: 1 KiB after the control bytes with the unlimited ratio
+(`0`), because a zstd RLE block expands 4 bytes to 128 KiB, and 64 KiB with
+the other ratios. Longer inputs are skipped.
+
 All remaining bytes are passed to imtcp as exact wire data. The checked-in
 corpus is hexadecimal so binary zlib and zstd streams remain reviewable and
 portable through distribution archives. Lines beginning with `#` carry SPDX

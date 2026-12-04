@@ -103,6 +103,7 @@ FUZZING_CORPUS = \
 	fuzz/corpus/imtcp-session/zlib-truncated.hex \
 	fuzz/corpus/imtcp-session/zlib-valid.hex \
 	fuzz/corpus/imtcp-session/zstd-octet.hex \
+	fuzz/corpus/imtcp-session/zstd-rle-expansion.hex \
 	fuzz/corpus/imtcp-session/zstd-trailer.hex \
 	fuzz/corpus/imtcp-session/zstd-truncated.hex \
 	fuzz/corpus/imtcp-session/zstd-valid.hex \
@@ -113,7 +114,8 @@ FUZZING_CORPUS = \
 	fuzz/corpus/syslog-message/rfc3164-short \
 	fuzz/corpus/syslog-message/rfc5424-basic \
 	fuzz/corpus/syslog-message/rfc5424-escaped-sd \
-	fuzz/corpus/syslog-message/rfc5424-nil
+	fuzz/corpus/syslog-message/rfc5424-nil \
+	fuzz/corpus/syslog-message/rfc5424-year-int-max
 EXTRA_DIST += $(TESTS_FUZZING) $(TESTS_RELEASE_PACKAGING) $(FUZZING_CORPUS) unit/qpid_generation_order.py
 
 TESTS_FLAKE_EVIDENCE_STATUSES = flake-evidence-statuses.sh
