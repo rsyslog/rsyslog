@@ -43,6 +43,11 @@
       "manifest": "rsyslog.install",
       "path": "usr/lib/${DEB_HOST_MULTIARCH}/rsyslog/mmleefparse.so",
       "reason": "Current upstream adds mmleefparse after Debian 13's rsyslog install manifest; it belongs in the core package with the other message-modification modules."
+    },
+    {
+      "manifest": "rsyslog-gssapi.install",
+      "path": "usr/lib/${DEB_HOST_MULTIARCH}/rsyslog/lmnsd_gssapi.so",
+      "reason": "Current upstream adds the GSSAPI network stream driver after Debian 13's rsyslog install manifest; ship it with the other GSSAPI plugins."
     }
   ],
   "not_installed_paths": [

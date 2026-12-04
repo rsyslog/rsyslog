@@ -54,6 +54,11 @@
       "manifest": "rsyslog.install",
       "path": "usr/share/doc/rsyslog/COPYING.BSD-3-Clause",
       "reason": "Current upstream installs this license file; include it in the core package as in rsyslog-pkg-ubuntu PR 218."
+    },
+    {
+      "manifest": "rsyslog-gssapi.install",
+      "path": "usr/lib/${DEB_HOST_MULTIARCH}/rsyslog/lmnsd_gssapi.so",
+      "reason": "Current upstream adds the GSSAPI network stream driver after Ubuntu 26.04's rsyslog install manifest; ship it with the other GSSAPI plugins."
     }
   ],
   "not_installed_paths": [
