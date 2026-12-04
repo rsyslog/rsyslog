@@ -1213,8 +1213,11 @@ static void process_IPv4(char *address, wrkrInstanceData_t *pWrkrData) {
  * \param msg message buffer containing the address.
  * \param hasChanged flag updated when the buffer is modified.
  * \param iplen length of the detected address segment.
+ * \param bufOffset offset of \p msg from the start of the message buffer;
+ *        the walk never goes before the buffer start.
  */
-static void simpleAnon(wrkrInstanceData_t *const pWrkrData, uchar *const msg, int *const hasChanged, int iplen) {
+static void simpleAnon(
+    wrkrInstanceData_t *const pWrkrData, uchar *const msg, int *const hasChanged, int iplen, const int bufOffset) {
     int maxidx = iplen - 1;
 
     int j = -1;
@@ -1225,7 +1228,12 @@ static void simpleAnon(wrkrInstanceData_t *const pWrkrData, uchar *const msg, in
      */
     for (int i = (pWrkrData->pData->ipv4.bits / 8); i > 0; i--) {
         j++;
-        while ('0' <= msg[maxidx - j] && msg[maxidx - j] <= '9') {
+        /* The walk may continue into digits in front of the detected
+         * address (e.g. "256.0.0.0" is detected as "56.0.0.0" and its
+         * leading "2" is masked too), but it must stop at the first byte of
+         * the message buffer: the address can start at offset 0.
+         */
+        while (maxidx - j >= -bufOffset && '0' <= msg[maxidx - j] && msg[maxidx - j] <= '9') {
             if (msg[maxidx - j] != pWrkrData->pData->ipv4.replaceChar) {
                 msg[maxidx - j] = pWrkrData->pData->ipv4.replaceChar;
                 *hasChanged = 1;
@@ -1259,7 +1267,7 @@ static void anonipv4(wrkrInstanceData_t *pWrkrData, uchar **msg, int *pLenMsg, i
 
     if (syntax_ipv4((*msg) + offset, *pLenMsg - offset, &iplen)) {
         if (pWrkrData->pData->ipv4.mode == SIMPLE) {
-            simpleAnon(pWrkrData, *msg + *idx, hasChanged, iplen);
+            simpleAnon(pWrkrData, *msg + *idx, hasChanged, iplen, *idx);
             *idx += iplen;
             return;
         }
