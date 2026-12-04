@@ -90,6 +90,9 @@ collection, and process orchestration).
 - JSON variable array subscripts (`$!name[N]`: index, leading zero, past the
   end, empty or non-numeric index, literal fallback) are covered by
   `tests/json-array-index-forms.sh` (mmjsonparse required).
+- The root character of JSON property descriptor names (`!`, `.` or `/`),
+  from which `msgAddJSON()` takes the tree, is covered by
+  `tests/mmjsontransform-output-tree.sh`.
 - `msg.c` property name resolution (aliases, case-insensitive names, `!`/`$!`
   JSON references), `pri-text` and the `date.inUTC` option are covered by
   `tests/property-name-aliases.sh` and its YAML twin
