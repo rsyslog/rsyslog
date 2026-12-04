@@ -6,6 +6,7 @@
  * for the forwarding tests. Publish readiness only after loading credentials
  * and applying the optional OPENSSL_MTLS_CFG commands.
  */
+#include "config.h"
 
 #include "minitcp_listener.h"
 
