@@ -1,8 +1,11 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Jasper Chen.
 # Check module-wide counters against two successful actions and one failed SQL
 # transaction, with reporting blocked until queues drain. Consecutive controlled
 # snapshots also prove resetCounters resets all four counters.
+# Each phase waits until the stats reader is parked at imdiag, which is read
+# first in a cycle, so the previous cycle has read and reset the counters.
 . ${srcdir:=.}/diag.sh init
 psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f "${srcdir}/testsuites/pgsql-basic.sql" || error_exit 1
 generate_conf
@@ -27,13 +30,17 @@ if $msg contains "pgsql-stats-invalid" then {
 }'
 startup
 . "$srcdir/diag.sh" block-stats-flush
+echo "awaitStatsReportingBlocked" | "$TESTTOOL_DIR/diagtalker" -p"$IMDIAG_PORT" || error_exit $?
 injectmsg 0 64
 wait_queueempty
 . "$srcdir/diag.sh" allow-single-stats-flush-after-block-and-wait-for-it
+echo "awaitStatsReportingBlocked" | "$TESTTOOL_DIR/diagtalker" -p"$IMDIAG_PORT" || error_exit $?
 . "$srcdir/diag.sh" allow-single-stats-flush-after-block-and-wait-for-it
+echo "awaitStatsReportingBlocked" | "$TESTTOOL_DIR/diagtalker" -p"$IMDIAG_PORT" || error_exit $?
 injectmsg_literal '<13>Mar 10 01:00:00 host app: pgsql-stats-invalid'
 wait_queueempty
 . "$srcdir/diag.sh" allow-single-stats-flush-after-block-and-wait-for-it
+echo "awaitStatsReportingBlocked" | "$TESTTOOL_DIR/diagtalker" -p"$IMDIAG_PORT" || error_exit $?
 . "$srcdir/diag.sh" await-stats-flush-after-block
 shutdown_when_empty
 wait_shutdown

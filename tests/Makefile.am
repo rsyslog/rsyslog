@@ -1630,7 +1630,6 @@ TESTS_LIBYAML_PGSQL = \
 	yaml-pgsql-large-result.sh
 
 TESTS_PGSQL = \
-	pgsql-stats.sh \
 	pgsql-basic.sh \
 	pgsql-long-syslogtag.sh \
 	pgsql-basic-cnf6.sh \
@@ -1641,6 +1640,9 @@ TESTS_PGSQL = \
 	pgsql-actq-mt-withpause.sh \
 	pgsql-template-threads-cnf6.sh \
 	pgsql-transaction-retry.sh
+
+TESTS_PGSQL_STATS = \
+	pgsql-stats.sh
 
 TESTS_PGSQL_VALGRIND = \
 	pgsql-basic-vg.sh \
@@ -3333,6 +3335,7 @@ EXTRA_DIST += $(TESTS_LIBFAKETIME)
 EXTRA_DIST += $(TESTS_MMNORMALIZE_FAKETIME)
 EXTRA_DIST += $(TESTS_PGSQL)
 EXTRA_DIST += $(TESTS_LIBYAML_PGSQL)
+EXTRA_DIST += $(TESTS_PGSQL_STATS)
 EXTRA_DIST += $(TESTS_PGSQL_CONFIG)
 EXTRA_DIST += $(TESTS_PGSQL_VALGRIND)
 EXTRA_DIST += $(TESTS_MYSQL)
@@ -4648,8 +4651,14 @@ if HAVE_LIBYAML
 TESTS += $(TESTS_LIBYAML_PGSQL)
 endif # HAVE_LIBYAML
 
+if ENABLE_IMPSTATS
+TESTS += $(TESTS_PGSQL_STATS)
+
 pgsql-stats.log: pgsql-basic.log
 pgsql-long-syslogtag.log: pgsql-stats.log
+else
+pgsql-long-syslogtag.log: pgsql-basic.log
+endif
 pgsql-basic-cnf6.log: pgsql-long-syslogtag.log
 pgsql-basic-threads-cnf6.log: pgsql-basic-cnf6.log
 pgsql-template.log: pgsql-basic-threads-cnf6.log
