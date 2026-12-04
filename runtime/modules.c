@@ -1033,6 +1033,46 @@ static rsRetVal findModule(uchar *pModName, int iModNameLen, modInfo_t **pMod) {
 }
 
 
+/* Build the file name under which a module is looked up: an optional
+ * directory, a '/' separator if the directory lacks one, the module name
+ * and, if requested, the ".so" suffix. The result is allocated with
+ * malloc() and owned by the caller.
+ */
+static rsRetVal ATTR_NONNULL(3, 6) build_module_path(const uchar *const dir,
+                                                     const size_t dirLen,
+                                                     const uchar *const modName,
+                                                     const size_t modNameLen,
+                                                     const sbool addSuffix,
+                                                     uchar **const ppPath) {
+    uchar *path = NULL;
+    uchar *pos;
+    const sbool needSlash = (dirLen > 0 && dir[dirLen - 1] != '/');
+    const size_t pathSize = dirLen + (needSlash ? 1 : 0) + modNameLen + (addSuffix ? sizeof(".so") - 1 : 0) + 1;
+    DEFiRet;
+
+    CHKmalloc(path = malloc(pathSize));
+    pos = path;
+    if (dirLen > 0) {
+        memcpy(pos, dir, dirLen);
+        pos += dirLen;
+    }
+    if (needSlash) *pos++ = '/';
+    memcpy(pos, modName, modNameLen);
+    pos += modNameLen;
+    if (addSuffix) {
+        memcpy(pos, ".so", sizeof(".so") - 1);
+        pos += sizeof(".so") - 1;
+    }
+    *pos = '\0';
+    *ppPath = path;
+    path = NULL;
+
+finalize_it:
+    free(path);
+    RETiRet;
+}
+
+
 /* load a module and initialize it, based on doModLoad() from conf.c
  * rgerhards, 2008-03-05
  * varmojfekoj added support for dynamically loadable modules on 2007-08-13
@@ -1050,18 +1090,15 @@ static rsRetVal findModule(uchar *pModName, int iModNameLen, modInfo_t **pMod) {
  * Note: pvals = NULL means legacy config system
  */
 static rsRetVal ATTR_NONNULL(1) Load(uchar *const pModName, const sbool bConfLoad, struct nvlst *const lst) {
-    size_t iPathLen, iModNameLen;
+    size_t iModNameLen;
     int bHasExtension;
     void *pModHdlr;
     pModInit_t pModInit;
     modInfo_t *pModInfo;
     cfgmodules_etry_t *pNew = NULL;
     cfgmodules_etry_t *pLast = NULL;
-    uchar *pModDirCurr, *pModDirNext;
     struct dlhandle_s *pHandle = NULL;
-    uchar pathBuf[PATH_MAX + 1];
-    uchar *pPathBuf = pathBuf;
-    size_t lenPathBuf = sizeof(pathBuf);
+    uchar *pPathBuf = NULL;
     rsRetVal localRet;
     cstr_t *load_err_msg = NULL;
     DEFiRet;
@@ -1070,11 +1107,6 @@ static rsRetVal ATTR_NONNULL(1) Load(uchar *const pModName, const sbool bConfLoa
     DBGPRINTF("Requested to load module '%s'\n", pModName);
 
     iModNameLen = strlen((char *)pModName);
-    /* overhead for a full path is potentially 1 byte for a slash,
-     * three bytes for ".so" and one byte for '\0'.
-     */
-#define PATHBUF_OVERHEAD 1 + iModNameLen + 3 + 1
-
     pthread_mutex_lock(&mutObjGlobalOp);
 
     if (iModNameLen > 3 && !strcmp((char *)pModName + iModNameLen - 3, ".so")) {
@@ -1113,70 +1145,31 @@ static rsRetVal ATTR_NONNULL(1) Load(uchar *const pModName, const sbool bConfLoa
         FINALIZE;
     }
 
-    pModDirCurr = (uchar *)((pModDir == NULL) ? _PATH_MODDIR : (char *)pModDir);
-    pModDirNext = NULL;
+    /* Module names starting with '/' or '.' are used as given. All other names
+     * are looked up in every directory of the module path (a colon-separated
+     * list), in order, until one of them can be loaded.
+     */
+    const sbool direct_path = (*pModName == '/' || *pModName == '.');
+    const uchar *dir_cursor = direct_path ? NULL : (const uchar *)((pModDir == NULL) ? _PATH_MODDIR : (char *)pModDir);
     pModHdlr = NULL;
-    do { /* now build our load module name */
-        if (*pModName == '/' || *pModName == '.') {
-            if (lenPathBuf < PATHBUF_OVERHEAD) {
-                if (pPathBuf != pathBuf) /* already malloc()ed memory? */
-                    free(pPathBuf);
-                /* we always alloc enough memory for everything we potentiall need to add */
-                lenPathBuf = PATHBUF_OVERHEAD;
-                CHKmalloc(pPathBuf = malloc(lenPathBuf));
-            }
-            *pPathBuf = '\0'; /* we do not need to append the path - its already in the module name */
-            iPathLen = 0;
-        } else {
-            *pPathBuf = '\0';
-
-            iPathLen = strlen((char *)pModDirCurr);
-            pModDirNext = (uchar *)strchr((char *)pModDirCurr, ':');
-            if (pModDirNext) iPathLen = (size_t)(pModDirNext - pModDirCurr);
-
-            if (iPathLen == 0) {
-                if (pModDirNext) {
-                    pModDirCurr = pModDirNext + 1;
-                    continue;
-                }
-                break;
-            } else if (iPathLen > lenPathBuf - PATHBUF_OVERHEAD) {
-                if (pPathBuf != pathBuf) /* already malloc()ed memory? */
-                    free(pPathBuf);
-                /* we always alloc enough memory for everything we potentiall need to add */
-                lenPathBuf = iPathLen + PATHBUF_OVERHEAD;
-                CHKmalloc(pPathBuf = malloc(lenPathBuf));
-            }
-
-            memcpy((char *)pPathBuf, (char *)pModDirCurr, iPathLen);
-            if ((pPathBuf[iPathLen - 1] != '/')) {
-                /* we have space, made sure in previous check */
-                pPathBuf[iPathLen++] = '/';
-            }
-            pPathBuf[iPathLen] = '\0';
-
-            if (pModDirNext) pModDirCurr = pModDirNext + 1;
+    for (;;) {
+        const uchar *dir = NULL;
+        size_t dirLen = 0;
+        if (!direct_path) {
+            if (*dir_cursor == '\0') break; /* path list exhausted */
+            const uchar *const sep = (const uchar *)strchr((const char *)dir_cursor, ':');
+            dir = dir_cursor;
+            dirLen = (sep != NULL) ? (size_t)(sep - dir_cursor) : strlen((const char *)dir_cursor);
+            dir_cursor += dirLen + ((sep != NULL) ? 1 : 0);
+            if (dirLen == 0) continue; /* skip empty list entries */
         }
 
-        /* ... add actual name ... */
-        const size_t modNameLen = strlen((char *)pModName);
-        memcpy(pPathBuf + iPathLen, pModName, modNameLen);
-        iPathLen += modNameLen;
-        pPathBuf[iPathLen] = '\0';
-
-        /* now see if we have an extension and, if not, append ".so" */
-        if (!bHasExtension) {
-            /* we do not have an extension and so need to add ".so"
-             * TODO: I guess this is highly importable, so we should change the
-             * algo over time... -- rgerhards, 2008-03-05
-             */
-            memcpy(pPathBuf + iPathLen, ".so", sizeof(".so"));
-        }
-
-        /* complete load path constructed, so ... GO! */
+        free(pPathBuf);
+        pPathBuf = NULL;
+        CHKiRet(build_module_path(dir, dirLen, pModName, strlen((char *)pModName), !bHasExtension, &pPathBuf));
         dbgprintf("loading module '%s'\n", pPathBuf);
 
-        /* see if we have this one already */
+        /* reuse the handle if this module was already opened */
         for (pHandle = pHandles; pHandle; pHandle = pHandle->next) {
             if (!strcmp((char *)pModName, (char *)pHandle->pszName)) {
                 pModHdlr = pHandle->pModHdlr;
@@ -1184,8 +1177,7 @@ static rsRetVal ATTR_NONNULL(1) Load(uchar *const pModName, const sbool bConfLoa
             }
         }
 
-        /* not found, try to dynamically link it */
-        if (!pModHdlr) {
+        if (pModHdlr == NULL) {
             pModHdlr = dlopen((char *)pPathBuf, RTLD_NOW);
         }
 
@@ -1200,7 +1192,8 @@ static rsRetVal ATTR_NONNULL(1) Load(uchar *const pModName, const sbool bConfLoa
             }
         }
 
-    } while (pModHdlr == NULL && *pModName != '/' && pModDirNext);
+        if (pModHdlr != NULL || direct_path) break;
+    }
 
     if (load_err_msg != NULL) {
         cstrFinalize(load_err_msg);
@@ -1242,8 +1235,7 @@ finalize_it:
     if (load_err_msg != NULL) {
         cstrDestruct(&load_err_msg);
     }
-    if (pPathBuf != pathBuf) /* used malloc()ed memory? */
-        free(pPathBuf);
+    free(pPathBuf);
     if (iRet != RS_RET_OK) abortCnfUse(&pNew);
     free(pNew); /* is NULL again if properly consumed, else clean up */
     pthread_mutex_unlock(&mutObjGlobalOp);
