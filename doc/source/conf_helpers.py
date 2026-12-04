@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Helper functions for main conf.py Sphinx build configuration
 
 import datetime

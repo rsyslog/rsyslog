@@ -1,5 +1,7 @@
 #! /usr/bin/env python
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: Apache-2.0
+# Licensed under the Apache License, Version 2.0. See COPYING.ASL20.
 
 #   * Copyright (C) 2013-2018 Adiscon GmbH.
 #   * This file is part of RSyslog

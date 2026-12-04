@@ -32,12 +32,33 @@ into dotted keys.
 Failure conditions
 ==================
 
-``mmjsontransform`` aborts the action when any of the following occur:
+``mmjsontransform`` leaves the message unchanged, and the action still
+processes the next messages, when any of the following occur:
 
+* In ``unflatten`` mode, a dotted key has an empty segment, such as ``a..b``.
 * The input property does not resolve to a JSON object.
 * The output property already exists on the message.
 * Rewriting a key would overwrite an existing incompatible value (for
   example, ``{"a": 1}`` combined with ``{"a.b": 2}``).
+* The output cannot be stored, because one of its parents is not an object.
+
+The reason is logged as an error, unless
+:ref:`reportFailures <param-mmjsontransform-reportfailures>` is off. A
+missing input property also leaves the message unchanged, without any error.
+
+Any other error, such as an out of memory, also leaves the message unchanged
+and is always logged.
+
+Each action sets the ``$parsesuccess`` variable, as mmjsonparse and
+mmnormalize do: ``"OK"`` when the output was written, ``"FAIL"`` otherwise,
+a missing input property included.
+
+.. code-block:: rsyslog
+
+   action(type="mmjsontransform" input="$!raw" output="$!event")
+   if $parsesuccess == "FAIL" then {
+       action(type="omfile" file="/var/log/rsyslog/untransformed.log")
+   }
 
 Notable Features
 ================
@@ -92,6 +113,10 @@ Action Parameters
      - .. include:: ../../reference/parameters/mmjsontransform-policywatchdebounce.rst
         :start-after: .. summary-start
         :end-before: .. summary-end
+   * - :ref:`param-mmjsontransform-reportfailures`
+     - .. include:: ../../reference/parameters/mmjsontransform-reportfailures.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
 
 .. _mmjsontransform-modes:
 
@@ -123,7 +148,7 @@ Flatten nested containers
 key paths (``{"nested": {"value": 1}}`` is rewritten to
 ``{"nested.value": 1}``), while arrays are preserved with their elements
 recursively flattened. If flattening would overwrite an existing scalar with a
-different value, the action fails and reports the mismatch.
+different value, the message is left unchanged and the mismatch is reported.
 
 .. _mmjsontransform-policy-reload:
 
@@ -193,3 +218,4 @@ input property needs to be renamed or moved before retrying the transformation.
    ../../reference/parameters/mmjsontransform-policy
    ../../reference/parameters/mmjsontransform-policywatch
    ../../reference/parameters/mmjsontransform-policywatchdebounce
+   ../../reference/parameters/mmjsontransform-reportfailures

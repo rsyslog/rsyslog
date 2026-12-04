@@ -1,0 +1,122 @@
+# SPDX-License-Identifier: Apache-2.0
+# Provenance ledger entry; see doc/ai/relicensing/README.md for the format.
+file: plugins/imudp/imudp.c
+spdx: Apache-2.0
+former_spdx: GPL-3.0-or-later
+status: relicensed
+history_reviewed_at: 40ae5c02d # main
+method: "git blame -w -M -C -C; git log --follow; credit scan of commit texts; sysklogd 1.4.1 comparison (8c0a18588)"
+note: >-
+  Created 2007-12-21 by Rainer Gerhards (e747f766c). Before this change
+  1,570 of 1,678 lines were Adiscon (Rainer Gerhards, Pascal
+  Withopf, Andre Lorbach). The sysklogd comparison (syslogd.c, klogd.c)
+  found only #include lists and license boilerplate. Credit scan: two
+  2008 Adiscon commits adopted strerror_r and memory-leak patches by
+  varmojfekoj (Tomas Heinrich); see that entry. Other credits in commit
+  texts are for bug reports, analysis or suggestions, not code. The code
+  that still carried contributed expression was rewritten: scheduling
+  setup (policy table, single validation pass, no stale errno, no
+  unconditional error on platforms without pthread_setschedparam),
+  instance creation (calloc instead of member-by-member init), legacy
+  setting copies, the addListner error cleanup, message flag setup,
+  processPacket cleanup, epoll fd creation and the poll loop. What
+  remains from others is configuration interface names, fixed object
+  API calls, declarations, #include/#ifdef lines and brace structure.
+contributors:
+  - name: Dražen Kačar
+    commits: [7742b2182]
+    lines_surviving: 23
+    lines_replaced: 21
+    basis: replaced_and_non_protectable
+    note: >-
+      "improved imudp real-time scheduling support & bugfix" (2011).
+      Scheduling validation and setup reimplemented (sched_policies table,
+      lookup_sched_policy, checkSchedParam, setSchedParams); the error texts
+      were reworded. What blame still attributes is the sched.h #include
+      block, #ifdef/#endif lines for SCHED_* and
+      HAVE_SCHED_GET_PRIORITY_MAX, DEFiRet/finalize_it/RETiRet and brace
+      lines.
+  - name: Tomas Heinrich / varmojfekoj (Red Hat)
+    commits: [fd25f5e04, c3caf0f4f, 30c2e42ec, 4becae174, c44de2807]
+    lines_surviving: 6
+    lines_replaced: 11
+    basis: replaced_and_non_protectable
+    note: >-
+      2014 addListner error cleanup and processPacket memleak fix were
+      reimplemented (discard_unlinked_listener, close_sockets_from, single
+      finalize condition). The 2009 unlimited-select patch (30c2e42ec)
+      is gone with the select() code. The 2008 patches adopted by Rainer
+      Gerhards (4becae174, c44de2807) survive only as the srUtils.h
+      #include and rs_strerror_r() calls (API); the willRun/afterRun code
+      they touched no longer exists. Remaining blame lines: the listener
+      calloc() line, an iRet check and braces.
+  - name: Michael Biebl
+    commits: [4671cad51, 6fbacdc41, 6569133c7, 0f4ec4ad0]
+    lines_surviving: 0
+    lines_replaced: 8
+    basis: replaced
+    note: >-
+      epoll_create() fallback reimplemented as create_epoll_fd() (now also
+      sets FD_CLOEXEC on the fallback fd); typo fixes in comments and a
+      debug message, whose sentences were rewritten.
+  - name: Jens Låås
+    commits: [01457ade9]
+    lines_surviving: 0
+    lines_replaced: 2
+    basis: replaced
+    note: poll loop index fix; loop restructured to skip closed listeners first.
+  - name: Shane Lawrence
+    commits: [ed5ea46a6]
+    lines_surviving: 0
+    lines_replaced: 1
+    basis: replaced
+    note: createInstance() signature line, rewritten.
+  - name: David Ahern
+    commits: [19e5d06f6]
+    lines_surviving: 9
+    lines_replaced: 6
+    basis: replaced_and_non_protectable
+    note: >-
+      bind-to-device option. Copying the legacy setting now goes through
+      dup_legacy_setting(). Remaining: the "device" parameter name and its
+      name test (configuration interface), the pszBindDevice declarations,
+      init and free() calls.
+  - name: Noriko Hosoi
+    commits: [9ac54f0d7]
+    lines_surviving: 4
+    lines_replaced: 5
+    basis: replaced_and_non_protectable
+    note: >-
+      preservecase option. Flag setup merged into one expression.
+      Remaining: field declaration, default, parameter name test and value
+      assignment (configuration interface plumbing).
+  - name: Nirmoy Das (SUSE)
+    commits: [5f12c9b57, 3e3bd32f1]
+    lines_surviving: 2
+    basis: replaced_and_non_protectable
+    note: >-
+      "ipfreebind" option plumbing, replaced earlier (PR 8088). The two
+      remaining lines carry the user-visible option name.
+  - name: Wen Yang
+    commits: [3fe88f21e]
+    lines_surviving: 3
+    basis: non_protectable
+    note: sys/prctl.h #include block.
+  - name: purnima
+    commits: [d45daa2af]
+    lines_surviving: 4
+    basis: non_protectable
+    note: smsg_t declarations and a blank line.
+  - name: alakatos (Red Hat)
+    commits: [321fc76f0, ab99d6800]
+    lines_surviving: 1
+    lines_removed: 1
+    basis: non_protectable
+    note: >-
+      glbl.GetOptionDisallowWarning(runModConf->pConf) API call. A
+      redundant ratelimiter = NULL after calloc() was removed.
+  - name: frikilax (Théo Bertin, Advens)
+    commits: [9df01d030]
+    lines_surviving: 1
+    basis: non_protectable
+    note: free(inst->pszBindRuleset) call.

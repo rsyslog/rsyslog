@@ -164,7 +164,7 @@ DEFFUNC_llExecFunc(doActivateRulesetQueues) {
     ruleset_t *pThis = (ruleset_t *)pData;
     dbgprintf("Activating Ruleset Queue[%p] for Ruleset %s\n", pThis->pQueue, pThis->pszName);
     if (pThis->pQueue != NULL) {
-        const rsRetVal ret = startMainQueue(runConf, pThis->pQueue);
+        const rsRetVal ret = startMainQueue(pThis->pQueue);
         if (pThis->pQueue->local_graph_conf != NULL || pThis->pQueue->local_scope) CHKiRet(ret);
     }
 finalize_it:
@@ -649,6 +649,10 @@ static rsRetVal processBatch(batch_t *pBatch, wti_t *pWti) {
 
     /* execution phase */
     for (i = 0; i < batchNumMsgs(pBatch) && !wtiIsShutdownImmediate(pWti); ++i) {
+        /* skip messages discarded before execution, e.g. by the deferred
+         * UDP sender ACL check, a parser error or queue discard handling
+         */
+        if (!batchIsValidElem(pBatch, i)) continue;
         pMsg = pBatch->pElem[i].pMsg;
         DBGPRINTF("processBATCH: next msg %d: %.128s\n", i, pMsg->pszRawMsg);
         pRuleset = (pMsg->pRuleset == NULL) ? runConf->rulesets.pDflt : pMsg->pRuleset;

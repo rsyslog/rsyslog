@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: LGPL-3.0-or-later */
+/* SPDX-License-Identifier: Apache-2.0 */
 /* queue.c
  *
  * This file implements the queue object and its several queueing methods.
@@ -6,8 +6,8 @@
  * File begun on 2008-01-03 by RGerhards
  *
  * There is some in-depth documentation available in doc/dev_queue.html
- * (and in the web doc set on https://www.rsyslog.com/doc/). Be sure to read it
- * if you are getting acquainted to the object.
+ * (and in the web doc set on https://www.rsyslog.com/doc/). Please read it before
+ * working on this object.
  *
  * NOTE: as of 2009-04-22, I have begin to remove the qqueue* prefix from static
  * function names - this makes it really hard to read and does not provide much
@@ -17,21 +17,19 @@
  *
  * This file is part of the rsyslog runtime library.
  *
- * The rsyslog runtime library is free software: you can redistribute it and/or modify
- * it under the terms of the GNU Lesser General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
  *
- * The rsyslog runtime library is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU Lesser General Public License for more details.
+ *       http://www.apache.org/licenses/LICENSE-2.0
+ *       -or-
+ *       see COPYING.ASL20 in the source distribution
  *
- * You should have received a copy of the GNU Lesser General Public License
- * along with the rsyslog runtime library.  If not, see <http://www.gnu.org/licenses/>.
- *
- * A copy of the GPL can be found in the file "COPYING" in this distribution.
- * A copy of the LGPL can be found in the file "COPYING.LESSER" in this distribution.
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
  */
 
 /**
@@ -240,6 +238,16 @@ DEFobjCurrIf(glbl) DEFobjCurrIf(strm) DEFobjCurrIf(datetime) DEFobjCurrIf(statso
 
 #ifdef ENABLE_IMDIAG
     unsigned int iOverallQueueSize = 0;
+    #ifdef HAVE_ATOMIC_BUILTINS
+        #define OVERALL_QSIZE_MUT NULL /* unused: atomic builtins need no mutex */
+    #else
+/* Without atomic builtins (e.g. SunStudio on Solaris) the ATOMIC_* macros fall
+ * back to a mutex. The process-wide counter is shared by workers of many
+ * queues, each holding a different queue mutex, so it needs its own one;
+ * unprotected updates lose counts and imdiag never sees an empty queue. */
+static pthread_mutex_t mut_overall_queue_size = PTHREAD_MUTEX_INITIALIZER;
+        #define OVERALL_QSIZE_MUT (&mut_overall_queue_size)
+    #endif
 #endif
 
 #define OVERSIZE_QUEUE_WATERMARK 500000 /* when is a queue considered to be "overly large"? */
@@ -551,23 +559,21 @@ static int getLogicalQueueSize(qqueue_t *pThis) {
  * path is selected explicitly per queue because trylock affects throughput.
  * Observed wait time includes scheduler delay and is not mutex hold time.
  */
-static void qqueueLock(qqueue_t *const pThis) {
+static int qqueueLock(qqueue_t *const pThis) {
     if (!pThis->bMutexContentionStats || !STATSCOUNTER_ENABLED()) {
-        d_pthread_mutex_lock(pThis->mut);
-        return;
+        return d_pthread_mutex_lock(pThis->mut);
     }
 
     const int trylock_ret = d_pthread_mutex_trylock(pThis->mut);
-    if (trylock_ret == 0) return;
+    if (trylock_ret == 0) return 0;
     if (trylock_ret != EBUSY) {
-        d_pthread_mutex_lock(pThis->mut);
-        return;
+        return d_pthread_mutex_lock(pThis->mut);
     }
 
     STATSCOUNTER_INC(pThis->ctrMutexContention, pThis->mutCtrMutexContention);
     struct timespec before;
     const int have_before = clock_gettime(CLOCK_MONOTONIC, &before) == 0;
-    d_pthread_mutex_lock(pThis->mut);
+    const int lock_ret = d_pthread_mutex_lock(pThis->mut);
     if (have_before) {
         struct timespec after;
         if (clock_gettime(CLOCK_MONOTONIC, &after) == 0) {
@@ -576,6 +582,7 @@ static void qqueueLock(qqueue_t *const pThis) {
             if (wait_ns >= 0) STATSCOUNTER_ADD(pThis->ctrMutexWaitNs, pThis->mutCtrMutexWaitNs, (uint64_t)wait_ns);
         }
     }
+    return lock_ret;
 }
 
 static int64 getQueueDiskBytes(qqueue_t *pThis) {
@@ -708,8 +715,8 @@ static rsRetVal qqueueClearWtiSource(qqueue_t *const pThis, wti_t *const pWti) {
 
 /* This function drains the queue in cases where this needs to be done. The most probable
  * reason is a HUP which needs to discard data (because the queue is configured to be lossy).
- * During a shutdown, this is typically not needed, as the OS frees up resources and does
- * this much quicker than when we clean up ourselves. -- rgerhards, 2008-10-21
+ * During a shutdown it is normally unnecessary: process exit releases the memory faster
+ * than an orderly cleanup would. -- rgerhards, 2008-10-21
  * This function returns void, as it makes no sense to communicate an error back, even if
  * it happens.
  * This functions works "around" the regular deque mechanism, because it is only used to
@@ -927,7 +934,7 @@ static rsRetVal StartDA(qqueue_t *pThis) {
         pThis->cryprovNameFull = NULL;
     }
 
-    iRet = qqueueStart(runConf, pThis->pqDA);
+    iRet = qqueueStart(pThis->pqDA);
     /* file not found is expected, that means it is no previous QIF available */
     if (iRet != RS_RET_OK && iRet != RS_RET_FILE_NOT_FOUND) {
         errno = 0; /* else an errno is shown in errmsg! */
@@ -971,7 +978,7 @@ static rsRetVal ATTR_NONNULL() InitDA(qqueue_t *const pThis, const int bLockMute
     /* check if we already have a DA worker pool. If not, initiate one. Please note that the
      * pool is created on first need but never again destructed (until the queue is). This
      * is intentional. We assume that when we need it once, we may also need it on another
-     * occasion. Resources used are quite minimal when no worker is running.
+     * occasion. An idle pool without running workers costs very little.
      * rgerhards, 2008-01-24
      * NOTE: this is the DA worker *pool*, not the DA queue!
      */
@@ -1216,11 +1223,7 @@ static void qqueueResetRecoveredQueueSize(qqueue_t *pThis, const sbool adjustOve
     if (pThis->iQueueSize > 0) {
 #ifdef ENABLE_IMDIAG
         if (adjustOverallQueueSize) {
-    #ifdef HAVE_ATOMIC_BUILTINS
-            ATOMIC_SUB(&iOverallQueueSize, pThis->iQueueSize, &NULL);
-    #else
-            iOverallQueueSize -= pThis->iQueueSize; /* racy, but we can't wait for a mutex! */
-    #endif
+            ATOMIC_SUB_unsigned(&iOverallQueueSize, pThis->iQueueSize, OVERALL_QSIZE_MUT);
         }
 #endif
         pThis->iQueueSize = 0;
@@ -1236,11 +1239,7 @@ static void qqueueSubtractOverallQueueSize(const int nElem) {
         return;
     }
 #ifdef ENABLE_IMDIAG
-    #ifdef HAVE_ATOMIC_BUILTINS
-    ATOMIC_SUB(&iOverallQueueSize, nElem, &NULL);
-    #else
-    iOverallQueueSize -= nElem; /* racy, but we can't wait for a mutex! */
-    #endif
+    ATOMIC_SUB_unsigned(&iOverallQueueSize, nElem, OVERALL_QSIZE_MUT);
 #endif
 }
 
@@ -1249,11 +1248,7 @@ static void qqueueAddOverallQueueSize(const int nElem) {
         return;
     }
 #ifdef ENABLE_IMDIAG
-    #ifdef HAVE_ATOMIC_BUILTINS
-    ATOMIC_ADD(iOverallQueueSize, nElem);
-    #else
-    iOverallQueueSize += nElem; /* racy, but we can't wait for a mutex! */
-    #endif
+    ATOMIC_ADD_unsigned(&iOverallQueueSize, nElem, OVERALL_QSIZE_MUT);
 #endif
 }
 
@@ -1934,8 +1929,8 @@ finalize_it:
  * with all on-disk structures kept as-is as much as possible. However,
  * we do not really stop or destruct the in-memory disk queue object.
  * Practice has shown that this may cause races during destruction which
- * themselves can lead to segfault. So we prefer to was some resources by
- * keeping the queue active.
+ * themselves can lead to segfault. We therefore accept the small resource cost of
+ * keeping the queue object alive.
  * Instead, the queue is switched to direct mode, so that at least
  * some processing can happen. Of course, this may still have lots of
  * undesired side-effects, but is probably better than aborting the
@@ -2438,12 +2433,7 @@ static rsRetVal qqueueAddStored(qqueue_t *pThis, smsg_t *pMsg) {
     if (pThis->qType != QUEUETYPE_DIRECT) {
         ATOMIC_INC(&pThis->iQueueSize, &pThis->mutQueueSize);
 #ifdef ENABLE_IMDIAG
-    #ifdef HAVE_ATOMIC_BUILTINS
-        /* mutex is never used due to conditional compilation */
-        ATOMIC_INC(&iOverallQueueSize, &NULL);
-    #else
-        ++iOverallQueueSize; /* racy, but we can't wait for a mutex! */
-    #endif
+        ATOMIC_INC(&iOverallQueueSize, OVERALL_QSIZE_MUT);
 #endif
     }
 
@@ -2901,7 +2891,6 @@ rsRetVal qqueueConstruct(qqueue_t **ppThis,
     pThis->iDeqtWinToHr = 25; /* disable time-windowed dequeuing by default */
     pThis->iDeqBatchSize = 8; /* conservative default, should still provide good performance */
     pThis->iMinDeqBatchSize = 0; /* conservative default, should still provide good performance */
-    pThis->isRunning = 0;
     pThis->onCorruption = QUEUE_ON_CORRUPTION_SAFE_MODE;
     pThis->diskQueueType = QDA_ENGINE_AUTO;
     pThis->effectiveDiskQueueType = QDA_ENGINE_AUTO;
@@ -2921,6 +2910,26 @@ rsRetVal qqueueConstruct(qqueue_t **ppThis,
 finalize_it:
     OBJCONSTRUCT_CHECK_SUCCESS_AND_CLEANUP
     RETiRet;
+}
+
+
+/* Queue timeout defaults come from the config that owns the new queue:
+ * the config being loaded while a load is in progress, otherwise the
+ * running config (queues created after activation, e.g. by the testbench).
+ */
+static rsconf_t *queue_defaults_conf(void) {
+    return (loadConf != NULL) ? loadConf : runConf;
+}
+
+static void set_timeout_defaults(qqueue_t *const q,
+                                 const int to_q_shutdown,
+                                 const int to_act_shutdown,
+                                 const int to_enq,
+                                 const int to_wrk_shutdown) {
+    q->toQShutdown = to_q_shutdown; /* queue shutdown */
+    q->toActShutdown = to_act_shutdown; /* action shutdown (in phase 2) */
+    q->toEnq = to_enq; /* timeout for queue enqueue */
+    q->toWrkShutdown = to_wrk_shutdown; /* timeout for worker thread shutdown */
 }
 
 
@@ -2945,10 +2954,11 @@ void qqueueSetDefaultsActionQueue(qqueue_t *pThis) {
     pThis->iMaxFileSize = 1024 * 1024;
     pThis->iPersistUpdCnt = 0; /* persist queue info every n updates */
     pThis->bSyncQueueFiles = 0;
-    pThis->toQShutdown = loadConf->globals.actq_dflt_toQShutdown; /* queue shutdown */
-    pThis->toActShutdown = loadConf->globals.actq_dflt_toActShutdown; /* action shutdown (in phase 2) */
-    pThis->toEnq = loadConf->globals.actq_dflt_toEnq; /* timeout for queue enque */
-    pThis->toWrkShutdown = loadConf->globals.actq_dflt_toWrkShutdown; /* timeout for worker thread shutdown */
+    {
+        const globals_t *const g = &queue_defaults_conf()->globals;
+        set_timeout_defaults(pThis, g->actq_dflt_toQShutdown, g->actq_dflt_toActShutdown, g->actq_dflt_toEnq,
+                             g->actq_dflt_toWrkShutdown);
+    }
     pThis->iMinMsgsPerWrkr = -1; /* minimum messages per worker needed to start a new one */
     pThis->bSaveOnShutdown = 1; /* save queue on shutdown (when DA enabled)? */
     pThis->sizeOnDiskMax = 0; /* unlimited */
@@ -2978,10 +2988,11 @@ void qqueueSetDefaultsRulesetQueue(qqueue_t *pThis) {
     pThis->iMaxFileSize = 16 * 1024 * 1024;
     pThis->iPersistUpdCnt = 0; /* persist queue info every n updates */
     pThis->bSyncQueueFiles = 0;
-    pThis->toQShutdown = ourConf->globals.ruleset_dflt_toQShutdown;
-    pThis->toActShutdown = ourConf->globals.ruleset_dflt_toActShutdown;
-    pThis->toEnq = ourConf->globals.ruleset_dflt_toEnq;
-    pThis->toWrkShutdown = ourConf->globals.ruleset_dflt_toWrkShutdown;
+    {
+        const globals_t *const g = &queue_defaults_conf()->globals;
+        set_timeout_defaults(pThis, g->ruleset_dflt_toQShutdown, g->ruleset_dflt_toActShutdown, g->ruleset_dflt_toEnq,
+                             g->ruleset_dflt_toWrkShutdown);
+    }
     pThis->iMinMsgsPerWrkr = -1; /* minimum messages per worker needed to start a new one */
     pThis->bSaveOnShutdown = 1; /* save queue on shutdown (when DA enabled)? */
     pThis->sizeOnDiskMax = 0; /* unlimited */
@@ -3178,12 +3189,7 @@ static rsRetVal ATTR_NONNULL(1) DoDeleteBatchFromQStore(qqueue_t *const pThis, c
     /* iQueueSize is not decremented by qDel(), so we need to do it ourselves */
     ATOMIC_SUB(&pThis->iQueueSize, nElem, &pThis->mutQueueSize);
 #ifdef ENABLE_IMDIAG
-    #ifdef HAVE_ATOMIC_BUILTINS
-    /* mutex is never used due to conditional compilation */
-    ATOMIC_SUB(&iOverallQueueSize, nElem, &NULL);
-    #else
-    iOverallQueueSize -= nElem; /* racy, but we can't wait for a mutex! */
-    #endif
+    ATOMIC_SUB_unsigned(&iOverallQueueSize, nElem, OVERALL_QSIZE_MUT);
 #endif
     ATOMIC_SUB(&pThis->nLogDeq, nElem, &pThis->mutLogDeq);
     DBGPRINTF("doDeleteBatch: delete batch from store, new sizes: log %d, phys %d\n", getLogicalQueueSize(pThis),
@@ -3268,8 +3274,8 @@ finalize_it:
 }
 
 
-/* Concurrency & Locking: completed batch references move to a worker-owned
- * buffer under the queue mutex, after store commit. The buffer holds at most
+/* Concurrency & Locking: local queue backends move completed batch references
+ * to a worker-owned buffer under the queue mutex, after store commit. The buffer holds at most
  * one batch and is drained without the queue mutex and with cancellation
  * disabled. No other worker, producer, or shutdown path accesses this buffer.
  */
@@ -3282,23 +3288,52 @@ static void qqueueDrainDeferred(wti_t *const pWti) {
 
 /* Exceptional idle/minbatch/cleanup path: never retain a completed batch
  * across a condition wait. Recheck queue predicates after reacquiring. */
-static void qqueueDrainDeferredLocked(qqueue_t *const pThis, wti_t *const pWti) {
+static void qqueueDrainDeferredLocked(qqueue_t *const pThis,
+                                      wti_t *const pWti,
+                                      const int __attribute__((unused)) terminalCleanup) {
     if (pWti->n_deferred_msgs != 0) {
+        d_tsan_release_mutex(pThis->mut);
         d_pthread_mutex_unlock(pThis->mut);
+#ifdef ENABLE_TESTBENCH
+        /* This delay only widens the unlocked window in production terminal
+         * batch disposal, before WAIT_JOIN. Producers issuing start advice in
+         * this window must already see an exiting worker. Retirement publication
+         * and the restart handoff must work with ENABLE_TESTBENCH disabled.
+         * Keep state repair, signaling, and worker restarts in the production
+         * path so the hook cannot change the handoff outcome. */
+        const char *const delay = getenv("RSYSLOG_TESTBENCH_WORKER_CLEANUP_DELAY_MS");
+        const char *const pool = getenv("RSYSLOG_TESTBENCH_WORKER_EXIT_DELAY_POOL");
+        if (terminalCleanup && delay != NULL && pool != NULL && *pool != '\0' &&
+            strstr((const char *)pWti->pWtp->pszDbgHdr, pool) != NULL) {
+            long ms = strtol(delay, NULL, 10);
+            if (ms > 60000) ms = 60000;
+            for (; ms > 0; ms -= 10) {
+                if (ATOMIC_LOAD_32BIT((int *)&pWti->pWtp->wtpState, &pWti->pWtp->mutWtpState) != wtpState_RUNNING)
+                    break;
+                srSleep(0, 10000);
+            }
+        }
+#endif
         qqueueDrainDeferred(pWti);
-        qqueueLock(pThis);
+        if (qqueueLock(pThis) == 0) d_tsan_acquire_mutex(pThis->mut);
     }
 }
 
-static void qqueueDeferBatch(wti_t *const pWti) {
+/* Classic queues destroy completed messages here, under the queue mutex.
+ * Deferring this to unlocked per-worker disposal (454b340a1) made workers
+ * free concurrently and contend on malloc arena locks with the next batch's
+ * allocations, costing ~40% CPU on JSON-heavy rulesets (issue #7884).
+ * Serialized release under the mutex is cheaper there. Local queue backends
+ * still defer through p_deferred_msgs; see qqueueCompleteLocalBackend().
+ */
+static void qqueueDisposeBatch(wti_t *const pWti) {
     batch_t *const pBatch = &pWti->batch;
     assert(pWti->n_deferred_msgs == 0);
     assert(pBatch->nElem <= pBatch->maxElem);
     for (int i = 0; i < pBatch->nElem; ++i) {
-        pWti->p_deferred_msgs[i] = pBatch->pElem[i].pMsg;
+        msgDestruct(&pBatch->pElem[i].pMsg);
         pBatch->pElem[i].pMsg = NULL;
     }
-    pWti->n_deferred_msgs = pBatch->nElem;
     pBatch->nElem = pBatch->nElemDeq = 0;
 }
 
@@ -3440,7 +3475,7 @@ static rsRetVal DeleteProcessedBatch(qqueue_t *pThis, wti_t *pWti) {
         }
         ATOMIC_SUB(&pThis->nLogDeq, committed, &pThis->mutLogDeq);
         if (diskOwner != NULL) qqueueLocalDiskTerminal(diskOwner, diskTerminal, diskDiscarded);
-        qqueueDeferBatch(pWti);
+        qqueueDisposeBatch(pWti);
         pBatch->storeData = NULL;
         if (hadResponsibility) {
             iRet = qqueueClearWtiSource(pThis, pWti);
@@ -3494,7 +3529,7 @@ static rsRetVal DeleteProcessedBatch(qqueue_t *pThis, wti_t *pWti) {
     iRet = DeleteBatchFromQStore(pThis, pBatch);
     if (iRet == RS_RET_OK && diskOwner != NULL) qqueueLocalDiskTerminal(diskOwner, diskTerminal, diskDiscarded);
 
-    qqueueDeferBatch(pWti);
+    qqueueDisposeBatch(pWti);
     if (iRet == RS_RET_OK && hadResponsibility) iRet = qqueueClearWtiSource(pThis, pWti);
 
     RETiRet;
@@ -3767,7 +3802,7 @@ static rsRetVal ATTR_NONNULL() DequeueConsumableElements(qqueue_t *const pThis,
         pWti->batch.eltState[nDequeued] = BATCH_STATE_RDY;
         ++nDequeued;
         if (nDequeued < iMinDeqBatchSize && getLogicalQueueSize(pThis) == 0) {
-            qqueueDrainDeferredLocked(pThis, pWti);
+            qqueueDrainDeferredLocked(pThis, pWti, 0);
             while (!qqueueIsShutdownImmediate(pThis) && keep_running && nDequeued < iMinDeqBatchSize &&
                    getLogicalQueueSize(pThis) == 0) {
                 dbgprintf(
@@ -3796,11 +3831,7 @@ static rsRetVal ATTR_NONNULL() DequeueConsumableElements(qqueue_t *const pThis,
 
     /* If messages where DISCARDED, we need to substract them from the OverallQueueSize */
 #ifdef ENABLE_IMDIAG
-    #ifdef HAVE_ATOMIC_BUILTINS
-    ATOMIC_SUB(&iOverallQueueSize, nDiscarded, &NULL);
-    #else
-    iOverallQueueSize -= nDiscarded; /* racy, but we can't wait for a mutex! */
-    #endif
+    ATOMIC_SUB_unsigned(&iOverallQueueSize, nDiscarded, OVERALL_QSIZE_MUT);
     DBGOPRINT((obj_t *)pThis, "dequeued %d discarded %d QueueSize %d consumable elements, szlog %d sz phys %d\n",
               nDequeued, nDiscarded, iOverallQueueSize, getLogicalQueueSize(pThis), getPhysicalQueueSize(pThis));
 #else
@@ -4037,7 +4068,7 @@ finalize_it:
         if (clearRet != RS_RET_OK) iRet = clearRet;
     }
     if (iRet != RS_RET_OK && pWti->n_deferred_msgs != 0) {
-        qqueueDrainDeferredLocked(pThis, pWti);
+        qqueueDrainDeferredLocked(pThis, pWti, 0);
         /* An enqueue during disposal could not signal us as a waiter yet.
          * Retest under the mutex before returning IDLE to the wait loop. */
         if (iRet == RS_RET_IDLE && getLogicalQueueSize(pThis) > 0) goto retry_dequeue;
@@ -4064,8 +4095,8 @@ static rsRetVal batchProcessed(qqueue_t *pThis, wti_t *pWti) {
 
     int iCancelStateSave;
     qqueue_t *const pSource = pWti->source_queue;
-    /* DeleteProcessedBatch() defers final message destruction by resetting
-     * the batch counters, so retain the dequeue count for checkpointing. */
+    /* DeleteProcessedBatch() resets the batch counters, so retain the
+     * dequeue count for checkpointing. */
     const int nElemDeq = pWti->batch.nElemDeq;
     /* at this spot, we must not be cancelled */
     pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &iCancelStateSave);
@@ -4076,7 +4107,7 @@ static rsRetVal batchProcessed(qqueue_t *pThis, wti_t *pWti) {
     }
     iRet = DeleteProcessedBatch(pSource == NULL ? pThis : pSource, pWti);
     if (iRet == RS_RET_OK) qqueueChkPersist(pSource == NULL ? pThis : pSource, nElemDeq);
-    qqueueDrainDeferredLocked(pSource == NULL ? pThis : pSource, pWti);
+    qqueueDrainDeferredLocked(pSource == NULL ? pThis : pSource, pWti, 1);
 
 finalize_it:
     pthread_setcancelstate(iCancelStateSave, NULL);
@@ -4367,7 +4398,7 @@ finalize_it:
     DBGPRINTF("regular consumer finished, iret=%d, szlog %d sz phys %d\n", iRet, getLogicalQueueSize(pThis),
               getPhysicalQueueSize(pThis));
 
-    /* now we are done, but potentially need to re-acquire the mutex */
+    /* finished; take the queue mutex again if the caller expects to hold it */
     if (bNeedReLock) qqueueLock(pThis);
     /* The local BE is this pool's physical source (enforced by
      * qqueueBindWtiSource). A first empty dequeue has not initialized the
@@ -4466,7 +4497,7 @@ static rsRetVal ConsumerDA(qqueue_t *pThis, wti_t *pWti) {
         iRet = qqueueEnqMsg(disk_destination, eFLOWCTL_NO_DELAY, MsgAddRef(pWti->batch.pElem[i].pMsg));
         if (iRet != RS_RET_OK) {
             if (iRet == RS_RET_ERR_QUEUE_EMERGENCY) {
-                /* Queue emergency error occurred */
+                /* the queue reported an emergency error */
                 DBGOPRINT((obj_t *)pThis,
                           "ConsumerDA:qqueueEnqMsg caught RS_RET_ERR_QUEUE_EMERGENCY,"
                           "aborting loop.\n");
@@ -4524,7 +4555,7 @@ finalize_it:
         DBGOPRINT((obj_t *)pThis, "ConsumerDA:qqueueEnqMsg returns with iRet %d\n", iRet);
     }
 
-    /* now we are done, but potentially need to re-acquire the mutex */
+    /* finished; take the queue mutex again if the caller expects to hold it */
     if (bNeedReLock) qqueueLock(pThis);
 
     RETiRet;
@@ -4590,7 +4621,7 @@ static void qqueueLocalLegacyRead(statsobj_t *const stats, void *const owner) {
 /* start up the queue - it must have been constructed and parameters defined
  * before.
  */
-rsRetVal qqueueStart(rsconf_t *cnf, qqueue_t *pThis) /* this is the ConstructionFinalizer */
+rsRetVal qqueueStart(qqueue_t *pThis) /* this is the ConstructionFinalizer */
 {
     DEFiRet;
     uchar pszBuf[64];
@@ -4608,18 +4639,13 @@ rsRetVal qqueueStart(rsconf_t *cnf, qqueue_t *pThis) /* this is the Construction
          * the local-only admission wrapper. Any failure is fatal to startup. */
     }
 
-    /* do not modify the queue if it's already running(happens when dynamic config reload is invoked
-     * and the queue is used in the new config as well)
-     */
-    if (pThis->isRunning) FINALIZE;
-
     dbgoprint((obj_t *)pThis, "starting queue\n");
 
     if (pThis->pszSpoolDir == NULL) {
         /* note: we need to pick the path so late as we do not have
          *       the workdir during early config load
          */
-        if ((pThis->pszSpoolDir = (uchar *)strdup((char *)glbl.GetWorkDir(cnf))) == NULL)
+        if ((pThis->pszSpoolDir = (uchar *)strdup((char *)glbl.GetWorkDir(runConf))) == NULL)
             ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
         pThis->lenSpoolDir = ustrlen(pThis->pszSpoolDir);
     }
@@ -4963,8 +4989,6 @@ finalize_it:
         if (pThis->local_graph_conf != NULL)
             fprintf(stderr, "local queue test: startup unwind complete %s\n", obj.GetName((obj_t *)pThis));
 #endif
-    } else {
-        pThis->isRunning = 1;
     }
     RETiRet;
 }
@@ -5426,8 +5450,9 @@ static rsRetVal doEnqSingleObjContext(qqueue_t *pThis, flowControl_t flowCtlType
     const int acceptedHandoff = sourceRetry || (pThis->local_graph_conf != NULL && qqueueLocalWorkerProducer());
 
     STATSCOUNTER_INC(pThis->ctrEnqueued, pThis->mutCtrEnqueued);
-    /* size.enqueued mirrors enqueued: counted on arrival, before discard checks,
-     * so it represents inbound byte volume (rejected slice tracked by ctrFDscrd). */
+    /* size.enqueued is counted together with "enqueued", i.e. before any discard
+     * decision, so it measures the byte volume that arrived; full-queue discards
+     * are counted separately via ctrFDscrd. */
     STATSCOUNTER_ADD(pThis->ctrSizeEnqueued, pThis->mutCtrSizeEnqueued, (uint64_t)pMsg->iLenRawMsg);
     if (pThis->local_graph_closed && !sourceRetry) goto graph_closed;
     if (qqueueLocalIsClosed(pThis)) ABORT_FINALIZE(RS_RET_FORCE_TERM);
@@ -6486,31 +6511,6 @@ finalize_it:
     }
     RETiRet;
 }
-
-/* return 1 if the content of two qqueue_t structs equal */
-int queuesEqual(qqueue_t *pOld, qqueue_t *pNew) {
-    const qda_lifecycle_config_t old_da = {
-        .engine = pOld->diskQueueType,
-        .auto_upgrade = pOld->diskQueueAutoUpgrade,
-        .idle_timeout = pOld->diskQueueIdleTimeout,
-    };
-    const qda_lifecycle_config_t new_da = {
-        .engine = pNew->diskQueueType,
-        .auto_upgrade = pNew->diskQueueAutoUpgrade,
-        .idle_timeout = pNew->diskQueueIdleTimeout,
-    };
-    return (NUM_EQUALS(qType) && NUM_EQUALS(iMaxQueueSize) && NUM_EQUALS(iDeqBatchSize) &&
-            NUM_EQUALS(iMinDeqBatchSize) && NUM_EQUALS(toMinDeqBatchSize) && NUM_EQUALS(sizeOnDiskMax) &&
-            NUM_EQUALS(iHighWtrMrk) && NUM_EQUALS(iLowWtrMrk) && NUM_EQUALS(iFullDlyMrk) && NUM_EQUALS(iLightDlyMrk) &&
-            NUM_EQUALS(iDiscardMrk) && NUM_EQUALS(iDiscardSeverity) && NUM_EQUALS(iPersistUpdCnt) &&
-            NUM_EQUALS(bSyncQueueFiles) && NUM_EQUALS(iNumWorkerThreads) && NUM_EQUALS(toQShutdown) &&
-            NUM_EQUALS(toActShutdown) && NUM_EQUALS(toEnq) && NUM_EQUALS(toWrkShutdown) &&
-            NUM_EQUALS(iMinMsgsPerWrkr) && NUM_EQUALS(iMaxFileSize) && NUM_EQUALS(bSaveOnShutdown) &&
-            NUM_EQUALS(iDeqSlowdown) && NUM_EQUALS(iDeqtWinFromHr) && NUM_EQUALS(iDeqtWinToHr) &&
-            NUM_EQUALS(iSmpInterval) && NUM_EQUALS(bMutexContentionStats) && NUM_EQUALS(takeFlowCtlFromMsg) &&
-            qdaLifecycleConfigEqual(&old_da, &new_da) && USTR_EQUALS(pszFilePrefix) && USTR_EQUALS(cryprovName));
-}
-
 
 /* some simple object access methods
  * Note: the semicolons behind the macros are actually empty declarations. This is

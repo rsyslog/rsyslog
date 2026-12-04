@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Codex pre-push hook: Enforces full local container testing (Tier 1) per AGENTS.md.
 # Automatically checks if C/H or test files were changed since the last container run.
 set -euo pipefail

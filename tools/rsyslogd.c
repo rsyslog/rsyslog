@@ -78,6 +78,8 @@
 #include "janitor.h"
 #include "parserif.h"
 #include "rswatch.h"
+#include "cfgfiles.h"
+#include "reload-preflight.h"
 
 /* some global vars we need to differentiate between environments,
  * for TZ-related things see
@@ -222,6 +224,12 @@ void rsyslogdDoDie(int sig);
 static volatile sig_atomic_t bChildDied = 0;
 static volatile sig_atomic_t bHadHUP = 0;
 static volatile sig_atomic_t bHUPInProgress = 0;
+/* number of HUPs whose processing has finished; written by the main thread only.
+ * The mutex orders the counter with the HUP work done before it is increased,
+ * so a reader that sees the new value also sees the HUP's effects.
+ */
+static int hup_completed_count = 0;
+static pthread_mutex_t mut_hup_completed_count = PTHREAD_MUTEX_INITIALIZER;
 static int doFork = 1; /* fork - run in daemon mode - read-only after startup */
 static volatile sig_atomic_t bFinished = 0; /* signal number requesting termination, or 0 */
 const char *PidFile = NULL;
@@ -256,14 +264,6 @@ static __attribute__((noreturn)) void rsyslogd_usage(void) {
     exit(1); /* "good" exit - done to terminate usage() */
 }
 
-#ifndef HAVE_SETSID
-extern void untty(void); /* in syslogd.c, GPLv3 */
-static int setsid(void) {
-    untty();
-    return 0;
-}
-#endif
-
 /* helper for imdiag. Returns if HUP processing has been requested or is not
  * yet finished. We know this is racy, but imdiag handles this part by
  * repeating operations. sig_atomic_t keeps access signal-handler safe; callers
@@ -274,6 +274,20 @@ int get_bHadHUP(void) {
     const int ret = PREFER_LOAD_INT(&bHadHUP) || PREFER_LOAD_INT(&bHUPInProgress);
     /* note: at this point ret can already be invalid */
     return ret;
+}
+
+/* helper for imdiag: number of HUPs that have been fully processed so far.
+ * The counter only grows, so a caller that reads it before sending SIGHUP can
+ * wait until it changes and then knows that a HUP started after its read has
+ * completed. Several SIGHUPs that arrive before processing starts are merged
+ * into one HUP run and increase the counter by one.
+ */
+int get_hup_completed_count(void) {
+    int count;
+    pthread_mutex_lock(&mut_hup_completed_count);
+    count = hup_completed_count;
+    pthread_mutex_unlock(&mut_hup_completed_count);
+    return count;
 }
 
 /* we need a pointer to the conf, because in early startup stage we
@@ -825,18 +839,37 @@ static rsRetVal preprocessBatch(batch_t *pBatch, wti_t *pWti) {
         pMsg = pBatch->pElem[i].pMsg;
         if ((pMsg->msgFlags & NEEDS_ACLCHK_U) != 0) {
             DBGPRINTF("msgConsumer: UDP ACL must be checked for message (hostname-based)\n");
-            if (net.cvthname(pMsg->rcvFrom.pfrominet, &localName, &fqdn, &ip) != RS_RET_OK) continue;
-            bIsPermitted = net.isAllowedSender2((uchar *)"UDP", (struct sockaddr *)pMsg->rcvFrom.pfrominet,
-                                                (char *)propGetSzStr(fqdn), 1);
-            if (!bIsPermitted) {
-                DBGPRINTF("Message from '%s' discarded, not a permitted sender host\n", propGetSzStr(fqdn));
-                pBatch->eltState[i] = BATCH_STATE_DISC;
+            bIsPermitted = 0; /* fail closed if we cannot check */
+            ip = fqdn = localName = NULL;
+            if ((pMsg->msgFlags & NEEDS_DNSRESOL) == 0) {
+                /* the sender address was already replaced by its resolved
+                 * name (e.g. by early ratelimiter processing), so the
+                 * address is no longer available for the check.
+                 */
+                DBGPRINTF("msgConsumer: sender address no longer available, cannot check ACL\n");
+            } else if (net.cvthname(pMsg->rcvFrom.pfrominet, &localName, &fqdn, &ip) == RS_RET_OK) {
+                bIsPermitted = net.isAllowedSender2((uchar *)"UDP", (struct sockaddr *)pMsg->rcvFrom.pfrominet,
+                                                    (char *)propGetSzStr(fqdn), 1);
+                if (!bIsPermitted) {
+                    DBGPRINTF("Message from '%s' discarded, not a permitted sender host\n", propGetSzStr(fqdn));
+                }
             } else {
-                /* save some of the info we obtained */
-                MsgSetRcvFrom(pMsg, localName);
-                CHKiRet(MsgSetRcvFromIP(pMsg, ip));
-                pMsg->msgFlags &= ~NEEDS_ACLCHK_U;
+                DBGPRINTF("msgConsumer: could not resolve sender, cannot check ACL\n");
             }
+            /* cvthname() hands out references even on failure */
+            if (localName != NULL) prop.Destruct(&localName);
+            if (fqdn != NULL) prop.Destruct(&fqdn);
+            if (ip != NULL) prop.Destruct(&ip);
+            if (!bIsPermitted) {
+                pBatch->eltState[i] = BATCH_STATE_DISC;
+                continue;
+            }
+            /* fromhost and friends are set later by the regular DNS
+             * resolution path (resolveDNS), which honors PRESERVE_CASE
+             * and also sets fromhost-port. The result comes from the
+             * DNS cache entry we just used.
+             */
+            pMsg->msgFlags &= ~NEEDS_ACLCHK_U;
         }
         if ((pMsg->msgFlags & NEEDS_PARSING) != 0) {
             if ((localRet = parser.ParseMsg(pMsg)) != RS_RET_OK) {
@@ -846,7 +879,6 @@ static rsRetVal preprocessBatch(batch_t *pBatch, wti_t *pWti) {
         }
     }
 
-finalize_it:
     RETiRet;
 }
 
@@ -1010,9 +1042,9 @@ finalize_it:
     RETiRet;
 }
 
-rsRetVal startMainQueue(rsconf_t *cnf, qqueue_t *const pQueue) {
+rsRetVal startMainQueue(qqueue_t *const pQueue) {
     DEFiRet;
-    CHKiRet_Hdlr(qqueueStart(cnf, pQueue)) {
+    CHKiRet_Hdlr(qqueueStart(pQueue)) {
         /* no queue is fatal, we need to give up in that case... */
         LogError(0, iRet, "could not start (ruleset) main message queue");
         if (pQueue->local_graph_conf != NULL) {
@@ -1036,7 +1068,7 @@ rsRetVal startMainQueue(rsconf_t *cnf, qqueue_t *const pQueue) {
             exit(1); /* "good" exit, this is intended here */
         }
         pQueue->qType = QUEUETYPE_DIRECT;
-        CHKiRet_Hdlr(qqueueStart(cnf, pQueue)) {
+        CHKiRet_Hdlr(qqueueStart(pQueue)) {
             /* no queue is fatal, we need to give up in that case... */
             LogError(0, iRet, "fatal error: could not even start queue in direct mode");
         }
@@ -1514,6 +1546,7 @@ static void initAll(int argc, char **argv) {
 #else
     while ((ch = getopt(argc, argv, "46ACDdf:F:hi:M:nN:o:qQS:T:u:vwx")) != EOF) {
 #endif
+        reloadPreflightNoteOpt(ch, optarg); /* options replayed by the config reload check */
         switch ((char)ch) {
             case '4':
             case '6':
@@ -1771,7 +1804,9 @@ static void initAll(int argc, char **argv) {
     }
 
     resetErrMsgsFlag();
+    reloadPreflightNoteCwd(); /* relative -f/-M paths are resolved against this */
     localRet = rsconf.Load(&ourConf, ConfFile);
+    cfgfilesSeal(); /* all config files are known now */
     /* Never permit an unaudited local graph, including developer/partial-config
      * modes or AbortOnUncleanConfig=off. Check before any activation side effects. */
     if (localRet == RS_RET_LOCAL_QUEUE_CONFIG || (loadConf != NULL && loadConf->local_config_error))
@@ -1961,6 +1996,7 @@ static void initAll(int argc, char **argv) {
     }
 
     CHKiRet(rsconf.Activate(ourConf));
+    reloadPreflightInit();
 
     if (runConf->globals.bLogStatusMsgs) {
         char bufStartUpMsg[512];
@@ -2373,6 +2409,7 @@ static void reapChild(void) {
         int status;
         child = waitpid(-1, &status, WNOHANG);
         if (child != -1 && child != 0) {
+            if (reloadPreflightReapChild(child, status)) continue; /* config reload check child */
             glblReportChildProcessExit(runConf, NULL, child, status);
         }
     } while (child > 0);
@@ -2411,9 +2448,15 @@ static void mainloop(void) {
         }
 
         if (PREFER_LOAD_INT(&bHadHUP)) {
-            PREFER_STORE_INT(&bHadHUP, 0);
+            /* set "in progress" before clearing the request so that
+             * get_bHadHUP() never sees both flags clear while a HUP runs */
             PREFER_STORE_INT(&bHUPInProgress, 1);
+            PREFER_STORE_INT(&bHadHUP, 0);
             doHUP();
+            reloadPreflightOnHUP(); /* global(config.reloadOnHUP="report") only */
+            pthread_mutex_lock(&mut_hup_completed_count);
+            ++hup_completed_count;
+            pthread_mutex_unlock(&mut_hup_completed_count);
             PREFER_STORE_INT(&bHUPInProgress, 0);
         }
 
@@ -2422,9 +2465,10 @@ static void mainloop(void) {
         if (bFinished) break; /* exit as quickly as possible */
 
         now_ms = mainloopMonotonicMs();
-        wait_timeout(&origmask, mainloopComputeTimeoutMs(now_ms, next_janitor_run_ms));
+        wait_timeout(&origmask, reloadPreflightCapTimeoutMs(mainloopComputeTimeoutMs(now_ms, next_janitor_run_ms)));
         pthread_sigmask(SIG_UNBLOCK, &sigblockset, NULL);
         now_ms = mainloopMonotonicMs();
+        reloadPreflightPoll(now_ms);
 
         /* File-watch I/O is handled before due dispatch so newly-read events can
          * arm or extend debounce deadlines within the same wake cycle.
@@ -2670,6 +2714,7 @@ int main(int argc, char **argv) {
 #endif
 
     mainthread = pthread_self();
+    reloadPreflightInitExe(argv[0]); /* before any chdir() */
     if ((int)getpid() == 1) {
         fprintf(stderr,
                 "rsyslogd %s: running as pid 1, enabling "
@@ -2718,6 +2763,7 @@ int main(int argc, char **argv) {
            "- begin actual processing");
 
     mainloop();
+    reloadPreflightShutdown(); /* kills and reaps a running config reload check */
     LogMsg(0, RS_RET_OK, LOG_DEBUG, "rsyslogd shutting down");
     deinitAll();
     osf_close();

@@ -12,6 +12,8 @@
 # - The Debian quilt loop skips an unlisted patch that fails to apply only when
 #   the detector proves it upstream; an unproven failing patch still fails.
 #   This part needs quilt and the .github CI helper and is skipped without them.
+# - A checksum-pinned Debian schema patch refresh preserves database ownership,
+#   idempotent MySQL tables, and upstream BIGINT IDs, and rejects native drift.
 # - rpm-disable-optional-modules.py disables listed modules after %configure
 #   and rejects a native spec that enables one explicitly, while accepting
 #   the --enable-MODULE=no disable spelling.
@@ -19,6 +21,9 @@
 #   auto-enabled configure option that no target policy covers, so a new
 #   module fails its own pull request instead of the nightly package builds.
 #   The policies are not distributed, so a distribution tarball skips this.
+# - Alpine prepare-sources handles an APKBUILD with no autoconf dependency
+#   and a bare release URL. Check the resulting dependency, local source URL,
+#   version fields, and repacked source tarball.
 set -eu
 
 test_dir=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
@@ -28,7 +33,7 @@ disable="$repo_dir/devtools/release/rpm-disable-optional-modules.py"
 guard="$repo_dir/devtools/release/check-optional-module-policy.py"
 work_dir="./daily-stable-package-drift-work.$$"
 
-command -v python3 >/dev/null 2>&1 || exit 77
+python3 -c 'import sys; sys.exit(sys.version_info < (3, 6))' >/dev/null 2>&1 || exit 77
 
 cleanup() {
 	rm -rf -- "$work_dir"
@@ -73,6 +78,14 @@ expect_detect no 'Origin: vendor, fixes a regression from commit bbbbbbbbbb33\n-
 # A commit that main later reverted is not integrated, by reference or subject.
 expect_detect no 'Subject: x\n\n(cherry picked from commit dddddddddd55)\n---\n'
 expect_detect no 'Subject: imfile: experimental watch mode\n---\n'
+# A format-patch export hash from a distribution branch is not an upstream
+# claim: an unresolved one falls back to the subject check (Leap, #7752).
+expect_detect yes 'From eeeeeeeeee666666666666666666666666666666 Mon Sep 17 00:00:00 2001\nSubject: [PATCH] rainerscript: align replace sizing rewind\n---\n'
+expect_detect yes 'From bbbbbbbbbb333333333333333333333333333333 Mon Sep 17 00:00:00 2001\nSubject: [PATCH] local wording\n---\n'
+expect_detect no 'From eeeeeeeeee666666666666666666666666666666 Mon Sep 17 00:00:00 2001\nSubject: [PATCH] local tweak only\n---\n'
+# An explicit cherry-pick reference that main lacks still fails, even with
+# a matching subject.
+expect_detect no 'Subject: rainerscript: align replace sizing rewind\n\n(cherry picked from commit eeeeeeeeee66)\n---\n'
 # References after the header (inside the diff) are not evidence.
 expect_detect no 'Subject: local tweak\n---\ndiff --git a/x b/x\n+(cherry picked from commit bbbbbbbbbb33)\n'
 
@@ -111,6 +124,103 @@ elif command -v quilt >/dev/null 2>&1; then
 	grep -F "unexpected Debian patch failure 'local.patch'" "$work_dir/quilt.out" >/dev/null
 else
 	echo "quilt not installed; skipping Debian patch resolution checks"
+fi
+
+
+# The real Debian 13 patch must still apply after upstream widened MySQL IDs.
+# The oracle checks applied SQL semantics, preserved BIGINT columns, unchanged
+# series membership, and rejection of even harmless native-patch drift.
+if [ -f "$repo_dir/.github/debian-daily-stable-13-policy.yml" ] && command -v quilt >/dev/null 2>&1; then
+    abs_work=$(cd "$work_dir" && pwd)
+    schema_src="$abs_work/schema-src"
+    mkdir -p "$schema_src/debian/patches" "$schema_src/plugins/ommysql" "$schema_src/plugins/ompgsql"
+    cp "$repo_dir/plugins/ommysql/createDB.sql" "$schema_src/plugins/ommysql/"
+    cp "$repo_dir/plugins/ompgsql/createDB.sql" "$schema_src/plugins/ompgsql/"
+    cat >"$schema_src/debian/patches/Don-t-create-a-database.patch" <<'NATIVE_PATCH'
+From: Michael Biebl <biebl@debian.org>
+Date: Thu, 13 Mar 2014 17:58:08 +0100
+Subject: Don't create a database
+
+dbconfig-common, which is used by rsyslog-mysql and rsyslog-pgsql, takes
+care of creating the database for us.
+---
+ plugins/ommysql/createDB.sql | 6 ++----
+ plugins/ompgsql/createDB.sql | 2 --
+ 2 files changed, 2 insertions(+), 6 deletions(-)
+
+diff --git a/plugins/ommysql/createDB.sql b/plugins/ommysql/createDB.sql
+index 6261284..9dc48de 100644
+--- a/plugins/ommysql/createDB.sql
++++ b/plugins/ommysql/createDB.sql
+@@ -1,6 +1,4 @@
+-CREATE DATABASE Syslog;
+-USE Syslog;
+-CREATE TABLE SystemEvents
++CREATE TABLE IF NOT EXISTS SystemEvents
+ (
+         ID int unsigned not null auto_increment primary key,
+         CustomerID bigint,
+@@ -28,7 +26,7 @@ CREATE TABLE SystemEvents
+         SystemID int NULL
+ );
+@
+-CREATE TABLE SystemEventsProperties
++CREATE TABLE IF NOT EXISTS SystemEventsProperties
+ (
+         ID int unsigned not null auto_increment primary key,
+         SystemEventID int NULL ,
+diff --git a/plugins/ompgsql/createDB.sql b/plugins/ompgsql/createDB.sql
+index 2f1ade0..879a1b5 100644
+--- a/plugins/ompgsql/createDB.sql
++++ b/plugins/ompgsql/createDB.sql
+@@ -1,5 +1,3 @@
+-CREATE DATABASE "Syslog" WITH ENCODING 'SQL_ASCII' TEMPLATE template0;
+-\c Syslog;
+ CREATE TABLE SystemEvents
+ (
+         ID serial not null primary key,
+NATIVE_PATCH
+    # Restore quilt's blank context line without source-file trailing whitespace.
+    sed -i 's/^@$/ /' "$schema_src/debian/patches/Don-t-create-a-database.patch"
+    printf '%s\n' Don-t-create-a-database.patch >"$schema_src/debian/patches/series"
+    cp "$schema_src/debian/patches/Don-t-create-a-database.patch" "$abs_work/native-schema.patch"
+    bash "$debian_helper" load_policy "$repo_dir/.github/debian-daily-stable-13-policy.yml" "$abs_work/schema-policy"
+    # First reproduce the failure without the policy refresh; no allowlist entry
+    # may hide this required downstream patch.
+    if bash "$debian_helper" resolve_patch_policy "$schema_src" "$abs_work/allowed.txt" \
+        "$abs_work/reasons.txt" strict >"$work_dir/schema-before.out" 2>&1; then
+        echo "unrefreshed native schema patch unexpectedly applied" >&2
+        exit 1
+    fi
+    grep -F "unexpected Debian patch failure 'Don-t-create-a-database.patch'" "$work_dir/schema-before.out" >/dev/null
+    bash "$debian_helper" resolve_patch_policy "$schema_src" \
+        "$abs_work/schema-policy/allowed_patch_skips.txt" \
+        "$abs_work/schema-policy/allowed_patch_skips.reasons.txt" strict
+    test "$(cat "$schema_src/debian/patches/series")" = Don-t-create-a-database.patch
+    (cd "$schema_src" && QUILT_PATCHES=debian/patches quilt push --fuzz=0 -a)
+    ! grep -E '^(CREATE DATABASE|USE |\\c )' "$schema_src"/plugins/*/createDB.sql
+    test "$(grep -c '^CREATE TABLE IF NOT EXISTS ' "$schema_src/plugins/ommysql/createDB.sql")" -eq 2
+    test "$(grep -c 'ID bigint unsigned not null auto_increment primary key' "$schema_src/plugins/ommysql/createDB.sql")" -eq 2
+    grep -F 'SystemEventID bigint unsigned NULL' "$schema_src/plugins/ommysql/createDB.sql" >/dev/null
+    (cd "$schema_src" && QUILT_PATCHES=debian/patches quilt pop -a)
+    cp "$abs_work/native-schema.patch" "$schema_src/debian/patches/Don-t-create-a-database.patch"
+    printf '\n' >>"$schema_src/debian/patches/Don-t-create-a-database.patch"
+    if bash "$debian_helper" resolve_patch_policy "$schema_src" \
+        "$abs_work/schema-policy/allowed_patch_skips.txt" \
+        "$abs_work/schema-policy/allowed_patch_skips.reasons.txt" strict >"$work_dir/schema-drift.out" 2>&1; then
+        echo "changed native schema patch was silently refreshed" >&2
+        exit 1
+    fi
+    grep -F 'native Debian patch changed; review refresh' "$work_dir/schema-drift.out" >/dev/null
+    cp "$abs_work/native-schema.patch" "$schema_src/debian/patches/Don-t-create-a-database.patch"
+    : >"$schema_src/debian/patches/series"
+    if bash "$debian_helper" resolve_patch_policy "$schema_src" \
+        "$abs_work/schema-policy/allowed_patch_skips.txt" \
+        "$abs_work/schema-policy/allowed_patch_skips.reasons.txt" strict >"$work_dir/schema-absent.out" 2>&1; then
+        echo "stale native schema refresh was accepted" >&2
+        exit 1
+    fi
+    grep -F 'reviewed Debian patch no longer in series' "$work_dir/schema-absent.out" >/dev/null
 fi
 
 spec="$work_dir/rsyslog.spec"
@@ -155,3 +265,52 @@ if python3 "$guard" "$fixture" 2>"$work_dir/guard.err"; then
 fi
 grep -F 'fedora44-daily-stable-policy.yml: add omfixture to disabled_optional_modules' "$work_dir/guard.err" >/dev/null
 grep -F 'debian-daily-stable-13-policy.yml: add usr/lib/*/rsyslog/omfixture.so' "$work_dir/guard.err" >/dev/null
+
+# Alpine 3.24 switched to a bare release URL and dropped the autoconf
+# dependency. Exercise the same prepare-sources command the APK build uses.
+# The feature overlay uses str.removeprefix(), introduced in Python 3.9.
+alpine_helper="$repo_dir/devtools/release/alpine-daily-stable.sh"
+alpine_policy="$repo_dir/.github/alpine324-daily-stable-policy.yml"
+if [ -f "$alpine_helper" ] && [ -f "$alpine_policy" ] &&
+	python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))'; then
+	alpine_fixture="$work_dir/alpine"
+	mkdir -p "$alpine_fixture/baseline" "$alpine_fixture/source/rsyslog-fixture"
+	printf '%s\n' "test source" >"$alpine_fixture/source/rsyslog-fixture/README"
+	tar -C "$alpine_fixture/source" -czf "$alpine_fixture/dist.tar.gz" rsyslog-fixture
+	cat >"$alpine_fixture/baseline/APKBUILD" <<'APKBUILD'
+pkgname=rsyslog
+pkgver=8.2610.0
+pkgrel=1
+makedepends="
+	curl-dev
+	yaml-dev
+	"
+subpackages="$pkgname-doc"
+source="https://github.com/rsyslog/rsyslog/releases/download/v$pkgver/rsyslog-$pkgver.tar.gz
+	rsyslog.conf
+	"
+_plugins="
+	omotel
+	"
+build() {
+	./configure \
+		--enable-omotel \
+		--enable-gnutls
+}
+sha512sums="
+fixture  rsyslog-8.2610.0.tar.gz
+"
+APKBUILD
+	bash "$alpine_helper" prepare-sources "$alpine_fixture/baseline" \
+		"$alpine_fixture/dist.tar.gz" "$alpine_fixture/prepared" "$alpine_policy" \
+		"$repo_dir/.github/daily-stable-package-features.yml" 8.2612.0_p20261127001
+	prepared="$alpine_fixture/prepared/APKBUILD"
+	grep -Fx 'pkgver=8.2612.0_p20261127001' "$prepared" >/dev/null
+	grep -Fx 'pkgrel=0' "$prepared" >/dev/null
+	grep -Fx 'source="$pkgname-$pkgver.tar.gz' "$prepared" >/dev/null
+	test "$(grep -c '^[[:blank:]]*autoconf-archive[[:blank:]]*$' "$prepared")" -eq 1
+	tar -xOf "$alpine_fixture/prepared/rsyslog-8.2612.0_p20261127001.tar.gz" \
+		rsyslog-8.2612.0_p20261127001/README | grep -Fx 'test source' >/dev/null
+else
+	echo "Skipping Alpine source preparation checks: need the helper, policy and Python 3.9+"
+fi

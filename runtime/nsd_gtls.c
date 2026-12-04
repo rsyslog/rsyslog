@@ -28,6 +28,7 @@
 #include <stdlib.h>
 #include <assert.h>
 #include <string.h>
+#include <ctype.h>
 #include <gnutls/gnutls.h>
 #include <gnutls/x509.h>
 #if GNUTLS_VERSION_NUMBER <= 0x020b00
@@ -53,6 +54,7 @@
 #include "netstrms.h"
 #include "nsd_ptcp.h"
 #include "nsd_gtls.h"
+#include "nsd_tls_auth.h"
 #include "prop.h"
 #include "unicode-helper.h"
 #include "rsconf.h"
@@ -366,6 +368,29 @@ static int gtlsClientCertCallback(gnutls_session_t session,
 }
 
 
+/* Grow the scratch buffer used by gtlsGetCertInfo() to at least
+ * "needed" bytes. The buffer starts out as the caller's stack buffer
+ * szBufA and is moved to the heap on first growth. On allocation
+ * failure, the current buffer is kept unchanged (so it is neither
+ * leaked nor replaced by NULL) and RS_RET_OUT_OF_MEMORY is returned.
+ */
+static rsRetVal gtlsGrowCertInfoBuf(uchar **const pszBuf,
+                                    uchar *const szBufA,
+                                    size_t *const pszBufLen,
+                                    const size_t needed) {
+    uchar *newBuf;
+    DEFiRet;
+
+    if (needed <= *pszBufLen) FINALIZE; /* already large enough */
+    CHKmalloc(newBuf = realloc((*pszBuf == szBufA) ? NULL : *pszBuf, needed));
+    *pszBuf = newBuf;
+    *pszBufLen = needed;
+
+finalize_it:
+    RETiRet;
+}
+
+
 /* This function extracts some information about this session's peer
  * certificate. Works for X.509 certificates only. Adds all
  * of the info to a cstr_t, which is handed over to the caller.
@@ -381,6 +406,7 @@ static rsRetVal gtlsGetCertInfo(nsd_gtls_t *const pThis, cstr_t **ppStr) {
     const gnutls_datum_t *cert_list;
     unsigned cert_list_size = 0;
     gnutls_x509_crt_t cert;
+    int bMustDeinitCert = 0;
     cstr_t *pStr = NULL;
     int gnuRet;
     DEFiRet;
@@ -397,6 +423,7 @@ static rsRetVal gtlsGetCertInfo(nsd_gtls_t *const pThis, cstr_t **ppStr) {
     if (cert_list_size > 0) {
         /* we only print information about the first certificate */
         CHKgnutls(gnutls_x509_crt_init(&cert));
+        bMustDeinitCert = 1;
         CHKgnutls(gnutls_x509_crt_import(cert, &cert_list[0], GNUTLS_X509_FMT_DER));
 
         expiration_time = gnutls_x509_crt_get_expiration_time(cert);
@@ -415,22 +442,31 @@ static rsRetVal gtlsGetCertInfo(nsd_gtls_t *const pThis, cstr_t **ppStr) {
         algo = gnutls_x509_crt_get_pk_algorithm(cert, &bits);
         CHKiRet(rsCStrAppendStrf(pStr, "Certificate public key: %s; ", gnutls_pk_algorithm_get_name(algo)));
 
-        /* names */
+        /* names
+         * Only print a name if GnuTLS actually filled the buffer; on
+         * failure its content is unspecified and may not be terminated.
+         */
         tmp = szBufLen;
-        if (gnutls_x509_crt_get_dn(cert, (char *)szBuf, &tmp) == GNUTLS_E_SHORT_MEMORY_BUFFER) {
-            szBufLen = tmp;
-            szBuf = malloc(tmp);
-            gnutls_x509_crt_get_dn(cert, (char *)szBuf, &tmp);
+        gnuRet = gnutls_x509_crt_get_dn(cert, (char *)szBuf, &tmp);
+        if (gnuRet == GNUTLS_E_SHORT_MEMORY_BUFFER) {
+            CHKiRet(gtlsGrowCertInfoBuf(&szBuf, szBufA, &szBufLen, tmp));
+            tmp = szBufLen;
+            gnuRet = gnutls_x509_crt_get_dn(cert, (char *)szBuf, &tmp);
         }
-        CHKiRet(rsCStrAppendStrf(pStr, "DN: %s; ", szBuf));
+        if (gnuRet == 0) {
+            CHKiRet(rsCStrAppendStrf(pStr, "DN: %s; ", szBuf));
+        }
 
         tmp = szBufLen;
-        if (gnutls_x509_crt_get_issuer_dn(cert, (char *)szBuf, &tmp) == GNUTLS_E_SHORT_MEMORY_BUFFER) {
-            szBufLen = tmp;
-            szBuf = realloc((szBuf == szBufA) ? NULL : szBuf, tmp);
-            gnutls_x509_crt_get_issuer_dn(cert, (char *)szBuf, &tmp);
+        gnuRet = gnutls_x509_crt_get_issuer_dn(cert, (char *)szBuf, &tmp);
+        if (gnuRet == GNUTLS_E_SHORT_MEMORY_BUFFER) {
+            CHKiRet(gtlsGrowCertInfoBuf(&szBuf, szBufA, &szBufLen, tmp));
+            tmp = szBufLen;
+            gnuRet = gnutls_x509_crt_get_issuer_dn(cert, (char *)szBuf, &tmp);
         }
-        CHKiRet(rsCStrAppendStrf(pStr, "Issuer DN: %s; ", szBuf));
+        if (gnuRet == 0) {
+            CHKiRet(rsCStrAppendStrf(pStr, "Issuer DN: %s; ", szBuf));
+        }
 
         /* dNSName alt name */
         iAltName = 0;
@@ -438,8 +474,10 @@ static rsRetVal gtlsGetCertInfo(nsd_gtls_t *const pThis, cstr_t **ppStr) {
             tmp = szBufLen;
             gnuRet = gnutls_x509_crt_get_subject_alt_name(cert, iAltName, szBuf, &tmp, NULL);
             if (gnuRet == GNUTLS_E_SHORT_MEMORY_BUFFER) {
-                szBufLen = tmp;
-                szBuf = realloc((szBuf == szBufA) ? NULL : szBuf, tmp);
+                /* retry this entry only if the buffer actually grows,
+                 * so a misbehaving size report cannot loop forever */
+                if (tmp <= szBufLen) break;
+                CHKiRet(gtlsGrowCertInfoBuf(&szBuf, szBufA, &szBufLen, tmp));
                 continue;
             } else if (gnuRet < 0)
                 break;
@@ -460,14 +498,13 @@ static rsRetVal gtlsGetCertInfo(nsd_gtls_t *const pThis, cstr_t **ppStr) {
             }
             ++iAltName;
         }
-
-        gnutls_x509_crt_deinit(cert);
     }
 
     cstrFinalize(pStr);
     *ppStr = pStr;
 
 finalize_it:
+    if (bMustDeinitCert) gnutls_x509_crt_deinit(cert);
     if (iRet != RS_RET_OK) {
         if (pStr != NULL) rsCStrDestruct(&pStr);
     }
@@ -980,78 +1017,48 @@ finalize_it:
 }
 
 
-/* Obtain the CN from the DN field and hand it back to the caller
- * (which is responsible for destructing it). We try to follow
- * RFC2253 as far as it makes sense for our use-case. This function
- * is considered a compromise providing good-enough correctness while
- * limiting code size and complexity. If a problem occurs, we may enhance
- * this function. A (pointer to a) certificate must be caller-provided.
- * If no CN is contained in the cert, no string is returned
- * (*ppstrCN remains NULL). *ppstrCN MUST be NULL on entry!
- * rgerhards, 2008-05-22
+/* Obtain the actual Common Name attribute, not a CN= substring in another
+ * subject attribute's value. GnuTLS returns the value in RFC4514 form, so
+ * decode its escapes before comparing it with a configured peer name.
+ * If no CN is present, *ppstrCN remains NULL.
  */
 static rsRetVal gtlsGetCN(gnutls_x509_crt_t *pCert, cstr_t **ppstrCN) {
     DEFiRet;
     int gnuRet;
-    int i;
-    int bFound;
     cstr_t *pstrCN = NULL;
-    size_t size;
-    /* big var the last, so we hope to have all we usually neeed within one mem cache line */
-    uchar szDN[1024]; /* this should really be large enough for any non-malicious case... */
+    uchar szCN[1024];
+    size_t size = sizeof(szCN);
 
     assert(pCert != NULL);
     assert(ppstrCN != NULL);
     assert(*ppstrCN == NULL);
 
-    size = sizeof(szDN);
-    CHKgnutls(gnutls_x509_crt_get_dn(*pCert, (char *)szDN, &size));
+    gnuRet = gnutls_x509_crt_get_dn_by_oid(*pCert, GNUTLS_OID_X520_COMMON_NAME, 0, 0, szCN, &size);
+    if (gnuRet == GNUTLS_E_REQUESTED_DATA_NOT_AVAILABLE) FINALIZE;
+    CHKgnutls(gnuRet);
+    if (size == 0 || size >= sizeof(szCN) || memchr(szCN, '\0', size) != NULL) ABORT_FINALIZE(RS_RET_CERT_INVALID_DN);
 
-    /* now search for the CN part */
-    i = 0;
-    bFound = 0;
-    while (!bFound && szDN[i] != '\0') {
-        /* note that we do not overrun our string due to boolean shortcut
-         * operations. If we have '\0', the if does not match and evaluation
-         * stops. Order of checks is obviously important!
-         */
-        if (szDN[i] == 'C' && szDN[i + 1] == 'N' && szDN[i + 2] == '=') {
-            bFound = 1;
-            i += 2;
-        }
-        i++;
-    }
-
-    if (!bFound) {
-        FINALIZE; /* we are done */
-    }
-
-    /* we found a common name, now extract it */
     CHKiRet(cstrConstruct(&pstrCN));
-    while (szDN[i] != '\0' && szDN[i] != ',') {
-        if (szDN[i] == '\\') {
-            /* hex escapes are not implemented */
-            ++i; /* escape char processed */
-            if (szDN[i] == '\0') ABORT_FINALIZE(RS_RET_CERT_INVALID_DN);
-            CHKiRet(cstrAppendChar(pstrCN, szDN[i]));
-        } else {
-            CHKiRet(cstrAppendChar(pstrCN, szDN[i]));
+    for (size_t i = 0; i < size; ++i) {
+        uchar ch = szCN[i];
+        if (ch == '\\') {
+            if (++i == size) ABORT_FINALIZE(RS_RET_CERT_INVALID_DN);
+            ch = szCN[i];
+            if (i + 1 < size && isxdigit(ch) && isxdigit(szCN[i + 1])) {
+                const unsigned hi = isdigit(ch) ? ch - '0' : tolower(ch) - 'a' + 10;
+                const uchar loChar = szCN[++i];
+                const unsigned lo = isdigit(loChar) ? loChar - '0' : tolower(loChar) - 'a' + 10;
+                ch = (uchar)((hi << 4) | lo);
+            }
         }
-        ++i; /* char processed */
+        if (ch == '\0') ABORT_FINALIZE(RS_RET_CERT_INVALID_DN);
+        CHKiRet(cstrAppendChar(pstrCN, ch));
     }
     cstrFinalize(pstrCN);
-
-    /* we got it - we ignore the rest of the DN string (if any). So we may
-     * not detect if it contains more than one CN
-     */
-
     *ppstrCN = pstrCN;
 
 finalize_it:
-    if (iRet != RS_RET_OK) {
-        if (pstrCN != NULL) cstrDestruct(&pstrCN);
-    }
-
+    if (iRet != RS_RET_OK && pstrCN != NULL) cstrDestruct(&pstrCN);
     RETiRet;
 }
 
@@ -1119,40 +1126,11 @@ finalize_it:
 }
 
 
-/* Perform a match on ONE peer name obtained from the certificate. This name
- * is checked against the set of configured credentials. *pbFoundPositiveMatch is
- * set to 1 if the ID matches. *pbFoundPositiveMatch must have been initialized
- * to 0 by the caller (this is a performance enhancement as we expect to be
- * called multiple times).
- * TODO: implemet wildcards?
- * rgerhards, 2008-05-26
- */
+/* Set the output flag when a permitted peer matches the certificate identity.
+ * Without a permitted-peer list, compare it with the connect hostname. */
 static rsRetVal gtlsChkOnePeerName(nsd_gtls_t *pThis, uchar *pszPeerID, int *pbFoundPositiveMatch) {
-    permittedPeers_t *pPeer;
-    DEFiRet;
-
-    ISOBJ_TYPE_assert(pThis, nsd_gtls);
-    assert(pszPeerID != NULL);
-    assert(pbFoundPositiveMatch != NULL);
-
-    if (pThis->pPermPeers) { /* do we have configured peer IDs? */
-        pPeer = pThis->pPermPeers;
-        while (pPeer != NULL) {
-            CHKiRet(net.PermittedPeerWildcardMatch(pPeer, pszPeerID, pbFoundPositiveMatch));
-            if (*pbFoundPositiveMatch) break;
-            pPeer = pPeer->pNext;
-        }
-    } else {
-        /* we do not have configured peer IDs, so we use defaults */
-        if (pThis->pszConnectHost && !strcmp((char *)pszPeerID, (char *)pThis->pszConnectHost)) {
-            *pbFoundPositiveMatch = 1;
-        }
-    }
-
-finalize_it:
-    RETiRet;
+    return nsd_tls_match_name(&net, pThis->pPermPeers, pThis->pszConnectHost, pszPeerID, pbFoundPositiveMatch);
 }
-
 
 /* Check the peer's ID in name auth mode.
  * rgerhards, 2008-05-22
@@ -1334,6 +1312,22 @@ finalize_it:
 }
 
 
+/* Log the peer certificate details after a validity check failed.
+ * gtlsGetCertInfo() can fail (e.g. out of memory) and then hands back
+ * no string, so do not dereference or destruct it in that case.
+ */
+static void gtlsLogInvalidCertInfo(nsd_gtls_t *const pThis, const int errCode) {
+    cstr_t *pStr = NULL;
+
+    if (gtlsGetCertInfo(pThis, &pStr) == RS_RET_OK && pStr != NULL) {
+        LogError(0, errCode, "invalid cert info: %s", cstrGetSzStrNoNULL(pStr));
+        cstrDestruct(&pStr);
+    } else {
+        LogError(0, errCode, "invalid cert info: (could not be obtained)");
+    }
+}
+
+
 /* Verify the validity of the remote peer's certificate.
  * rgerhards, 2008-05-21
  */
@@ -1341,11 +1335,11 @@ static rsRetVal gtlsChkPeerCertValidity(nsd_gtls_t *pThis) {
     DEFiRet;
     const char *pszErrCause;
     int gnuRet;
-    cstr_t *pStr = NULL;
     unsigned stateCert;
     const gnutls_datum_t *cert_list;
     unsigned cert_list_size = 0;
     gnutls_x509_crt_t cert;
+    int bMustDeinitCert = 0;
     unsigned i;
     time_t ttCert;
     time_t ttNow;
@@ -1433,9 +1427,7 @@ static rsRetVal gtlsChkPeerCertValidity(nsd_gtls_t *pThis) {
         nsd_ptcp.GetRemoteHName((nsd_t *)pThis->pTcp, &fromHost);
         LogError(0, NO_ERRCODE, "not permitted to talk to peer '%s', certificate invalid: %s", fromHost, pszErrCause);
         free(fromHost);
-        gtlsGetCertInfo(pThis, &pStr);
-        LogError(0, NO_ERRCODE, "invalid cert info: %s", cstrGetSzStrNoNULL(pStr));
-        cstrDestruct(&pStr);
+        gtlsLogInvalidCertInfo(pThis, NO_ERRCODE);
         ABORT_FINALIZE(iAbortCode);
     }
 
@@ -1448,6 +1440,7 @@ static rsRetVal gtlsChkPeerCertValidity(nsd_gtls_t *pThis) {
      */
     for (i = 0; i < cert_list_size; ++i) {
         CHKgnutls(gnutls_x509_crt_init(&cert));
+        bMustDeinitCert = 1;
         CHKgnutls(gnutls_x509_crt_import(cert, &cert_list[i], GNUTLS_X509_FMT_DER));
         ttCert = gnutls_x509_crt_get_activation_time(cert);
         if (ttCert == -1)
@@ -1460,16 +1453,16 @@ static rsRetVal gtlsChkPeerCertValidity(nsd_gtls_t *pThis) {
                      "certificate %d not yet active",
                      fromHost, i);
             free(fromHost);
-            gtlsGetCertInfo(pThis, &pStr);
-            LogError(0, RS_RET_CERT_NOT_YET_ACTIVE, "invalid cert info: %s", cstrGetSzStrNoNULL(pStr));
-            cstrDestruct(&pStr);
+            gtlsLogInvalidCertInfo(pThis, RS_RET_CERT_NOT_YET_ACTIVE);
             ABORT_FINALIZE(RS_RET_CERT_NOT_YET_ACTIVE);
         }
 
         gnutls_x509_crt_deinit(cert);
+        bMustDeinitCert = 0;
     }
 
 finalize_it:
+    if (bMustDeinitCert) gnutls_x509_crt_deinit(cert);
     RETiRet;
 }
 
@@ -1664,16 +1657,13 @@ static rsRetVal SetAuthMode(nsd_t *pNsd, uchar *mode) {
     DEFiRet;
     nsd_gtls_t *pThis = nsd_gtls_from_nsd(pNsd);
 
+    static const int modes[] = {[NSD_TLS_AUTH_NAME] = GTLS_AUTH_CERTNAME,
+                                [NSD_TLS_AUTH_PIN] = GTLS_AUTH_CERTFINGERPRINT,
+                                [NSD_TLS_AUTH_CHAIN] = GTLS_AUTH_CERTVALID,
+                                [NSD_TLS_AUTH_ANON] = GTLS_AUTH_CERTANON};
+    const enum nsd_tls_auth selected = nsd_tls_parse_auth((const char *)mode);
     ISOBJ_TYPE_assert((pThis), nsd_gtls);
-    if (mode == NULL || !strcasecmp((char *)mode, "x509/name")) {
-        pThis->authMode = GTLS_AUTH_CERTNAME;
-    } else if (!strcasecmp((char *)mode, "x509/fingerprint")) {
-        pThis->authMode = GTLS_AUTH_CERTFINGERPRINT;
-    } else if (!strcasecmp((char *)mode, "x509/certvalid")) {
-        pThis->authMode = GTLS_AUTH_CERTVALID;
-    } else if (!strcasecmp((char *)mode, "anon")) {
-        pThis->authMode = GTLS_AUTH_CERTANON;
-    } else {
+    if (selected == NSD_TLS_AUTH_UNKNOWN) {
         LogError(0, RS_RET_VALUE_NOT_SUPPORTED,
                  "error: authentication mode '%s' not supported by "
                  "gtls netstream driver",
@@ -1681,6 +1671,7 @@ static rsRetVal SetAuthMode(nsd_t *pNsd, uchar *mode) {
         ABORT_FINALIZE(RS_RET_VALUE_NOT_SUPPORTED);
     }
 
+    pThis->authMode = modes[selected];
     dbgprintf("SetAuthMode to %s\n", (mode != NULL ? (char *)mode : "NULL"));
     /* TODO: clear stored IDs! */
 

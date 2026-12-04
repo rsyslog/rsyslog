@@ -21,7 +21,8 @@
  * one message the way action queues (MsgAddRef) and queued rulesets
  * (MsgDup) do, while another thread replaces the snapshot the way a second
  * mmnormalize action does. ASan, LSan and TSan must stay silent and every
- * reader must observe a complete value.
+ * reader must observe a complete value. A codec round trip also checks the
+ * PRI text of a normal unparsed message.
  */
 #include "config.h"
 
@@ -36,6 +37,7 @@
 #include "template.h"
 #include "dirty.h"
 #include "rainerscript.h"
+#include "segdisk_codec.h"
 
 #define CHECK(cond)                                                                  \
     do {                                                                             \
@@ -88,8 +90,7 @@ rsRetVal createMainQueue(qqueue_t **ppQueue, uchar *pszQueueName, struct nvlst *
     return RS_RET_NOT_IMPLEMENTED;
 }
 
-rsRetVal startMainQueue(rsconf_t *cnf, qqueue_t *pQueue) {
-    (void)cnf;
+rsRetVal startMainQueue(qqueue_t *pQueue) {
     (void)pQueue;
     return RS_RET_NOT_IMPLEMENTED;
 }
@@ -210,6 +211,34 @@ static smsg_t *new_msg(void) {
     smsg_t *msg = NULL;
     CHECK(msgConstruct(&msg) == RS_RET_OK);
     return msg;
+}
+
+/* Replay a normal unparsed message. Both native sentinels must survive, and
+ * rendering the replayed PRI text must produce the exact fallback string. */
+static void test_unparsed_message_codec_roundtrip(void) {
+    static const char raw_msg[] = "unparsed message";
+    smsg_t *msg = new_msg();
+    smsg_t *replayed = NULL;
+    unsigned char *record = NULL;
+    size_t record_len = 0;
+    msgPropDescr_t prop = {.id = PROP_PRI_TEXT};
+    unsigned short must_free = 0;
+    rs_size_t text_len = 0;
+
+    MsgSetRawMsg(msg, raw_msg, sizeof(raw_msg) - 1);
+    CHECK(segdiskCodecEncode(msg, &record, &record_len) == RS_RET_OK);
+    CHECK(segdiskCodecDecode(record, record_len, &replayed) == RS_RET_OK);
+    CHECK(replayed->iFacility == LOG_INVLD);
+    CHECK(replayed->offMSG == -1);
+
+    uchar *text = MsgGetProp(replayed, NULL, &prop, &text_len, &must_free, NULL);
+    CHECK(must_free);
+    CHECK(strcmp((const char *)text, "invld.debug") == 0);
+
+    free(text);
+    free(record);
+    msgDestruct(&replayed);
+    msgDestruct(&msg);
 }
 
 /* Always returns a heap string the caller frees; "" when absent. */
@@ -949,6 +978,7 @@ struct unit_test {
 };
 
 static const struct unit_test unit_tests[] = {
+    {"unparsed_message_codec_roundtrip", test_unparsed_message_codec_roundtrip},
     {"turbo_only_field_getters", test_turbo_only_field_getters},
     {"jsonfind_sees_turbo_only_tree", test_jsonfind_sees_turbo_only_tree},
     {"exists_on_turbo_only", test_exists_on_turbo_only},
@@ -981,7 +1011,7 @@ int main(void) {
     size_t i;
     int ran = 0;
 
-    /* runtime helper modules come from the build tree, as in testbench.h */
+    /* runtime helper modules come from the build tree */
     setenv("RSYSLOG_MODDIR", "../runtime/.libs/", 0);
     memset(&objIF, 0, sizeof(objIF));
     CHECK(rsrtInit(&errObj, &objIF) == RS_RET_OK);

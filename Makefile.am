@@ -2,8 +2,11 @@ sbin_PROGRAMS =
 pkglib_LTLIBRARIES =
 
 pkgconfigdir = $(libdir)/pkgconfig
+dist_doc_DATA = COPYING.BSD-3-Clause
 
 EXTRA_DIST = \
+	devtools/gather-check-logs.sh \
+	sidecar/rsyslog_exporter.py \
 	devtools/record-container-validation.py \
 	README.md \
 	platform/README \
@@ -12,6 +15,7 @@ EXTRA_DIST = \
 	platform/redhat/rsyslog.conf \
 	contrib/README \
 	CONTRIBUTING.md \
+	CONTRIBUTORS.md \
 	COPYING \
 	COPYING.LESSER \
 	COPYING.ASL20 \
@@ -22,7 +26,18 @@ EXTRA_DIST = \
 	devtools/release/validate-rpm-baseline-patches.py \
 	devtools/release/upstream_patch_detect.py \
 	devtools/release/rpm-disable-optional-modules.py \
-	devtools/release/check-optional-module-policy.py
+	devtools/release/check-optional-module-policy.py \
+	devtools/release/archive-store.sh \
+	devtools/release/archive-store-server.sh \
+	devtools/release/archive-publication.sh \
+	devtools/release/debian-daily-stable.sh \
+	devtools/release/rpm-daily-stable.sh
+
+EXTRA_DIST += \
+	devtools/prepare-flake-evidence.py \
+	devtools/collect-flake-evidence.py \
+	devtools/ci-flake-phase.sh \
+	devtools/tests/test_flake_evidence.py
 
 SUBDIRS = doc compat grammar runtime . plugins/immark plugins/imuxsock plugins/imtcp plugins/imudp plugins/omtesting
 # external plugin driver is always enabled (core component)
@@ -480,6 +495,10 @@ endif
 
 if ENABLE_GSSAPI
 DISTCHECK_CONFIGURE_FLAGS+= --enable-gssapi-krb5
+endif
+
+if ENABLE_GSSAPI_STREAM_PROTOTYPE
+DISTCHECK_CONFIGURE_FLAGS+= --enable-gssapi-stream-prototype
 endif
 
 if ENABLE_PMNORMALIZE

@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # Definitions common to these scripts
 # mybasedir=$(dirname "$0")
 mybasedir=$PKGBASEDIR

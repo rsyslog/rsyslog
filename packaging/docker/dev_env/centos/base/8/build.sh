@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
 set -e
 docker build $1 -t rsyslog/rsyslog_dev_base_centos:8 .
 printf "\n\n================== BUILD DONE, NOW TESTING CONTAINER:\n"

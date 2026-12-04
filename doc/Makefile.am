@@ -359,6 +359,7 @@ EXTRA_DIST = \
     source/development/coding_practices/error_logging_with_errno.rst \
     source/development/coding_practices/externalized_helper_contracts.rst \
     source/development/config_data_model.rst \
+    source/development/config_reload.rst \
     source/development/debugging.rst \
     source/development/design_decisions.rst \
     source/development/dev_action_threads.rst \
@@ -644,6 +645,7 @@ EXTRA_DIST = \
     source/reference/parameters/imklog-ratelimitburst.rst \
     source/reference/parameters/imklog-ratelimitinterval.rst \
     source/reference/parameters/imklog-ratelimit-name.rst \
+    source/reference/parameters/imklog-ruleset.rst \
     source/reference/parameters/immark-interval.rst \
     source/reference/parameters/immark-markmessagetext.rst \
     source/reference/parameters/immark-ruleset.rst \
@@ -674,6 +676,8 @@ EXTRA_DIST = \
     source/reference/parameters/impstats-severity.rst \
     source/reference/parameters/imptcp-address.rst \
     source/reference/parameters/imptcp-addtlframedelimiter.rst \
+    source/reference/parameters/imptcp-compression-maxdecompressedbytesperreceive.rst \
+    source/reference/parameters/imptcp-compression-maxexpansionratio.rst \
     source/reference/parameters/imptcp-compression-mode.rst \
     source/reference/parameters/imptcp-defaulttz.rst \
     source/reference/parameters/imptcp-discardtruncatedmsg.rst \
@@ -849,6 +853,7 @@ EXTRA_DIST = \
     source/reference/parameters/mmanon-embeddedipv4-anonmode.rst \
     source/reference/parameters/mmanon-embeddedipv4-bits.rst \
     source/reference/parameters/mmanon-embeddedipv4-enable.rst \
+    source/reference/parameters/mmanon-excludesubnets.rst \
     source/reference/parameters/mmanon-embeddedipv4-limituniquemaxretries.rst \
     source/reference/parameters/mmanon-embeddedipv4-maxretryhandling.rst \
     source/reference/parameters/mmanon-embeddedipv4-uniqueretrycount.rst \
@@ -867,6 +872,7 @@ EXTRA_DIST = \
     source/reference/parameters/mmanon-ipv6-uniqueretrycount.rst \
     source/reference/parameters/mmcount-appname.rst \
     source/reference/parameters/mmcount-key.rst \
+    source/reference/parameters/mmcount-maxcardinality.rst \
     source/reference/parameters/mmcount-value.rst \
     source/reference/parameters/mmdarwin-container.rst \
     source/reference/parameters/mmdarwin-fields.rst \
@@ -901,6 +907,7 @@ EXTRA_DIST = \
     source/reference/parameters/mmjsontransform-policy.rst \
     source/reference/parameters/mmjsontransform-policywatch.rst \
     source/reference/parameters/mmjsontransform-policywatchdebounce.rst \
+    source/reference/parameters/mmjsontransform-reportfailures.rst \
     source/reference/parameters/mmjsontransform-output.rst \
     source/reference/parameters/mmkubernetes-allowunsignedcerts.rst \
     source/reference/parameters/mmkubernetes-annotation-match.rst \
@@ -985,14 +992,19 @@ EXTRA_DIST = \
     source/reference/parameters/omkinesis-timeout.rst \
     source/reference/parameters/omkinesis-max_record_size.rst \
     source/reference/parameters/omclickhouse-allowunsignedcerts.rst \
+    source/reference/parameters/omclickhouse-asyncinsert.rst \
     source/reference/parameters/omclickhouse-bulkmode.rst \
+    source/reference/parameters/omclickhouse-compression.rst \
     source/reference/parameters/omclickhouse-errorfile.rst \
+    source/reference/parameters/omclickhouse-format.rst \
     source/reference/parameters/omclickhouse-healthchecktimeout.rst \
     source/reference/parameters/omclickhouse-maxbytes.rst \
+    source/reference/parameters/omclickhouse-maxconsecutiverejects.rst \
     source/reference/parameters/omclickhouse-port.rst \
     source/reference/parameters/omclickhouse-pwd.rst \
     source/reference/parameters/omclickhouse-server.rst \
     source/reference/parameters/omclickhouse-skipverifyhost.rst \
+    source/reference/parameters/omclickhouse-table.rst \
     source/reference/parameters/omclickhouse-template.rst \
     source/reference/parameters/omclickhouse-timeout.rst \
     source/reference/parameters/omclickhouse-usehttps.rst \
@@ -1002,6 +1014,7 @@ EXTRA_DIST = \
     source/reference/parameters/omdtls-target.rst \
     source/reference/parameters/omdtls-template.rst \
     source/reference/parameters/omdtls-tls-authmode.rst \
+    source/reference/parameters/omdtls-tls-permittedpeer.rst \
     source/reference/parameters/omdtls-tls-cacert.rst \
     source/reference/parameters/omdtls-tls-mycert.rst \
     source/reference/parameters/omdtls-tls-myprivkey.rst \

@@ -1,5 +1,12 @@
 #!/bin/bash
-# This is part of the rsyslog testbench, licensed under GPLv3
+# SPDX-License-Identifier: Apache-2.0
+# Developed by Adiscon GmbH for the rsyslog testbench.
+# Licensed under the Apache License, Version 2.0. See COPYING.ASL20.
+#
+# imfile (inotify) with wildcards at two directory levels
+# (input.*/*/*.logfile). Directory trees are created, filled, read and removed
+# in several steps. Oracle: after each step the cumulative message count is
+# polled (bounded by IMFILECHECKTIMEOUT).
 . ${srcdir:=.}/diag.sh init
 . $srcdir/diag.sh check-inotify-only
 export IMFILEINPUTFILES="10"
@@ -33,13 +40,8 @@ input(type="imfile"
 	addMetadata="on"
 )
 
-template(name="outfmt" type="list") {
-  constant(value="HEADER ")
-  property(name="msg" format="json")
-  constant(value=", ")
-  property(name="$!metadata!filename")
-  constant(value="\n")
-}
+template(name="outfmt" type="string"
+	string="REC %msg:::json%, file %$!metadata!filename%\n")
 
 if $msg contains "msgnum:" then
  action(
@@ -72,7 +74,7 @@ do
 	
 	# Check correct amount of input files each time
 	IMFILEINPUTFILESALL=$((IMFILEINPUTFILES * j))
-	content_check_with_count "HEADER msgnum:" $IMFILEINPUTFILESALL $IMFILECHECKTIMEOUT
+	content_check_with_count "REC msgnum:" $IMFILEINPUTFILESALL $IMFILECHECKTIMEOUT
 
 	# Delete all but first!
 	for i in $(seq 1 $IMFILEINPUTFILES);

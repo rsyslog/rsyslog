@@ -27,7 +27,11 @@ This parameter applies to :doc:`../../configuration/modules/omudpspoof`.
 
 Description
 -----------
-Maximum packet length to send.
+Maximum packet length to send. Messages that do not fit are sent as IP
+fragments. Messages longer than 65507 bytes, the largest UDP payload an
+IPv4 datagram can carry, are truncated to that size first. Valid values are 68 (the smallest MTU an IPv4 link must
+support) to 65535; other values are rejected when the configuration is
+loaded.
 
 Action usage
 ------------

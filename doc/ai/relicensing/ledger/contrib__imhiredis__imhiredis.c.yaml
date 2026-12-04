@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: Apache-2.0
+file: contrib/imhiredis/imhiredis.c
+spdx: Apache-2.0
+former_spdx: LGPL-3.0-or-later
+status: relicensed
+history_reviewed_at: e4d2e2b42d0b7bbafd7e54f4dbd18260434264b5
+method: >-
+  Reviewed the initial import, git log --follow, commit bodies and
+  co-author credits, and git blame -w -M -C -C for source copied from
+  other paths. Traced the upstream TLS replacement PR #6403 via #6307
+  to its original VultureProject/rsyslog PR #21. Compared the module-local GNU license texts to the
+  top-level copies, ignoring whitespace.
+contributors:
+  - name: Advens and Jérémie Jourdin
+    commits: [5823abf0f, 82f639707]
+    basis: consent
+    note: >-
+      The import names aDvens as copyright holder and Jérémie Jourdin
+      as author. The 2026-11-30 Jourdin and 2026-12-01 Advens grants
+      cover all their contributions, as recorded in runtime__msg.c.yaml.
+  - name: Théo Bertin (frikilax, Advens)
+    commits: [ed9df22f2, cdba21a24, 3ac9fa526, b194bf35c, d3de0160f, dbd50a1a7]
+    basis: consent
+    note: >-
+      The source contributions are credited to the Advens address and
+      covered by the Advens grant.
+  - name: Amine El Akkani (Advens)
+    commits: [dbd50a1a7]
+    basis: consent
+    note: >-
+      The 2026-12-01 Advens grant covers the employer's contributions.
+      In VultureProject/rsyslog PR #21 the original implementation,
+      key-pair validation and OpenSSL initialization commits
+      (60cde6064, 097e4b42a and c6c9af593a) use Amine's myadvens.lan
+      corporate author identity. Théo Bertin's cleanup (ab81f6df6)
+      follows in the same submission. The upstream squash also records
+      Amine's advens.fr co-author identity. The later address list omits
+      him. Attribution of this contribution to Advens is based on the
+      original PR and author records.
+  - name: Adiscon
+    commits:
+      - 7225999b7
+      - b326c76f4
+      - 3286bab01
+      - 6c41502d1
+      - ae440683f
+      - 9a4c49899
+      - f0918095f
+      - 37e8d0139
+      - 9412abdd9
+      - cf04dc602
+      - 4562af1ca
+      - 650b5e267
+    basis: owner
+    note: >-
+      Adiscon authored the remaining direct source commits and the
+      substantive input module scaffolding attributed to other paths.
+  - name: Cross-path matches
+    basis: removed_or_interface
+    note: >-
+      The former standard LGPL boilerplate also occurs in the Brian
+      Knox omhiredis import. Two scope comments matched pmrfc3164 and
+      imrelp and were rewritten. Other outside attributions are header
+      names, the createInstance signature, config pointer assignments
+      and parameter-use branch, an instance declaration, and direct
+      ruleset and glbl interface calls. Those lines follow the module
+      API or the C syntax. The same names elsewhere do not establish a
+      copied module implementation.
+distribution: >-
+  The header points to the distribution's COPYING.ASL20, listed in the
+  top-level Makefile.am EXTRA_DIST. The unused module-local GNU license
+  texts have whitespace-equivalent top-level copies. This change
+  covers the C source.

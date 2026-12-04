@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Licensed under the Apache License, Version 2.0. See COPYING.ASL20. */
+
 /**
  * @file ai_provider_gemini_mock.c
  * @brief Mock provider used for mmaitag tests.

@@ -30,6 +30,7 @@
 #include <ctype.h>
 #include <stdint.h>
 #include <limits.h>
+#include <fnmatch.h>
 #include <glob.h>
 #include <errno.h>
 #include <pwd.h>
@@ -62,6 +63,7 @@
 #include "unicode-helper.h"
 #include "errmsg.h"
 #include "glbl.h"
+#include "cfgfiles.h"
 #include "atomic.h"
 #ifdef HAVE_LIBYAML
     #include "yamlconf.h"
@@ -207,6 +209,9 @@ static const char *tokenToString(const int token) {
             break;
         case CMP_ENDSWITH:
             tokstr = "CMP_ENDSWITH";
+            break;
+        case CMP_FNMATCH:
+            tokstr = "CMP_FNMATCH";
             break;
         case UMINUS:
             tokstr = "UMINUS";
@@ -935,7 +940,7 @@ static int doGetQueueType(struct nvlst *valnode, struct cnfparamdescr *param, st
 }
 
 
-/* A file create-mode must be a four-digit octal number
+/* A file create-mode must be a four- or five-digit octal number
  * starting with '0'.
  */
 static int doGetFileCreateMode(struct nvlst *valnode, struct cnfparamdescr *param, struct cnfparamvals *val) {
@@ -944,7 +949,7 @@ static int doGetFileCreateMode(struct nvlst *valnode, struct cnfparamdescr *para
     uchar *c;
     const int len_val = es_strlen(valnode->val.d.estr);
 
-    if (len_val >= 4) {
+    if (len_val == 4 || len_val == 5) {
         c = es_getBufAddr(valnode->val.d.estr);
         if ((c[0] == '0') && (c[1] >= '0' && c[1] <= '7') && (c[2] >= '0' && c[2] <= '7') &&
             (c[3] >= '0' && c[3] <= '7')) {
@@ -1406,6 +1411,17 @@ void cnfobjDestruct(struct cnfobj *o) {
     }
 }
 
+/* destruct an object including a ruleset script, which cnfobjDestruct()
+ * leaves alone because the ruleset normally takes ownership of it. Used when
+ * the parser discards a not yet submitted object.
+ */
+void cnfobjDestructAll(struct cnfobj *const o) {
+    if (o == NULL) return;
+    cnfstmtDestructLst(o->script);
+    o->script = NULL;
+    cnfobjDestruct(o);
+}
+
 void cnfobjPrint(struct cnfobj *o) {
     dbgprintf("obj: '%s'\n", cnfobjType2str(o->objType));
     nvlstPrint(o->nvlst);
@@ -1682,7 +1698,7 @@ finalize_it:
 
 static void doFunc_re_extract(struct cnffunc *func, struct svar *ret, void *usrptr, wti_t *const pWti) {
     size_t submatchnbr;
-    short matchnbr;
+    long long matchnbr;
     regmatch_t pmatch[50];
     int bMustFree;
     es_str_t *estr = NULL; /* init just to keep compiler happy */
@@ -1690,7 +1706,7 @@ static void doFunc_re_extract(struct cnffunc *func, struct svar *ret, void *usrp
     struct svar r[CNFFUNC_MAX_ARGS];
     int iLenBuf;
     unsigned iOffs;
-    short iTry = 0;
+    long long iTry = 0;
     uchar bFound = 0;
     iOffs = 0;
     sbool bHadNoMatch = 0;
@@ -1702,7 +1718,7 @@ static void doFunc_re_extract(struct cnffunc *func, struct svar *ret, void *usrp
     cnfexprEval(func->expr[2], &r[2], usrptr, pWti);
     cnfexprEval(func->expr[3], &r[3], usrptr, pWti);
     str = (char *)var2CString(&r[0], &bMustFree);
-    matchnbr = (short)var2Number(&r[2], NULL);
+    matchnbr = var2Number(&r[2], NULL);
     submatchnbr = (size_t)var2Number(&r[3], NULL);
     if (submatchnbr >= sizeof(pmatch) / sizeof(regmatch_t)) {
         DBGPRINTF("re_extract() submatch %zd is too large\n", submatchnbr);
@@ -1725,7 +1741,7 @@ static void doFunc_re_extract(struct cnffunc *func, struct svar *ret, void *usrp
             if (iTry == matchnbr) {
                 bFound = 1;
             } else {
-                DBGPRINTF("re_extract: regex found at offset %d, new offset %d, tries %d\n", iOffs,
+                DBGPRINTF("re_extract: regex found at offset %d, new offset %d, tries %lld\n", iOffs,
                           (int)(iOffs + pmatch[0].rm_eo), iTry);
                 if (pmatch[0].rm_eo == 0) {
                     if (str[iOffs] == '\0') {
@@ -1918,13 +1934,23 @@ static void ATTR_NONNULL() doFunc_parse_json(struct cnffunc *__restrict__ const 
     assert(container != NULL);
     assert(pMsg != NULL);
 
+    const size_t jsontextlen = strlen(jsontext);
+    /* The tokener's int length must also include the terminating NUL. */
+    if (jsontextlen >= INT_MAX) {
+        retVal = RS_SCRIPT_EINVAL;
+        wtiSetScriptErrno(pWti, retVal);
+        goto finalize_it;
+    }
+
     struct json_tokener *const tokener = json_tokener_new();
     if (tokener == NULL) {
         retVal = 1;
         goto finalize_it;
     }
-    json = json_tokener_parse_ex(tokener, jsontext, strlen(jsontext));
-    if (json == NULL) {
+    /* Include the terminator so a scalar at end of input is complete.
+     * JSON null is represented by NULL even when parsing succeeds. */
+    json = json_tokener_parse_ex(tokener, jsontext, (int)(jsontextlen + 1));
+    if (fjson_tokener_get_error(tokener) != fjson_tokener_success) {
         retVal = RS_SCRIPT_EINVAL;
     } else {
         /* Check for trailing garbage */
@@ -2125,6 +2151,7 @@ static void ATTR_NONNULL() doFunct_RandomGen(struct cnffunc *__restrict__ const 
         LogError(0, RS_RET_VALUE_NOT_SUPPORTED,
                  "rainerscript: desired random-number range [0 - %lld] is wider than supported limit of [0 - %d)", max,
                  MAX_RANDOM_NUMBER);
+        max = MAX_RANDOM_NUMBER;
     }
 
     retVal = (x % max);
@@ -3857,6 +3884,23 @@ static void evalVar(struct cnfvar *__restrict__ const var,
     copyCachedVar(&entry->value, ret);
 }
 
+/* POSIX fnmatch() consumes C strings. Preserve embedded NULs as the same
+ * visible "#000" escape used by var2CString() instead of silently dropping
+ * them at this API boundary. */
+static int evalStrFnmatch(es_str_t *const subject, es_str_t *const pattern) {
+    char *const c_subject = es_str2cstr(subject, "#000");
+    if (c_subject == NULL) return 0;
+    char *const c_pattern = es_str2cstr(pattern, "#000");
+    if (c_pattern == NULL) {
+        free(c_subject);
+        return 0;
+    }
+    const int matched = fnmatch(c_pattern, c_subject, 0) == 0;
+    free(c_pattern);
+    free(c_subject);
+    return matched;
+}
+
 /* perform a string comparision operation against a while array. Semantic is
  * that one one comparison is true, the whole construct is true.
  * TODO: we can obviously optimize this process. One idea is to
@@ -3889,6 +3933,9 @@ static int evalStrArrayCmp(es_str_t *const estr_l, const struct cnfarray *__rest
                     r = len_l >= len_suffix && (memcmp(es_getBufAddr(estr_l) + len_l - len_suffix,
                                                        es_getBufAddr(ar->arr[i]), len_suffix) == 0);
                 } break;
+                case CMP_FNMATCH:
+                    r = evalStrFnmatch(estr_l, ar->arr[i]);
+                    break;
                 case CMP_CONTAINS:
                     r = es_strContains(estr_l, ar->arr[i]) != -1;
                     break;
@@ -3968,7 +4015,7 @@ static int eval_strcmp_like(const struct cnfexpr *__restrict__ const expr,
         n_r = var2Number(&r, &convok_r);
     }
     if (convok_l && convok_r) {
-        ret = n_l - n_r;
+        ret = (n_l > n_r) - (n_l < n_r);
     } else {
         estr_l = var2String(&l, &bMustFree);
         estr_r = var2String(&r, &bMustFree2);
@@ -4175,6 +4222,17 @@ void ATTR_NONNULL() cnfexprEval(const struct cnfexpr *__restrict__ const expr,
                 ret->d.n =
                     estr_l->lenStr >= estr_r->lenStr && (memcmp(es_getBufAddr(estr_l) + estr_l->lenStr - estr_r->lenStr,
                                                                 es_getBufAddr(estr_r), estr_r->lenStr) == 0);
+            }
+            FREE_TWO_STRINGS;
+            break;
+        case CMP_FNMATCH:
+            PREP_TWO_STRINGS;
+            ret->datatype = 'N';
+            if (expr->r->nodetype == 'A') {
+                ret->d.n = evalStrArrayCmp(estr_l, (struct cnfarray *)expr->r, CMP_FNMATCH);
+                bMustFree = 0;
+            } else {
+                ret->d.n = evalStrFnmatch(estr_l, estr_r);
             }
             FREE_TWO_STRINGS;
             break;
@@ -4619,6 +4677,7 @@ static int cnfexprLocalQueueSafeDepth(const struct cnfexpr *const expr, const un
         case CMP_GT:
         case CMP_STARTSWITH:
         case CMP_ENDSWITH:
+        case CMP_FNMATCH:
         case CMP_STARTSWITHI:
         case CMP_CONTAINS:
         case CMP_CONTAINSI:
@@ -4801,6 +4860,7 @@ void cnfexprDestruct(struct cnfexpr *__restrict__ const expr) {
         case CMP_GT:
         case CMP_STARTSWITH:
         case CMP_ENDSWITH:
+        case CMP_FNMATCH:
         case CMP_STARTSWITHI:
         case CMP_CONTAINS:
         case CMP_CONTAINSI:
@@ -4968,6 +5028,12 @@ void cnfexprPrint(struct cnfexpr *expr, int indent) {
             cnfexprPrint(expr->l, indent + 1);
             doIndent(indent);
             dbgprintf("ENDSWITH\n");
+            cnfexprPrint(expr->r, indent + 1);
+            break;
+        case CMP_FNMATCH:
+            cnfexprPrint(expr->l, indent + 1);
+            doIndent(indent);
+            dbgprintf("FNMATCH\n");
             cnfexprPrint(expr->r, indent + 1);
             break;
         case CMP_STARTSWITHI:
@@ -5280,8 +5346,6 @@ static void cnfstmtDisable(struct cnfstmt *cnfstmt) {
     cnfstmt->nodetype = S_NOP;
 }
 
-static void cnfIteratorDestruct(struct cnfitr *itr);
-
 /* delete a single stmt */
 static void cnfstmtDestruct(struct cnfstmt *stmt) {
     switch (stmt->nodetype) {
@@ -5362,10 +5426,26 @@ struct cnfitr *cnfNewIterator(char *var, struct cnfexpr *collection) {
     return itr;
 }
 
-static void cnfIteratorDestruct(struct cnfitr *itr) {
+void cnfIteratorDestruct(struct cnfitr *itr) {
+    if (itr == NULL) return;
     free(itr->var);
     if (itr->collection != NULL) cnfexprDestruct(itr->collection);
     free(itr);
+}
+
+void cnfarrayDestruct(struct cnfarray *const ar) {
+    if (ar == NULL) return;
+    cnfarrayContentDestruct(ar);
+    free(ar);
+}
+
+void cnffparamlstDestruct(struct cnffparamlst *params) {
+    while (params != NULL) {
+        struct cnffparamlst *const next = params->next;
+        cnfexprDestruct(params->expr);
+        free(params);
+        params = next;
+    }
 }
 
 struct cnfstmt *cnfstmtNewSet(char *var, struct cnfexpr *expr, int force_reset) {
@@ -5576,6 +5656,7 @@ done:
 
 struct cnfstmt *cnfstmtNewLegaAct(char *actline) {
     struct cnfstmt *cnfstmt;
+    char *const ownedActline = actline; /* cflineDoAction() advances actline */
     rsRetVal localRet;
     if ((cnfstmt = cnfstmtNew(S_ACT)) == NULL) goto done;
     cnfstmt->printable = (uchar *)strdup((char *)actline);
@@ -5589,6 +5670,7 @@ struct cnfstmt *cnfstmtNewLegaAct(char *actline) {
         }
     }
 done:
+    free(ownedActline); /* heap copy handed over by the lexer */
     return cnfstmt;
 }
 
@@ -5759,32 +5841,32 @@ static struct cnfexpr *cnfexprOptimize_CMP_severity_facility(struct cnfexpr *exp
 
     if (!strcmp("syslogseverity", ((struct cnfvar *)expr->l)->name)) {
         if (expr->r->nodetype == 'N') {
-            int sev = (int)((struct cnfnumval *)expr->r)->val;
+            const long long sev = ((struct cnfnumval *)expr->r)->val;
             if (sev >= 0 && sev <= 7) {
                 DBGPRINTF("optimizer: change comparison OP to FUNC prifilt()\n");
                 func = cnffuncNew_prifilt(0); /* fac is irrelevant, set below... */
-                prifiltSetSeverity(func->funcdata, sev, expr->nodetype);
+                prifiltSetSeverity(func->funcdata, (int)sev, expr->nodetype);
                 cnfexprDestruct(expr);
                 expr = (struct cnfexpr *)func;
             } else {
                 parser_errmsg(
-                    "invalid syslogseverity %d, expression will always "
+                    "invalid syslogseverity %lld, expression will always "
                     "evaluate to FALSE",
                     sev);
             }
         }
     } else if (!strcmp("syslogfacility", ((struct cnfvar *)expr->l)->name)) {
         if (expr->r->nodetype == 'N') {
-            int fac = (int)((struct cnfnumval *)expr->r)->val;
+            const long long fac = ((struct cnfnumval *)expr->r)->val;
             if (fac >= 0 && fac <= 24) {
                 DBGPRINTF("optimizer: change comparison OP to FUNC prifilt()\n");
                 func = cnffuncNew_prifilt(0); /* fac is irrelevant, set below... */
-                prifiltSetFacility(func->funcdata, fac, expr->nodetype);
+                prifiltSetFacility(func->funcdata, (int)fac, expr->nodetype);
                 cnfexprDestruct(expr);
                 expr = (struct cnfexpr *)func;
             } else {
                 parser_errmsg(
-                    "invalid syslogfacility %d, expression will always "
+                    "invalid syslogfacility %lld, expression will always "
                     "evaluate to FALSE",
                     fac);
             }
@@ -5982,6 +6064,7 @@ struct cnfexpr *cnfexprOptimize(struct cnfexpr *expr) {
         case CMP_CONTAINSI:
         case CMP_STARTSWITH:
         case CMP_ENDSWITH:
+        case CMP_FNMATCH:
         case CMP_STARTSWITHI:
             expr->l = cnfexprOptimize(expr->l);
             expr->r = cnfexprOptimize(expr->r);
@@ -6514,14 +6597,19 @@ int ATTR_NONNULL() cnfDoInclude(const char *const name, const int optional) {
         }
     }
 
-/* Use GLOB_MARK to append a trailing slash for directories. */
-/* Use GLOB_NOMAGIC to detect wildcards that match nothing. */
+    /* Use GLOB_MARK to append a trailing slash for directories. */
+    /* Use GLOB_NOMAGIC to detect wildcards that match nothing. */
+    cfgfilesRecordGlob(finalName); /* change detection, see cfgfiles.h */
 #ifdef HAVE_GLOB_NOMAGIC
     result = glob(finalName, GLOB_MARK | GLOB_NOMAGIC, NULL, &cfgFiles);
     if (result == GLOB_NOMATCH) {
 #else
-    result = glob(finalName, GLOB_MARK, NULL, &cfgFiles);
-    if (result == GLOB_NOMATCH && containsGlobWildcard((char *)finalName)) {
+    /* Emulate GLOB_NOMAGIC for literal paths on systems such as Solaris.
+     * GLOB_NOCHECK preserves a missing literal for the lstat error path,
+     * while unmatched wildcard patterns retain their existing behavior. */
+    const int globFlags = GLOB_MARK | (containsGlobWildcard((char *)finalName) ? 0 : GLOB_NOCHECK);
+    result = glob(finalName, globFlags, NULL, &cfgFiles);
+    if (result == GLOB_NOMATCH) {
 #endif /* HAVE_GLOB_NOMAGIC */
         goto done;
     }
@@ -6982,6 +7070,8 @@ const char *tokenval2str(const int tok) {
             return "CMP_STARTSWITHI";
         case CMP_ENDSWITH:
             return "CMP_ENDSWITH";
+        case CMP_FNMATCH:
+            return "CMP_FNMATCH";
         case UMINUS:
             return "UMINUS";
         default:

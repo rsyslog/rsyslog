@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
 /* generate an input file suitable for use by the testbench
  * Copyright (C) 2018-2022 by Rainer Gerhards and Adiscon GmbH.
  * Copyright (C) 2016-2018 by Pascal Withopf and Adiscon GmbH.
@@ -149,7 +151,7 @@ int main(int argc, char *argv[]) {
     }
 
     if (filesize != -1) {
-        const int linesize = (17 + nchars); /* 17 is std line size! */
+        const int linesize = 17 + (nchars == NOEXTRADATA ? 0 : nchars); /* 17 is std line size! */
         nmsgs = filesize / linesize;
         fprintf(stderr,
                 "inputfilegen: file size requested %lld, actual %lld with "

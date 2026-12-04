@@ -6,7 +6,6 @@ man1_MANS =
 
 sbin_PROGRAMS += rsyslogd
 rsyslogd_SOURCES = \
-	syslogd.c \
 	rsyslogd.c \
 	syslogd.h \
 	omshell.c \
@@ -35,6 +34,7 @@ rsyslogd_SOURCES = \
 	smtradfwd.h \
 	iminternal.c \
 	iminternal.h \
+	iminternal-lock.h \
 	\
 	../runtime/dirty.h
 rsyslogd_CPPFLAGS =  $(PTHREADS_CFLAGS) $(RSRT_CFLAGS)
@@ -85,11 +85,11 @@ EXTRA_DIST = $(man5_MANS) $(man8_MANS) \
 
 if ENABLE_FUZZING
 noinst_PROGRAMS = fuzz_rsyslog_message fuzz_imtcp_session
-fuzz_rsyslog_message_SOURCES = $(rsyslogd_SOURCES) fuzz_rsyslog_message.c
+fuzz_rsyslog_message_SOURCES = $(rsyslogd_SOURCES) fuzz_rsyslog_message.c fuzz_moddir.h
 fuzz_rsyslog_message_CPPFLAGS = $(rsyslogd_CPPFLAGS) -DRSYSLOG_FUZZ_TARGET -Dmain=rsyslogd_main
 fuzz_rsyslog_message_LDADD = $(rsyslogd_LDADD)
 fuzz_rsyslog_message_LDFLAGS = $(rsyslogd_LDFLAGS) $(LIB_FUZZING_ENGINE)
-fuzz_imtcp_session_SOURCES = $(rsyslogd_SOURCES) fuzz_imtcp_session.c
+fuzz_imtcp_session_SOURCES = $(rsyslogd_SOURCES) fuzz_imtcp_session.c fuzz_moddir.h
 fuzz_imtcp_session_CPPFLAGS = $(rsyslogd_CPPFLAGS) -DRSYSLOG_FUZZ_TARGET -Dmain=rsyslogd_main
 fuzz_imtcp_session_LDADD = ../runtime/lmtcpsrv.la $(rsyslogd_LDADD)
 fuzz_imtcp_session_LDFLAGS = $(rsyslogd_LDFLAGS) $(LIB_FUZZING_ENGINE)

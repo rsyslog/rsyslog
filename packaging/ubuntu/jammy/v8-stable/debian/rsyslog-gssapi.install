@@ -1,3 +1,4 @@
 debian/tmp/usr/lib/rsyslog/imgssapi.so
 debian/tmp/usr/lib/rsyslog/lmgssutil.so
+debian/tmp/usr/lib/rsyslog/lmnsd_gssapi.so
 debian/tmp/usr/lib/rsyslog/omgssapi.so

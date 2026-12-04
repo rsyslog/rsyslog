@@ -42,14 +42,13 @@ typedef enum _TCPFRAMINGMODE {
 #define ADDR_NAME 0x01 /* address is hostname wildcard) */
 #define ADDR_PRI6 0x02 /* use IPv6 address prior to IPv4 when resolving */
 
-/* portability: incase IP_FREEBIND is not defined */
-#ifndef IP_FREEBIND
-    #define IP_FREEBIND 0
-#endif
-/* defines for IP_FREEBIND, currently being used in imudp */
-#define IPFREEBIND_DISABLED 0x00 /* don't enable IP_FREEBIND in  sock option */
-#define IPFREEBIND_ENABLED_NO_LOG 0x01 /* enable IP_FREEBIND but no warn on success */
-#define IPFREEBIND_ENABLED_WITH_LOG 0x02 /* enable IP_FREEBIND and warn on success */
+/* Modes for the "ipfreebind" option of UDP listeners (see imudp). IP_FREEBIND
+ * itself is Linux-specific; where the system headers do not define it, net.c
+ * reports that the option is unsupported instead of passing a bogus option.
+ */
+#define IPFREEBIND_DISABLED 0x00 /* never retry a failed bind with IP_FREEBIND */
+#define IPFREEBIND_ENABLED_NO_LOG 0x01 /* retry with IP_FREEBIND, stay silent on success */
+#define IPFREEBIND_ENABLED_WITH_LOG 0x02 /* retry with IP_FREEBIND, log a warning on success */
 
 #ifdef OS_BSD
     #ifndef _KERNEL
@@ -134,7 +133,7 @@ struct permittedPeerWildcard_s {
 struct permittedPeers_s {
     uchar *pszID;
     enum {
-        PERM_PEER_TYPE_UNDECIDED = 0, /**< we have not yet decided the type (fine in some auth modes) */
+        PERM_PEER_TYPE_UNDECIDED = 0, /**< construction only; never published by AddPermittedPeer */
         PERM_PEER_TYPE_PLAIN = 1, /**< just plain text contained */
         PERM_PEER_TYPE_WILDCARD = 2, /**< wildcards are contained, wildcard struture is filled */
     } etryType;

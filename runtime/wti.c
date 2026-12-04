@@ -320,6 +320,7 @@ rsRetVal wtiConstructFinalize(wti_t *pThis) {
 
     /* must use calloc as we need zero-init */
     CHKmalloc(pThis->actWrkrInfo = calloc(runConf->actions.iActionNbr, sizeof(actWrkrInfo_t)));
+    pThis->n_act_wrkr_info = runConf->actions.iActionNbr;
 
     if (pThis->pWtp == NULL) {
         dbgprintf("wtiConstructFinalize: pWtp not set, this may be intentional\n");
@@ -345,7 +346,9 @@ static void wtiDisposeActionState(wti_t *const pThis) {
     actWrkrInfo_t *wrkrInfo;
     int i, j, k;
     DBGPRINTF("DDDD: wti %p: worker cleanup action instances\n", pThis);
-    for (i = 0; i < runConf->actions.iActionNbr; ++i) {
+    /* Use the size the table was built with, not the current config's
+     * action count: the two only match while the config never changes. */
+    for (i = 0; i < pThis->n_act_wrkr_info; ++i) {
         wrkrInfo = &(pThis->actWrkrInfo[i]);
         dbgprintf("wti %p, action %d, ptr %p\n", pThis, i, wrkrInfo->actWrkrData);
         if (wrkrInfo->actWrkrData != NULL) {
@@ -394,7 +397,7 @@ static void wtiWorkerCancelCleanup(void *arg) {
      * batch: an enqueue during batch cleanup must wake or replace another
      * consumer instead of counting this cancelling worker.
      */
-    d_pthread_mutex_lock(pWtp->pmutUsr);
+    if (d_pthread_mutex_lock(pWtp->pmutUsr) == 0) d_tsan_acquire_mutex(pWtp->pmutUsr);
     wtiMarkExiting(pThis);
     if (qqueueLocalWorker(pThis)) {
         /* A cancellation after successful return (for example slowdown)
@@ -404,11 +407,13 @@ static void wtiWorkerCancelCleanup(void *arg) {
          * their messages. Dispose those caches before source completion can
          * release terminal references. The retained lease stays in this wti
          * until joined-worker maintenance reconciles it. */
+        d_tsan_release_mutex(pWtp->pmutUsr);
         d_pthread_mutex_unlock(pWtp->pmutUsr);
         wtiDisposeActionState(pThis);
-        d_pthread_mutex_lock(pWtp->pmutUsr);
+        if (d_pthread_mutex_lock(pWtp->pmutUsr) == 0) d_tsan_acquire_mutex(pWtp->pmutUsr);
     }
     pWtp->pfObjProcessed(pWtp->pUsr, pThis);
+    d_tsan_release_mutex(pWtp->pmutUsr);
     d_pthread_mutex_unlock(pWtp->pmutUsr);
     qqueueLocalProducerExit(NULL);
     DBGPRINTF("%s: done cancellation cleanup handler.\n", wtiGetDbgHdr(pThis));
@@ -530,7 +535,11 @@ PRAGMA_IGNORE_Wempty_body rsRetVal wtiWorker(wti_t *__restrict__ const pThis) {
         terminateRet = wtpChkStopWrkr(pWtp, MUTEX_ALREADY_LOCKED);
         if (terminateRet == RS_RET_TERMINATE_NOW) {
         terminate_now:
-            /* we now need to free the old batch */
+            /* Terminal batch disposal may release pmutUsr to destroy deferred
+             * messages. Publish retirement first, as cancellation cleanup does:
+             * a producer entering that window must hand start advice to this
+             * exiting slot instead of counting it as consuming queue work. */
+            wtiMarkExiting(pThis);
             localRet = pWtp->pfObjProcessed(pWtp->pUsr, pThis);
             DBGOPRINT((obj_t *)pThis,
                       "terminating worker because of "
