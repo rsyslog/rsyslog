@@ -2354,7 +2354,8 @@ TESTS_MMDBLOOKUP = \
     mmdb-container.sh \
     mmdb-container-empty.sh \
     mmdb-compound.sh \
-    mmdb-multilevel.sh
+    mmdb-multilevel.sh \
+    mmdb-workers-tsan.sh
 
 TESTS_MMDBLOOKUP_VALGRIND = \
     mmdb-open-missing-vg.sh \

@@ -53,6 +53,16 @@ MODULE_TYPE_OUTPUT;
 MODULE_TYPE_NOKEEP;
 MODULE_CNFNAME("mmdblookup")
 
+/* Concurrency & Locking
+ * ---------------------
+ * Each worker owns its MMDB handle. A HUP calls doHUPWrkr() for every
+ * worker from the thread that handles the HUP, while the workers keep
+ * processing messages. The worker's mmdbMutex protects the handle and
+ * mmdb_is_open: doAction() holds it for the whole lookup, including the
+ * reopen of a file that a failed HUP left closed, and wrkr_reopen_mmdb()
+ * holds it to close and reopen the file. The instance data is set at load
+ * and only read afterwards.
+ */
 
 DEF_OMOD_STATIC_DATA;
 
@@ -473,11 +483,6 @@ BEGINdoAction_NoStrings
     const char *pszValue;
     instanceData *const pData = pWrkrData->pData;
     CODESTARTdoAction;
-    /* ensure file is open before beginning */
-    if (!pWrkrData->mmdb_is_open) {
-        CHKiRet(wrkr_reopen_mmdb(pWrkrData));
-    }
-
     /* key is given, so get the property json */
     msgPropDescr_t pProp;
     msgPropDescrFill(&pProp, (uchar *)pData->pszKey, strlen(pData->pszKey));
@@ -485,6 +490,11 @@ BEGINdoAction_NoStrings
     msgPropDescrDestruct(&pProp);
 
     pthread_mutex_lock(&pWrkrData->mmdbMutex);
+    /* a HUP that failed to reopen the file left it closed */
+    if (!pWrkrData->mmdb_is_open) {
+        CHKiRet(open_mmdb(pData->pszMmdbFile, &pWrkrData->mmdb));
+        pWrkrData->mmdb_is_open = 1;
+    }
     if (localRet != RS_RET_OK) {
         /* key not found in the message. nothing to do */
         ABORT_FINALIZE(RS_RET_OK);
