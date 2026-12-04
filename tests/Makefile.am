@@ -1567,6 +1567,7 @@ TESTS_OMHTTP_FLAKY_VALGRIND = \
 
 TESTS_IMJOURNAL = \
 	imjournal-basic.sh \
+	imjournal-field-bounds.sh \
 	imjournal-namespace-remote-conflict.sh \
 	imjournal-persiststateinterval-zero.sh \
 	imjournal-statefile.sh \
@@ -1575,10 +1576,14 @@ TESTS_IMJOURNAL = \
 	imjournal-statefile-symlink.sh \
 	imjournal_ratelimit_name.sh
 
+TESTS_IMJOURNAL_IMTCP = \
+	imjournal-tag-control.sh
+
 TESTS_IMJOURNAL_YAML = \
 	yaml-imjournal-persiststateinterval-zero.sh
 
 TESTS_IMJOURNAL_LIBYAML = \
+	yaml-imjournal-field-bounds.sh \
 	yaml-imjournal-statefile-directory.sh
 
 TESTS_IMJOURNAL_VALGRIND = \
@@ -3089,6 +3094,7 @@ EXTRA_DIST += $(TESTS_ROOT_VALGRIND)
 EXTRA_DIST += $(TESTS_OMHTTP_FLAKY)
 EXTRA_DIST += $(TESTS_OMHTTP_FLAKY_VALGRIND)
 EXTRA_DIST += $(TESTS_IMJOURNAL)
+EXTRA_DIST += $(TESTS_IMJOURNAL_IMTCP)
 EXTRA_DIST += $(TESTS_IMJOURNAL_YAML)
 EXTRA_DIST += $(TESTS_IMJOURNAL_LIBYAML)
 EXTRA_DIST += $(TESTS_IMJOURNAL_VALGRIND)
@@ -4351,6 +4357,9 @@ endif
 if ENABLE_JOURNAL_TESTS
 if ENABLE_IMJOURNAL
 TESTS += $(TESTS_IMJOURNAL)
+if ENABLE_IMTCP_TESTS
+TESTS += $(TESTS_IMJOURNAL_IMTCP)
+endif
 if HAVE_LIBYAML
 TESTS += $(TESTS_IMJOURNAL_YAML)
 TESTS += $(TESTS_IMJOURNAL_LIBYAML)
