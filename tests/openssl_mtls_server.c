@@ -24,6 +24,8 @@
  * A copy of the GPL can be found in the file "COPYING" in this distribution.
  */
 
+#include "config.h"
+
 #include <arpa/inet.h>
 #include <netdb.h>
 #include <openssl/conf.h>
