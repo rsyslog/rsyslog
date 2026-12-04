@@ -3,12 +3,12 @@
 .. _param-ommail-subject-template:
 .. _ommail.parameter.input.subject-template:
 
-subjectTemplate
+subject.template
 ================
 
 .. index::
-   single: ommail; subjectTemplate
-   single: subjectTemplate
+   single: ommail; subject.template
+   single: subject.template
 
 .. summary-start
 
@@ -18,7 +18,7 @@ Selects the template used to generate the mail subject line.
 
 This parameter applies to :doc:`../../configuration/modules/ommail`.
 
-:Name: subjectTemplate
+:Name: subject.template
 :Scope: input
 :Type: word
 :Default: input=none
@@ -30,7 +30,7 @@ Description
 The name of the template to be used as the mail subject. Use this parameter
 when message content should appear in the subject. If you just need a constant
 subject line, use :ref:`param-ommail-subject-text` instead. The
-``subjectTemplate`` and ``subjectText`` parameters cannot both be configured
+``subject.template`` and ``subject.text`` parameters cannot both be configured
 within a single action. If neither is specified, a default, non-configurable
 subject line will be generated.
 
@@ -48,7 +48,7 @@ Input usage
        port="25"
        mailFrom="rsyslog@example.net"
        mailTo="operator@example.net"
-       subjectTemplate="mailSubject"
+       subject.template="mailSubject"
    )
 
 Legacy names (for reference)
@@ -57,7 +57,7 @@ Historic names/directives for compatibility. Do not use in new configs.
 
 .. _ommail.parameter.legacy.actionmailsubject:
 
-- $ActionMailSubject — maps to subjectTemplate (status: legacy)
+- $ActionMailSubject — maps to subject.template (status: legacy)
 
 .. index::
    single: ommail; $ActionMailSubject
