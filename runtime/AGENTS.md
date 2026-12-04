@@ -94,6 +94,10 @@ collection, and process orchestration).
   JSON references), `pri-text` and the `date.inUTC` option are covered by
   `tests/property-name-aliases.sh` and its YAML twin
   `tests/yaml-property-name-aliases.sh`.
+- `reset` over a whole variable tree (`$!`, `$.`, `$/`) is covered by
+  `tests/rscript_reset_root.sh` and its `-vg` wrapper, and the release of
+  the turbo snapshot on a `$!` reset by `tests/mmnormalize-turbo-reset.sh`
+  (liblognorm turbo required).
 - When changing exported symbols, update `runtime/Makefile.am` and ensure the library version script (if touched) remains consistent with existing SONAME policies.
 
 - Classic disk-queue serializer callback ABI and message round-trip coverage is

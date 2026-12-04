@@ -5039,10 +5039,15 @@ rsRetVal msgAddJSON(smsg_t *const pM, uchar *name, struct json_object *json, int
     if (name[1] == '\0') { /* full tree? */
         if (*jroot == NULL) {
             *jroot = json;
-        } else if (json_object_get_type(*jroot) != json_type_object) {
-            /* nothing to merge into: a non-object root is replaced */
+        } else if (force_reset || json_object_get_type(*jroot) != json_type_object) {
+            /* reset, or nothing to merge into: the root is replaced */
             json_object_put(*jroot);
             *jroot = json;
+#ifdef HAVE_LOGNORM_TURBO
+            /* as unset $! does: the snapshot went with the old tree, and
+             * must not serve its fields again if the new root is NULL */
+            if (name[0] == '!') MsgReleaseTurboResult(pM);
+#endif
         } else if (json_object_get_type(json) == json_type_object) {
             CHKiRet(jsonMerge(*jroot, json));
         } else {
