@@ -1,0 +1,19 @@
+ChangeLog
+  s_d39eb6fd857fbf::t_73a5c3de9723a6 2
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d9d53e13f395d08df59dc75ea5acadb0d736b7da",
+  "prompts": {},
+  "sessions": {
+    "s_d39eb6fd857fbf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25186-d20c-70e3-8dde-a9b85556b1f9",
+        "model": "unknown"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}
