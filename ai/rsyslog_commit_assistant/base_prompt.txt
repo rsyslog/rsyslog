@@ -86,8 +86,11 @@ WORKFLOW
      e) References footer:
         - If conclusively fixes an issue: "Fixes: <full URL>"
         - Else: "Refs: <full URL>" (always full GitHub URL for CLI usability)
-     f) AI trailer: end the message with "Assisted-by: <agent>" (add
-        ":<model>" if known), because an AI helped draft the message.
+     f) AI trailer: end the message with "Assisted-by: <agent>:<model>"
+        naming the AI tool and the exact model
+        as the tool reports it (use "unknown" only if the model cannot
+        be determined), because an AI helped draft the message. Never
+        add Signed-off-by.
    - Tone: neutral, non-blaming. Avoid political wording.
    - Include component prefix in title (e.g., "omhttp:").
    - Do not include emojis or non-ASCII symbols.
@@ -98,7 +101,7 @@ WORKFLOW
    - Non-tech intro leads; one-line BEFORE/AFTER present.
    - "Impact:" present when tests/behavior changed.
    - Footer uses "Fixes:" or "Refs:" with full GitHub URL.
-   - Trailer "Assisted-by: <agent>" present as the last line.
+   - Trailer "Assisted-by: <agent>:<model>" present as the last line.
    - If any check fails, revise and re-validate.
 
 ERROR HANDLING (fetch/browse)
