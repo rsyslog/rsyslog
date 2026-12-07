@@ -112,6 +112,10 @@ support expectations change.
   `tests/mmleefparse-delimiter-backslash.sh` and
   `tests/yaml-mmleefparse-delimiter-backslash.sh`; these check explicit
   backslash separators, recognised escapes, and ordinary-delimiter controls.
+- mmanon simple IPv4 mode with an address at the start of the message text
+  is covered by `tests/mmanon_simple_32_ipv4_msgstart.sh` and
+  `tests/yaml-mmanon-simple-32-msgstart.sh` (both need imtcp); the exact
+  output is the oracle, and sanitizer lanes catch a read before the buffer.
 - When a module requires external services (databases, message queues, etc.),
   document setup steps in the module metadata and reference any helper scripts
   placed under `tests/`.
