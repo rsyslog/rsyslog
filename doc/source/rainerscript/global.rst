@@ -667,6 +667,9 @@ The following parameters can be set:
   This parameter specifies if an error shall be reported when an oversized
   message is seen. The default is "on".
 
+  The three ``oversizemsg.*`` settings can be overridden per input for
+  imtcp, imptcp, imudp and imbeats. See the module documentation for details.
+
 - **abortOnUncleanConfig** [boolean (on/off)] available 8.37.0+
 
   This parameter permits to prevent rsyslog from running when the

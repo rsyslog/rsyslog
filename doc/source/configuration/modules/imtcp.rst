@@ -319,6 +319,10 @@ Module Parameters
    ../../reference/parameters/imtcp-addtlframedelimiter
    ../../reference/parameters/imtcp-disablelfdelimiter
    ../../reference/parameters/imtcp-maxframesize
+   ../../reference/parameters/imtcp-maxmessagesize
+   ../../reference/parameters/imtcp-oversizemsg-errorfile
+   ../../reference/parameters/imtcp-oversizemsg-report
+   ../../reference/parameters/imtcp-oversizemsg-input-mode
    ../../reference/parameters/imtcp-notifyonconnectionopen
    ../../reference/parameters/imtcp-notifyonconnectionclose
    ../../reference/parameters/imtcp-keepalive
@@ -523,6 +527,22 @@ Input Parameters
         :end-before: .. summary-end
    * - :ref:`param-imtcp-maxframesize`
      - .. include:: ../../reference/parameters/imtcp-maxframesize.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
+   * - :ref:`param-imtcp-maxmessagesize`
+     - .. include:: ../../reference/parameters/imtcp-maxmessagesize.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
+   * - :ref:`param-imtcp-oversizemsg-errorfile`
+     - .. include:: ../../reference/parameters/imtcp-oversizemsg-errorfile.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
+   * - :ref:`param-imtcp-oversizemsg-report`
+     - .. include:: ../../reference/parameters/imtcp-oversizemsg-report.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
+   * - :ref:`param-imtcp-oversizemsg-input-mode`
+     - .. include:: ../../reference/parameters/imtcp-oversizemsg-input-mode.rst
         :start-after: .. summary-start
         :end-before: .. summary-end
    * - :ref:`param-imtcp-preservecase`

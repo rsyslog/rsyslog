@@ -138,6 +138,8 @@ typedef struct instanceConf_s {
     int iKeepAliveTime;
     uint32_t maxWindowSize;
     size_t maxFrameSize;
+    size_t max_message_size; /* per-input raw message cap, 0 = global maxMessageSize */
+    oversize_opts_t oversize; /* per-input oversizemsg.* overrides */
     size_t maxDecompressedSize;
     size_t maxBatchBytes;
     size_t maxInFlightBytes;
@@ -289,6 +291,10 @@ static struct cnfparamdescr inppdescr[] = {
     {"gnutlsprioritystring", eCmdHdlrString, 0},
     {"maxwindowsize", eCmdHdlrPositiveInt, 0},
     {"maxframesize", eCmdHdlrPositiveInt, 0},
+    {"maxmessagesize", eCmdHdlrSize, 0},
+    {"oversizemsg.errorfile", eCmdHdlrGetWord, 0},
+    {"oversizemsg.report", eCmdHdlrBinary, 0},
+    {"oversizemsg.input.mode", eCmdHdlrGetWord, 0},
     {"maxdecompressedsize", eCmdHdlrPositiveInt, 0},
     {"maxbatchbytes", eCmdHdlrPositiveInt, 0},
     {"maxinflightbytes", eCmdHdlrPositiveInt, 0},
@@ -729,6 +735,25 @@ static rsRetVal submitEvent(session_t *const sess, const struct lj_event_s *cons
     MsgSetFlowControlType(pMsg, eFLOWCTL_LIGHT_DELAY);
     MsgSetInputName(pMsg, (sess->inst->pInputName != NULL) ? sess->inst->pInputName : pInputName);
     MsgSetRawMsg(pMsg, (const char *)event->payload, event->payload_len);
+    {
+        /* A per-input maxMessageSize may only lower the global limit. If the input has its own limit
+         * or oversizemsg.* overrides, the oversize event is handled here: it is reported and logged
+         * as configured for the input and the raw message text is cut (like the core's truncate
+         * mode). The parsed JSON fields below stay complete. Otherwise the core handles it. */
+        const instanceConf_t *const oinst = sess->inst;
+        size_t lim = (size_t)glblGetMaxLine(runConf);
+        if (oinst->max_message_size > 0 && oinst->max_message_size < lim) lim = oinst->max_message_size;
+        if ((oinst->max_message_size > 0 || oversizeOptsActive(&oinst->oversize)) && event->payload_len > lim) {
+            if (oversizeOptsReport(&oinst->oversize, glblReportOversizeMessage(runConf))) {
+                LogMsg(0, RS_RET_OVERSIZE_MSG, LOG_WARNING,
+                       "imbeats: message too long (%zu) with configured size %zu, begin of message is: %.*s",
+                       event->payload_len, lim, (int)(event->payload_len < 80 ? event->payload_len : 80),
+                       (const char *)event->payload);
+            }
+            writeOversizeMessageLogOpts(&oinst->oversize, pMsg);
+            MsgSetRawMsg(pMsg, (const char *)event->payload, lim);
+        }
+    }
     MsgSetMSGoffs(pMsg, 0);
     if (sess->fromHostFQDN != NULL) {
         if (sess->fromHost != NULL) {
@@ -2099,6 +2124,8 @@ static rsRetVal createInstance(instanceConf_t **const pinst) {
     inst->iStrmDrvrMode = 0;
     inst->maxWindowSize = IMBEATS_DEFAULT_MAX_WINDOW_SIZE;
     inst->maxFrameSize = IMBEATS_DEFAULT_MAX_FRAME_SIZE;
+    inst->max_message_size = 0;
+    oversizeOptsInit(&inst->oversize);
     inst->maxDecompressedSize = IMBEATS_DEFAULT_MAX_DECOMPRESSED_SIZE;
     inst->maxBatchBytes = IMBEATS_DEFAULT_MAX_BATCH_BYTES;
     inst->maxInFlightBytes = IMBEATS_DEFAULT_MAX_IN_FLIGHT_BYTES;
@@ -2198,6 +2225,19 @@ BEGINnewInpInst
         } else if (!strcmp(inppblk.descr[i].name, "maxframesize")) {
             CHKiRet(
                 validateSizeLimit("maxFrameSize", pvals[i].val.d.n, IMBEATS_MAX_BYTE_SIZE_LIMIT, &inst->maxFrameSize));
+        } else if (!strcmp(inppblk.descr[i].name, "maxmessagesize")) {
+            CHKiRet(validateSizeLimit("maxMessageSize", pvals[i].val.d.n, INT_MAX, &inst->max_message_size));
+        } else if (!strcmp(inppblk.descr[i].name, "oversizemsg.errorfile")) {
+            free(inst->oversize.error_file);
+            CHKmalloc(inst->oversize.error_file = (uchar *)es_str2cstr(pvals[i].val.d.estr, NULL));
+        } else if (!strcmp(inppblk.descr[i].name, "oversizemsg.report")) {
+            inst->oversize.report = (int)pvals[i].val.d.n;
+        } else if (!strcmp(inppblk.descr[i].name, "oversizemsg.input.mode")) {
+            char *const modeStr = es_str2cstr(pvals[i].val.d.estr, NULL);
+            CHKmalloc(modeStr);
+            iRet = oversizeOptsSetMode(&inst->oversize, "imbeats", (uchar *)modeStr, 0);
+            free(modeStr);
+            CHKiRet(iRet);
         } else if (!strcmp(inppblk.descr[i].name, "maxdecompressedsize")) {
             CHKiRet(validateSizeLimit("maxDecompressedSize", pvals[i].val.d.n, IMBEATS_MAX_BYTE_SIZE_LIMIT,
                                       &inst->maxDecompressedSize));
@@ -2275,6 +2315,11 @@ BEGINactivateCnf
     instanceConf_t *inst;
     CODESTARTactivateCnf;
     for (inst = pModConf->root; inst != NULL; inst = inst->next) {
+        if (inst->max_message_size > (size_t)glblGetMaxLine(pModConf->pConf)) {
+            LogMsg(0, RS_RET_OK, LOG_WARNING,
+                   "imbeats: input maxMessageSize %zu exceeds global maxMessageSize %d - the global limit is used",
+                   inst->max_message_size, glblGetMaxLine(pModConf->pConf));
+        }
         if (inst->pszBindRuleset != NULL) {
             const rsRetVal localRet = ruleset.GetRuleset(pModConf->pConf, &inst->pBindRuleset, inst->pszBindRuleset);
             if (localRet != RS_RET_OK) {
@@ -2294,6 +2339,7 @@ BEGINfreeCnf
         destroyInstanceRuntime(del);
         free(del->port);
         free(del->address);
+        oversizeOptsDestruct(&del->oversize);
         free(del->pszBindRuleset);
         free(del->pszInputName);
         free(del->pszLstnPortFileName);

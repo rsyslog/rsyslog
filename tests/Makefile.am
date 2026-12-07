@@ -166,8 +166,8 @@ TESTS_OMFWD_UDP_SOURCE_FAMILY_LIBYAML = yaml-omfwd-udp-source-socket-failure.sh 
 TESTS_OMFWD_UDP_SOURCE_FAMILY_VG = omfwd-udp-source-socket-failure-vg.sh
 EXTRA_DIST += $(TESTS_OMFWD_UDP_SOURCE_FAMILY) $(TESTS_OMFWD_UDP_SOURCE_FAMILY_LIBYAML) $(TESTS_OMFWD_UDP_SOURCE_FAMILY_VG)
 
-TESTS_IMUDP_BUFFER_SIZING = imudp-batchsize-range.sh imudp-batchsize-runtime.sh
-TESTS_IMUDP_BUFFER_SIZING_LIBYAML = yaml-imudp-batchsize-range.sh yaml-imudp-ipfreebind.sh
+TESTS_IMUDP_BUFFER_SIZING = imudp-batchsize-range.sh imudp-batchsize-runtime.sh imudp-maxmessagesize.sh
+TESTS_IMUDP_BUFFER_SIZING_LIBYAML = yaml-imudp-batchsize-range.sh yaml-imudp-ipfreebind.sh yaml-imudp-maxmessagesize.sh
 EXTRA_DIST += $(TESTS_IMUDP_BUFFER_SIZING) $(TESTS_IMUDP_BUFFER_SIZING_LIBYAML)
 
 TESTS_IMUDP_HOSTNAME_ACL = \
@@ -1219,6 +1219,8 @@ TESTS_IMTCP = \
 	omfwd-rebind-tcp.sh \
 	imtcp_incomplete_frame_at_end.sh \
 	imtcp-multiport.sh \
+	imtcp-maxmessagesize.sh \
+	imtcp-maxmessagesize-regex.sh \
 	imtcp-bigmessage-octetcounting.sh \
 	imtcp-bigmessage-octetstuffing.sh \
 	manytcp.sh \
@@ -1290,6 +1292,7 @@ TESTS_IMTCP_YAML = \
 	yaml-imtcp-ruleset-no-queue-warning.sh \
 	yaml-imtcp-stream-always-zlib-basic.sh \
 	yaml-imtcp-spacelf-escape.sh \
+	yaml-imtcp-maxmessagesize.sh \
 	yaml-omfile-dynafile-traversal-list-template.sh \
 	yaml-allowed-sender-modern.sh \
 	imtcp-persource-ratelimit.sh \
@@ -1851,6 +1854,7 @@ TESTS_IMBEATS = \
 	imbeats-maxsessions.sh \
 	imbeats-maxsessions-cap-warning.sh \
 	imbeats-default-window-size.sh \
+	imbeats-maxmessagesize.sh \
 	imbeats-session-close-logging.sh \
 	imbeats-idle-between-windows.sh \
 	imbeats-multiplex-idle-sessions.sh \
@@ -1870,6 +1874,7 @@ TESTS_IMBEATS_IMPSTATS = \
 
 TESTS_IMBEATS_YAML = \
 	yaml-imbeats-basic.sh \
+	yaml-imbeats-maxmessagesize.sh \
 	yaml-imbeats-default-window-size.sh \
 	yaml-imbeats-session-close-logging.sh \
 	yaml-imbeats-session-timeouts.sh
@@ -2029,6 +2034,8 @@ TESTS_IMPTCP = \
 	imptcp_nonProcessingPoller.sh \
 	imptcp_veryLargeOctateCountedMessages.sh \
 	imptcp-basic-hup.sh \
+	imptcp-maxmessagesize.sh \
+	imptcp-maxmessagesize-regex.sh \
 	imptcp-NUL.sh \
 	imptcp-NUL-rawmsg.sh \
 	imptcp-compression-none-pmnull.sh \
@@ -2058,7 +2065,8 @@ TESTS_IMPTCP_STREAM_ALWAYS_IMPSTATS = \
 	imptcp-stream-always-impstats.sh
 
 TESTS_IMPTCP_YAML = \
-	yaml-imptcp-stream-always-zlib-limits.sh
+	yaml-imptcp-stream-always-zlib-limits.sh \
+	yaml-imptcp-maxmessagesize.sh
 
 TESTS_IMPTCP_VALGRIND = \
 	imptcp-octet-framing-too-long-vg.sh \

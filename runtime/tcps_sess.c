@@ -115,6 +115,11 @@ ENDobjConstruct(tcps_sess)
 static rsRetVal tcps_sessConstructFinalize(tcps_sess_t *pThis) {
     DEFiRet;
     ISOBJ_TYPE_assert(pThis, tcps_sess);
+    /* a per-listener maxMessageSize may only lower the global limit; the receive buffer
+     * allocated in the constructor stays sized for the global limit, which is safe. */
+    if (pThis->pSrv->max_message_size > 0 && pThis->pSrv->max_message_size < pThis->iMaxLine) {
+        pThis->iMaxLine = pThis->pSrv->max_message_size;
+    }
 #ifdef FEATURE_REGEXP
     if (pThis->pLstnInfo->bHasStartRegex) {
         size_t regexBufSize;
@@ -400,7 +405,9 @@ static rsRetVal defaultDoSubmitMessage(tcps_sess_t *pThis,
 
     /* we now create our own message object and submit it to the queue */
     CHKiRet(msgConstructWithTime(&pMsg, stTime, ttGenTime));
-    MsgSetRawMsg(pMsg, (char *)pThis->pMsg, pThis->iMsg);
+    /* regex framing may buffer up to twice the limit; enforce a per-input cap on the submitted message */
+    MsgSetRawMsg(pMsg, (char *)pThis->pMsg,
+                 (pThis->pSrv->max_message_size > 0 && pThis->iMsg > pThis->iMaxLine) ? pThis->iMaxLine : pThis->iMsg);
     MsgSetInputName(pMsg, cnf_params->pInputName);
     if (cnf_params->dfltTZ[0] != '\0') MsgSetDfltTZ(pMsg, (char *)cnf_params->dfltTZ);
     MsgSetFlowControlType(pMsg, pThis->pSrv->bUseFlowControl ? eFLOWCTL_LIGHT_DELAY : eFLOWCTL_NO_DELAY);
@@ -413,7 +420,7 @@ static rsRetVal defaultDoSubmitMessage(tcps_sess_t *pThis,
     CHKiRet(MsgSetRcvFromPort(pMsg, pThis->fromHostPort));
     MsgSetRuleset(pMsg, cnf_params->pRuleset);
     if (pThis->bFrameOversize) {
-        writeOversizeMessageLog(pMsg);
+        writeOversizeMessageLogOpts(&pThis->pSrv->oversize, pMsg);
     }
 
     localRet = ratelimitAddMsg(pThis->pLstnInfo->ratelimiter, pMultiSub, pMsg);
@@ -673,7 +680,7 @@ static rsRetVal ATTR_NONNULL(1) processDataRcvd(tcps_sess_t *pThis,
                           pThis->pSrv->discardTruncatedMsg == 1 ? "truncate" : "split", c);
                 if (pThis->eFraming == TCP_FRAMING_OCTET_STUFFING && !pThis->bFrameOversizeReported) {
                     pThis->bFrameOversizeReported = 1;
-                    if (glblReportOversizeMessage(runConf)) {
+                    if (oversizeOptsReport(&pThis->pSrv->oversize, glblReportOversizeMessage(runConf))) {
                         LogError(0, RS_RET_OVERSIZE_MSG,
                                  "imtcp %s: received oversize delimiter-framed message; max msg size is %d bytes, %s",
                                  cnf_params->pszInputName, pThis->iMaxLine,
@@ -1339,6 +1346,7 @@ rsRetVal tcps_sessFuzzInput(const uint8_t *const data, const size_t size) {
     #endif
 
     CHKiRet(tcps_sessConstruct(&session));
+    oversizeOptsInit(&server.oversize);
     session->pSrv = &server;
     session->pLstnInfo = &listener;
     session->bSuppOctetFram = params.bSuppOctetFram;

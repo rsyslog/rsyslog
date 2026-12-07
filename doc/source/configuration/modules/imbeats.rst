@@ -360,6 +360,22 @@ Input Parameters
      - .. include:: ../../reference/parameters/imbeats-maxframesize.rst
         :start-after: .. summary-start
         :end-before: .. summary-end
+   * - :ref:`param-imbeats-maxmessagesize`
+     - .. include:: ../../reference/parameters/imbeats-maxmessagesize.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
+   * - :ref:`param-imbeats-oversizemsg-errorfile`
+     - .. include:: ../../reference/parameters/imbeats-oversizemsg-errorfile.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
+   * - :ref:`param-imbeats-oversizemsg-report`
+     - .. include:: ../../reference/parameters/imbeats-oversizemsg-report.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
+   * - :ref:`param-imbeats-oversizemsg-input-mode`
+     - .. include:: ../../reference/parameters/imbeats-oversizemsg-input-mode.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
 
    * - :ref:`param-imbeats-maxinflightbytes`
      - .. include:: ../../reference/parameters/imbeats-maxinflightbytes.rst
@@ -575,6 +591,10 @@ The module exposes these ``impstats`` counters:
    ../../reference/parameters/imbeats-maxcompressionratio
    ../../reference/parameters/imbeats-maxdecompressedsize
    ../../reference/parameters/imbeats-maxframesize
+   ../../reference/parameters/imbeats-maxmessagesize
+   ../../reference/parameters/imbeats-oversizemsg-errorfile
+   ../../reference/parameters/imbeats-oversizemsg-report
+   ../../reference/parameters/imbeats-oversizemsg-input-mode
    ../../reference/parameters/imbeats-maxinflightbytes
    ../../reference/parameters/imbeats-maxsessions
    ../../reference/parameters/imbeats-maxwindowsize
