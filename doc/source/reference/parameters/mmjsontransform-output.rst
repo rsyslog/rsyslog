@@ -29,9 +29,15 @@ Description
 -----------
 
 Defines where the transformed JSON object is stored on the message. The
-property must use a JSON-capable prefix (``$!``, ``$.`` or ``$/``). When the
-configuration uses a leading ``$`` symbol, it is stripped automatically before
-validation. The module rejects other prefixes during configuration.
+property must be a message variable (``$!``) or a local variable (``$.``).
+When the configuration uses a leading ``$`` symbol, it is stripped
+automatically before validation. The module rejects other prefixes during
+configuration.
+
+A global variable (``$/``) is refused as output. The module only writes an
+output that does not exist yet, and it cannot guarantee that for a variable
+shared by all messages: two messages handled at the same time could both
+find it missing.
 
 At runtime ``mmjsontransform`` verifies that the destination property does not
 already exist. Attempting to overwrite an existing value leaves the message
