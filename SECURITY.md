@@ -175,8 +175,8 @@ The current releases are listed on the
 
 ## Severity, CVEs, and Embargo
 
-- **Vulnerability:** gets a GitHub Security Advisory and a CVE. We rate
-  severity with CVSS 3.1 and 4.0 and take the real exposure into account:
+- **Vulnerability:** a confirmed vulnerability gets a GitHub Security
+  Advisory, and we request a CVE for it. We rate severity with CVSS 3.1 and 4.0 and take the real exposure into account:
   whether the component is loaded by default, how common the needed
   configuration is, and who controls the input.
 - **Hardening:** issues outside the [Trust Model](#trust-model), without a
