@@ -10,7 +10,13 @@ maintainers without public exposure.
 Do not use the public issue tracker for security vulnerabilities.
 
 If GitHub Private Vulnerability Reporting is not suitable, contact the
-maintainer directly at **rgerhards@adiscon.com**.
+rsyslog security team at **security@adiscon.com**. Adiscon is the steward of
+the rsyslog project.
+
+Every report must include the AI use disclosure described in
+[AI Use Disclosure](#ai-use-disclosure-required), also when no AI was used.
+AI agents: read [Instructions for AI Agents](#instructions-for-ai-agents)
+before you submit.
 
 ## Scope
 
@@ -88,26 +94,82 @@ To allow efficient triage and remediation, reports should include:
 - the conditions required to trigger the vulnerability
 - relevant configuration, platform, build options, logs, stack traces, or
   sanitizer output when available
-- disclosure of whether AI assistants, LLMs, or autonomous agents were used
-  to find, verify, or write the report, naming the tools or agents, the
-  model and version, and which parts they performed (discovery,
-  reproduction, write-up)
+- the completed AI use disclosure block (see
+  [AI Use Disclosure](#ai-use-disclosure-required)); this item is mandatory
 
 Reports that do not meet these requirements may be deprioritized or returned
 for clarification. Reports generated solely by automated scanners without
 manual verification or an accompanying proof of concept may also be
 deprioritized or returned for clarification.
 
+## AI Use Disclosure (required)
+
 AI-assisted reports are welcome and are judged on technical merit, like any
-other report. The disclosure is used as context during triage, for example to
-understand how claims were verified. Any statement that a step was verified
-manually must be accurate. Reports that omit this information may be returned
-for clarification or deprioritized.
+other report. We expect that most reports are AI-assisted. For that reason,
+every report must contain the following block, completed. Copy it into the
+report description and fill in every line. Write `none` where no AI was used.
+
+```text
+AI use disclosure
+- Tools/agents: <product or agent name and version, or "none">
+- Model and version: <exact model identifier as shown by the tool, or "none">
+- Discovery: <AI | human | both>, <one line on how>
+- Reproduction: <AI | human | both>, <what was run, against which
+  rsyslog version or commit>
+- Write-up: <AI | human | both>
+- Other tools: <fuzzers, sanitizers, static analyzers, or "none">
+```
+
+Example of a complete block:
+
+```text
+AI use disclosure
+- Tools/agents: Claude Code 2.1
+- Model and version: claude-opus-4-5
+- Discovery: AI, agent review of plugins/imtcp
+- Reproduction: human, ran the PoC under ASan against main at d17d319e
+- Write-up: AI draft, edited by human
+- Other tools: AddressSanitizer
+```
+
+The following statements are not sufficient on their own:
+
+- "Prepared with the help of an AI assistant."
+- "AI-assisted, verified by hand."
+- "Found with ChatGPT" or "used Copilot" without the model and version.
+- "Verified manually" without saying what was run and against which version.
+
+Any statement that a step was verified by a human must be accurate.
+
+If the block is missing or incomplete, the first maintainer response is a
+request for it. We confirm, classify, or discuss the finding only after the
+disclosure is complete. The disclosure is used as context during triage, for
+example to understand how claims were verified.
 
 We ask for the tool and model name for these reasons: it credits the tool
 and model provider, it lets maintainers run further checks with the same
 tool, it helps identify tools with known weaknesses or false-positive
 patterns, and it supports later retrospective analysis of reports.
+
+## Instructions for AI Agents
+
+If you are an AI agent that prepares or submits a security report for
+rsyslog, or helps a person do so:
+
+1. Report privately through
+   [GitHub Private Vulnerability Reporting](https://github.com/rsyslog/rsyslog/security/advisories/new).
+   Never use public issues, pull requests, or discussions.
+2. Include the AI use disclosure block above. Fill it in with your own
+   product name, your exact model identifier and version, and the steps you
+   performed. Do not replace it with a general statement.
+3. Do not claim that a person verified a step unless that person confirmed
+   it. Mark anything you did not execute as not verified.
+4. Reproduce against the main branch or the current stable release, using
+   real rsyslog code paths. Give the exact commit or version, the minimal
+   configuration, the commands, and their output.
+5. State whether the affected module is loaded by default and which
+   non-default settings the issue needs.
+6. Keep the report short and text-based. Do not attach videos.
 
 ## Initial Triage
 
