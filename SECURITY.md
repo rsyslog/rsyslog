@@ -207,19 +207,29 @@ When an issue is published, you will find it in:
 rsyslog is a software project. You can find and verify every issue on your
 own systems, so there is no reason to touch anyone else's.
 
-You are welcome to read the source code on GitHub, build rsyslog, and test
-it on systems you own or are explicitly allowed to test. If you do this in
-good faith and follow this policy, we consider your research authorized, we
-will not take legal action against you, and if a third party does, we will
-make it known that you acted in line with this policy.
+**Covered**, when done in good faith and in line with this policy:
 
-Not covered, and not allowed:
+- reading the source code on GitHub
+- building, running, and modifying rsyslog
+- fuzzing, sanitizers, static analysis, and AI-assisted analysis
+- proof-of-concept exploits against systems you own or are explicitly
+  allowed to test
+- reporting to us, and publishing your findings, including proof-of-concept
+  code, after the agreed publication date
+
+For covered research, we consider it authorized, rsyslog and Adiscon will
+not take legal action against you, and if a third party does, we will state
+publicly that you acted in line with this policy.
+
+**Not covered, and not allowed:**
 
 - testing, scanning, or attacking rsyslog or Adiscon infrastructure, such as
   websites, mail servers, download servers, repositories, or CI systems
 - testing against systems of other people or organizations without their
   permission
-- denial of service, social engineering, or access to data that is not yours
+- denial of service, social engineering, or phishing
+- accessing, changing, or keeping data that is not yours
+- publishing before the agreed date
 
 If you are unsure whether something is covered, ask first at
 security@adiscon.com.
