@@ -111,7 +111,7 @@ report description and fill in every line. Write `none` where no AI was used.
 ```text
 AI use disclosure
 - Tools/agents: <product or agent name and version, or "none">
-- Model and version: <exact model identifier as shown by the tool>
+- Model and version: <exact model identifier as shown by the tool, or "none">
 - Discovery: <AI | human | both>, <one line on how>
 - Reproduction: <AI | human | both>, <what was run, against which
   rsyslog version or commit>
