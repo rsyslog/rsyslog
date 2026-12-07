@@ -164,7 +164,8 @@ The current releases are listed on the
 
 ## What Happens After You Report
 
-- We acknowledge your report within 7 days.
+- We aim to acknowledge your report within 7 days. rsyslog is maintained by
+  a small team, so this can take longer when many reports arrive at once.
 - We tell you whether we classify it as a vulnerability, hardening, or not a
   security issue, and why.
 - We check every report against known findings, including other reports and
