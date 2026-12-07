@@ -41,7 +41,9 @@ Follow these steps for a typical development task:
 2.  **Validate**: Use the `rsyslog_test` skill to run relevant shell tests.
 3.  **Container Validation**: Use the `rsyslog_local_container_testing` skill
     when Docker or Podman container tooling is available.
-4.  **Commit**: Use the `rsyslog_commit` skill to format code and draft your message.
+4.  **Commit**: Use the `rsyslog_commit` skill to format code and draft your message. Disclose AI use with an
+    `Assisted-by: AGENT:MODEL` trailer (tool and exact model, kernel style);
+    never add `Signed-off-by:` as an agent.
 5.  **PR Review**: Follow `rsyslog-security-pr-review` for security review in
     the PR and address actionable findings alongside the normal PR review.
 
