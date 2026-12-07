@@ -103,6 +103,7 @@ FUZZING_CORPUS = \
 	fuzz/corpus/imtcp-session/zlib-truncated.hex \
 	fuzz/corpus/imtcp-session/zlib-valid.hex \
 	fuzz/corpus/imtcp-session/zstd-octet.hex \
+	fuzz/corpus/imtcp-session/zstd-rle-expansion.hex \
 	fuzz/corpus/imtcp-session/zstd-trailer.hex \
 	fuzz/corpus/imtcp-session/zstd-truncated.hex \
 	fuzz/corpus/imtcp-session/zstd-valid.hex \
