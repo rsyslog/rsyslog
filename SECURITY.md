@@ -10,7 +10,8 @@ maintainers without public exposure.
 Do not use the public issue tracker for security vulnerabilities.
 
 If GitHub Private Vulnerability Reporting is not suitable, contact the
-maintainer directly at **rgerhards@adiscon.com**.
+rsyslog security team at **security@adiscon.com**. Adiscon is the steward of
+the rsyslog project.
 
 Every report must include the AI use disclosure described in
 [AI Use Disclosure](#ai-use-disclosure-required), also when no AI was used.
