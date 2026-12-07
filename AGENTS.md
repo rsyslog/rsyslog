@@ -65,6 +65,9 @@ This policy does not waive deterministic checks, tests, container validation,
 CI, or actionable security findings. Report the actual PR review status; an
 opened PR or unavailable reviewer is not evidence of a security-review pass.
 Follow `SECURITY.md` for confidential vulnerability handling.
+Agents that prepare or submit a vulnerability report must follow the
+"Instructions for AI Agents" section of `SECURITY.md`, including the
+required AI use disclosure.
 
 ## Repository Overview
 
