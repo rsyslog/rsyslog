@@ -39,6 +39,7 @@
 #endif
 #include "rainerscript.h"
 #include "prop.h"
+#include "errmsg.h"
 
 #define glblGetIOBufSize() 4096 /* size of the IO buffer, e.g. for strm class */
 #define glblOversizeMsgInputMode_Truncate 0
@@ -162,6 +163,19 @@ uchar *glblGetOversizeMsgErrorFile(rsconf_t *cnf);
 const uchar *glblGetOperatingStateFile(rsconf_t *cnf);
 int glblGetOversizeMsgInputMode(rsconf_t *cnf);
 int glblReportOversizeMessage(rsconf_t *cnf);
+rsRetVal glblParseOversizeMode(const uchar *mode, int *out);
+void oversizeOptsInit(oversize_opts_t *opts);
+void oversizeOptsDestruct(oversize_opts_t *opts);
+/* deep-copies src into dst (dst is overwritten, not freed) */
+rsRetVal oversizeOptsCopy(oversize_opts_t *dst, const oversize_opts_t *src);
+/* true if any oversizemsg.* override is set */
+/* parse and validate a per-input oversizemsg.input.mode; "accept" is not supported per input and
+ * "split" only if allow_split is set (inputs that cannot split a message into several accept only "truncate") */
+rsRetVal oversizeOptsSetMode(oversize_opts_t *opts, const char *module, const uchar *mode, int allow_split);
+int oversizeOptsActive(const oversize_opts_t *opts);
+/* effective values: per-input override if set, else the given default */
+int oversizeOptsReport(const oversize_opts_t *opts, int dflt);
+int oversizeOptsMode(const oversize_opts_t *opts, int dflt);
 void glblReportChildProcessExit(rsconf_t *cnf, const uchar *name, pid_t pid, int status);
 uchar *glblGetLocalHostName(void);
 rsRetVal glblSetMaxOpenFiles(void *pVal, int iFiles);

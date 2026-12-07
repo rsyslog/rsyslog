@@ -487,7 +487,10 @@ static rsRetVal ATTR_NONNULL() addNewLstnPort(tcpsrv_t *const pThis, tcpLstnPara
 
 #ifdef FEATURE_REGEXP
     if (cnf_params->pszStartRegex != NULL) {
-        if (glbl.GetMaxLine(runConf) > (INT_MAX - 1) / 2) {
+        const int eff_line = (pThis->max_message_size > 0 && pThis->max_message_size < glbl.GetMaxLine(runConf))
+                                 ? pThis->max_message_size
+                                 : glbl.GetMaxLine(runConf);
+        if (eff_line > (INT_MAX - 1) / 2) {
             LogError(0, RS_RET_ERR,
                      "imtcp: framing.delimiter.regex requires maxMessageSize <= %d to avoid session buffer overflow",
                      (INT_MAX - 1) / 2);
@@ -2083,6 +2086,8 @@ BEGINobjConstruct(tcpsrv) /* be sure to specify the object type also in END macr
     pThis->iLstnMax = TCPLSTN_MAX_DEFAULT;
     pThis->addtlFrameDelim = TCPSRV_NO_ADDTL_DELIMITER;
     pThis->maxFrameSize = 200000;
+    pThis->max_message_size = 0;
+    oversizeOptsInit(&pThis->oversize);
     pThis->bDisableLFDelim = 0;
     pThis->discardTruncatedMsg = 0;
     pThis->OnMsgReceive = NULL;
@@ -2167,6 +2172,7 @@ BEGINobjDestruct(tcpsrv) /* be sure to specify the object type also in END and C
 
 
     if (pThis->pNS != NULL) netstrms.Destruct(&pThis->pNS);
+    oversizeOptsDestruct(&pThis->oversize);
     free(pThis->pszDrvrName);
     free(pThis->pszDrvrAuthMode);
     free(pThis->pszDrvrPermitExpiredCerts);
@@ -2343,6 +2349,25 @@ static rsRetVal ATTR_NONNULL(1) SetMaxFrameSize(tcpsrv_t *pThis, int maxFrameSiz
     DEFiRet;
     ISOBJ_TYPE_assert(pThis, tcpsrv);
     pThis->maxFrameSize = maxFrameSize;
+    RETiRet;
+}
+
+/* Set a per-listener message size cap. 0 means "use the global maxMessageSize". A value
+ * above the global maxMessageSize has no effect: the global value is always the upper bound.
+ */
+static rsRetVal ATTR_NONNULL(1) set_max_message_size(tcpsrv_t *pThis, int max_message_size) {
+    DEFiRet;
+    ISOBJ_TYPE_assert(pThis, tcpsrv);
+    pThis->max_message_size = max_message_size;
+    RETiRet;
+}
+
+/* Set the per-listener oversizemsg.* overrides (deep copy). */
+static rsRetVal ATTR_NONNULL(1, 2) set_oversize_opts(tcpsrv_t *pThis, const oversize_opts_t *opts) {
+    DEFiRet;
+    ISOBJ_TYPE_assert(pThis, tcpsrv);
+    oversizeOptsDestruct(&pThis->oversize);
+    iRet = oversizeOptsCopy(&pThis->oversize, opts);
     RETiRet;
 }
 
@@ -2704,6 +2729,8 @@ BEGINobjQueryInterface(tcpsrv)
     pIf->SetbSPFramingFix = SetbSPFramingFix;
     pIf->SetAddtlFrameDelim = SetAddtlFrameDelim;
     pIf->SetMaxFrameSize = SetMaxFrameSize;
+    pIf->set_max_message_size = set_max_message_size;
+    pIf->set_oversize_opts = set_oversize_opts;
     pIf->SetCompressionMode = SetCompressionMode;
     pIf->SetCompressionDriver = SetCompressionDriver;
     pIf->SetCompressionMaxExpansionRatio = SetCompressionMaxExpansionRatio;

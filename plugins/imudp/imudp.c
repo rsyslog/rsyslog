@@ -88,6 +88,8 @@ DEFobjCurrIf(glbl) DEFobjCurrIf(net) DEFobjCurrIf(datetime) DEFobjCurrIf(prop) D
     struct AllowedSenders *pAllowedSenderRoot;
     sbool bUseLegacyAllowedSender;
     uchar *dfltTZ;
+    int max_msg_size; /* per-input datagram size cap, 0 = global maxMessageSize */
+    const oversize_opts_t *oversize; /* per-input oversizemsg.* overrides (owned by the instance) */
     STATSCOUNTER_DEF(ctrSubmit, mutCtrSubmit)
     STATSCOUNTER_DEF(ctrDisallowed, mutCtrDisallowed)
 } *lcnfRoot = NULL, *lcnfLast = NULL;
@@ -124,6 +126,8 @@ struct instanceConf_s {
     int ratelimitInterval;
     int ratelimitBurst;
     int rcvbuf; /* 0 means: do not set, keep OS default */
+    int max_msg_size; /* per-input cap on datagram size, 0 = global maxMessageSize */
+    oversize_opts_t oversize; /* per-input oversizemsg.* overrides */
     /* one of the IPFREEBIND_* modes from net.h; values above 1 behave like
      * IPFREEBIND_ENABLED_WITH_LOG */
     int freebind_mode;
@@ -204,6 +208,10 @@ static struct cnfparamdescr inppdescr[] = {{"port", eCmdHdlrArray, CNFPARAM_REQU
                                            {"ratelimit.interval", eCmdHdlrInt, 0},
                                            {"ratelimit.burst", eCmdHdlrInt, 0},
                                            {"rcvbufsize", eCmdHdlrSize, 0},
+                                           {"maxmessagesize", eCmdHdlrSize, 0},
+                                           {"oversizemsg.errorfile", eCmdHdlrGetWord, 0},
+                                           {"oversizemsg.report", eCmdHdlrBinary, 0},
+                                           {"oversizemsg.input.mode", eCmdHdlrGetWord, 0},
                                            {"ipfreebind", eCmdHdlrInt, 0},
                                            {"ruleset", eCmdHdlrString, 0},
                                            {"allowedsender", eCmdHdlrArray, 0}};
@@ -221,6 +229,7 @@ static rsRetVal ATTR_NONNULL() createInstance(instanceConf_t **const pinst) {
     DEFiRet;
     CHKmalloc(inst = calloc(1, sizeof(instanceConf_t)));
     inst->ratelimitBurst = -1;
+    oversizeOptsInit(&inst->oversize);
     inst->ratelimitInterval = -1;
     inst->freebind_mode = IPFREEBIND_ENABLED_WITH_LOG;
 
@@ -405,6 +414,11 @@ static rsRetVal addListner(instanceConf_t *inst) {
 
     DBGPRINTF("Trying to open syslog UDP ports at %s:%s.\n", bindName, inst->pszBindPort);
 
+    if (inst->max_msg_size > glbl.GetMaxLine(runModConf->pConf)) {
+        LogMsg(0, RS_RET_OK, LOG_WARNING,
+               "imudp: input maxMessageSize %d exceeds global maxMessageSize %d - the global limit is used",
+               inst->max_msg_size, glbl.GetMaxLine(runModConf->pConf));
+    }
     newSocks = net.create_udp_socket(bindAddr, port, 1, inst->rcvbuf, 0, inst->freebind_mode, inst->pszBindDevice);
     if (newSocks != NULL) {
         if (inst->pszLstnPortFileName != NULL && newSocks[0] != 1) {
@@ -429,6 +443,8 @@ static rsRetVal addListner(instanceConf_t *inst) {
             newlcnfinfo->sock = newSocks[iSrc];
             newlcnfinfo->pRuleset = inst->pBindRuleset;
             newlcnfinfo->dfltTZ = inst->dfltTZ;
+            newlcnfinfo->max_msg_size = inst->max_msg_size;
+            newlcnfinfo->oversize = &inst->oversize;
             if (inst->bAllowedSendersSet) {
                 newlcnfinfo->pAllowedSenderRoot = inst->pAllowedSendersRoot;
                 newlcnfinfo->bUseLegacyAllowedSender = 0;
@@ -637,6 +653,15 @@ static int isAllowedSenderByName(struct lstn_s *const lstn, struct sockaddr_stor
 }
 
 
+/* Effective receive size for a listener: the per-input maxMessageSize may only lower the
+ * global limit, which also bounds the worker receive buffers.
+ */
+static size_t imudp_lstn_max_line(const struct lstn_s *const lstn) {
+    size_t lim = (size_t)runModConf->max_line;
+    if (lstn->max_msg_size > 0 && (size_t)lstn->max_msg_size < lim) lim = (size_t)lstn->max_msg_size;
+    return lim;
+}
+
 /* This function processes received data. It provides unified handling
  * in cases where recvmmsg() is available and not.
  */
@@ -650,6 +675,7 @@ static rsRetVal processPacket(struct lstn_s *lstn,
                               time_t ttGenTime,
                               struct sockaddr_storage *frominet,
                               socklen_t socklen,
+                              const int bTruncated,
                               multi_submit_t *multiSub) {
     DEFiRet;
     smsg_t *pMsg = NULL;
@@ -716,6 +742,16 @@ static rsRetVal processPacket(struct lstn_s *lstn,
         pMsg->msgFlags =
             NEEDS_PARSING | PARSE_HOSTNAME | NEEDS_DNSRESOL | (runModConf->bPreserveCase ? PRESERVE_CASE : 0);
         CHKiRet(msgSetFromSockinfoLen(pMsg, frominet, socklen));
+        /* The kernel cut the datagram at the receive length. This is only reported for inputs
+         * with a per-input size cap or oversizemsg.* override, so global behaviour is unchanged. */
+        if (bTruncated && (lstn->max_msg_size > 0 || oversizeOptsActive(lstn->oversize))) {
+            if (oversizeOptsReport(lstn->oversize, glblReportOversizeMessage(runModConf->pConf))) {
+                LogMsg(0, RS_RET_OVERSIZE_MSG, LOG_WARNING,
+                       "imudp: received oversize datagram, max msg size is %zu bytes, truncating",
+                       imudp_lstn_max_line(lstn));
+            }
+            writeOversizeMessageLogOpts(lstn->oversize, pMsg);
+        }
         CHKiRet(ratelimitAddMsg(lstn->ratelimiter, multiSub, pMsg));
         STATSCOUNTER_INC(lstn->ctrSubmit, lstn->mutCtrSubmit);
     }
@@ -763,7 +799,7 @@ static rsRetVal processSocket(struct wrkrInfo_s *pWrkr,
         for (i = 0; i < runModConf->batchSize; ++i) {
             const size_t offset = (size_t)i * runModConf->rcv_buf_stride;
             pWrkr->recvmsg_iov[i].iov_base = pWrkr->pRcvBuf + offset;
-            pWrkr->recvmsg_iov[i].iov_len = (size_t)runModConf->max_line;
+            pWrkr->recvmsg_iov[i].iov_len = imudp_lstn_max_line(lstn);
             pWrkr->recvmsg_mmh[i].msg_hdr.msg_namelen = sizeof(struct sockaddr_storage);
             pWrkr->recvmsg_mmh[i].msg_hdr.msg_name = &(pWrkr->frominet[i]);
             pWrkr->recvmsg_mmh[i].msg_hdr.msg_iov = &(pWrkr->recvmsg_iov[i]);
@@ -800,7 +836,8 @@ static rsRetVal processSocket(struct wrkrInfo_s *pWrkr,
         for (i = 0; i < nelem; ++i) {
             processPacket(lstn, frominetPrev, ppLstnPrev, pbIsPermitted,
                           pWrkr->recvmsg_mmh[i].msg_hdr.msg_iov->iov_base, pWrkr->recvmsg_mmh[i].msg_len, &stTime,
-                          ttGenTime, &(pWrkr->frominet[i]), pWrkr->recvmsg_mmh[i].msg_hdr.msg_namelen, &multiSub);
+                          ttGenTime, &(pWrkr->frominet[i]), pWrkr->recvmsg_mmh[i].msg_hdr.msg_namelen,
+                          (pWrkr->recvmsg_mmh[i].msg_hdr.msg_flags & MSG_TRUNC) != 0, &multiSub);
         }
     }
 
@@ -849,7 +886,7 @@ static rsRetVal processSocket(struct wrkrInfo_s *pWrkr,
         memset(&frominet, 0, sizeof(frominet));
         memset(iov, 0, sizeof(iov));
         iov[0].iov_base = pWrkr->pRcvBuf;
-        iov[0].iov_len = (size_t)runModConf->max_line;
+        iov[0].iov_len = imudp_lstn_max_line(lstn);
         memset(&mh, 0, sizeof(mh));
         mh.msg_name = &frominet;
         mh.msg_namelen = sizeof(struct sockaddr_storage);
@@ -873,7 +910,7 @@ static rsRetVal processSocket(struct wrkrInfo_s *pWrkr,
         }
 
         CHKiRet(processPacket(lstn, frominetPrev, ppLstnPrev, pbIsPermitted, pWrkr->pRcvBuf, lenRcvBuf, &stTime,
-                              ttGenTime, &frominet, mh.msg_namelen, &multiSub));
+                              ttGenTime, &frominet, mh.msg_namelen, (mh.msg_flags & MSG_TRUNC) != 0, &multiSub));
     }
 
 
@@ -1247,6 +1284,26 @@ static rsRetVal createListner(es_str_t *port, struct cnfparamvals *pvals) {
             } else {
                 inst->rcvbuf = (int)val;
             }
+        } else if (!strcmp(inppblk.descr[i].name, "maxmessagesize")) {
+            const long long maxMsg = pvals[i].val.d.n;
+            if (maxMsg < 1 || maxMsg > INT_MAX) {
+                LogError(0, RS_RET_PARAM_ERROR,
+                         "imudp: invalid value for 'maxMessageSize' parameter given is %lld, valid range is 1..%d",
+                         maxMsg, INT_MAX);
+                ABORT_FINALIZE(RS_RET_PARAM_ERROR);
+            }
+            inst->max_msg_size = (int)maxMsg;
+        } else if (!strcmp(inppblk.descr[i].name, "oversizemsg.errorfile")) {
+            free(inst->oversize.error_file);
+            CHKmalloc(inst->oversize.error_file = (uchar *)es_str2cstr(pvals[i].val.d.estr, NULL));
+        } else if (!strcmp(inppblk.descr[i].name, "oversizemsg.report")) {
+            inst->oversize.report = (int)pvals[i].val.d.n;
+        } else if (!strcmp(inppblk.descr[i].name, "oversizemsg.input.mode")) {
+            char *const modeStr = es_str2cstr(pvals[i].val.d.estr, NULL);
+            CHKmalloc(modeStr);
+            iRet = oversizeOptsSetMode(&inst->oversize, "imudp", (uchar *)modeStr, 0);
+            free(modeStr);
+            CHKiRet(iRet);
         } else if (!strcmp(inppblk.descr[i].name, "ipfreebind")) {
             inst->freebind_mode = (int)pvals[i].val.d.n;
         } else if (!strcmp(inppblk.descr[i].name, "allowedsender")) {
@@ -1521,6 +1578,7 @@ BEGINfreeCnf
         free(inst->inputname);
         free(inst->dfltTZ);
         free(inst->pszRatelimitName);
+        oversizeOptsDestruct(&inst->oversize);
         if (inst->pAllowedSendersRoot != NULL) {
             net.DestructAllowedSenders(&inst->pAllowedSendersRoot);
         }

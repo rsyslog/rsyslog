@@ -128,6 +128,22 @@ the input they are specified with.
      - .. include:: ../../reference/parameters/imptcp-maxframesize.rst
         :start-after: .. summary-start
         :end-before: .. summary-end
+   * - :ref:`param-imptcp-maxmessagesize`
+     - .. include:: ../../reference/parameters/imptcp-maxmessagesize.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
+   * - :ref:`param-imptcp-oversizemsg-errorfile`
+     - .. include:: ../../reference/parameters/imptcp-oversizemsg-errorfile.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
+   * - :ref:`param-imptcp-oversizemsg-report`
+     - .. include:: ../../reference/parameters/imptcp-oversizemsg-report.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
+   * - :ref:`param-imptcp-oversizemsg-input-mode`
+     - .. include:: ../../reference/parameters/imptcp-oversizemsg-input-mode.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
    * - :ref:`param-imptcp-maxsessions`
      - .. include:: ../../reference/parameters/imptcp-maxsessions.rst
         :start-after: .. summary-start
@@ -323,6 +339,10 @@ Create a unix domain socket:
    ../../reference/parameters/imptcp-name
    ../../reference/parameters/imptcp-ruleset
    ../../reference/parameters/imptcp-maxframesize
+   ../../reference/parameters/imptcp-maxmessagesize
+   ../../reference/parameters/imptcp-oversizemsg-errorfile
+   ../../reference/parameters/imptcp-oversizemsg-report
+   ../../reference/parameters/imptcp-oversizemsg-input-mode
    ../../reference/parameters/imptcp-address
    ../../reference/parameters/imptcp-addtlframedelimiter
    ../../reference/parameters/imptcp-supportoctetcountedframing

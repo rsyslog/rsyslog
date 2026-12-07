@@ -700,6 +700,74 @@ static rsRetVal setDebugLevel(void __attribute__((unused)) * pVal, int level) {
     RETiRet;
 }
 
+/* parse an oversizemsg.input.mode value; returns RS_RET_INVALID_VALUE for unknown modes */
+rsRetVal ATTR_NONNULL() glblParseOversizeMode(const uchar *const mode, int *const out) {
+    DEFiRet;
+    if (!strcmp((char *)mode, "truncate")) {
+        *out = glblOversizeMsgInputMode_Truncate;
+    } else if (!strcmp((char *)mode, "split")) {
+        *out = glblOversizeMsgInputMode_Split;
+    } else if (!strcmp((char *)mode, "accept")) {
+        *out = glblOversizeMsgInputMode_Accept;
+    } else {
+        ABORT_FINALIZE(RS_RET_INVALID_VALUE);
+    }
+finalize_it:
+    RETiRet;
+}
+
+rsRetVal oversizeOptsSetMode(oversize_opts_t *const opts,
+                             const char *const module,
+                             const uchar *const mode,
+                             const int allow_split) {
+    int val;
+    DEFiRet;
+    if (glblParseOversizeMode(mode, &val) != RS_RET_OK || val == glblOversizeMsgInputMode_Accept ||
+        (val == glblOversizeMsgInputMode_Split && !allow_split)) {
+        LogError(0, RS_RET_INVALID_VALUE, "%s: invalid oversizemsg.input.mode '%s', supported per input: %s", module,
+                 mode, allow_split ? "truncate, split" : "truncate");
+        ABORT_FINALIZE(RS_RET_INVALID_VALUE);
+    }
+    opts->mode = val;
+finalize_it:
+    RETiRet;
+}
+
+void oversizeOptsInit(oversize_opts_t *const opts) {
+    opts->error_file = NULL;
+    opts->report = -1;
+    opts->mode = -1;
+}
+
+void oversizeOptsDestruct(oversize_opts_t *const opts) {
+    free(opts->error_file);
+    oversizeOptsInit(opts);
+}
+
+rsRetVal oversizeOptsCopy(oversize_opts_t *const dst, const oversize_opts_t *const src) {
+    DEFiRet;
+    oversizeOptsInit(dst);
+    dst->report = src->report;
+    dst->mode = src->mode;
+    if (src->error_file != NULL) {
+        CHKmalloc(dst->error_file = ustrdup(src->error_file));
+    }
+finalize_it:
+    RETiRet;
+}
+
+int oversizeOptsActive(const oversize_opts_t *const opts) {
+    return opts->error_file != NULL || opts->report >= 0 || opts->mode >= 0;
+}
+
+int oversizeOptsReport(const oversize_opts_t *const opts, const int dflt) {
+    return (opts != NULL && opts->report >= 0) ? opts->report : dflt;
+}
+
+int oversizeOptsMode(const oversize_opts_t *const opts, const int dflt) {
+    return (opts != NULL && opts->mode >= 0) ? opts->mode : dflt;
+}
+
 static rsRetVal ATTR_NONNULL() setOversizeMsgInputMode(const uchar *const mode) {
     DEFiRet;
     if (!strcmp((char *)mode, "truncate")) {
