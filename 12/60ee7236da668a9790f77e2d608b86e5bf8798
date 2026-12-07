@@ -1,0 +1,14 @@
+tests/local-queue-s5-da-emergency-lease.sh
+  h_95716f3de0caf5 3-10,47,49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1260ee7236da668a9790f77e2d608b86e5bf8798",
+  "prompts": {},
+  "humans": {
+    "h_95716f3de0caf5": {
+      "author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}
