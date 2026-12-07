@@ -1303,6 +1303,15 @@ rsRetVal tcps_sessFuzzInput(const uint8_t *const data, const size_t size) {
     if (size < 4) FINALIZE;
 
     const uint8_t mode = data[0] & 0x03U;
+    /* Bound the decompressed bytes per run. A zstd RLE block turns 4 input
+     * bytes into 128 KiB, so with the unlimited ratio (0) a 10 KB stream
+     * expanded to 327 MB and exceeded the fuzzer timeout (OSS-Fuzz issue
+     * 593373220) without reaching new code. Unlimited ratio: at most 1 KiB of
+     * compressed input (32 MiB out); otherwise 64 KiB (4 MiB out at 64:1). */
+    if (mode == 1 || mode == 2) {
+        const size_t max_compressed_input = ((data[3] >> 1) & 0x03U) == 0 ? 1024U : 65536U;
+        if (size - 4 > max_compressed_input) FINALIZE;
+    }
     const sbool use_regex = (data[0] & 0x04U) != 0;
     const int max_line = max_line_sizes[data[1] & 0x03U];
 
