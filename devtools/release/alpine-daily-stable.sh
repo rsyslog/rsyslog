@@ -180,7 +180,7 @@ cmd_verify_artifacts() {
 	[ -n "$base_apk" ] ||
 		die "base rsyslog APK for $expected_version is absent"
 	local package
-	for package in openssl gnutls omotel omazuredce standard full; do
+	for package in openssl gnutls omhttp omotel omazuredce standard full; do
 		[ -f "$artifact_dir/rsyslog-$package-$expected_version.apk" ] ||
 			die "rsyslog-$package APK for $expected_version is absent"
 	done
@@ -225,7 +225,8 @@ cmd_verify_published() {
 			if apk update --no-cache &&
 				apk add --no-cache \
 					"rsyslog=$expected_version" \
-					"rsyslog-standard=$expected_version"; then
+					"rsyslog-standard=$expected_version" \
+					"rsyslog-omhttp=$expected_version"; then
 				verification_rc=0
 				break
 			fi
@@ -240,7 +241,7 @@ cmd_verify_published() {
 	)"
 	[ "$installed_version" = "$expected_version" ] || die "installed rsyslog version mismatch"
 	local package module_file
-	for package in openssl gnutls omotel standard; do
+	for package in openssl gnutls omhttp omotel standard; do
 		module_version="$(
 			apk query --from installed --fields version --format json "rsyslog-$package" |
 				sed -n 's/.*"version": "\([^"]*\)".*/\1/p'
@@ -272,7 +273,7 @@ cmd_verify_published() {
 		[ "$module_version" = "$expected_version" ] ||
 			die "installed rsyslog-$package version mismatch"
 	done
-	for package in openssl gnutls omotel omazuredce; do
+	for package in openssl gnutls omhttp omotel omazuredce; do
 		case "$package" in
 			openssl) module_file=lmnsd_ossl.so ;;
 			gnutls) module_file=lmnsd_gtls.so ;;

@@ -652,9 +652,10 @@ jobs:
             zypper -n install --oldpackage \
               "rsyslog=$EXPECTED_EVR" \
               "rsyslog-standard=$EXPECTED_EVR" \
+              "rsyslog-module-omhttp=$EXPECTED_EVR" \
               "rsyslog-doc=$EXPECTED_EVR"
             for package in rsyslog rsyslog-module-ossl rsyslog-module-gtls \
-              rsyslog-module-omotel rsyslog-standard rsyslog-doc; do
+              rsyslog-module-omhttp rsyslog-module-omotel rsyslog-standard rsyslog-doc; do
               installed_evr="$(
                 rpm -q --qf '%{VERSION}-%{RELEASE}\n' "$package"
               )"
@@ -685,6 +686,7 @@ jobs:
             for package_file in \
               rsyslog-module-ossl:lmnsd_ossl.so \
               rsyslog-module-gtls:lmnsd_gtls.so \
+              rsyslog-module-omhttp:omhttp.so \
               rsyslog-module-omotel:omotel.so \
               rsyslog-module-omazuredce:omazuredce.so; do
               package="${package_file%%:*}"

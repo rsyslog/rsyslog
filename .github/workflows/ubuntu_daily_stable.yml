@@ -699,8 +699,9 @@ jobs:
             apt-get update
             apt-get install -y \
               "rsyslog=$VERSION" \
-              "rsyslog-standard=$VERSION"
-            for package in rsyslog rsyslog-openssl rsyslog-gnutls rsyslog-omotel \
+              "rsyslog-standard=$VERSION" \
+              "rsyslog-omhttp=$VERSION"
+            for package in rsyslog rsyslog-openssl rsyslog-gnutls rsyslog-omhttp rsyslog-omotel \
               rsyslog-standard; do
               [ "$(dpkg-query -W -f='${Version}\n' "$package")" = "$VERSION" ]
             done
@@ -731,6 +732,7 @@ jobs:
             for package_file in \
               rsyslog-openssl:lmnsd_ossl.so \
               rsyslog-gnutls:lmnsd_gtls.so \
+              rsyslog-omhttp:omhttp.so \
               rsyslog-omotel:omotel.so \
               rsyslog-omazuredce:omazuredce.so; do
               package="${package_file%%:*}"
