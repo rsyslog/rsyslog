@@ -228,7 +228,9 @@ publicly that you acted in line with this policy.
   websites, mail servers, download servers, repositories, or CI systems
 - testing against systems of other people or organizations without their
   permission
-- denial of service, social engineering, or phishing
+- denial of service against systems that are not yours (crash and
+  resource-exhaustion tests on your own instances are covered)
+- social engineering or phishing
 - accessing, changing, or keeping data that is not yours
 - publishing before the agreed date
 
