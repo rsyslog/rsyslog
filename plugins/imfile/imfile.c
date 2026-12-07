@@ -1052,6 +1052,15 @@ static void ATTR_NONNULL() poll_active_files(fs_edge_t *const edge) {
     }
 }
 
+/* return the edge in node's parent that points to node, or NULL */
+static fs_edge_t *find_dir_edge(fs_node_t *const node) {
+    if (node == NULL || node->root == NULL) return NULL;
+    for (fs_edge_t *edge = node->root->edges; edge != NULL; edge = edge->next) {
+        if (edge->node == node && !edge->is_file) return edge;
+    }
+    return NULL;
+}
+
 static rsRetVal ATTR_NONNULL() process_symlink(fs_edge_t *const chld, const char *symlink) {
     DEFiRet;
     char *target;
@@ -1075,9 +1084,15 @@ static rsRetVal ATTR_NONNULL() process_symlink(fs_edge_t *const chld, const char
                 LogError(errno, RS_RET_ERR, "imfile: process_symlink: cannot stat directory '%s' - ignored", parent);
                 FINALIZE;
             }
-            if (chld->parent != NULL && chld->parent->root != NULL && chld->parent->root->edges != NULL) {
+            /* Attach the watch to the edge that leads to the symlink's own
+             * directory, so events there rescan that directory. Do not just
+             * take the first edge: later inputs are inserted at the head, and
+             * that may be a file edge, whose leaf node has no edges.
+             */
+            fs_edge_t *const dir_edge = find_dir_edge(chld->parent);
+            if (dir_edge != NULL) {
                 DBGPRINTF("process_symlink: adding parent '%s' of target '%s'\n", parent, target);
-                act_obj_add(chld->parent->root->edges, parent, 0, fileInfo.st_ino, 0, NULL);
+                act_obj_add(dir_edge, parent, 0, fileInfo.st_ino, 0, NULL);
             }
         }
     }
@@ -1197,9 +1212,9 @@ static fs_edge_t *find_symlink_parent_update(act_obj_t *const act) {
         if (target_act->source_name && !strcmp(target_act->source_name, act->name)) {
             DBGPRINTF("find_symlink_parent_update: queue parent rescan for target %s of %s symlink\n", target_act->name,
                       act->name);
-            if (target_act->edge != NULL && target_act->edge->parent != NULL &&
-                target_act->edge->parent->root != NULL) {
-                return target_act->edge->parent->root->edges;
+            if (target_act->edge != NULL) {
+                /* the same edge process_symlink() attached the parent watch to */
+                return find_dir_edge(target_act->edge->parent);
             }
             break;
         }
