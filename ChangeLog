@@ -1,10 +1,128 @@
 --------------------------------------------------------------------------------------
-Scheduled Release 8.2612.0 (aka 2026.12) 2026-12-20
+Scheduled Release 8.2612.0 (aka 2026.12) 2026-12-08
+
+This release continues our work on security and hardening across rsyslog.
+It includes fixes for security issues as well as improvements to input
+validation, authentication, and resilience. We encourage users to review
+the compatibility notes below when planning an upgrade.
+
+We have also continued the transition toward Apache License 2.0, begun in
+2012. This work has become easier over time and includes clarifying the
+provenance and licensing of existing code and adding SPDX license headers.
+The transition remains ongoing; individual components may retain other
+licenses.
+
+Scheduled stable is a snapshot of daily stable, updated approximately
+once every two months. We recommend daily stable to receive the latest
+fixes and security corrections sooner.
+
+Security advisories addressed in this release include:
+
+- omdtls peer identity: CVE-2026-132145 (GHSA-85fj-w7cw-38fv).
+- omclickhouse SQL escaping: CVE-2026-93404 (GHSA-8rx7-ww92-p4vr);
+  JSONEachRow escaping: GHSA-f982-q8q3-345j.
+- imuxsock local message handling: CVE-2026-129829
+  (GHSA-xrxr-7942-54fr), CVE-2026-129830 (GHSA-jcrj-xmp8-8hqf),
+  CVE-2026-129832 (GHSA-6rqh-v5w3-r7h4), CVE-2026-129838
+  (GHSA-w259-2hhm-9vr7), and GHSA-rj3v-jjhc-8vpf.
+- imdtls session handling: CVE-2026-129836 (GHSA-4chq-f2r9-5jp8).
+- mmanon address parsing: CVE-2026-129833 (GHSA-f9hg-rj32-693x).
+- Timestamp weekday formatting: CVE-2026-129837 (GHSA-5pc2-f2v7-5w5p).
+- JSON template escaping: CVE-2026-129839 (GHSA-cg8j-rwxh-vrg3).
+- GnuTLS peer name checks: GHSA-2j6x-gq6h-q426.
+- UDP sender ACL and parser discard handling: GHSA-gp9m-f4cv-wxvg.
+
+Published advisories GHSA-pw82-9r22-hjqg and GHSA-vj8g-x55g-mp3x
+(imklog), and GHSA-pff6-5vr4-hf2h and GHSA-3w8v-2pjp-5r8p
+(imjournal), do not yet identify a patched version. Consult the advisories
+for affected configurations and mitigations.
+
+- 2026-12-08: sender tracking: safely expire inactive senders
+  With senders.keeptrack="on", removing expired sender records no longer
+  accesses freed memory or leaks their tracking records. Sender tracking
+  is disabled by default.
+
+- 2026-12-08: RainerScript: handle integer limits safely
+  Division and modulo of the minimum signed integer by -1 no longer crash
+  rsyslog. Numeric string conversion handles that minimum exactly and
+  clamps values outside the signed 64-bit range.
+
+- 2026-12-07: packaging: include omhttp in daily archive builds
+  The daily archive packaging definitions and verification now include the
+  HTTP output module across the supported package build families.
+
+- 2026-12-07: inputs: allow per-input message size limits
+  imtcp, imptcp, imudp and imbeats can lower the global maxMessageSize
+  per input and override oversize reporting and handling. The global limit
+  remains the upper bound; existing behavior is unchanged when unset.
+
+- 2026-12-03: mmjsontransform: continue after invalid input
+  An invalid message no longer leaves the action stuck for subsequent
+  messages. $parsesuccess reports each result, and reportFailures can
+  suppress per-message error logs. Thanks to Julien Thomas.
+
+- 2026-12-03: mmanon: bound simple IPv4 masking at message start
+  Avoid reading before the message buffer when masking an IPv4 address at
+  the start of the message. Thanks to Gleb Lizunov for reporting this.
+
+- 2026-12-02: GSSAPI: replace legacy module transports
+  imgssapi and omgssapi retain their existing configuration interfaces
+  while using a new GSSAPI stream driver. Debian and Ubuntu package
+  manifests include the driver. The existing GPL compatibility helper and
+  other separately licensed components remain available.
+
+- 2026-12-01: imudp: enforce hostname-based sender access rules
+  Enforce hostname and wildcard permitted-sender rules and drop messages
+  from non-matching senders, including when name resolution fails.
+
+- 2026-12-01: omclickhouse: add JSONEachRow output
+  format="jsoneachrow" sends JSON objects with optional gzip compression
+  and async inserts. Templates must JSON-escape their properties; unsafe
+  templates are rejected at configuration time.
 
 - 2026-12-01: imbeats: raise default maxWindowSize to 8192
   Beats senders such as the Elastic Agent can announce Lumberjack windows
   larger than the Logstash-output default of 2048 events. imbeats closed
   those connections without an ACK, so the sender reconnected repeatedly.
+
+- 2026-11-29: omclickhouse: retry failed inserts and isolate bad rows
+  Transient and other non-data failures suspend the action for retry;
+  rejected batches are split so valid rows can still be delivered. The
+  maxConsecutiveRejects option can stop repeated data-related drops.
+
+- 2026-11-29: ompgsql: retry failed writes through the action core
+  Database write failures now use the action retry mechanism, preserving
+  the configured suspension and retry behavior.
+
+- 2026-11-25: DTLS: enforce peer authentication settings
+  omdtls now checks the server identity in name and fingerprint modes.
+  Set tls.permittedpeer when the target differs from the certificate name;
+  fingerprint mode requires a complete SHA-256 pin. Unsupported auth modes
+  now warn by default and fail configuration under strict compatibility.
+  Thanks to Arthur Chan, David Korczynski and Adam Korcz (Ada Logics).
+  See https://github.com/rsyslog/rsyslog/security/advisories/GHSA-85fj-w7cw-38fv
+
+- 2026-11-25: imbeats: recover from transient accept errors
+  Rearm the listener after transient accept failures, including a retry if
+  deferred rearming fails, so later clients can connect.
+
+- 2026-11-25: GnuTLS: match peer names against the actual certificate CN
+  x509/name authentication no longer treats CN-like text in another subject
+  attribute as the common name. Thanks to Zachariah Mithani for reporting.
+  See https://github.com/rsyslog/rsyslog/security/advisories/GHSA-2j6x-gq6h-q426
+
+- 2026-11-25: imuxsock: close file descriptors received with datagrams
+  Close SCM_RIGHTS descriptors supplied by local senders, preventing them
+  from exhausting the daemon's file descriptor limit.
+  See https://github.com/rsyslog/rsyslog/security/advisories/GHSA-rj3v-jjhc-8vpf
+
+- 2026-11-24: configuration: reject out-of-range legacy integer options
+  Legacy positive integer settings are checked before conversion to int;
+  values outside 1 through INT_MAX are rejected.
+
+- 2026-11-20: segmented queues: validate replayed message metadata
+  Reject invalid persisted metadata safely while preserving valid records
+  and their message properties during queue replay.
 
 - 2026-11-20: core: add experimental config.reloadOnHUP="report"
   On HUP, rsyslog can now check whether its configuration files changed and
@@ -12,16 +130,179 @@ Scheduled Release 8.2612.0 (aka 2026.12) 2026-12-20
   whether the new configuration is valid. The running configuration is not
   changed; a restart is still required to apply it. The default is "off".
 
+- 2026-11-19: imjournal: improve journal recovery and rate limiting
+  Avoid a crash with PersistStateInterval="0", synchronize the shared rate
+  limiter and retry transient cursor seek failures. With
+  IgnoreNonValidStatefile enabled, non-regular state files are ignored.
+
+- 2026-11-19: imklog: stop spinning at end of file or on read errors
+  Handle LogPath EOF and errors without a busy loop, and honor the
+  configured internalMsgFacility for module-generated messages.
+
+- 2026-11-18: RainerScript: add fnmatch operator
+  Match whole strings against case-sensitive shell-style patterns; an
+  array of patterns matches when any one matches.
+  Closes https://github.com/rsyslog/rsyslog/issues/1256
+
+- 2026-11-18: imbatchreport: retain all configured input instances
+  Multiple configured inputs are now retained rather than losing earlier
+  instances.
+
+- 2026-11-18: omczmq: apply the configured send high water mark
+  Explicit sendhwm values now configure the output socket. Zero means an
+  unlimited queue; an omitted value retains the library or environment
+  default.
+
+- 2026-11-18: datetime: correct negative epoch and ordinal timestamps
+  Preserve negative Unix timestamps when a local time crosses the UTC epoch.
+  date-ordinal now handles positive UTC offsets and the last second of a
+  day correctly, including a New Year case that could crash the daemon.
+
+- 2026-11-18: file output: avoid extra lines after messages ending in LF
+  The compiled file and traditional file templates now remove one final
+  message LF before appending their record terminator, matching their
+  documented template equivalents.
+
+- 2026-11-17: imuxsock: harden local message parsing and annotations
+  Bound system timestamp rewriting to the parsed message and escape trusted
+  property strings in plain annotations, including quotes and controls.
+  This prevents malformed input from causing an out-of-bounds write or
+  creating misleading annotation fields.
+
+- 2026-11-16: imbeats: improve Lumberjack interoperability
+  Accept per-window sequence numbers and events with non-object metadata.
+  Idle time between windows and time waiting for a worker queue no longer
+  incorrectly consume frame or session deadlines.
+
+- 2026-11-16: fmhttp: limit http_request() protocols and resources
+  Only HTTP and HTTPS are accepted, including redirects. Requests now have
+  connect and total timeouts and a 16 MiB response limit; logged URLs omit
+  credentials, query strings and fragments.
+
+- 2026-11-14: imudp: validate timeRequery and close the epoll descriptor
+  Negative timeRequery values are rejected during configuration; zero
+  remains valid. The receive loop closes its epoll descriptor on exit.
+
+- 2026-11-13: imdtls: keep sessions from blocking the listener
+  Service DTLS timers and read/write readiness in the poll loop and reap
+  failed sessions, allowing other clients to continue sending.
+
+- 2026-11-13: mmanon: reject malformed embedded IPv4-in-IPv6 addresses
+  Overlong address groups no longer overflow a stack buffer or abort the
+  daemon; malformed candidates remain unchanged.
+
+- 2026-11-12: mmcount: keep separate counters for different values
+  Hash collisions no longer combine unrelated property values into a
+  single counter. The per-value table is also hardened against flooding.
+
+- 2026-11-09: imptcp: limit stream decompression by default
+  Compressed streams are limited to a 1024:1 expansion ratio and 64 MiB
+  per receive. Both limits are configurable and can be disabled with 0.
+
+- 2026-11-09: imbatchreport: preserve report content safely
+  Terminate the structured-data scan buffer and preserve blank lines that
+  follow trailing spaces in report files.
+
+- 2026-11-08: omclickhouse: validate SQL template escaping
+  VALUES templates must use the required backslash-aware SQL escaping;
+  configurations with unsafe templates are rejected instead of sending
+  potentially malformed statements.
+
+- 2026-11-05: RainerScript: accept complete JSON scalar values
+  JSON parsing accepts complete null and scalar values as well as objects
+  and arrays. JSON template formatting also handles leading zeroes and
+  all-special field values correctly.
+
+- 2026-11-05: mmaudit: preserve complete audit event identifiers
+  The auditid field no longer loses the first character of the identifier.
+
+- 2026-11-03: omfile: honor symlink policy for legacy selector actions
+  Legacy file selectors again follow final-component symlinks by default,
+  subject to the configured followSymlinks and strict compatibility policy.
+
+- 2026-11-03: RainerScript: validate numeric and timestamp inputs
+  ipv42num rejects octets above 255. Timestamp functions reject trailing
+  text and is_time rejects empty and sign-only UNIX time values. re_extract
+  retains large occurrence indices rather than narrowing them.
+
 - 2026-10-28: rainerscript: compare large integers correctly
   Relational comparisons now preserve full signed integer ordering when
   operands differ by 2^32 or span the signed 64-bit range. Numeric string
   conversion and lexical comparison fallback remain unchanged.
+
+- 2026-10-26: omfwd: add hash-based TCP target selection
+  pool.policy="hash" and pool.hashkey provide key affinity across a target
+  pool with failover. Round-robin remains the default. Thanks to Jérémie
+  Jourdin for the contribution.
+  See https://github.com/rsyslog/rsyslog/issues/7338
+
+- 2026-10-25: omsnmp: correct the SNMPv1 action trap type
+  An omitted trap type now defaults to enterprise-specific, as documented;
+  values outside the supported range use the same fallback.
+
+- 2026-10-24: imdocker: honor symbolic facility names
+  Named facilities now select the documented syslog facility; existing
+  numeric facility settings retain their previous meaning.
+
+- 2026-10-24: templates: correct padding, booleans and regex fallback
+  Fixed-width selections beyond the source are padded, empty kept JSON
+  booleans render as false, and absent optional regex groups honor the
+  configured nomatch mode.
+  Fixes https://github.com/rsyslog/rsyslog/issues/7399
+
+- 2026-10-23: omfwd: honor explicit UDP source addresses
+  Match targets to the source socket address family and suspend the action
+  when an explicitly configured source has no usable socket.
+
+- 2026-10-23: mmleefparse: honor backslash field delimiters
+  Split extension fields using the configured backslash delimiter while
+  preserving recognized escape sequences.
+
+- 2026-10-23: imhiredis: retain an explicit port with the default server
+  Omitting the Redis server no longer resets a configured port to 6379.
+
+- 2026-10-23: ompipe: honor the module's default template
+  Modern actions without their own template now use the module-level
+  template, falling back to RSYSLOG_FileFormat when none is configured.
+
+- 2026-10-22: queue: preserve messages during disk-assisted shutdown
+  Retain in-flight messages when a full disk-assisted queue shuts down.
+  Main-queue discard checks also use the raw message priority when needed.
+
+- 2026-10-22: ommysql: recover from idle database timeouts
+  Retry a connection lost to an idle timeout at transaction start. Fresh
+  database schemas also use wider ID columns; existing schemas are not
+  automatically altered.
 
 - 2026-10-22: mmanon: preserve addresses in excluded CIDR subnets
   The new excludeSubnets action parameter preserves matching IPv4 and IPv6
   literals while other addresses in the same message are anonymized.
   Thanks to filippog for the feature request.
   Closes https://github.com/rsyslog/rsyslog/issues/3710
+
+- 2026-10-21: omjournal: correct priority and namespace stream handling
+  Submit severity as the journal priority and identify namespace streams
+  with the configured tag. Failed journal submissions are propagated.
+
+- 2026-10-21: nsd_mbedtls: support Mbed TLS 4.2
+  Update the TLS driver for the newer library while retaining compatibility
+  with supported older versions.
+
+- 2026-10-21: imfile: detect truncation before the first buffered read
+  With reopenOnTruncate enabled, a file smaller than its saved offset is
+  read again from the start, including after restart or freshStartTail.
+  The default reopenOnTruncate setting remains off. Thanks to Jérémie
+  Jourdin for the contribution.
+
+- 2026-10-21: mmnormalize: synchronize TurboVM snapshot access
+  Shared messages can be normalized and read concurrently without racing
+  snapshot lifetime. exists(), subtree templates, jsonmesg and unset now
+  see turbo-normalized fields; segmented queues preserve those fields.
+
+- 2026-10-21: RainerScript: handle non-object JSON roots safely
+  Full-tree assignments merge object roots only with objects, replace
+  non-object roots as appropriate, and reject incompatible assignments
+  instead of crashing. Thanks to Jérémie Jourdin for the contribution.
 
 --------------------------------------------------------------------------------------
 Scheduled Release 8.2610.0 (aka 2026.10) 2026-10-20
