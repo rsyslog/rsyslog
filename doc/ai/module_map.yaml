@@ -333,6 +333,13 @@ mmjsonrewrite:
   notes:
     - Expands dotted JSON property names into nested containers per message.
 
+pmrelayed:
+  paths: ["contrib/pmrelayed/"]
+  requires_serialization: false
+  notes:
+    - Parses the JSON header and rewrites the raw message of the message it is given, without shared mutable state.
+    - Parser instances only hold the configured prefix, which is read-only after configuration.
+
 pmnormalize:
   paths: ["plugins/pmnormalize/"]
   requires_serialization: true

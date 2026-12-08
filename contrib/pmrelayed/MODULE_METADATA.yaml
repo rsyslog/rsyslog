@@ -1,0 +1,17 @@
+support_status: contributor-supported
+maturity_level: fresh
+primary_contact: "GitHub Discussions & Issues <https://github.com/rsyslog/rsyslog/discussions>"
+last_reviewed: 2026-12-08
+build_dependencies:
+  - libfastjson (already required by rsyslog)
+ci_targets:
+  - pmrelayed-basic.sh
+  - pmrelayed-raw.sh
+  - pmrelayed-udp.sh
+  - pmrelayed-vars.sh
+  - yaml-pmrelayed-prefix.sh
+documentation:
+  - doc/source/configuration/modules/pmrelayed.rst
+notes:
+  - The parser only reads the JSON header and changes the message it is given; it has no shared mutable state.
+  - It must come first in the parser chain of a dedicated input, as it trusts the header.

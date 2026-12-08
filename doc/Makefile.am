@@ -314,6 +314,7 @@ EXTRA_DIST = \
     source/configuration/modules/pmlastmsg.rst \
     source/configuration/modules/pmnormalize.rst \
     source/configuration/modules/pmnull.rst \
+    source/configuration/modules/pmrelayed.rst \
     source/configuration/modules/pmrfc3164.rst \
     source/configuration/modules/pmrfc5424.rst \
     source/configuration/modules/sigprov_gt.rst \
@@ -1289,6 +1290,7 @@ EXTRA_DIST = \
     source/reference/parameters/omuxsock-socketname.rst \
     source/reference/parameters/omuxsock-sockettype.rst \
     source/reference/parameters/omuxsock-template.rst \
+    source/reference/parameters/pmrelayed-prefix.rst \
     source/reference/parameters/pmrfc3164-detect-headerless.rst \
     source/reference/parameters/pmrfc3164-detect-yearaftertimestamp.rst \
     source/reference/parameters/pmrfc3164-force-tagendingbycolon.rst \
