@@ -88,15 +88,18 @@ Rsyslog requires rich, structured commit messages (plain ASCII).
 Every commit that fixes a reported or discovered problem (security fix,
 hardening, bug found by a scanner, fuzzer, audit or person) MUST credit
 everyone who found it, including independent finders of the same issue.
+The only exception: a reporter who asked not to be credited (see the Credit
+section of `SECURITY.md`) is left out.
 - Write the credits as a list, one entry per contributor, never as running
-  text. Use the heading `Found by:` for one finder and
-  `Found independently by:` for several.
-- Each entry names the contributor as they asked to be credited, plus the
-  tool or AI agent with model and version they used, if any, e.g.
-  `<name> using Claude Code (Claude Opus 5.5)`.
+  text. Use the heading `Found independently by:` only when several people
+  or tools found the issue independently; otherwise use `Found by:`.
+- Each entry names the contributor as they asked to be credited. A person
+  who used no AI tool is listed by name only (`- <name>`); when an AI tool
+  or agent was used, add it with model and version, e.g.
+  `- <name> using Claude Code (Claude Opus 5.5)`.
 - Scanner findings name the scanner and its finding id, e.g.
-  `Anthropic (Claude OSS Scan, ANT-2026-XXXXXXXX)`.
-- Internal finds: `Rainer Gerhards of Adiscon using <tool/model>`.
+  `- Anthropic (Claude OSS Scan, ANT-2026-XXXXXXXX)`.
+- Internal finds: `- <Name> of Adiscon using <tool/model>`.
 - Use the same names and wording as the advisory and the security tracker.
   Never drop a finder, also not after a squash or rebase.
 - Do not put private details (exploit steps, embargoed advisory text) in
