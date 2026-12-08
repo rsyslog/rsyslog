@@ -17,6 +17,9 @@
 # Oracle: rsyslogd survives (shutdown succeeds) and the output file holds
 # the exact expected results; a SIGFPE crash makes wait_shutdown or
 # content_check fail. Ordinary division results are checked as a control.
+# The message text is converted with str2num(), which must read
+# -9223372036854775808 exactly and saturate an overlong digit string at
+# the int64 range instead of overflowing (the UBSan lane checks this).
 . ${srcdir:=.}/diag.sh init
 generate_conf
 add_conf '
@@ -38,9 +41,11 @@ if $msg contains "DIVTEST" then {
 startup
 injectmsg_literal '<13>Dec  8 08:00:00 host tag: DIVTEST:-9223372036854775808:-1'
 injectmsg_literal '<13>Dec  8 08:00:00 host tag: DIVTEST:-7:2'
+injectmsg_literal '<13>Dec  8 08:00:00 host tag: DIVTEST:99999999999999999999:1'
 shutdown_when_empty
 wait_shutdown
 export EXPECTED='-9223372036854775808,0,-9223372036854775808,0,-7,0
--3,-1,-9223372036854775808,0,-7,0'
+-3,-1,-9223372036854775808,0,-7,0
+9223372036854775807,0,-9223372036854775808,0,-7,0'
 cmp_exact
 exit_test

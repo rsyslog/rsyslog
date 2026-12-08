@@ -1488,11 +1488,24 @@ static int64_t str2num(es_str_t *s, int *bSuccess) {
         neg = 1;
         i = 0;
     }
-    while (i < s->lenStr && isdigit(c[i])) {
-        num = num * 10 + c[i] - '0';
-        ++i;
+    /* Accumulate unsigned and saturate at the int64 range, so that a long
+     * digit string cannot overflow (signed overflow is undefined) and the
+     * most negative value -9223372036854775808 converts exactly.
+     */
+    {
+        const uint64_t lim = (neg < 0) ? (uint64_t)INT64_MAX + 1 : (uint64_t)INT64_MAX;
+        uint64_t acc = 0;
+        while (i < s->lenStr && isdigit(c[i])) {
+            const unsigned d = (unsigned)(c[i] - '0');
+            acc = (acc > (lim - d) / 10) ? lim : acc * 10 + d;
+            ++i;
+        }
+        if (neg < 0) {
+            num = (acc == (uint64_t)INT64_MAX + 1) ? INT64_MIN : -(int64_t)acc;
+        } else {
+            num = (int64_t)acc;
+        }
     }
-    num *= neg;
     if (bSuccess != NULL) *bSuccess = (i == s->lenStr) ? 1 : 0;
 done:
     return num;
