@@ -56,6 +56,7 @@
 #include "parserif.h"
 #include "obj.h"
 #include "msg.h"
+#include "parser.h"
 #include "module-template.h"
 #include "datetime.h"
 #include "imklog.h"
@@ -73,7 +74,8 @@ MODULE_CNFNAME("imklog")
 
 /* Module static data */
 DEF_IMOD_STATIC_DATA;
-DEFobjCurrIf(datetime) DEFobjCurrIf(ruleset) DEFobjCurrIf(glbl) DEFobjCurrIf(prop) DEFobjCurrIf(net)
+DEFobjCurrIf(datetime) DEFobjCurrIf(ruleset) DEFobjCurrIf(glbl) DEFobjCurrIf(parser) DEFobjCurrIf(prop)
+    DEFobjCurrIf(net)
 
     /* config settings */
     typedef struct configSettings_s {
@@ -160,6 +162,7 @@ static rsRetVal enqMsg(uchar *const __restrict__ msg,
                        ratelimit_t *ratelimiter) {
     struct syslogTime st;
     smsg_t *pMsg;
+    size_t len;
     DEFiRet;
 
     assert(msg != NULL);
@@ -173,7 +176,13 @@ static rsRetVal enqMsg(uchar *const __restrict__ msg,
     }
     MsgSetFlowControlType(pMsg, eFLOWCTL_LIGHT_DELAY);
     MsgSetInputName(pMsg, pInputName);
-    MsgSetRawMsgWOSize(pMsg, (char *)msg);
+    len = ustrlen(msg);
+    MsgSetRawMsg(pMsg, (char *)msg, len);
+    /* kernel text may contain bytes chosen by unprivileged processes (e.g.
+     * the task name). These messages are not run through the parser, so
+     * apply its control character handling here, as other inputs do.
+     */
+    if (len > 0) parser.SanitizeMsg(pMsg);
     MsgSetRuleset(pMsg, runModConf->pBindRuleset);
     MsgSetMSGoffs(pMsg, 0); /* we do not have a header... */
     MsgSetRcvFrom(pMsg, glbl.GetLocalHostNameProp());
@@ -245,30 +254,20 @@ rsRetVal imklogLogIntMsg(syslog_pri_t priority, const char *fmt, ...) {
 
 
 /* log a kernel message. If tp is non-NULL, it contains the message creation
- * time to use.
+ * time to use. If bParsePRI is set, a PRI at the start of pMsg is used;
+ * it is not set for the continuation of a split line, which has no prefix.
+ * Only the PRI that starts a kernel log line is honored. The text after
+ * it may contain strings chosen by unprivileged processes (for example
+ * the task name), so a "<NN>" there is message content, not a PRI. Writers
+ * to /dev/kmsg get their facility into that leading PRI from the kernel
+ * itself (Linux 3.5 and later).
  * rgerhards, 2008-04-14
  */
-rsRetVal Syslog(modConfData_t *pModConf, syslog_pri_t priority, uchar *pMsg, struct timeval *tp) {
-    syslog_pri_t pri;
-    int bPRISet = 0;
+rsRetVal Syslog(modConfData_t *pModConf, syslog_pri_t priority, uchar *pMsg, struct timeval *tp, const int bParsePRI) {
     rsRetVal localRet;
     DEFiRet;
 
-    /* then check if we have two PRIs. This can happen in case of systemd,
-     * in which case the second PRI is the right one.
-     */
-    if (pMsg[3] == '<' || (pMsg[3] == ' ' && pMsg[4] == '<')) { /* could be a pri... */
-        uchar *pMsgTmp = pMsg + ((pMsg[3] == '<') ? 3 : 4);
-        localRet = parsePRI(&pMsgTmp, &pri);
-        if (localRet == RS_RET_OK && pri >= 8 && pri <= LOG_MAXPRI) {
-            /* *this* is our PRI */
-            DBGPRINTF("imklog detected secondary PRI(%d) in klog msg\n", pri);
-            pMsg = pMsgTmp;
-            priority = pri;
-            bPRISet = 1;
-        }
-    }
-    if (!bPRISet) {
+    if (bParsePRI) {
         localRet = parsePRI(&pMsg, &priority);
         if (localRet != RS_RET_INVALID_PRI && localRet != RS_RET_OK) FINALIZE;
     }
@@ -477,6 +476,7 @@ BEGINmodExit
     /* release objects we used */
     objRelease(glbl, CORE_COMPONENT);
     objRelease(net, CORE_COMPONENT);
+    objRelease(parser, CORE_COMPONENT);
     objRelease(datetime, CORE_COMPONENT);
     objRelease(ruleset, CORE_COMPONENT);
     objRelease(prop, CORE_COMPONENT);
@@ -508,6 +508,7 @@ BEGINmodInit()
     *ipIFVersProvided = CURR_MOD_IF_VERSION; /* we only support the current interface specification */
     CODEmodInit_QueryRegCFSLineHdlr CHKiRet(objUse(datetime, CORE_COMPONENT));
     CHKiRet(objUse(glbl, CORE_COMPONENT));
+    CHKiRet(objUse(parser, CORE_COMPONENT));
     CHKiRet(objUse(prop, CORE_COMPONENT));
     CHKiRet(objUse(ruleset, CORE_COMPONENT));
     CHKiRet(objUse(net, CORE_COMPONENT));
