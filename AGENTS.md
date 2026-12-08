@@ -50,6 +50,12 @@ Follow these steps for a typical development task:
 Tip: You do NOT need to re-run your build, test, or container validation cycle
 after formatting if you already validated the code immediately before.
 
+## Active PR Milestone
+
+Use `v8.2702` as the default milestone for new pull requests unless the
+maintainer specifies another milestone. During each scheduled release, rotate
+this default to the next active milestone as described in `rsyslog-release`.
+
 ## Security Review Policy
 
 Security review belongs in the PR, using the available hosted review and
