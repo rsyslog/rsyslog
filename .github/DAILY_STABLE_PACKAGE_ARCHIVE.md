@@ -27,6 +27,14 @@ requires a current-upstream delta.
 | openSUSE Leap | 16.0 | x86_64, aarch64 | `rpm/daily-stable/opensuse/leap/16.0` | `opensuse_leap160_daily_stable.yml` |
 | Alpine | 3.24 | x86_64, aarch64 | `apk/daily-stable/alpine/3.24` | `alpine324_daily_stable.yml` |
 
+Only Debian 13 and Ubuntu 26.04 are published and scheduled at the moment.
+The other workflows are disabled until each target has moved to
+`packages.rsyslog.com` (see below).
+
+The agreed target direction for all packaging, including building on
+private builders and the version scheme `8.YYMM.D`, is described in
+[PACKAGING_DIRECTION.md](PACKAGING_DIRECTION.md).
+
 Extend support to further non-EOL versions and distributions by adding a
 target-specific policy and a conservative workflow overlay.  Do not replace
 the target's packaging layout with a one-size-fits-all package definition.
@@ -61,10 +69,13 @@ maintained in the private `Adiscon/infrastructure` repository
 (`deploy/vserverweb5/`, runbook
 `docs/runbooks/rsyslog-packages-onboarding.md`).
 
-Debian 13 (`apt/daily-stable/debian/13`), Ubuntu 26.04
-(`apt/daily-stable/ubuntu/26.04`) and Fedora 44
-(`rpm/daily-stable/fedora/44`) have moved.  The remaining targets
-(EL 10, Amazon Linux 2023, openSUSE Leap 16.0, Alpine 3.24) are disabled and move one at a time by a reviewed PR, each adding its
+Debian 13 (`apt/daily-stable/debian/13`) and Ubuntu 26.04
+(`apt/daily-stable/ubuntu/26.04`) are live.  Fedora 44's pull-model switch is
+merged (see [FEDORA_DAILY_STABLE.md](FEDORA_DAILY_STABLE.md)), but its
+workflow is disabled in GitHub and `rpm/daily-stable/fedora/44` is not
+published yet (status 2026-12-08).  The remaining targets (EL 10, Amazon Linux 2023,
+openSUSE Leap 16.0, Alpine 3.24) are disabled and move one at a time by a
+reviewed PR, each adding its
 artifact to the poller configuration in `Adiscon/infrastructure`.  Each
 target starts from an empty prefix; history from Spaces is not carried
 over.

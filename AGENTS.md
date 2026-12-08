@@ -102,9 +102,14 @@ procedure is in `SCHEDULED_PUBLIC_PR.md`. Verify access before handling a case.
 For any daily-stable, scheduled-release packaging, package archive, or
 distribution-extension work, first read the
 [`Daily Stable Package Archive Program`](.github/DAILY_STABLE_PACKAGE_ARCHIVE.md).
-It defines the current-main/native-baseline model, DigitalOcean Spaces archive,
-retention (dailies 7 days during the PoC, 90 days in production; releases indefinitely), publication verification, and common feature-contract
-rules.  Treat a package build as incomplete until the public archive has been
+It defines the current-main/native-baseline model, the `packages.rsyslog.com`
+archive (pull model), retention (dailies 7 days during the PoC, 90 days in
+production; releases indefinitely), publication verification, and common
+feature-contract rules.  The agreed target direction (private builders,
+version scheme `8.YYMM.D`, promotion of the release-day daily to scheduled
+stable, replacement of the PPA and yum channels) is in
+[`PACKAGING_DIRECTION.md`](.github/PACKAGING_DIRECTION.md); discuss with a
+maintainer before implementing any of it.  Treat a package build as incomplete until the public archive has been
 signature-verified and the exact published package has been installed and
 smoke-tested on the matching target.
 
@@ -128,7 +133,7 @@ smoke-tested on the matching target.
   and `daily-stable` uses `ppa:adiscon/daily-stable` with the fixed tag
   `daily-stable`. These PPA references govern the legacy container-image
   release flow only; multi-distribution package archive work uses the
-  DigitalOcean Spaces program above.
+  package archive program above.
 - AI agents must not introduce release-looking fallback tags such as
   `2026-03` as the default local container build version.
 
