@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: Apache-2.0
+# Provenance ledger entry.
+file: runtime/netstrms.h
+spdx: Apache-2.0
+former_spdx: LGPL-3.0-or-later
+status: relicensed
+history_reviewed_at: edb5e5cbb # main
+method: "git blame -w -M -C -C; git log --follow; credit scan of commit texts"
+note: >-
+  Git blame -w -M -C -C shows the external lines are only fixed object fields,
+  interface declarations, and the interface version define in the header.
+  All remain in place. Counts below approximate the declarations by feature.
+contributors:
+  - name: Jiri Vymazal
+    commits: [937e278fd]
+    lines_surviving: 6
+    basis: non_protectable
+    note: Fields and interface declarations for extended key usage and SAN preference.
+  - name: Andre Lorbach
+    commits: [3d9b8df6f, fcffb063e, b5356f8db, 6c3795ea7]
+    lines_surviving: 6
+    basis: non_protectable
+    note: Fields and interface declarations for expired certificate policy and verification depth.
+  - name: PascalWithopf
+    commits: [56e313232]
+    lines_surviving: 3
+    basis: non_protectable
+    note: Field and interface declarations for the GnuTLS priority string.
+  - name: John Cantu
+    commits: [9d404af9d]
+    lines_surviving: 3
+    basis: non_protectable
+    note: Field and interface declarations for remote SNI.
+  - name: Daniel Gollub
+    commits: [8b590e001]
+    lines_surviving: 3
+    basis: non_protectable
+    note: Field and interface declarations for revocation checking.
+  - name: Darren J Moffat
+    commits: [844d1795a]
+    lines_surviving: 3
+    basis: non_protectable
+    note: Field and interface declarations for the certificate revocation list path.
+  - name: alakatos
+    commits: [321fc76f0]
+    lines_surviving: 0
+    basis: non_protectable
+    note: Include and API call in netstrms.c, not in this header.
+  - name: Nikola Pajkovsky
+    commits: [99baf4b18]
+    lines_surviving: 0
+    basis: non_protectable
+    note: Closing brace in netstrms.c, not in this header.

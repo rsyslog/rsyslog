@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Rainer Gerhards and Adiscon GmbH.
+modules:
+  - load: "../plugins/imtcp/.libs/imtcp"
+inputs:
+  - type: imtcp
+    address: "127.0.0.1"
+    port: 0
+    listenPortFileName: "@DYNNAME@.ocsp_port"
+    StreamDriver.Name: mbedtls
+    StreamDriver.Mode: 1
+    StreamDriver.AuthMode: anon
+    StreamDriver.TlsRevocationCheck: "on"
+rulesets:
+  - name: options
+    actions:
+      - type: omfwd
+        protocol: tcp
+        target: "127.0.0.1"
+        port: 9
+        StreamDriver: mbedtls
+        StreamDriverMode: 1
+        StreamDriver.RemoteSNI: testbench.rsyslog.com
+      - type: omfwd
+        protocol: tcp
+        target: "127.0.0.1"
+        port: 9
+        StreamDriver: mbedtls
+        StreamDriverMode: 1
+        StreamDriver.CAExtraFiles: "@SRCDIR@/tls-certs/ca.pem"
+      - type: omfwd
+        protocol: tcp
+        target: "127.0.0.1"
+        port: 9
+        StreamDriver: mbedtls
+        StreamDriverMode: 1
+        gnutlsPriorityString: NO-SUCH-SUITE

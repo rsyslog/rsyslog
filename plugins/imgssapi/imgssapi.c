@@ -1,851 +1,323 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
-/* imgssapi.c
- * This is the implementation of the GSSAPI input module.
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Copyright 2026 Rainer Gerhards and Adiscon GmbH.
  *
- * Note: the root gssapi code was contributed by varmojfekoj and is most often
- * maintened by him. I am just doing the plumbing around it (I event don't have a
- * test lab for gssapi yet... ). I am very grateful for this useful code
- * contribution -- rgerhards, 2008-03-05
- *
- * NOTE: read comments in module-template.h to understand how this file
- *       works!
- *
- * Copyright 2007, 2017 Rainer Gerhards and Adiscon GmbH.
- *
- * This file is part of rsyslog.
- *
- * Rsyslog is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- *
- * Rsyslog is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with Rsyslog.  If not, see <http://www.gnu.org/licenses/>.
- *
- * A copy of the GPL can be found in the file "COPYING" in this distribution.
+ * Compatibility input for the legacy imgssapi directives. The directive
+ * references, the legacy reference at 44dc38da8, and the fixtures in
+ * tests/testsuites/gssapi-legacy provide the compatibility contract. Listener and session lifecycle follow the rsyslog
+ * tcpsrv and netstream interfaces. The credential probe uses the GSS-API C bindings (RFC 2744) and the Kerberos
+ * mechanism OID (RFC 4121).
  */
 #include "config.h"
-#include <stdlib.h>
-#include <assert.h>
-#include <string.h>
-#include <errno.h>
-#include <unistd.h>
-#include <stdarg.h>
-#include <ctype.h>
-#include <netinet/in.h>
-#include <netdb.h>
-#include <stdint.h>
-#include <sys/types.h>
-#include <sys/socket.h>
-#if HAVE_FCNTL_H
-    #include <fcntl.h>
-#endif
+
 #include <gssapi/gssapi.h>
+#include <stdlib.h>
+#include <string.h>
+
 #include "rsyslog.h"
 #include "dirty.h"
 #include "cfsysline.h"
 #include "module-template.h"
-#include "unicode-helper.h"
-#include "net.h"
-#include "srUtils.h"
-#include "gss-misc.h"
-#include "gss-token-util.h"
-#include "tcpsrv.h"
-#include "tcps_sess.h"
 #include "errmsg.h"
+#include "net.h"
 #include "netstrm.h"
-#include "glbl.h"
-#include "debug.h"
-#include "unlimited_select.h"
-#include "rsconf.h"
+#include "prop.h"
+#include "tcpsrv.h"
+#include "unicode-helper.h"
 
 MODULE_TYPE_INPUT;
 MODULE_TYPE_NOKEEP;
-
-/* defines */
-#define ALLOWEDMETHOD_GSS 2
-#define ALLOWEDMETHOD_TCP 1
-
-
-/* some forward definitions - they may go away when we no longer include imtcp.c */
-static rsRetVal addGSSListener(void __attribute__((unused)) * pVal, uchar *pNewVal);
-static rsRetVal actGSSListener(uchar *port);
-static int TCPSessGSSInit(void);
-static void TCPSessGSSClose(tcps_sess_t *pSess);
-static rsRetVal TCPSessGSSRecv(tcps_sess_t *pSess, void *buf, size_t buf_len, ssize_t *);
-static rsRetVal onSessAccept(tcpsrv_t *pThis, tcps_sess_t *pSess, ATTR_UNUSED char *connInfo);
-static rsRetVal OnSessAcceptGSS(tcpsrv_t *pThis, tcps_sess_t *ppSess);
-static rsRetVal setInputGSSTokenIOTimeout(void *pVal, int timeout_secs);
-
-/* static data */
+MODULE_CNFNAME("imgssapi")
 DEF_IMOD_STATIC_DATA;
-DEFobjCurrIf(tcpsrv) DEFobjCurrIf(tcps_sess) DEFobjCurrIf(gssutil) DEFobjCurrIf(netstrm) DEFobjCurrIf(net)
-    DEFobjCurrIf(glbl) DEFobjCurrIf(prop)
+DEFobjCurrIf(net) DEFobjCurrIf(netstrm) DEFobjCurrIf(prop) DEFobjCurrIf(tcps_sess) DEFobjCurrIf(tcpsrv)
 
-        static tcpsrv_t *pOurTcpsrv = NULL; /* our TCP server(listener) TODO: change for multiple instances */
-static gss_cred_id_t gss_server_creds = GSS_C_NO_CREDENTIAL;
-static uchar *srvPort;
+    typedef struct {
+    uchar *port;
+    uchar *portFile;
+    uchar *service;
+    int maxSessions;
+    int timeoutSeconds;
+    int permitPlain;
+    int keepAlive;
+} listenerOptions;
 
-/* our usr structure for the tcpsrv object */
-typedef struct gsssrv_s {
-    char allowedMethods;
-} gsssrv_t;
-
-/* our usr structure for the session object */
-typedef struct gss_sess_s {
-    OM_uint32 gss_flags;
-    gss_ctx_id_t gss_context;
-    char allowedMethods;
-} gss_sess_t;
-
-
-/* config variables */
 struct modConfData_s {
-    EMPTY_STRUCT;
+    listenerOptions options;
+    tcpsrv_t *server;
+    int haveCredentials;
 };
 
-static uchar *pszLstnPortFileName = NULL; /* file for dynamic port */
-static int iTCPSessMax = 200; /* max number of sessions */
-static char *gss_listen_service_name = NULL;
-static int bPermitPlainTcp = 0; /* plain tcp syslog allowed on GSSAPI port? */
-static int bKeepAlive = 0; /* use SO_KEEPALIVE? */
-static int gss_token_io_timeout_secs = GSS_TOKEN_IO_TIMEOUT_SECS;
+/* The legacy parser registers addresses once. At the end of each parse the
+ * completed settings, including their strings, move to that configuration. */
+static listenerOptions parsing;
+static modConfData_t *running;
 
+static rsRetVal resetOptions(uchar *unused ATTR_UNUSED, void *arg ATTR_UNUSED) {
+    free(parsing.service);
+    free(parsing.portFile);
+    /* Reset affects the options of the single listener, even after ServerRun.
+     * The selected listen port survives ResetConfigVariables. */
+    parsing = (listenerOptions){.port = parsing.port, .maxSessions = 200, .timeoutSeconds = 10};
+    return RS_RET_OK;
+}
 
-/* methods */
-/* callbacks */
-static rsRetVal OnSessConstructFinalize(void *ppUsr) {
+static rsRetVal selectPort(void *arg ATTR_UNUSED, uchar *port) {
+    /* Dynamic allocation needs a port file at the point ServerRun is parsed. */
+    const int dynamic = strcmp((const char *)port, "0") == 0;
+    if (*port < '0' || (dynamic && parsing.portFile == NULL)) {
+        free(port);
+        port = ustrdup(UCHAR_CONSTANT("514"));
+        if (port == NULL) return RS_RET_OUT_OF_MEMORY;
+    }
+    free(parsing.port);
+    parsing.port = port;
+    return RS_RET_OK;
+}
+
+static rsRetVal setTimeout(void *arg ATTR_UNUSED, int seconds) {
+    if (seconds < 0) {
+        LogError(0, RS_RET_PARAM_ERROR, "imgssapi: negative token I/O timeout (%d seconds)", seconds);
+        return RS_RET_PARAM_ERROR;
+    }
+    parsing.timeoutSeconds = seconds;
+    return RS_RET_OK;
+}
+
+/* Probe before opening the listener. Without acceptor credentials a strict
+ * listener must stay closed; an explicitly permitted TCP listener may run. */
+static int canAcceptGSS(const uchar *service) {
+    const char *name = service == NULL ? "host" : (const char *)service;
+    gss_buffer_desc text = {strlen(name), (void *)name};
+    gss_name_t imported = GSS_C_NO_NAME;
+    gss_cred_id_t credentials = GSS_C_NO_CREDENTIAL;
+    gss_OID_desc oid = {9, (void *)"\x2a\x86\x48\x86\xf7\x12\x01\x02\x02"};
+    gss_OID_set_desc kerberos = {1, &oid};
+    OM_uint32 minor, ignored;
+    OM_uint32 major = gss_import_name(&minor, &text, GSS_C_NT_HOSTBASED_SERVICE, &imported);
+    if (major == GSS_S_COMPLETE) {
+        major = gss_acquire_cred(&minor, imported, GSS_C_INDEFINITE, &kerberos, GSS_C_ACCEPT, &credentials, NULL, NULL);
+    }
+    if (credentials != GSS_C_NO_CREDENTIAL) gss_release_cred(&ignored, &credentials);
+    if (imported != GSS_C_NO_NAME) gss_release_name(&ignored, &imported);
+    if (major != GSS_S_COMPLETE) {
+        LogError(0, RS_RET_GSS_ERR,
+                 "imgssapi: unable to acquire Kerberos acceptor credentials for %s "
+                 "(GSS major %lu, minor %lu)",
+                 name, (unsigned long)major, (unsigned long)minor);
+    }
+    return major == GSS_S_COMPLETE;
+}
+
+struct peer_permissions {
+    int kerberos;
+    int plain;
+};
+
+static struct peer_permissions peerPermissions(const modConfData_t *conf, struct sockaddr *addr, const char *host) {
+    return (struct peer_permissions){
+        .kerberos = conf->haveCredentials && net.isAllowedSender2(UCHAR_CONSTANT("GSS"), addr, host, 1),
+        .plain = conf->options.permitPlain && net.isAllowedSender2(UCHAR_CONSTANT("TCP"), addr, host, 1),
+    };
+}
+
+static int admitHost(struct sockaddr *addr, char *host, void *serverData, void *sessionData ATTR_UNUSED) {
+    const struct peer_permissions perm = peerPermissions(serverData, addr, host);
+    return perm.kerberos || perm.plain;
+}
+
+static rsRetVal configurePeer(tcpsrv_t *server, tcps_sess_t *session, char *info ATTR_UNUSED) {
+    const modConfData_t *conf = server->pUsr;
+    netstrm_t *stream = session->pStrm;
+    struct sockaddr_storage *addr;
+    rsRetVal rc = netstrm.GetRemAddr(stream, &addr);
+    if (rc != RS_RET_OK) return rc;
+
+    /* The admission callback runs before tcpsrv finalizes this session.
+     * Resolve its protocol permissions here, against its own peer identity. */
+    const struct peer_permissions perm =
+        peerPermissions(conf, (struct sockaddr *)addr, (const char *)propGetSzStr(session->fromHost));
+    if (!perm.kerberos && !perm.plain) return RS_RET_HOST_NOT_PERMITTED;
+    if (stream->Drvr.SetGSSParameters == NULL) return RS_RET_INTERFACE_NOT_SUPPORTED;
+    return stream->Drvr.SetGSSParameters(stream->pDrvrData, (const char *)conf->options.service,
+                                         conf->options.timeoutSeconds, perm.kerberos, perm.plain);
+}
+
+static rsRetVal readSession(
+    tcps_sess_t *session, char *buffer, size_t capacity, ssize_t *length, int *oserr, unsigned *direction) {
+    *length = (ssize_t)capacity;
+    return netstrm.Rcv(session->pStrm, (uchar *)buffer, length, oserr, direction);
+}
+
+static rsRetVal closeSession(tcps_sess_t *session) {
+    netstrm_t *stream = session->pStrm;
+    /* Plain TCP flushes a final unterminated line. A GSS peer must finish
+     * the application frame before the protected stream ends. */
+    rsRetVal frameStatus = RS_RET_OK;
+    if (stream->Drvr.IsGSSPlain != NULL && stream->Drvr.IsGSSPlain(stream->pDrvrData)) {
+        frameStatus = tcps_sess.PrepareClose(session);
+    }
+    rsRetVal closeStatus = tcps_sess.Close(session);
+    return frameStatus == RS_RET_OK ? closeStatus : frameStatus;
+}
+
+static rsRetVal configurePort(tcpsrv_t *server, const listenerOptions *options) {
     DEFiRet;
-    gss_sess_t **ppGSess = (gss_sess_t **)ppUsr;
-    gss_sess_t *pGSess;
-
-    assert(ppGSess != NULL);
-
-    if ((pGSess = calloc(1, sizeof(gss_sess_t))) == NULL) ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
-
-    pGSess->gss_flags = 0;
-    pGSess->gss_context = GSS_C_NO_CONTEXT;
-    pGSess->allowedMethods = 0;
-
-    *ppGSess = pGSess;
+    tcpLstnParams_t *params = calloc(1, sizeof(*params));
+    CHKmalloc(params);
+    CHKmalloc(params->pszPort = ustrdup(options->port));
+    if (options->portFile != NULL) CHKmalloc(params->pszLstnPortFileName = ustrdup(options->portFile));
+    params->bSuppOctetFram = 1;
+    CHKiRet(tcpsrv.SetInputName(server, params, UCHAR_CONSTANT("imgssapi")));
+    /* configureTCPListen takes ownership on every return path. */
+    return tcpsrv.configureTCPListen(server, params);
 
 finalize_it:
+    if (params != NULL) {
+        if (params->pInputName != NULL) prop.Destruct(&params->pInputName);
+        free((void *)params->pszInputName);
+        free((void *)params->pszPort);
+        free((void *)params->pszLstnPortFileName);
+        free(params);
+    }
     RETiRet;
 }
 
-
-/* Destruct the user session pointer for a GSSAPI session. Please note
- * that it *is* valid to receive a NULL user pointer. In this case, the
- * sessions is to be torn down before it was fully initialized. This
- * happens in error cases, e.g. when the host ACL did not match.
- * rgerhards, 2008-03-03
- */
-static rsRetVal OnSessDestruct(void *ppUsr) {
+static rsRetVal startListener(modConfData_t *conf) {
     DEFiRet;
-    gss_sess_t **ppGSess = (gss_sess_t **)ppUsr;
-
-    assert(ppGSess != NULL);
-    if (*ppGSess == NULL) FINALIZE;
-
-    if ((*ppGSess)->allowedMethods & ALLOWEDMETHOD_GSS) {
-        OM_uint32 maj_stat, min_stat;
-        maj_stat = gss_delete_sec_context(&min_stat, &(*ppGSess)->gss_context, GSS_C_NO_BUFFER);
-        if (maj_stat != GSS_S_COMPLETE) gssutil.display_status((char *)"deleting context", maj_stat, min_stat);
-    }
-
-    free(*ppGSess);
-    *ppGSess = NULL;
-
+    tcpsrv_t *server = NULL;
+    conf->haveCredentials = canAcceptGSS(conf->options.service);
+    if (!conf->haveCredentials && !conf->options.permitPlain) return RS_RET_GSS_ERR;
+    CHKiRet(tcpsrv.Construct(&server));
+    CHKiRet(tcpsrv.SetUsrP(server, conf));
+    CHKiRet(tcpsrv.SetDrvrName(server, UCHAR_CONSTANT("gssapi")));
+    CHKiRet(tcpsrv.SetDrvrMode(server, 1));
+    /* Legacy receivers accept both integrity-only and confidential records. */
+    CHKiRet(tcpsrv.SetDrvrAuthMode(server, UCHAR_CONSTANT("integrity")));
+    CHKiRet(tcpsrv.SetOrigin(server, UCHAR_CONSTANT("imgssapi")));
+    CHKiRet(tcpsrv.SetNumWrkr(server, 1));
+    CHKiRet(tcpsrv.SetSessMax(server, conf->options.maxSessions));
+    CHKiRet(tcpsrv.SetKeepAlive(server, conf->options.keepAlive));
+    CHKiRet(tcpsrv.SetCBOpenLstnSocks(server, tcpsrv.create_tcp_socket));
+    CHKiRet(tcpsrv.SetCBIsPermittedHost(server, admitHost));
+    CHKiRet(tcpsrv.SetCBOnSessAccept(server, configurePeer));
+    CHKiRet(tcpsrv.SetCBRcvData(server, readSession));
+    CHKiRet(tcpsrv.SetCBOnRegularClose(server, closeSession));
+    CHKiRet(tcpsrv.SetCBOnErrClose(server, tcps_sess.Close));
+    CHKiRet(configurePort(server, &conf->options));
+    CHKiRet(tcpsrv.ConstructFinalize(server));
+    conf->server = server;
+    return RS_RET_OK;
 finalize_it:
+    if (server != NULL) tcpsrv.Destruct(&server);
     RETiRet;
 }
 
-
-/* Check if the host is permitted to send us messages.
- * Note: the pUsrSess may be zero if the server is running in tcp-only mode!
- */
-static char getAllowedMethodsForPeer(struct sockaddr *addr, const char *fromHostFQDN, const gsssrv_t *pGSrv) {
-    char allowedMethods = 0;
-
-    assert(addr != NULL);
-    assert(pGSrv != NULL);
-
-    if ((pGSrv->allowedMethods & ALLOWEDMETHOD_TCP) &&
-        net.isAllowedSender2((uchar *)"TCP", addr, (char *)fromHostFQDN, 1))
-        allowedMethods |= ALLOWEDMETHOD_TCP;
-    if ((pGSrv->allowedMethods & ALLOWEDMETHOD_GSS) &&
-        net.isAllowedSender2((uchar *)"GSS", addr, (char *)fromHostFQDN, 1))
-        allowedMethods |= ALLOWEDMETHOD_GSS;
-
-    return allowedMethods;
-}
-
-
-static int isPermittedHost(struct sockaddr *addr, char *fromHostFQDN, void *pUsrSrv, void *pUsrSess) {
-    gsssrv_t *pGSrv;
-    gss_sess_t *pGSess;
-    char allowedMethods;
-
-    assert(pUsrSrv != NULL);
-    pGSrv = (gsssrv_t *)pUsrSrv;
-    pGSess = (gss_sess_t *)pUsrSess;
-
-    allowedMethods = getAllowedMethodsForPeer(addr, fromHostFQDN, pGSrv);
-    if (allowedMethods && pGSess != NULL) pGSess->allowedMethods = allowedMethods;
-    return allowedMethods;
-}
-
-
-static rsRetVal getAllowedMethodsForSess(tcps_sess_t *pSess, gsssrv_t *pGSrv, char *pAllowedMethods) {
-    DEFiRet;
-    int fdSess;
-    struct sockaddr_storage peerAddr;
-    socklen_t peerAddrLen;
-    uchar *pszPeer = NULL;
-    int lenPeer = 0;
-
-    assert(pSess != NULL);
-    assert(pGSrv != NULL);
-    assert(pAllowedMethods != NULL);
-
-    peerAddrLen = sizeof(peerAddr);
-    CHKiRet(netstrm.GetSock(pSess->pStrm, &fdSess));
-    if (getpeername(fdSess, (struct sockaddr *)&peerAddr, &peerAddrLen) != 0) {
-        LogError(errno, RS_RET_ERR, "imgssapi: could not determine peer address during session accept");
-        ABORT_FINALIZE(RS_RET_ERR);
-    }
-
-    prop.GetString(pSess->fromHost, &pszPeer, &lenPeer);
-    *pAllowedMethods = getAllowedMethodsForPeer((struct sockaddr *)&peerAddr, (char *)pszPeer, pGSrv);
-
-finalize_it:
-    RETiRet;
-}
-
-
-static rsRetVal onSessAccept(tcpsrv_t *pThis, tcps_sess_t *pSess, ATTR_UNUSED char *connInfo) {
-    DEFiRet;
-    char allowedMethods;
-    gsssrv_t *pGSrv;
-    gss_sess_t *pGSess;
-
-    pGSrv = (gsssrv_t *)pThis->pUsr;
-    pGSess = (gss_sess_t *)pSess->pUsr;
-    assert(pGSess != NULL);
-
-    CHKiRet(getAllowedMethodsForSess(pSess, pGSrv, &allowedMethods));
-    if (allowedMethods == 0) ABORT_FINALIZE(RS_RET_HOST_NOT_PERMITTED);
-    pGSess->allowedMethods = allowedMethods;
-
-    if (allowedMethods & ALLOWEDMETHOD_GSS) {
-        iRet = OnSessAcceptGSS(pThis, pSess);
-    }
-
-finalize_it:
-    RETiRet;
-}
-
-
-static rsRetVal onRegularClose(tcps_sess_t *pSess) {
-    DEFiRet;
-    gss_sess_t *pGSess;
-
-    assert(pSess != NULL);
-    assert(pSess->pUsr != NULL);
-    pGSess = (gss_sess_t *)pSess->pUsr;
-
-    if (pGSess->allowedMethods & ALLOWEDMETHOD_GSS)
-        TCPSessGSSClose(pSess);
-    else {
-        /* process any incomplete frames left over */
-        tcps_sess.PrepareClose(pSess);
-        /* Session closed */
-        tcps_sess.Close(pSess);
-    }
-    RETiRet;
-}
-
-
-static rsRetVal onErrClose(tcps_sess_t *pSess) {
-    DEFiRet;
-    gss_sess_t *pGSess;
-
-    assert(pSess != NULL);
-    assert(pSess->pUsr != NULL);
-    pGSess = (gss_sess_t *)pSess->pUsr;
-
-    if (pGSess->allowedMethods & ALLOWEDMETHOD_GSS)
-        TCPSessGSSClose(pSess);
-    else
-        tcps_sess.Close(pSess);
-
-    RETiRet;
-}
-
-
-/* open the listen sockets */
-static rsRetVal doOpenLstnSocks(tcpsrv_t *pSrv) {
-    gsssrv_t *pGSrv;
-    DEFiRet;
-
-    ISOBJ_TYPE_assert(pSrv, tcpsrv);
-    pGSrv = pSrv->pUsr;
-    assert(pGSrv != NULL);
-
-    /* first apply some config settings */
-    if (pGSrv->allowedMethods) {
-        if (pGSrv->allowedMethods & ALLOWEDMETHOD_GSS) {
-            if (TCPSessGSSInit()) {
-                LogError(0, NO_ERRCODE, "GSS-API initialization failed\n");
-                pGSrv->allowedMethods &= ~(ALLOWEDMETHOD_GSS);
-            }
-        }
-        if (pGSrv->allowedMethods) {
-            /* fallback to plain TCP */
-            CHKiRet(tcpsrv.create_tcp_socket(pSrv));
-        } else {
-            ABORT_FINALIZE(RS_RET_GSS_ERR);
-        }
-    }
-
-finalize_it:
-    RETiRet;
-}
-
-
-static rsRetVal doRcvData(tcps_sess_t *pSess,
-                          char *buf,
-                          size_t lenBuf,
-                          ssize_t *piLenRcvd,
-                          int *const oserr,
-                          unsigned *const nextIODirection) {
-    DEFiRet;
-    int allowedMethods;
-    gss_sess_t *pGSess;
-
-    assert(pSess != NULL);
-    assert(pSess->pUsr != NULL);
-    pGSess = (gss_sess_t *)pSess->pUsr;
-    assert(piLenRcvd != NULL);
-
-    allowedMethods = pGSess->allowedMethods;
-    if (allowedMethods & ALLOWEDMETHOD_GSS) {
-        CHKiRet(TCPSessGSSRecv(pSess, buf, lenBuf, piLenRcvd));
-    } else {
-        *piLenRcvd = lenBuf;
-        CHKiRet(netstrm.Rcv(pSess->pStrm, (uchar *)buf, piLenRcvd, oserr, nextIODirection));
-    }
-
-finalize_it:
-    RETiRet;
-}
-
-
-/* end callbacks */
-
-static rsRetVal addGSSListener(void __attribute__((unused)) * pVal, uchar *pNewVal) {
-    DEFiRet;
-
-    if ((ustrcmp(pNewVal, UCHAR_CONSTANT("0")) == 0 && pszLstnPortFileName == NULL) ||
-        ustrcmp(pNewVal, UCHAR_CONSTANT("0")) < 0) {
-        CHKmalloc(srvPort = (uchar *)strdup("514"));
-    } else {
-        srvPort = pNewVal;
-    }
-
-finalize_it:
-    RETiRet;
-}
-
-static rsRetVal actGSSListener(uchar *port) {
-    DEFiRet;
-    tcpLstnParams_t *cnf_params = NULL;
-    gsssrv_t *pGSrv = NULL;
-
-    assert(pOurTcpsrv == NULL);
-    CHKmalloc(cnf_params = (tcpLstnParams_t *)calloc(1, sizeof(tcpLstnParams_t)));
-    /* first create/init the gsssrv "object" */
-    if ((pGSrv = calloc(1, sizeof(gsssrv_t))) == NULL) ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
-
-    pGSrv->allowedMethods = ALLOWEDMETHOD_GSS;
-    if (bPermitPlainTcp) pGSrv->allowedMethods |= ALLOWEDMETHOD_TCP;
-    /* gsssrv initialized */
-
-    CHKiRet(tcpsrv.Construct(&pOurTcpsrv));
-    CHKiRet(tcpsrv.SetUsrP(pOurTcpsrv, pGSrv));
-    CHKiRet(tcpsrv.SetCBOnSessConstructFinalize(pOurTcpsrv, OnSessConstructFinalize));
-    CHKiRet(tcpsrv.SetCBOnSessDestruct(pOurTcpsrv, OnSessDestruct));
-    CHKiRet(tcpsrv.SetCBIsPermittedHost(pOurTcpsrv, isPermittedHost));
-    CHKiRet(tcpsrv.SetCBRcvData(pOurTcpsrv, doRcvData));
-    CHKiRet(tcpsrv.SetCBOpenLstnSocks(pOurTcpsrv, doOpenLstnSocks));
-    CHKiRet(tcpsrv.SetCBOnSessAccept(pOurTcpsrv, onSessAccept));
-    CHKiRet(tcpsrv.SetCBOnRegularClose(pOurTcpsrv, onRegularClose));
-    CHKiRet(tcpsrv.SetCBOnErrClose(pOurTcpsrv, onErrClose));
-    CHKiRet(tcpsrv.SetInputName(pOurTcpsrv, cnf_params, UCHAR_CONSTANT("imgssapi")));
-    CHKiRet(tcpsrv.SetNumWrkr(pOurTcpsrv, 1));
-    CHKiRet(tcpsrv.SetKeepAlive(pOurTcpsrv, bKeepAlive));
-    CHKiRet(tcpsrv.SetSessMax(pOurTcpsrv, iTCPSessMax));
-    CHKiRet(tcpsrv.SetOrigin(pOurTcpsrv, UCHAR_CONSTANT("imgssapi")));
-    cnf_params->pszPort = port;
-    cnf_params->bSuppOctetFram = 1;
-    if (pszLstnPortFileName != NULL) {
-        CHKmalloc(cnf_params->pszLstnPortFileName = ustrdup(pszLstnPortFileName));
-    }
-    tcpsrv.configureTCPListen(pOurTcpsrv, cnf_params);
-    CHKiRet(tcpsrv.ConstructFinalize(pOurTcpsrv));
-    cnf_params = NULL;
-
-finalize_it:
-    if (iRet != RS_RET_OK) {
-        LogError(0, NO_ERRCODE, "error %d trying to add listener", iRet);
-        if (pOurTcpsrv != NULL) tcpsrv.Destruct(&pOurTcpsrv);
-        free(pGSrv);
-    }
-    free(cnf_params);
-    RETiRet;
-}
-
-
-/* returns 0 if all went OK, -1 if it failed */
-static int TCPSessGSSInit(void) {
-    gss_buffer_desc name_buf;
-    gss_name_t server_name;
-    OM_uint32 maj_stat, min_stat;
-
-    if (gss_server_creds != GSS_C_NO_CREDENTIAL) return 0;
-
-    name_buf.value = (gss_listen_service_name == NULL) ? (char *)"host" : gss_listen_service_name;
-    name_buf.length = strlen(name_buf.value) + 1;
-    maj_stat = gss_import_name(&min_stat, &name_buf, GSS_C_NT_HOSTBASED_SERVICE, &server_name);
-    if (maj_stat != GSS_S_COMPLETE) {
-        gssutil.display_status((char *)"importing name", maj_stat, min_stat);
-        return -1;
-    }
-
-    maj_stat =
-        gss_acquire_cred(&min_stat, server_name, 0, GSS_C_NULL_OID_SET, GSS_C_ACCEPT, &gss_server_creds, NULL, NULL);
-    if (maj_stat != GSS_S_COMPLETE) {
-        gssutil.display_status((char *)"acquiring credentials", maj_stat, min_stat);
-        return -1;
-    }
-
-    gss_release_name(&min_stat, &server_name);
-    dbgprintf("GSS-API initialized\n");
-    return 0;
-}
-
-
-/* returns 0 if all went OK, -1 if it failed
- * tries to guess if the connection uses gssapi.
- */
-static rsRetVal OnSessAcceptGSS(ATTR_UNUSED tcpsrv_t *pThis, tcps_sess_t *pSess) {
-    DEFiRet;
-    gss_buffer_desc send_tok = GSS_C_EMPTY_BUFFER;
-    gss_buffer_desc recv_tok = GSS_C_EMPTY_BUFFER;
-    gss_name_t client;
-    OM_uint32 maj_stat, min_stat, acc_sec_min_stat;
-    gss_ctx_id_t *context;
-    OM_uint32 *sess_flags;
-    int fdSess;
-    char allowedMethods;
-    gss_sess_t *pGSess;
-    uchar *pszPeer = NULL;
-    int lenPeer = 0;
-    char *buf = NULL;
-
-    assert(pSess != NULL);
-
-    pGSess = (gss_sess_t *)pSess->pUsr;
-    allowedMethods = pGSess->allowedMethods;
-    if (allowedMethods & ALLOWEDMETHOD_GSS) {
-        int ret = 0;
-        const size_t bufsize = glbl.GetMaxLine(runConf);
-        CHKmalloc(buf = (char *)malloc(bufsize + 1));
-
-        prop.GetString(pSess->fromHostIP, &pszPeer, &lenPeer);
-
-        dbgprintf("GSS-API Trying to accept TCP session %p from %s\n", pSess, (char *)pszPeer);
-
-        CHKiRet(netstrm.GetSock(pSess->pStrm, &fdSess));  // TODO: method access!
-        if (allowedMethods & ALLOWEDMETHOD_TCP) {
-            size_t hinted_len = 0;
-            struct timeval tv;
-#ifdef USE_UNLIMITED_SELECT
-            fd_set *pFds = malloc(glbl.GetFdSetSize());
-#else
-            fd_set fds;
-            fd_set *pFds = &fds;
-#endif
-
-            do {
-                FD_ZERO(pFds);
-                FD_SET(fdSess, pFds);
-                tv.tv_sec = 1;
-                tv.tv_usec = 0;
-                ret = select(fdSess + 1, pFds, NULL, NULL, &tv);
-            } while (ret < 0 && errno == EINTR);
-            if (ret < 0) {
-                LogError(0, RS_RET_ERR,
-                         "TCP session %p from %s will be "
-                         "closed, error ignored\n",
-                         pSess, (char *)pszPeer);
-                ABORT_FINALIZE(RS_RET_ERR);  // TODO: define good error codes
-            } else if (ret == 0) {
-                dbgprintf("GSS-API Reverting to plain TCP\n");
-                pGSess->allowedMethods = ALLOWEDMETHOD_TCP;
-                ABORT_FINALIZE(RS_RET_OK);  // TODO: define good error codes
-            }
-
-            do {
-                ret = recv(fdSess, buf, bufsize, MSG_PEEK);
-            } while (ret < 0 && errno == EINTR);
-            if (ret <= 0) {
-                if (ret == 0) {
-                    dbgprintf("GSS-API Connection closed by peer %s\n", (char *)pszPeer);
-                } else {
-                    LogError(0, RS_RET_ERR,
-                             "TCP(GSS) session %p from %s will be closed, "
-                             "error ignored\n",
-                             pSess, (char *)pszPeer);
-                }
-                ABORT_FINALIZE(RS_RET_ERR);  // TODO: define good error codes
-            }
-
-            if (ret < 4) {
-                dbgprintf("GSS-API Reverting to plain TCP from %s\n", (char *)pszPeer);
-                pGSess->allowedMethods = ALLOWEDMETHOD_TCP;
-                ABORT_FINALIZE(RS_RET_OK);  // TODO: define good error codes
-            } else if (ret == 4) {
-                /* The client might has been interupted after sending
-                 * the data length (4B), give him another chance.
-                 */
-                srSleep(1, 0);
-                do {
-                    ret = recv(fdSess, buf, bufsize, MSG_PEEK);
-                } while (ret < 0 && errno == EINTR);
-                if (ret <= 0) {
-                    if (ret == 0) {
-                        dbgprintf("GSS-API Connection closed by peer %s\n", (char *)pszPeer);
-                    } else {
-                        LogError(0, NO_ERRCODE,
-                                 "TCP session %p from %s will be "
-                                 "closed, error ignored\n",
-                                 pSess, (char *)pszPeer);
-                    }
-                    ABORT_FINALIZE(RS_RET_ERR);  // TODO: define good error codes
-                }
-            }
-
-            /* TODO: how does this work together with IPv6? Does it? */
-            if (gssTokenDecodeLength((unsigned char *)buf, SIZE_MAX, &hinted_len) != RS_RET_OK ||
-                (size_t)(ret - 4) < hinted_len || hinted_len == 0) {
-                dbgprintf("GSS-API Reverting to plain TCP from %s\n", (char *)pszPeer);
-                pGSess->allowedMethods = ALLOWEDMETHOD_TCP;
-                ABORT_FINALIZE(RS_RET_OK);  // TODO: define good error codes
-            }
-
-            freeFdSet(pFds);
-        }
-
-        context = &pGSess->gss_context;
-        *context = GSS_C_NO_CONTEXT;
-        sess_flags = &pGSess->gss_flags;
-        do {
-            if (gssutil.recv_token(fdSess, &recv_tok, GSS_TOKEN_MAX_HANDSHAKE_BYTES,
-                                   (unsigned int)gss_token_io_timeout_secs) <= 0) {
-                LogError(0, NO_ERRCODE,
-                         "TCP session %p from %s will be "
-                         "closed, error ignored\n",
-                         pSess, (char *)pszPeer);
-                ABORT_FINALIZE(RS_RET_ERR);  // TODO: define good error codes
-            }
-            maj_stat =
-                gss_accept_sec_context(&acc_sec_min_stat, context, gss_server_creds, &recv_tok,
-                                       GSS_C_NO_CHANNEL_BINDINGS, &client, NULL, &send_tok, sess_flags, NULL, NULL);
-            if (recv_tok.value) {
-                free(recv_tok.value);
-                recv_tok.value = NULL;
-            }
-            if (maj_stat != GSS_S_COMPLETE && maj_stat != GSS_S_CONTINUE_NEEDED) {
-                gss_release_buffer(&min_stat, &send_tok);
-                if (*context != GSS_C_NO_CONTEXT) gss_delete_sec_context(&min_stat, context, GSS_C_NO_BUFFER);
-                gssutil.display_status((char *)"accepting context", maj_stat, acc_sec_min_stat);
-                ABORT_FINALIZE(RS_RET_ERR);  // TODO: define good error codes
-            }
-            if (send_tok.length != 0) {
-                if (gssutil.send_token(fdSess, &send_tok) < 0) {
-                    gss_release_buffer(&min_stat, &send_tok);
-                    LogError(0, NO_ERRCODE,
-                             "TCP session %p from %s will be "
-                             "closed, error ignored\n",
-                             pSess, (char *)pszPeer);
-                    if (*context != GSS_C_NO_CONTEXT) gss_delete_sec_context(&min_stat, context, GSS_C_NO_BUFFER);
-                    ABORT_FINALIZE(RS_RET_ERR);  // TODO: define good error codes
-                }
-                gss_release_buffer(&min_stat, &send_tok);
-            }
-        } while (maj_stat == GSS_S_CONTINUE_NEEDED);
-
-        maj_stat = gss_display_name(&min_stat, client, &recv_tok, NULL);
-        if (maj_stat != GSS_S_COMPLETE) {
-            gssutil.display_status((char *)"displaying name", maj_stat, min_stat);
-        } else {
-            dbgprintf("GSS-API Accepted connection from peer %s: %s\n", (char *)pszPeer, (char *)recv_tok.value);
-        }
-        gss_release_name(&min_stat, &client);
-        gss_release_buffer(&min_stat, &recv_tok);
-
-        dbgprintf("GSS-API Provided context flags:\n");
-        gssutil.display_ctx_flags(*sess_flags);
-        pGSess->allowedMethods = ALLOWEDMETHOD_GSS;
-    }
-
-finalize_it:
-    free(buf);
-    RETiRet;
-}
-
-
-/* Replaces recv() for gssapi connections.
- */
-rsRetVal TCPSessGSSRecv(tcps_sess_t *pSess, void *buf, size_t buf_len, ssize_t *piLenRcvd) {
-    DEFiRet;
-    gss_buffer_desc xmit_buf = GSS_C_EMPTY_BUFFER;
-    gss_buffer_desc msg_buf = GSS_C_EMPTY_BUFFER;
-    gss_ctx_id_t *context;
-    OM_uint32 maj_stat, min_stat;
-    int fdSess;
-    int conf_state;
-    gss_sess_t *pGSess;
-
-    assert(pSess->pUsr != NULL);
-    assert(piLenRcvd != NULL);
-    pGSess = (gss_sess_t *)pSess->pUsr;
-
-    netstrm.GetSock(pSess->pStrm, &fdSess);  // TODO: method access, CHKiRet!
-    if (gssutil.recv_token(fdSess, &xmit_buf, gssTokenGetMessageLimit(buf_len),
-                           (unsigned int)gss_token_io_timeout_secs) <= 0)
-        ABORT_FINALIZE(RS_RET_GSS_ERR);
-
-    context = &pGSess->gss_context;
-    maj_stat = gss_unwrap(&min_stat, *context, &xmit_buf, &msg_buf, &conf_state, (gss_qop_t *)NULL);
-    if (maj_stat != GSS_S_COMPLETE) {
-        gssutil.display_status((char *)"unsealing message", maj_stat, min_stat);
-        if (xmit_buf.value) {
-            free(xmit_buf.value);
-            xmit_buf.value = 0;
-        }
-        ABORT_FINALIZE(RS_RET_GSS_ERR);
-    }
-    if (xmit_buf.value) {
-        free(xmit_buf.value);
-        xmit_buf.value = 0;
-    }
-
-    if (msg_buf.length > buf_len) {
-        LogError(0, NO_ERRCODE, "GSS-API message length %zu exceeds configured max message size %zu; closing session",
-                 (size_t)msg_buf.length, buf_len);
-        gss_release_buffer(&min_stat, &msg_buf);
-        ABORT_FINALIZE(RS_RET_GSS_ERR);
-    }
-
-    *piLenRcvd = msg_buf.length;
-    memcpy(buf, msg_buf.value, *piLenRcvd);
-    gss_release_buffer(&min_stat, &msg_buf);
-
-finalize_it:
-    RETiRet;
-}
-
-
-/* Takes care of cleaning up gssapi stuff and then calls
- * TCPSessClose().
- */
-void TCPSessGSSClose(tcps_sess_t *pSess) {
-    OM_uint32 maj_stat, min_stat;
-    gss_ctx_id_t *context;
-    gss_sess_t *pGSess;
-
-    assert(pSess->pUsr != NULL);
-    pGSess = (gss_sess_t *)pSess->pUsr;
-
-    context = &pGSess->gss_context;
-    maj_stat = gss_delete_sec_context(&min_stat, context, GSS_C_NO_BUFFER);
-    if (maj_stat != GSS_S_COMPLETE) gssutil.display_status((char *)"deleting context", maj_stat, min_stat);
-    *context = GSS_C_NO_CONTEXT;
-    pGSess->gss_flags = 0;
-    pGSess->allowedMethods = 0;
-
-    tcps_sess.Close(pSess);
-}
-
-
-/* Counterpart of TCPSessGSSInit(). This is called to exit the GSS system
- * at all. It is a server-based session exit.
- */
-static rsRetVal TCPSessGSSDeinit(void) {
-    DEFiRet;
-    OM_uint32 maj_stat, min_stat;
-
-    if (gss_server_creds != GSS_C_NO_CREDENTIAL) {
-        maj_stat = gss_release_cred(&min_stat, &gss_server_creds);
-        if (maj_stat != GSS_S_COMPLETE) gssutil.display_status((char *)"releasing credentials", maj_stat, min_stat);
-    }
-    RETiRet;
-}
-
-
-#if 0 /* can be used to integrate into new config system */
 BEGINbeginCnfLoad
-CODESTARTbeginCnfLoad;
+    CODESTARTbeginCnfLoad;
+    free(parsing.port);
+    parsing.port = NULL;
+    resetOptions(NULL, NULL);
 ENDbeginCnfLoad
 
-
 BEGINendCnfLoad
-CODESTARTendCnfLoad;
+    CODESTARTendCnfLoad;
+    pModConf->options = parsing;
+    parsing = (listenerOptions){0};
 ENDendCnfLoad
 
-
 BEGINcheckCnf
-CODESTARTcheckCnf;
+    CODESTARTcheckCnf;
 ENDcheckCnf
 
-
 BEGINactivateCnf
-CODESTARTactivateCnf;
+    CODESTARTactivateCnf;
+    running = pModConf;
 ENDactivateCnf
 
-
-BEGINfreeCnf
-CODESTARTfreeCnf;
-ENDfreeCnf
-#endif
-
-/* This function is called to gather input.
- */
-BEGINrunInput
-    CODESTARTrunInput;
-    /* This will fail if the priviledges are dropped. Should be
-     * moved to the '*activateCnfPrePrivDrop' section eventually.
-     */
-    actGSSListener(srvPort);
-
-    iRet = tcpsrv.Run(pOurTcpsrv);
-ENDrunInput
-
-
-/* initialize and return if will run or not */
 BEGINwillRun
     CODESTARTwillRun;
-    if (srvPort == NULL) ABORT_FINALIZE(RS_RET_NO_RUN);
-
-    net.PrintAllowedSenders(2); /* TCP */
-    net.PrintAllowedSenders(3); /* GSS */
-finalize_it:
+    if (running == NULL || running->options.port == NULL) {
+        iRet = RS_RET_NO_RUN;
+    } else {
+        net.PrintAllowedSenders(2); /* TCP */
+        net.PrintAllowedSenders(3); /* GSS */
+    }
 ENDwillRun
 
-
-BEGINmodExit
-    CODESTARTmodExit;
-    if (pOurTcpsrv != NULL) iRet = tcpsrv.Destruct(&pOurTcpsrv);
-    TCPSessGSSDeinit();
-
-    /* release objects we used */
-    objRelease(tcps_sess, LM_TCPSRV_FILENAME);
-    objRelease(tcpsrv, LM_TCPSRV_FILENAME);
-    objRelease(gssutil, LM_GSSUTIL_FILENAME);
-    objRelease(glbl, CORE_COMPONENT);
-    objRelease(netstrm, LM_NETSTRM_FILENAME);
-    objRelease(net, LM_NET_FILENAME);
-    objRelease(prop, CORE_COMPONENT);
-ENDmodExit
-
+BEGINrunInput
+    CODESTARTrunInput;
+    CHKiRet(startListener(running));
+    iRet = tcpsrv.Run(running->server);
+finalize_it:
+ENDrunInput
 
 BEGINafterRun
     CODESTARTafterRun;
-    /* do cleanup here */
-    net.clearAllowedSenders((uchar *)"TCP");
-    net.clearAllowedSenders((uchar *)"GSS");
+    if (running != NULL && running->server != NULL) tcpsrv.Destruct(&running->server);
 ENDafterRun
 
+BEGINfreeCnf
+    CODESTARTfreeCnf;
+    if (pModConf != NULL) {
+        if (pModConf == running) {
+            /* The input thread is joined by now. Other listeners also use the
+             * legacy TCP ACL while their workers are being shut down. */
+            net.clearAllowedSenders(UCHAR_CONSTANT("GSS"));
+            net.clearAllowedSenders(UCHAR_CONSTANT("TCP"));
+            running = NULL;
+        }
+        if (pModConf->server != NULL) tcpsrv.Destruct(&pModConf->server);
+        free(pModConf->options.port);
+        free(pModConf->options.portFile);
+        free(pModConf->options.service);
+    }
+ENDfreeCnf
 
 BEGINisCompatibleWithFeature
     CODESTARTisCompatibleWithFeature;
     if (eFeat == sFEATURENonCancelInputTermination) iRet = RS_RET_OK;
 ENDisCompatibleWithFeature
 
+BEGINmodExit
+    CODESTARTmodExit;
+    free(parsing.port);
+    parsing.port = NULL;
+    resetOptions(NULL, NULL);
+    objRelease(prop, CORE_COMPONENT);
+    objRelease(netstrm, LM_NETSTRMS_FILENAME);
+    objRelease(tcps_sess, LM_TCPSRV_FILENAME);
+    objRelease(tcpsrv, LM_TCPSRV_FILENAME);
+    objRelease(net, LM_NET_FILENAME);
+ENDmodExit
 
 BEGINqueryEtryPt
     CODESTARTqueryEtryPt;
     CODEqueryEtryPt_STD_IMOD_QUERIES;
+    CODEqueryEtryPt_STD_CONF2_QUERIES;
     CODEqueryEtryPt_IsCompatibleWithFeature_IF_OMOD_QUERIES;
 ENDqueryEtryPt
 
-
-static rsRetVal resetConfigVariables(uchar __attribute__((unused)) * pp, void __attribute__((unused)) * pVal) {
-    if (gss_listen_service_name != NULL) {
-        free(gss_listen_service_name);
-        gss_listen_service_name = NULL;
-    }
-    if (pszLstnPortFileName != NULL) {
-        free(pszLstnPortFileName);
-        pszLstnPortFileName = NULL;
-    }
-    bPermitPlainTcp = 0;
-    iTCPSessMax = 200;
-    bKeepAlive = 0;
-    gss_token_io_timeout_secs = GSS_TOKEN_IO_TIMEOUT_SECS;
-    return RS_RET_OK;
-}
-
-
-static rsRetVal setInputGSSTokenIOTimeout(void __attribute__((unused)) * pVal, int timeout_secs) {
-    if (timeout_secs < 0) {
-        LogError(0, RS_RET_PARAM_ERROR, "imgssapi: $InputGSSServerTokenIOTimeout must be greater than or equal to 0");
-        return RS_RET_PARAM_ERROR;
-    }
-
-    gss_token_io_timeout_secs = timeout_secs;
-    return RS_RET_OK;
-}
-
-
 BEGINmodInit()
     CODESTARTmodInit;
-    *ipIFVersProvided = CURR_MOD_IF_VERSION; /* we only support the current definition */
-    CODEmodInit_QueryRegCFSLineHdlr pOurTcpsrv = NULL;
-    /* request objects we use */
+    *ipIFVersProvided = CURR_MOD_IF_VERSION;
+    CODEmodInit_QueryRegCFSLineHdlr CHKiRet(objUse(net, LM_NET_FILENAME));
+    CHKiRet(objUse(netstrm, LM_NETSTRMS_FILENAME));
+    CHKiRet(objUse(prop, CORE_COMPONENT));
     CHKiRet(objUse(tcps_sess, LM_TCPSRV_FILENAME));
     CHKiRet(objUse(tcpsrv, LM_TCPSRV_FILENAME));
-    CHKiRet(objUse(gssutil, LM_GSSUTIL_FILENAME));
-    CHKiRet(objUse(glbl, CORE_COMPONENT));
-    CHKiRet(objUse(netstrm, LM_NETSTRM_FILENAME));
-    CHKiRet(objUse(net, LM_NET_FILENAME));
-    CHKiRet(objUse(prop, CORE_COMPONENT));
-
-    /* register config file handlers */
-    CHKiRet(omsdRegCFSLineHdlr((uchar *)"inputgssserverpermitplaintcp", 0, eCmdHdlrBinary, NULL, &bPermitPlainTcp,
+    CHKiRet(omsdRegCFSLineHdlr(UCHAR_CONSTANT("inputgssserverrun"), 0, eCmdHdlrGetWord, selectPort, NULL,
                                STD_LOADABLE_MODULE_ID));
-    CHKiRet(omsdRegCFSLineHdlr((uchar *)"inputgssserverrun", 0, eCmdHdlrGetWord, addGSSListener, NULL,
+    CHKiRet(omsdRegCFSLineHdlr(UCHAR_CONSTANT("inputgssserverservicename"), 0, eCmdHdlrGetWord, NULL, &parsing.service,
                                STD_LOADABLE_MODULE_ID));
-    CHKiRet(omsdRegCFSLineHdlr((uchar *)"inputgssserverservicename", 0, eCmdHdlrGetWord, NULL, &gss_listen_service_name,
+    CHKiRet(omsdRegCFSLineHdlr(UCHAR_CONSTANT("inputgsslistenportfilename"), 0, eCmdHdlrGetWord, NULL,
+                               &parsing.portFile, STD_LOADABLE_MODULE_ID));
+    CHKiRet(omsdRegCFSLineHdlr(UCHAR_CONSTANT("inputgssservermaxsessions"), 0, eCmdHdlrInt, NULL, &parsing.maxSessions,
                                STD_LOADABLE_MODULE_ID));
-    CHKiRet(omsdRegCFSLineHdlr((uchar *)"inputgsslistenportfilename", 0, eCmdHdlrGetWord, NULL, &pszLstnPortFileName,
+    CHKiRet(omsdRegCFSLineHdlr(UCHAR_CONSTANT("inputgssservertokeniotimeout"), 0, eCmdHdlrInt, setTimeout, NULL,
                                STD_LOADABLE_MODULE_ID));
-    CHKiRet(omsdRegCFSLineHdlr((uchar *)"inputgssservermaxsessions", 0, eCmdHdlrInt, NULL, &iTCPSessMax,
+    CHKiRet(omsdRegCFSLineHdlr(UCHAR_CONSTANT("inputgssserverpermitplaintcp"), 0, eCmdHdlrBinary, NULL,
+                               &parsing.permitPlain, STD_LOADABLE_MODULE_ID));
+    CHKiRet(omsdRegCFSLineHdlr(UCHAR_CONSTANT("inputgssserverkeepalive"), 0, eCmdHdlrBinary, NULL, &parsing.keepAlive,
                                STD_LOADABLE_MODULE_ID));
-    CHKiRet(omsdRegCFSLineHdlr((uchar *)"inputgssservertokeniotimeout", 0, eCmdHdlrInt, setInputGSSTokenIOTimeout, NULL,
-                               STD_LOADABLE_MODULE_ID));
-    CHKiRet(omsdRegCFSLineHdlr((uchar *)"inputgssserverkeepalive", 0, eCmdHdlrBinary, NULL, &bKeepAlive,
-                               STD_LOADABLE_MODULE_ID));
-    CHKiRet(omsdRegCFSLineHdlr((uchar *)"resetconfigvariables", 1, eCmdHdlrCustomHandler, resetConfigVariables, NULL,
+    CHKiRet(omsdRegCFSLineHdlr(UCHAR_CONSTANT("resetconfigvariables"), 1, eCmdHdlrCustomHandler, resetOptions, NULL,
                                STD_LOADABLE_MODULE_ID));
 ENDmodInit
-
-/* vim:set ai:
- */

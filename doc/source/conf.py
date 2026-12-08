@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: Apache-2.0
 #
 # Rsyslog Doc documentation build configuration file, created by
 # sphinx-quickstart on Sun Apr 28 07:10:10 2013.
@@ -209,9 +210,9 @@ rst_epilog = """
 # user builds the docs from "bare" sources not yet processed
 ###############################################################################
 # BOTH release AND version are needed for manual release builds.
-version = '8.2610'  # IMPORTANT: keep in sync with scheduled stable; build docs before commit.
-release = '8.2610.0'
-#release = version + ' daily stable'
+version = '8.2612'  # IMPORTANT: keep in sync with scheduled stable; build docs before commit.
+release = '8.2612.0'
+# release = version + ' daily stable'
 
 # Allow override from environment (e.g. Docker/CI builds without .git)
 _env_version = os.environ.get('RSYSLOG_DOC_VERSION')

@@ -62,7 +62,7 @@ extern int glbliActionResumeRetryCount;
  * guaranteed at least once.
  */
 struct action_s {
-    time_t f_time; /* used for "max. n messages in m seconds" processing */
+    time_t tLastMsgTaken; /* when the action last took a message; used to skip superfluous marks */
     time_t tActNow; /* the current time for an action execution. Initially set to -1 and
                populated on an as-needed basis. This is a performance optimization. */
     time_t tLastExec; /* time this action was last executed */
@@ -77,7 +77,7 @@ struct action_s {
     sbool local_queue_numeric_error; /* raw numeric value cannot be qualified for local S2 */
     sbool bCopyMsg;
     int iSecsExecOnceInterval; /* if non-zero, minimum seconds to wait until action is executed again */
-    time_t ttResumeRtry; /* when is it time to retry the resume? */
+    time_t ttResumeRtry; /* CLOCK_MONOTONIC seconds at which to retry */
     int iResumeInterval; /* resume interval for this action */
     int iResumeIntervalMax; /* maximum resume interval for this action --> -1: unbounded */
     int iResumeRetryCount; /* how often shall we retry a suspended action? (-1 --> eternal) */
@@ -106,8 +106,9 @@ struct action_s {
     /* error file */
     const char *pszErrFile;
     int fdErrFile;
-    size_t maxErrFileSize;
-    size_t currentErrFileSize;
+    size_t errFileSizeLimit; /* action.errorfile.maxsize, 0 = unlimited */
+    size_t errFileSize; /* bytes in the error file as far as we know */
+    sbool bErrFileFullReported; /* "limit reached" already logged? */
     pthread_mutex_t mutErrFile;
     /* external stat file system */
     const char *pszExternalStateFile;

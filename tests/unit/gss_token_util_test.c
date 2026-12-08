@@ -1,3 +1,10 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Unit test for gss-token-util.h helpers (no GSSAPI runtime needed). Covers
+ * gssTokenDecodeLength() bounds (accept small frame, reject oversize frame and
+ * NULL output) and gssTokenGetMessageLimit() (adds wrap overhead, saturates at
+ * SIZE_MAX on overflow). Oracle: exact return codes/values; fully deterministic. */
+
 #include "config.h"
 
 #include <limits.h>

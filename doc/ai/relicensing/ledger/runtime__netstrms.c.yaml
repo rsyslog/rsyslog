@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: Apache-2.0
+# Provenance ledger entry.
+file: runtime/netstrms.c
+spdx: Apache-2.0
+former_spdx: LGPL-3.0-or-later
+status: relicensed
+history_reviewed_at: edb5e5cbb # main
+method: "git blame -w -M -C -C; git log --follow; credit scan of commit texts"
+note: >-
+  About 394 of 532 lines at the reviewed revision were Rainer Gerhards
+  (Adiscon). No credits in Adiscon-authored commit texts. The
+  externally authored accessors and cleanup code below were reimplemented. Fixed interface declarations and wiring remain.
+contributors:
+  - name: Jiri Vymazal
+    commits: [937e278fd]
+    lines_surviving: 0
+    basis: replaced
+    note: Reimplemented the extended key usage and SAN preference accessors.
+  - name: Andre Lorbach
+    commits: [3d9b8df6f, fcffb063e, b5356f8db, 6c3795ea7]
+    lines_surviving: 0
+    basis: replaced
+    note: >-
+      Reimplemented the expired certificate policy accessors and cleanup
+      and the certificate chain verification depth accessors.
+  - name: PascalWithopf
+    commits: [56e313232]
+    lines_surviving: 0
+    basis: replaced
+    note: Reimplemented the GnuTLS priority string accessors and cleanup.
+  - name: John Cantu
+    commits: [9d404af9d]
+    lines_surviving: 0
+    basis: replaced
+    note: Reimplemented the remote SNI accessors and cleanup.
+  - name: Daniel Gollub
+    commits: [8b590e001]
+    lines_surviving: 0
+    basis: replaced
+    note: Reimplemented the revocation checking accessors and kept boolean normalization.
+  - name: Darren J Moffat
+    commits: [844d1795a]
+    lines_surviving: 0
+    basis: replaced
+    note: Reimplemented the certificate revocation list path accessors and cleanup.
+  - name: alakatos
+    commits: [321fc76f0]
+    lines_surviving: 2
+    basis: non_protectable
+    note: rsconf.h include and glbl.GetDfltNetstrmDrvr(runConf) API call.
+  - name: Nikola Pajkovsky
+    commits: [99baf4b18]
+    lines_surviving: 1
+    basis: non_protectable
+    note: Closing brace.

@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # This file is part of rsyslog.
 # Released under ASL 2.0.
 # Hold actual FE IDs0/1 while the first LinkedList BE node allocation fails.

@@ -26,8 +26,13 @@ librsyslog_la_SOURCES = \
 	unlimited_select.h \
 	conf.c \
 	conf.h \
+	pri-filter.c \
 	janitor.c \
 	janitor.h \
+	cfgfiles.c \
+	cfgfiles.h \
+	reload-preflight.c \
+	reload-preflight.h \
 	rsconf.c \
 	rsconf.h \
 	parser.h \
@@ -239,7 +244,7 @@ endif # if ENABLE_INET
 if ENABLE_OSSL
 # noinst_LTLIBRARIES += lmnsd_ossl.la
 pkglib_LTLIBRARIES += lmnsd_ossl.la
-lmnsd_ossl_la_SOURCES = net_ossl.c net_ossl.h net_ossl_store.c net_ossl_store.h nsd_ossl.c nsd_ossl.h
+lmnsd_ossl_la_SOURCES = net_ossl.c net_ossl.h dtls_authmode.h net_ossl_store.c net_ossl_store.h nsd_ossl.c nsd_ossl.h
 lmnsd_ossl_la_LDFLAGS = -module -avoid-version
 
 if ENABLE_WOLFSSL
@@ -257,7 +262,7 @@ endif
 #
 if ENABLE_GNUTLS
 pkglib_LTLIBRARIES += lmnsd_gtls.la
-lmnsd_gtls_la_SOURCES = nsd_gtls.c nsd_gtls.h
+lmnsd_gtls_la_SOURCES = nsd_gtls.c nsd_gtls.h nsd_tls_auth.h
 lmnsd_gtls_la_CPPFLAGS = $(PTHREADS_CFLAGS) $(RSRT_CFLAGS) $(GNUTLS_CFLAGS)
 lmnsd_gtls_la_LDFLAGS = -module -avoid-version
 lmnsd_gtls_la_LIBADD = $(GNUTLS_LIBS)
@@ -268,7 +273,8 @@ endif
 #
 if ENABLE_MBEDTLS
 pkglib_LTLIBRARIES += lmnsd_mbedtls.la
-lmnsd_mbedtls_la_SOURCES = nsd_mbedtls.c nsd_mbedtls.h
+lmnsd_mbedtls_la_SOURCES = nsd_mbedtls.c nsd_mbedtls.h nsd_mbedtls_io.h \
+	nsd_mbedtls_policy.c nsd_mbedtls_policy.h nsd_tls_auth.h
 lmnsd_mbedtls_la_CPPFLAGS = $(PTHREADS_CFLAGS) $(RSRT_CFLAGS) $(MBEDTLS_CFLAGS)
 lmnsd_mbedtls_la_LDFLAGS = -module -avoid-version
 lmnsd_mbedtls_la_LIBADD = $(MBEDTLS_LIBS)
@@ -327,6 +333,14 @@ lmgssutil_la_SOURCES = gss-misc.c gss-misc.h gss-token-util.h
 lmgssutil_la_CPPFLAGS = $(PTHREADS_CFLAGS) $(RSRT_CFLAGS) $(GSS_CFLAGS)
 lmgssutil_la_LDFLAGS = -module -avoid-version
 lmgssutil_la_LIBADD = $(GSS_LIBS)
+endif
+
+if ENABLE_GSSAPI_STREAM_PROTOTYPE
+pkglib_LTLIBRARIES += lmnsd_gssapi.la
+lmnsd_gssapi_la_SOURCES = nsd_gssapi.c gss_stream.c gss_stream.h
+lmnsd_gssapi_la_CPPFLAGS = $(PTHREADS_CFLAGS) $(RSRT_CFLAGS) $(GSS_CFLAGS)
+lmnsd_gssapi_la_LDFLAGS = -module -avoid-version
+lmnsd_gssapi_la_LIBADD = $(GSS_LIBS) $(RT_LIBS) $(SOL_LIBS)
 endif
 
 pkglib_LTLIBRARIES += lmtcpsrv.la lmtcpclt.la

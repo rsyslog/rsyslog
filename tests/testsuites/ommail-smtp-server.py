@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Minimal one-shot SMTP server for ommail testbench coverage."""
 
 import argparse

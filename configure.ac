@@ -2,9 +2,9 @@
 # Process this file with autoconf to produce a configure script.
 
 AC_PREREQ(2.61)
-AC_INIT([rsyslog],[8.2610.0],[rsyslog@lists.adiscon.com])     # UPDATE on release
+AC_INIT([rsyslog],[8.2612.0],[rsyslog@lists.adiscon.com])     # UPDATE on release
 AC_DEFINE(VERSION_YEAR,  26, [year part of real rsyslog version])   # UPDATE on release
-AC_DEFINE(VERSION_MONTH, 10, [month part of real rsyslog version])  # UPDATE on release
+AC_DEFINE(VERSION_MONTH, 12, [month part of real rsyslog version])  # UPDATE on release
 
 AM_INIT_AUTOMAKE([tar-pax subdir-objects])
 
@@ -614,6 +614,21 @@ AC_SUBST(GSS_CFLAGS)
 AC_SUBST(GSS_LIBS)
 AM_CONDITIONAL(ENABLE_GSSAPI, test x$gssapi_found = xyes)
 
+# Keep accepting the former prototype option for existing build recipes. The
+# stream driver is now part of every GSSAPI build, including when that old
+# option is explicitly disabled, because the legacy module names depend on it.
+AC_ARG_ENABLE([gssapi-stream-prototype],
+    [AS_HELP_STRING([--enable-gssapi-stream-prototype], [Compatibility option; GSSAPI stream support follows --enable-gssapi-krb5])],
+    [], [enable_gssapi_stream_prototype=auto])
+AS_CASE([$enable_gssapi_stream_prototype],
+    [yes], [AS_IF([test "x$gssapi_found" != xyes],
+        [AC_MSG_ERROR([--enable-gssapi-stream-prototype requires --enable-gssapi-krb5])])],
+    [no|auto], [], [AC_MSG_ERROR([invalid --enable-gssapi-stream-prototype value])])
+enable_gssapi_stream_prototype=$gssapi_found
+AS_IF([test "x$gssapi_found" = xyes],
+    [AC_DEFINE([ENABLE_GSSAPI_STREAM_PROTOTYPE], [1], [Build the GSSAPI netstream interface.])])
+AM_CONDITIONAL([ENABLE_GSSAPI_STREAM_PROTOTYPE], [test "x$gssapi_found" = xyes])
+
 
 # shall the testbench try to run test that require root permissions?
 # This is uncommon. Test skip if run under non-root, but that pollutes the
@@ -743,7 +758,6 @@ fi
 AM_CONDITIONAL(ENABLE_IMKLOG, test x$enable_klog = xyes)
 AM_CONDITIONAL(ENABLE_IMKLOG_BSD, test x$os_type = xbsd)
 AM_CONDITIONAL(ENABLE_IMKLOG_LINUX, test x$os_type = xlinux)
-AM_CONDITIONAL(ENABLE_IMKLOG_SOLARIS, test x$os_type = xsolaris)
 
 # kmsg
 AC_ARG_ENABLE(kmsg,
@@ -829,6 +843,8 @@ AC_ARG_ENABLE(inet,
          esac],
         [enable_inet="yes"]
 )
+AS_IF([test "x$enable_gssapi_stream_prototype" = xyes && test "x$enable_inet" = xno],
+    [AC_MSG_ERROR([--enable-gssapi-krb5 requires --enable-inet])])
 AM_CONDITIONAL(ENABLE_INET, test x$enable_inet = xyes)
 if test "$enable_inet" = "yes"; then
         AC_DEFINE(SYSLOG_INET, 1, [network support is integrated.])
@@ -1837,6 +1853,23 @@ fi
 AM_CONDITIONAL(LOGNORM_REGEX_SUPPORTED, test x$lognorm_regex_supported = xyes)
 AM_CONDITIONAL(LOGNORM_TURBO_SUPPORTED, test x$lognorm_turbo_supported = xyes)
 AM_CONDITIONAL(LOGNORM_TURBO_TRUNCATION_SUPPORTED, test x$lognorm_turbo_truncation_supported = xyes)
+# The turbo unit test links the whole runtime archive. GNU ld and lld spell
+# that --whole-archive (probed: darwin is classified as "bsd" above), Apple
+# ld64 spells it -force_load. Other linkers do not build the test.
+AC_CACHE_CHECK([whether the linker accepts --whole-archive], [rsyslog_cv_ld_whole_archive], [
+	save_LDFLAGS="$LDFLAGS"
+	LDFLAGS="$LDFLAGS -Wl,--whole-archive -Wl,--no-whole-archive"
+	AC_LINK_IFELSE([AC_LANG_PROGRAM([], [])],
+		[rsyslog_cv_ld_whole_archive=yes], [rsyslog_cv_ld_whole_archive=no])
+	LDFLAGS="$save_LDFLAGS"
+])
+case "$rsyslog_cv_ld_whole_archive:$host_os" in
+	yes:*) ld_whole_archive_mode=gnu ;;
+	no:darwin*) ld_whole_archive_mode=ld64 ;;
+	*) ld_whole_archive_mode=none ;;
+esac
+AM_CONDITIONAL(LD_WHOLE_ARCHIVE, test x$ld_whole_archive_mode = xgnu)
+AM_CONDITIONAL(LD_LINK_WHOLE_RUNTIME, test x$ld_whole_archive_mode != xnone)
 AM_CONDITIONAL(ENABLE_MMNORMALIZE, test x$enable_mmnormalize = xyes)
 if test "x$lognorm_turbo_supported" = "xyes"; then
 	AC_DEFINE(HAVE_LOGNORM_TURBO, 1, [liblognorm has turbo VM support])
@@ -2761,6 +2794,8 @@ if test "x$enable_omjournal" = "xyes"; then
 	AC_CHECK_FUNCS(sd_journal_stream_fd_with_namespace,,)
 	LIBS=$save_libs
 fi
+AM_CONDITIONAL(HAVE_SD_JOURNAL_STREAM_FD_WITH_NAMESPACE,
+	test "x$enable_omjournal" = xyes -a "x$ac_cv_func_sd_journal_stream_fd_with_namespace" = xyes)
 AM_CONDITIONAL(ENABLE_OMJOURNAL, test x$enable_omjournal = xyes)
 
 # capability to enable journal testbench tests. They have very special requirements,

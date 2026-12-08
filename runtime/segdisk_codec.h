@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
 /* Queue-private binary message codec for the segmented disk store. */
 #ifndef INCLUDED_SEGDISK_CODEC_H
 #define INCLUDED_SEGDISK_CODEC_H

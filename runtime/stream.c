@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: LGPL-3.0-or-later */
+/* SPDX-License-Identifier: Apache-2.0 */
 /* The serial stream class.
  *
  * A serial stream provides serial data access. In theory, serial streams
@@ -17,25 +17,23 @@
  * it turns out to be problematic. Then, we need to quasi-refcount the number of accesses
  * to the object.
  *
- * Copyright 2008-2022 Rainer Gerhards and Adiscon GmbH.
+ * Copyright 2008-2026 Rainer Gerhards and Adiscon GmbH.
  *
  * This file is part of the rsyslog runtime library.
  *
- * The rsyslog runtime library is free software: you can redistribute it and/or modify
- * it under the terms of the GNU Lesser General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
  *
- * The rsyslog runtime library is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU Lesser General Public License for more details.
+ *       http://www.apache.org/licenses/LICENSE-2.0
+ *       -or-
+ *       see COPYING.ASL20 in the source distribution
  *
- * You should have received a copy of the GNU Lesser General Public License
- * along with the rsyslog runtime library.  If not, see <http://www.gnu.org/licenses/>.
- *
- * A copy of the GPL can be found in the file "COPYING" in this distribution.
- * A copy of the LGPL can be found in the file "COPYING.LESSER" in this distribution.
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
  */
 #include "config.h"
 
@@ -85,7 +83,8 @@ DEFobjCurrIf(zlibw) DEFobjCurrIf(zstdw)
 static rsRetVal strmWrite(strm_t *__restrict__ const pThis, const uchar *__restrict__ const pBuf, const size_t lenBuf);
 static rsRetVal strmOpenFile(strm_t *pThis);
 static rsRetVal strmCloseFile(strm_t *pThis);
-static rsRetVal strmCloseFileInternal(strm_t *pThis, const int bStopAsyncWriter);
+static void strmDrainWrites(strm_t *pThis);
+static rsRetVal strmReleaseFile(strm_t *pThis);
 static void *asyncWriterThread(void *pPtr);
 static rsRetVal doZipWrite(strm_t *pThis, uchar *pBuf, size_t lenBuf, int bFlush);
 static rsRetVal doZipFinish(strm_t *pThis);
@@ -225,13 +224,13 @@ static rsRetVal doSizeLimitProcessing(strm_t *pThis) {
          * need to preserve it.
          */
         CHKmalloc(pszCurrFName = ustrdup(pThis->pszCurrFName));
-        /* the stream is written to again after the rotation, so the async
-         * writer thread must survive it. stopping it here leaves the buffer
-         * queue without a consumer and the producer blocks on notFull forever.
-         * keeping it also preserves the caller's mutex, which stopWriter()
-         * would release.
+        /* Rotation continues to use this stream, so only the file is
+         * closed. The async writer (if any) and the caller's lock on
+         * pThis->mut stay as they are; see strmCloseFile() for the full
+         * close that also ends the writer.
          */
-        CHKiRet(strmCloseFileInternal(pThis, 0));
+        strmDrainWrites(pThis);
+        CHKiRet(strmReleaseFile(pThis));
         CHKiRet(resolveFileSizeLimit(pThis, pszCurrFName));
     }
 
@@ -509,45 +508,43 @@ static void stopWriter(strm_t *const pThis) {
  * close it again (this is done via strmFlushInternal and friends).
  */
 static rsRetVal strmCloseFile(strm_t *pThis) {
-    return strmCloseFileInternal(pThis, 1);
+    strmDrainWrites(pThis);
+    if (pThis->tOperationsMode != STREAMMODE_READ && pThis->bAsyncWrite) {
+        /* ends the writer thread; note that this unlocks pThis->mut */
+        stopWriter(pThis);
+    }
+    return strmReleaseFile(pThis);
 }
 
 
-/**
- * @brief workhorse for strmCloseFile().
- *
- * @param bStopAsyncWriter if set, terminates the async writer thread, which
- * also unlocks pThis->mut as a side effect (see stopWriter()). that is what
- * callers who are done with the stream want. if cleared, the writer keeps
- * running and the caller's mutex stays locked; pending buffers drain via
- * strmWaitAsyncWriterDone() instead, so the data is on disk before the fd is
- * closed. callers that keep using the stream afterwards, such as size-limit
- * rotation, must use this mode.
+/* Write out all data still buffered for a write stream, including the
+ * compression trailer, so that it is in the file before the file is closed.
+ * With async writes, returns only after the writer thread has written all
+ * pending buffers; the thread itself keeps running. Must be called with
+ * pThis->mut locked if async writes are used. Does nothing for read streams.
  */
-static rsRetVal strmCloseFileInternal(strm_t *pThis, const int bStopAsyncWriter) {
+static void strmDrainWrites(strm_t *pThis) {
+    if (pThis->tOperationsMode == STREAMMODE_READ) return;
+    strmWaitAsyncWriterDone(pThis); /* buffers queued before the flush */
+    strmFlushInternal(pThis, 0);
+    if (pThis->iZipLevel) {
+        doZipFinish(pThis);
+    }
+    strmWaitAsyncWriterDone(pThis); /* buffers queued by flush and zip finish */
+}
+
+
+/* Close the file of a stream and reset the per-file state. Buffered data
+ * must already have been written (see strmDrainWrites()). Honors
+ * bDeleteOnClose. Leaves the async writer, if any, untouched.
+ */
+static rsRetVal strmReleaseFile(strm_t *pThis) {
     off64_t currOffs;
     DEFiRet;
 
     assert(pThis != NULL);
     DBGOPRINT((obj_t *)pThis, "file %d(%s) closing, bDeleteOnClose %d\n", pThis->fd, getFileDebugName(pThis),
               pThis->bDeleteOnClose);
-
-    if (pThis->tOperationsMode != STREAMMODE_READ) {
-        if (pThis->bAsyncWrite) {
-            strmWaitAsyncWriterDone(pThis);
-        }
-        strmFlushInternal(pThis, 0);
-        if (pThis->iZipLevel) {
-            doZipFinish(pThis);
-        }
-        if (pThis->bAsyncWrite) {
-            if (bStopAsyncWriter) {
-                stopWriter(pThis);
-            } else {
-                strmWaitAsyncWriterDone(pThis);
-            }
-        }
-    }
 
     /* if we have a signature provider, we must make sure that the crypto
      * state files are opened and proper close processing happens. */
@@ -693,15 +690,33 @@ static rsRetVal ATTR_NONNULL()
 finalize_it:
     RETiRet;
 }
+/* Tell if the open file is now shorter than the current read offset, which
+ * means it was truncated. If the size cannot be determined, this is reported
+ * and treated as "not truncated", so reading simply goes on.
+ */
+static int ATTR_NONNULL() fileShorterThanOffset(strm_t *const pThis, off64_t *const pSize) {
+    struct stat st;
+    if (fstat(pThis->fd, &st) != 0) {
+        LogError(errno, RS_RET_IO_ERROR, "file '%s': cannot fstat() for truncation check, ignored",
+                 pThis->pszCurrFName);
+        return 0;
+    }
+    *pSize = (off64_t)st.st_size;
+    return *pSize < (off64_t)pThis->iCurrOffs;
+}
+
+
 /* helper to read:
  * Check if file has been truncated since last read and, if so, re-set reading
  * to begin of file. To detect truncation, we try to re-read the last block.
  * If that does not succeed or different data than from the original read is
  * returned, truncation is assumed.
- * NOTE: this function must be called only if truncation is enabled AND
- * when the previous read buffer still is valid (aka "before the next read").
- * It is ok to call with a 0-size buffer, which we than assume as begin of
- * reading. In that case, no truncation will be detected.
+ * Only to be used if truncation detection is enabled, and only right
+ * before the next read.
+ * If nothing was read into the buffer yet (fresh open, or an offset taken
+ * over from the state file), there is no block to compare. Then the only
+ * reliable sign of truncation is a file that is now shorter than our read
+ * position; see fileShorterThanOffset().
  * rgerhards, 2018-09-20
  */
 static rsRetVal ATTR_NONNULL() checkTruncation(strm_t *const pThis) {
@@ -712,6 +727,10 @@ static rsRetVal ATTR_NONNULL() checkTruncation(strm_t *const pThis) {
 
     DBGPRINTF("checkTruncation, file %s, iBufPtrMax %zd\n", pThis->pszCurrFName, pThis->iBufPtrMax);
     if (pThis->iBufPtrMax == 0) {
+        off64_t fileSize;
+        if (fileShorterThanOffset(pThis, &fileSize)) {
+            iRet = rereadTruncated(pThis, 0, "file size smaller than current offset", (long long)fileSize);
+        }
         FINALIZE;
     }
 
@@ -874,17 +893,160 @@ static rsRetVal strmUnreadChar(strm_t *pThis, uchar c) {
     return RS_RET_OK;
 }
 
-/* read a 'paragraph' from a strm file.
- * A paragraph may be terminated by a LF, by a LFLF, or by LF<not whitespace> depending on the option set.
- * The termination LF characters are read, but are
- * not returned in the buffer (it is discared). The caller is responsible for
- * destruction of the returned CStr object! -- dlang 2010-12-13
+/* Move a partial line that an earlier read left behind (it hit EOF before
+ * the terminating LF) to the front of pDst. Does nothing if there is none.
+ */
+static rsRetVal ATTR_NONNULL() strmTakeLineSegment(strm_t *const pThis, cstr_t *const pDst) {
+    DEFiRet;
+    if (pThis->prevLineSegment == NULL) FINALIZE;
+    cstrFinalize(pThis->prevLineSegment);
+    DBGPRINTF("stream: continuing partial line '%s'\n", rsCStrGetSzStrNoNULL(pThis->prevLineSegment));
+    CHKiRet(cstrAppendCStr(pDst, pThis->prevLineSegment));
+    cstrDestruct(&pThis->prevLineSegment);
+finalize_it:
+    RETiRet;
+}
+
+
+/* Apply trimLineOverBytes: a record longer than the limit is cut to the
+ * limit, and a LF is added to mark the cut (historic behaviour that existing
+ * setups may rely on).
+ */
+static rsRetVal ATTR_NONNULL() readLineApplyLimit(cstr_t *const pStr, const uint32_t limit) {
+    DEFiRet;
+    const size_t have = cstrLen(pStr);
+    if (limit == 0 || have <= limit) FINALIZE;
+    DBGPRINTF("stream: record of %zu bytes cut to %u bytes\n", have, limit);
+    CHKiRet(rsCStrTruncate(pStr, have - limit));
+    CHKiRet(cstrAppendChar(pStr, '\n'));
+finalize_it:
+    RETiRet;
+}
+
+
+/* Text that stands for a LF inside a multi-line record. If LF escaping is
+ * requested, this is the configured replacement or "#012" if none was
+ * configured; otherwise it is the LF itself.
+ */
+typedef struct readLineSep_s {
+    const uchar *txt;
+    size_t len;
+} readLineSep_t;
+
+static void ATTR_NONNULL(1)
+    readLineSepInit(readLineSep_t *const pSep, const sbool bEscapeLF, const uchar *const escapeLFString) {
+    if (!bEscapeLF) {
+        pSep->txt = (const uchar *)"\n";
+    } else if (escapeLFString == NULL) {
+        pSep->txt = (const uchar *)"#012";
+    } else {
+        pSep->txt = escapeLFString;
+    }
+    pSep->len = ustrlen(pSep->txt);
+}
+
+
+/* Remove the separator that was appended for the last LF of a record. The
+ * record can only be shorter than the separator if the state came from a
+ * state file written with another escapeLF.replacement; then all of it goes.
+ */
+static rsRetVal ATTR_NONNULL() readLineDropSep(cstr_t *const pStr, const size_t sepLen) {
+    const size_t have = cstrLen(pStr);
+    const size_t drop = (have < sepLen) ? have : sepLen;
+    return (drop > 0) ? rsCStrTruncate(pStr, drop) : RS_RET_OK;
+}
+
+
+/* readMode 1: a record ends at an empty line. The LFs inside the record are
+ * replaced by the separator; the separator added for the LF right before the
+ * empty line is removed again. An empty line that is not preceded by record
+ * text yields an empty record, which the caller skips.
+ * pThis->bPrevWasNL tells if the last character taken was a LF. It is part
+ * of the persisted stream state, so a record can continue after a restart.
+ */
+static rsRetVal ATTR_NONNULL()
+    readLineParagraph(strm_t *const pThis, cstr_t *const pStr, uchar c, const readLineSep_t *const pSep) {
+    DEFiRet;
+    for (;;) {
+        if (c == '\n') {
+            if (cstrLen(pStr) == 0) break; /* empty record */
+            if (pThis->bPrevWasNL) {
+                /* second LF in a row: the record is complete */
+                CHKiRet(readLineDropSep(pStr, pSep->len));
+                break;
+            }
+            CHKiRet(rsCStrAppendStrWithLen(pStr, pSep->txt, pSep->len));
+            pThis->bPrevWasNL = 1;
+        } else {
+            CHKiRet(cstrAppendChar(pStr, c));
+            pThis->bPrevWasNL = 0;
+        }
+        CHKiRet(strmReadChar(pThis, &c));
+    }
+    pThis->bPrevWasNL = 0;
+finalize_it:
+    RETiRet;
+}
+
+
+/* readMode 2: a record starts with a line that does not begin with a space
+ * or TAB; following lines that do begin with one belong to it. A LF inside
+ * the record becomes the configured escape text if LF escaping is on and
+ * that text is not empty; otherwise the LF is kept. Only an escape text is
+ * removed again at the end of the record, so without escaping the record
+ * keeps its final LF (historic behaviour).
+ */
+static rsRetVal ATTR_NONNULL() readLineIndented(
+    strm_t *const pThis, cstr_t *const pStr, uchar c, const readLineSep_t *const pSep, const sbool bEscapeLF) {
+    const sbool useEscape = bEscapeLF && pSep->len > 0;
+    DEFiRet;
+    for (;;) {
+        if (cstrLen(pStr) == 0) {
+            if (c == '\n') break; /* empty record */
+            CHKiRet(cstrAppendChar(pStr, c));
+        } else if (pThis->bPrevWasNL) {
+            const int isContinuation = (c == ' ' || c == '\t');
+            if (!isContinuation) {
+                /* c already belongs to the next record */
+                CHKiRet(strmUnreadChar(pThis, c));
+                if (useEscape) CHKiRet(readLineDropSep(pStr, pSep->len));
+                break;
+            }
+            CHKiRet(cstrAppendChar(pStr, c));
+            pThis->bPrevWasNL = 0;
+        } else if (c == '\n') {
+            if (useEscape) {
+                CHKiRet(rsCStrAppendStrWithLen(pStr, pSep->txt, pSep->len));
+            } else {
+                CHKiRet(cstrAppendChar(pStr, '\n'));
+            }
+            pThis->bPrevWasNL = 1;
+        } else {
+            CHKiRet(cstrAppendChar(pStr, c));
+        }
+        CHKiRet(strmReadChar(pThis, &c));
+    }
+    pThis->bPrevWasNL = 0;
+finalize_it:
+    RETiRet;
+}
+
+
+/* Read one record from a stream file into a newly created string, which the
+ * caller must destruct. The terminating LF is consumed but not returned.
  *
- * Parameter mode controls legacy multi-line processing:
- * mode = 0 single line mode (equivalent to ReadLine)
- * mode = 1 LFLF mode (paragraph, blank line between entries)
- * mode = 2 LF <not whitespace> mode, a log line starts at the beginning of
- * a line, but following lines that are indented are part of the same log entry
+ * mode selects how records are delimited (imfile readMode):
+ * 0 - one line is one record
+ * 1 - records are separated by an empty line
+ * 2 - lines that start with a space or TAB continue the previous record
+ *
+ * bEscapeLF and escapeLFString select how a LF inside a record is
+ * represented (modes 1 and 2 only). trimLineOverBytes cuts long records
+ * (modes 0 and 2 only). If strtOffs is not NULL, it receives the offset at
+ * which the record started.
+ *
+ * If the read ends early (normally at EOF), the text read so far is kept in
+ * pThis->prevLineSegment and becomes the start of the next record.
  */
 static rsRetVal ATTR_NONNULL(1, 2) strmReadLine(strm_t *const pThis,
                                                 cstr_t **ppCStr,
@@ -894,148 +1056,52 @@ static rsRetVal ATTR_NONNULL(1, 2) strmReadLine(strm_t *const pThis,
                                                 uint32_t trimLineOverBytes,
                                                 int64 *const strtOffs) {
     uchar c;
-    uchar finished;
-    const int escapeLFString_len = (escapeLFString == NULL) ? 4 : strlen((char *)escapeLFString);
+    readLineSep_t sep;
     DEFiRet;
 
     assert(pThis != NULL);
     assert(ppCStr != NULL);
 
+    readLineSepInit(&sep, bEscapeLF, escapeLFString);
     CHKiRet(cstrConstruct(ppCStr));
     CHKiRet(strmReadChar(pThis, &c));
+    CHKiRet(strmTakeLineSegment(pThis, *ppCStr));
 
-    /* append previous message to current message if necessary */
-    if (pThis->prevLineSegment != NULL) {
-        cstrFinalize(pThis->prevLineSegment);
-        dbgprintf("readLine: have previous line segment: '%s'\n", rsCStrGetSzStrNoNULL(pThis->prevLineSegment));
-        CHKiRet(cstrAppendCStr(*ppCStr, pThis->prevLineSegment));
-        cstrDestruct(&pThis->prevLineSegment);
-    }
-    if (mode == 0) {
-        while (c != '\n') {
-            CHKiRet(cstrAppendChar(*ppCStr, c));
-            CHKiRet(strmReadChar(pThis, &c));
-        }
-        if (trimLineOverBytes > 0 && (uint32_t)cstrLen(*ppCStr) > trimLineOverBytes) {
-            /* Truncate long line at trimLineOverBytes position */
-            dbgprintf("Truncate long line at %u, mode %d\n", trimLineOverBytes, mode);
-            rsCStrTruncate(*ppCStr, cstrLen(*ppCStr) - trimLineOverBytes);
-            cstrAppendChar(*ppCStr, '\n');
-        }
-        cstrFinalize(*ppCStr);
-    } else if (mode == 1) {
-        finished = 0;
-        while (finished == 0) {
-            if (c != '\n') {
+    switch (mode) {
+        case 0:
+            while (c != '\n') {
                 CHKiRet(cstrAppendChar(*ppCStr, c));
                 CHKiRet(strmReadChar(pThis, &c));
-                pThis->bPrevWasNL = 0;
-            } else {
-                if ((((*ppCStr)->iStrLen) > 0)) {
-                    if (pThis->bPrevWasNL && escapeLFString_len > 0) {
-                        rsCStrTruncate(*ppCStr, (bEscapeLF) ? escapeLFString_len : 1);
-                        /* remove the prior newline */
-                        finished = 1;
-                    } else {
-                        if (bEscapeLF) {
-                            if (escapeLFString == NULL) {
-                                CHKiRet(rsCStrAppendStrWithLen(*ppCStr, (uchar *)"#012", sizeof("#012") - 1));
-                            } else {
-                                CHKiRet(rsCStrAppendStrWithLen(*ppCStr, escapeLFString, escapeLFString_len));
-                            }
-                        } else {
-                            CHKiRet(cstrAppendChar(*ppCStr, c));
-                        }
-                        CHKiRet(strmReadChar(pThis, &c));
-                        pThis->bPrevWasNL = 1;
-                    }
-                } else {
-                    finished = 1; /* this is a blank line, a \n with nothing since
-                             the last complete record */
-                }
             }
-        }
-        cstrFinalize(*ppCStr);
-        pThis->bPrevWasNL = 0;
-    } else if (mode == 2) {
-        /* indented follow-up lines */
-        finished = 0;
-        while (finished == 0) {
-            if ((*ppCStr)->iStrLen == 0) {
-                if (c != '\n') {
-                    /* nothing in the buffer, and it's not a newline, add it to the buffer */
-                    CHKiRet(cstrAppendChar(*ppCStr, c));
-                    CHKiRet(strmReadChar(pThis, &c));
-                } else {
-                    finished = 1; /* this is a blank line, a \n with nothing since the
-                             last complete record */
-                }
-            } else {
-                if (pThis->bPrevWasNL) {
-                    if ((c == ' ') || (c == '\t')) {
-                        CHKiRet(cstrAppendChar(*ppCStr, c));
-                        CHKiRet(strmReadChar(pThis, &c));
-                        pThis->bPrevWasNL = 0;
-                    } else {
-                        /* clean things up by putting the character we just read back into
-                         * the input buffer and removing the LF character that is
-                         * currently at the
-                         * end of the output string */
-                        CHKiRet(strmUnreadChar(pThis, c));
-                        if (bEscapeLF && escapeLFString_len > 0) {
-                            rsCStrTruncate(*ppCStr, (bEscapeLF) ? escapeLFString_len : 1);
-                        }
-                        finished = 1;
-                    }
-                } else { /* not the first character after a newline, add it to the buffer */
-                    if (c == '\n') {
-                        pThis->bPrevWasNL = 1;
-                        if (bEscapeLF && escapeLFString_len > 0) {
-                            if (escapeLFString == NULL) {
-                                CHKiRet(rsCStrAppendStrWithLen(*ppCStr, (uchar *)"#012", sizeof("#012") - 1));
-                            } else {
-                                CHKiRet(rsCStrAppendStrWithLen(*ppCStr, escapeLFString, escapeLFString_len));
-                            }
-                        } else {
-                            CHKiRet(cstrAppendChar(*ppCStr, c));
-                        }
-                    } else {
-                        CHKiRet(cstrAppendChar(*ppCStr, c));
-                    }
-                    CHKiRet(strmReadChar(pThis, &c));
-                }
-            }
-        }
-        if (trimLineOverBytes > 0 && (uint32_t)cstrLen(*ppCStr) > trimLineOverBytes) {
-            /* Truncate long line at trimLineOverBytes position */
-            dbgprintf("Truncate long line at %u, mode %d\n", trimLineOverBytes, mode);
-            rsCStrTruncate(*ppCStr, cstrLen(*ppCStr) - trimLineOverBytes);
-            cstrAppendChar(*ppCStr, '\n');
-        }
-        cstrFinalize(*ppCStr);
-        pThis->bPrevWasNL = 0;
+            CHKiRet(readLineApplyLimit(*ppCStr, trimLineOverBytes));
+            break;
+        case 1:
+            CHKiRet(readLineParagraph(pThis, *ppCStr, c, &sep));
+            break;
+        case 2:
+            CHKiRet(readLineIndented(pThis, *ppCStr, c, &sep, bEscapeLF));
+            CHKiRet(readLineApplyLimit(*ppCStr, trimLineOverBytes));
+            break;
+        default:
+            /* imfile only passes 0..2; keep the record empty otherwise */
+            break;
     }
+    cstrFinalize(*ppCStr);
 
 finalize_it:
     if (iRet == RS_RET_OK) {
         if (strtOffs != NULL) {
             *strtOffs = pThis->strtOffs;
         }
-        pThis->strtOffs = pThis->iCurrOffs; /* we are at begin of next line */
-    } else {
-        DBGPRINTF("RGER: strmReadLine iRet %d\n", iRet);
-        if (*ppCStr != NULL) {
-            if (cstrLen(*ppCStr) > 0) {
-                /* we may have an empty string in an unsuccesfull poll or after restart! */
-                if (rsCStrConstructFromCStr(&pThis->prevLineSegment, *ppCStr) != RS_RET_OK) {
-                    /* we cannot do anything against this, but we can at least
-                     * ensure we do not have any follow-on errors.
-                     */
-                    pThis->prevLineSegment = NULL;
-                }
-            }
-            cstrDestruct(ppCStr);
+        pThis->strtOffs = pThis->iCurrOffs; /* the next record starts here */
+    } else if (*ppCStr != NULL) {
+        /* keep what we have; the next call continues with it. If the copy
+         * cannot be made, the partial text is lost, but the stream stays
+         * consistent. */
+        if (cstrLen(*ppCStr) > 0 && rsCStrConstructFromCStr(&pThis->prevLineSegment, *ppCStr) != RS_RET_OK) {
+            pThis->prevLineSegment = NULL;
         }
+        cstrDestruct(ppCStr);
     }
 
     RETiRet;
@@ -1056,10 +1122,117 @@ int strmReadMultiLine_isTimedOut(const strm_t *const __restrict__ pThis) {
             (getTime(NULL) > pThis->lastRead + pThis->readTimeout));
 }
 
-/* read a multi-line message from a strm file.
- * The multi-line message is terminated based on the user-provided
- * startRegex or endRegex (Posix ERE). For performance reasons, the regex
- * must already have been compiled by the user.
+
+/* Read one physical line (without its LF) into a new string. c is the first
+ * character, already read. If EOF comes before the LF, the text is kept as
+ * pThis->prevLineSegment so that the next call continues the line, and the
+ * EOF is returned.
+ */
+static rsRetVal ATTR_NONNULL() multiLineReadPhysLine(strm_t *const pThis, uchar c, cstr_t **const ppLine) {
+    DEFiRet;
+    CHKiRet(cstrConstruct(ppLine));
+    CHKiRet(strmTakeLineSegment(pThis, *ppLine));
+    while (c != '\n') {
+        CHKiRet(cstrAppendChar(*ppLine, c));
+        const rsRetVal rRead = strmReadChar(pThis, &c);
+        if (rRead != RS_RET_OK) {
+            if (rRead == RS_RET_EOF) {
+                CHKiRet(rsCStrConstructFromCStr(&pThis->prevLineSegment, *ppLine));
+            }
+            ABORT_FINALIZE(rRead);
+        }
+    }
+    cstrFinalize(*ppLine);
+finalize_it:
+    RETiRet;
+}
+
+
+/* Hand the message assembled so far to the caller. Returns 1 if there was
+ * one to hand over. While the rest of an oversized message is discarded,
+ * nothing is handed over.
+ */
+static int ATTR_NONNULL() multiLineEmit(strm_t *const pThis, cstr_t **const ppCStr) {
+    if (pThis->ignoringMsg || pThis->prevMsgSegment == NULL) return 0;
+    *ppCStr = pThis->prevMsgSegment;
+    pThis->prevMsgSegment = NULL;
+    pThis->bPrevMsgSegComplete = 0;
+    return 1;
+}
+
+
+/* Add a continuation line to the message being assembled. A message may
+ * grow up to maxMsgSize bytes. If the line does not fit, the part that fits
+ * is added, the message is handed to the caller (*pbDone is set), and the
+ * rest of the line starts the next message - or, with discardTruncatedMsg,
+ * the rest of this message is skipped.
+ */
+static rsRetVal ATTR_NONNULL(1, 2, 3, 4) multiLineAppend(strm_t *const pThis,
+                                                         cstr_t *const pLine,
+                                                         cstr_t **const ppCStr,
+                                                         int *const pbDone,
+                                                         const sbool bEscapeLF,
+                                                         const uchar *const escapeLFString,
+                                                         const sbool discardTruncatedMsg,
+                                                         const sbool msgDiscardingError) {
+    const size_t maxMsgSize = glblGetMaxLine(runConf);
+    DEFiRet;
+
+    if (pThis->prevMsgSegment == NULL) {
+        /* first line we see: initial poll or after a timeout */
+        CHKiRet(rsCStrConstructFromCStr(&pThis->prevMsgSegment, pLine));
+        FINALIZE;
+    }
+
+    if (!bEscapeLF) {
+        CHKiRet(cstrAppendChar(pThis->prevMsgSegment, '\n'));
+    } else if (escapeLFString == NULL) {
+        CHKiRet(rsCStrAppendStrWithLen(pThis->prevMsgSegment, (const uchar *)"\\n", 2));
+    } else {
+        CHKiRet(rsCStrAppendStr(pThis->prevMsgSegment, escapeLFString));
+    }
+
+    const size_t lineLen = cstrLen(pLine);
+    if (lineLen == 0) FINALIZE;
+
+    const size_t msgLen = cstrLen(pThis->prevMsgSegment);
+    if (msgLen + lineLen < maxMsgSize) {
+        CHKiRet(cstrAppendCStr(pThis->prevMsgSegment, pLine));
+        FINALIZE;
+    }
+
+    /* too large: take what fits, then split */
+    const size_t fits = (msgLen < maxMsgSize) ? maxMsgSize - msgLen : 0;
+    if (fits > 0) {
+        CHKiRet(rsCStrAppendStrWithLen(pThis->prevMsgSegment, rsCStrGetBufBeg(pLine), fits));
+    }
+    *ppCStr = pThis->prevMsgSegment;
+    *pbDone = 1;
+    pThis->prevMsgSegment = NULL;
+    if (fits < lineLen) {
+        /* the rest of the line; if the line fit exactly, nothing is left */
+        CHKiRet(rsCStrConstructFromszStr(&pThis->prevMsgSegment, rsCStrGetBufBeg(pLine) + fits));
+    }
+    if (discardTruncatedMsg) {
+        pThis->ignoringMsg = 1;
+    }
+    if (msgDiscardingError) {
+        LogError(0, RS_RET_ERR, "imfile error: message received is larger than max msg size; %s",
+                 discardTruncatedMsg ? "rest of message will not be processed"
+                                     : "message will be split and processed as another message");
+    }
+
+finalize_it:
+    RETiRet;
+}
+
+
+/* Read a multi-line message from a stream file. Message boundaries come
+ * from a POSIX ERE that the caller compiled in advance (compiling per call
+ * would be far too slow). imfile permits only one of the two regexes.
+ * With start_preg, a matching line begins a new message, so the message
+ * assembled so far is complete. With end_preg, a matching line is the last
+ * one of the current message.
  * added 2015-05-12 rgerhards
  */
 rsRetVal ATTR_NONNULL(1, 2) strmReadMultiLine(strm_t *pThis,
@@ -1072,124 +1245,54 @@ rsRetVal ATTR_NONNULL(1, 2) strmReadMultiLine(strm_t *pThis,
                                               const sbool msgDiscardingError,
                                               int64 *const strtOffs) {
     uchar c;
-    uchar finished = 0;
+    int bDone = 0;
     cstr_t *thisLine = NULL;
-    rsRetVal readCharRet;
     const time_t tCurr = pThis->readTimeout ? getTime(NULL) : 0;
-    size_t maxMsgSize = glblGetMaxLine(runConf);
     DEFiRet;
 
-    do {
+    if (pThis->bPrevMsgSegComplete) {
+        /* the tail of an oversized line that also ended its message */
+        bDone = multiLineEmit(pThis, ppCStr);
+        pThis->bPrevMsgSegComplete = 0;
+    }
+
+    while (!bDone) {
         CHKiRet(strmReadChar(pThis, &c)); /* immediately exit on EOF */
         pThis->lastRead = tCurr;
-        CHKiRet(cstrConstruct(&thisLine));
-        /* append previous message to current message if necessary */
-        if (pThis->prevLineSegment != NULL) {
-            CHKiRet(cstrAppendCStr(thisLine, pThis->prevLineSegment));
-            cstrDestruct(&pThis->prevLineSegment);
-        }
+        CHKiRet(multiLineReadPhysLine(pThis, c, &thisLine));
+        const char *const szLine = (const char *)rsCStrGetSzStrNoNULL(thisLine);
 
-        while (c != '\n') {
-            CHKiRet(cstrAppendChar(thisLine, c));
-            readCharRet = strmReadChar(pThis, &c);
-            if (readCharRet == RS_RET_EOF) { /* end of file reached without \n? */
-                CHKiRet(rsCStrConstructFromCStr(&pThis->prevLineSegment, thisLine));
-            }
-            CHKiRet(readCharRet);
-        }
-        cstrFinalize(thisLine);
-
-        /* we have a line, now let's assemble the message */
-        const int isStartMatch =
-            start_preg ? !regexec(start_preg, (char *)rsCStrGetSzStrNoNULL(thisLine), 0, NULL, 0) : 0;
-        const int isEndMatch = end_preg ? !regexec(end_preg, (char *)rsCStrGetSzStrNoNULL(thisLine), 0, NULL, 0) : 0;
-
-        if (isStartMatch) {
-            /* in this case, the *previous* message is complete and we are
-             * at the start of a new one.
-             */
-            if (pThis->ignoringMsg == 0) {
-                if (pThis->prevMsgSegment != NULL) {
-                    /* may be NULL in initial poll! */
-                    finished = 1;
-                    *ppCStr = pThis->prevMsgSegment;
-                }
+        if (start_preg != NULL && regexec(start_preg, szLine, 0, NULL, 0) == 0) {
+            /* the previous message (if any) is complete; this line starts the next one */
+            bDone = multiLineEmit(pThis, ppCStr);
+            if (pThis->prevMsgSegment != NULL) {
+                /* not handed over because it is being discarded */
+                cstrDestruct(&pThis->prevMsgSegment);
             }
             CHKiRet(rsCStrConstructFromCStr(&pThis->prevMsgSegment, thisLine));
             pThis->ignoringMsg = 0;
         } else {
-            if (pThis->ignoringMsg == 0) {
-                if (pThis->prevMsgSegment == NULL) {
-                    /* may be NULL in initial poll or after timeout! */
-                    CHKiRet(rsCStrConstructFromCStr(&pThis->prevMsgSegment, thisLine));
+            if (!pThis->ignoringMsg) {
+                CHKiRet(multiLineAppend(pThis, thisLine, ppCStr, &bDone, bEscapeLF, escapeLFString, discardTruncatedMsg,
+                                        msgDiscardingError));
+            }
+            if (end_preg != NULL && regexec(end_preg, szLine, 0, NULL, 0) == 0) {
+                /* this line completes the current message */
+                if (pThis->ignoringMsg) {
+                    /* the kept tail belongs to the discarded message */
+                    if (pThis->prevMsgSegment != NULL) cstrDestruct(&pThis->prevMsgSegment);
+                    pThis->ignoringMsg = 0;
+                } else if (bDone) {
+                    /* the line was split: its tail is a message of its own,
+                     * handed out by the next call */
+                    pThis->bPrevMsgSegComplete = 1;
                 } else {
-                    if (bEscapeLF) {
-                        if (escapeLFString == NULL) {
-                            rsCStrAppendStrWithLen(pThis->prevMsgSegment, (uchar *)"\\n", 2);
-                        } else {
-                            rsCStrAppendStr(pThis->prevMsgSegment, escapeLFString);
-                        }
-                    } else {
-                        cstrAppendChar(pThis->prevMsgSegment, '\n');
-                    }
-
-
-                    size_t currLineLen = cstrLen(thisLine);
-                    if (currLineLen > 0) {
-                        size_t len;
-                        if ((len = cstrLen(pThis->prevMsgSegment) + currLineLen) < maxMsgSize) {
-                            CHKiRet(cstrAppendCStr(pThis->prevMsgSegment, thisLine));
-                            /* we could do this faster, but for now keep it simple */
-                        } else {
-                            if (cstrLen(pThis->prevMsgSegment) > maxMsgSize) {
-                                len = 0;
-                            } else {
-                                len = currLineLen - (len - maxMsgSize);
-                                for (size_t z = 0; z < len; z++) {
-                                    cstrAppendChar(pThis->prevMsgSegment, thisLine->pBuf[z]);
-                                }
-                            }
-                            finished = 1;
-                            *ppCStr = pThis->prevMsgSegment;
-                            CHKiRet(rsCStrConstructFromszStr(&pThis->prevMsgSegment, thisLine->pBuf + len));
-                            if (discardTruncatedMsg == 1) {
-                                pThis->ignoringMsg = 1;
-                            }
-                            if (msgDiscardingError == 1) {
-                                if (discardTruncatedMsg == 1) {
-                                    LogError(0, RS_RET_ERR,
-                                             "imfile error: message received is "
-                                             "larger than max msg size; "
-                                             "rest of message will not be "
-                                             "processed");
-                                } else {
-                                    LogError(0, RS_RET_ERR,
-                                             "imfile error: message received is "
-                                             "larger than max msg size; message "
-                                             "will be split and processed as "
-                                             "another message");
-                                }
-                            }
-                        }
-                    }
+                    bDone = multiLineEmit(pThis, ppCStr);
                 }
             }
-        }
-        if (isEndMatch) {
-            /* in this case, the *current* message is complete and we are
-             * at the end of it.
-             */
-            if (pThis->ignoringMsg == 0) {
-                if (pThis->prevMsgSegment != NULL) {
-                    finished = 1;
-                    *ppCStr = pThis->prevMsgSegment;
-                    pThis->prevMsgSegment = NULL;
-                }
-            }
-            pThis->ignoringMsg = 0;
         }
         cstrDestruct(&thisLine);
-    } while (finished == 0);
+    }
 
 finalize_it:
     *strtOffs = pThis->strtOffs;
@@ -1204,6 +1307,7 @@ finalize_it:
             if (rsCStrConstructFromCStr(ppCStr, pThis->prevMsgSegment) == RS_RET_OK) {
                 cstrFinalize(*ppCStr);
                 cstrDestruct(&pThis->prevMsgSegment);
+                pThis->bPrevMsgSegComplete = 0;
                 pThis->lastRead = tCurr;
                 pThis->strtOffs = pThis->iCurrOffs; /* we are at begin of next line */
                 dbgprintf("stream: generated msg based on timeout: %s\n", cstrGetSzStrNoNULL(*ppCStr));
@@ -1397,129 +1501,150 @@ finalize_it:
 }
 
 
-/* try to recover a tty after a write error. This may have happend
- * due to vhangup(), and, if so, we can simply re-open it.
+/* Tell if a write error on a terminal means that it was hung up (for
+ * example by vhangup()). Such a terminal works again once it is reopened.
+ * Linux reports EIO here, most other systems EBADF. FreeBSD may also report
+ * ENXIO or EIO (FreeBSD bugs 200429 and 211033).
  */
-#ifdef linux
-    #define ERR_TTYHUP EIO
+static int ttyWasHungUp(const int err) {
+#if defined(__FreeBSD__)
+    return err == EBADF || err == ENXIO || err == EIO;
+#elif defined(linux)
+    return err == EIO;
 #else
-    #define ERR_TTYHUP EBADF
+    return err == EBADF;
 #endif
-static rsRetVal tryTTYRecover(strm_t *pThis, int err) {
-    DEFiRet;
-    ISOBJ_TYPE_assert(pThis, strm);
-#ifndef __FreeBSD__
-    if (err == ERR_TTYHUP) {
-#else
-    /* Try to reopen our file descriptor even on errno 6, FreeBSD bug 200429
-     * Also try on errno 5, FreeBSD bug 211033
-     */
-    if (err == ERR_TTYHUP || err == ENXIO || err == EIO) {
-#endif /* __FreeBSD__ */
+}
+
+
+/* close the current file descriptor (if still valid) and open the file again */
+static rsRetVal ATTR_NONNULL() strmReopenFd(strm_t *const pThis, const int bFdValid) {
+    if (bFdValid && pThis->fd != -1) {
         close(pThis->fd);
-        pThis->fd = -1;
-        CHKiRet(doPhysOpen(pThis));
+    }
+    pThis->fd = -1;
+    return doPhysOpen(pThis);
+}
+
+
+/* Decide what to do after write() failed with err. Returns RS_RET_OK if the
+ * write should be retried (possibly on a reopened descriptor) and an error
+ * if the data cannot be written.
+ */
+static rsRetVal ATTR_NONNULL() strmHandleWriteError(strm_t *const pThis, const int err) {
+    DEFiRet;
+
+    if (err == EINTR) FINALIZE; /* interrupted, simply retry */
+
+    /* local queue output: the descriptor is owned by the main thread and
+     * only replaced on HUP, so a worker must not reopen it */
+    if (pThis->localOutput) ABORT_FINALIZE(RS_RET_IO_ERROR);
+
+    if (err == EBADF) {
+        DBGPRINTF(
+            "file %s: errno %d, fd %d no longer valid, recovery by "
+            "reopen; if you see this, consider reporting at "
+            "https://github.com/rsyslog/rsyslog/issues/3404 "
+            "so that we know when it happens. Include output of uname -a. "
+            "OS error reason",
+            pThis->pszCurrFName, err, pThis->fd);
+        CHKiRet(strmReopenFd(pThis, 0));
+        FINALIZE;
+    }
+
+    LogError(err, RS_RET_IO_ERROR,
+             "file '%s'[%d] write error - see "
+             "https://www.rsyslog.com/solving-rsyslog-write-errors/ for help "
+             "OS error",
+             pThis->pszCurrFName, pThis->fd);
+
+    if (pThis->bIsTTY) {
+        /* only a hang-up can be cured; anything else would make us retry forever */
+        if (!ttyWasHungUp(err)) ABORT_FINALIZE(RS_RET_IO_ERROR);
+        CHKiRet(strmReopenFd(pThis, 1));
+    } else if (err == ENOTCONN || err == EIO) {
+        /* e.g. a network file system that lost its server: a new descriptor may work */
+        CHKiRet(strmReopenFd(pThis, 1));
+    } else {
+        ABORT_FINALIZE(RS_RET_IO_ERROR);
     }
 
 finalize_it:
     RETiRet;
 }
-#undef ER_TTYHUP
 
 
-/* issue write() api calls until either the buffer is completely
- * written or an error occurred (it may happen that multiple writes
- * are required, what is perfectly legal. On exit, *pLenBuf contains
- * the number of bytes actually written.
+#ifdef __FreeBSD__
+/* The FreeBSD console does not turn LF into CR LF by itself (FreeBSD bug
+ * 199767), so for terminals we send a CR in front of every LF.
+ * Writes the next piece of buf: either the CR for the LF at buf[0], or the
+ * text up to the next LF that still needs its CR. *pbCrSent tells if the CR
+ * for the LF at buf[0] was already sent. Returns like write(); the CR itself
+ * is not counted, so 0 means "only the CR was written".
+ */
+static ssize_t ATTR_NONNULL()
+    ttyWriteCRLF(const int fd, const char *const buf, const size_t len, sbool *const pbCrSent) {
+    if (buf[0] == '\n' && !*pbCrSent) {
+        const ssize_t r = write(fd, "\r", 1);
+        if (r <= 0) return r;
+        *pbCrSent = 1;
+        return 0;
+    }
+    /* buf[0] is either not a LF or its CR is out; look for the next LF after it */
+    const char *const nextLF = (len > 1) ? memchr(buf + 1, '\n', len - 1) : NULL;
+    const size_t toWrite = (nextLF == NULL) ? len : (size_t)(nextLF - buf);
+    const ssize_t r = write(fd, buf, toWrite);
+    if (r > 0) *pbCrSent = 0;
+    return r;
+}
+#endif
+
+
+/* Write the whole buffer, calling write() as often as needed (partial
+ * writes are legal). On return, *pLenBuf holds the number of bytes that
+ * were actually written, also if an error ended the operation early.
  * rgerhards, 2009-06-08
  */
 static rsRetVal ATTR_NONNULL(1, 2, 3) doWriteCall(strm_t *pThis, uchar *pBuf, size_t *pLenBuf) {
-    ssize_t lenBuf;
-    ssize_t iTotalWritten;
-    ssize_t iWritten;
-    char *pWriteBuf;
+    size_t lenLeft = *pLenBuf;
+    const char *pWrite = (const char *)pBuf;
+    size_t totalWritten = 0;
+    ssize_t iWritten = 0;
+#ifdef __FreeBSD__
+    sbool bCrSent = 0;
+    const int bAddCR = pThis->bIsTTY && !pThis->iZipLevel && !pThis->cryprov;
+#endif
     DEFiRet;
     ISOBJ_TYPE_assert(pThis, strm);
-#ifdef __FreeBSD__
-    sbool crnlNow = 0;
-#endif /* __FreeBSD__ */
 
-    lenBuf = *pLenBuf;
-    pWriteBuf = (char *)pBuf;
-    iTotalWritten = 0;
-    do {
+    while (lenLeft > 0) {
 #ifdef __FreeBSD__
-        if (pThis->bIsTTY && !pThis->iZipLevel && !pThis->cryprov) {
-            char *pNl = NULL;
-            if (crnlNow == 0)
-                pNl = strchr(pWriteBuf, '\n');
-            else
-                crnlNow = 0;
-            if (pNl == pWriteBuf) {
-                iWritten = write(pThis->fd, "\r", 1);
-                if (iWritten > 0) {
-                    crnlNow = 1;
-                    iWritten = 0;
-                }
-            } else
-                iWritten = write(pThis->fd, pWriteBuf, pNl ? pNl - pWriteBuf : lenBuf);
+        if (bAddCR) {
+            iWritten = ttyWriteCRLF(pThis->fd, pWrite, lenLeft, &bCrSent);
         } else
-#endif /* __FreeBSD__ */
-            iWritten = write(pThis->fd, pWriteBuf, lenBuf);
+#endif
+        {
+            iWritten = write(pThis->fd, pWrite, lenLeft);
+        }
         if (iWritten < 0) {
             const int err = errno;
-            iWritten = 0; /* we have written NO bytes! */
-            /* The local omfile cancellation boundary keeps descriptor ownership
-             * stable throughout worker callbacks. Recovery requires main-thread HUP. */
-            if (pThis->localOutput && err != EINTR) ABORT_FINALIZE(RS_RET_IO_ERROR);
-            if (err == EBADF) {
-                DBGPRINTF(
-                    "file %s: errno %d, fd %d no longer valid, recovery by "
-                    "reopen; if you see this, consider reporting at "
-                    "https://github.com/rsyslog/rsyslog/issues/3404 "
-                    "so that we know when it happens. Include output of uname -a. "
-                    "OS error reason",
-                    pThis->pszCurrFName, err, pThis->fd);
-                pThis->fd = -1;
-                CHKiRet(doPhysOpen(pThis));
-            } else {
-                if (err != EINTR) {
-                    LogError(err, RS_RET_IO_ERROR,
-                             "file '%s'[%d] write error - see "
-                             "https://www.rsyslog.com/solving-rsyslog-write-errors/ for help "
-                             "OS error",
-                             pThis->pszCurrFName, pThis->fd);
-                }
-                if (err == EINTR) {
-                    /*NO ERROR, just continue */;
-                } else if (!pThis->bIsTTY && (err == ENOTCONN || err == EIO)) {
-                    /* Failure for network file system, thus file needs to be closed
-                     * and reopened. */
-                    close(pThis->fd);
-                    pThis->fd = -1;
-                    CHKiRet(doPhysOpen(pThis));
-                } else {
-                    if (pThis->bIsTTY) {
-                        CHKiRet(tryTTYRecover(pThis, err));
-                    } else {
-                        ABORT_FINALIZE(RS_RET_IO_ERROR);
-                        /* Would it make sense to cover more error cases? So far, I
-                         * do not see good reason to do so.
-                         */
-                    }
-                }
-            }
+            iWritten = 0; /* nothing written, the call below decides on a retry */
+            CHKiRet(strmHandleWriteError(pThis, err));
+#ifdef __FreeBSD__
+            /* anything but EINTR means a new descriptor: a CR sent to the old one is lost */
+            if (err != EINTR) bCrSent = 0;
+#endif
+            continue;
         }
-        /* advance buffer to next write position */
-        iTotalWritten += iWritten;
-        lenBuf -= iWritten;
-        pWriteBuf += iWritten;
-    } while (lenBuf > 0); /* Warning: do..while()! */
+        totalWritten += (size_t)iWritten;
+        lenLeft -= (size_t)iWritten;
+        pWrite += iWritten;
+    }
 
     DBGOPRINT((obj_t *)pThis, "file %d write wrote %d bytes\n", pThis->fd, (int)iWritten);
 
 finalize_it:
-    *pLenBuf = iTotalWritten;
+    *pLenBuf = totalWritten;
     RETiRet;
 }
 

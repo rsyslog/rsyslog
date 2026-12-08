@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # 
 # this shell script provides automatic coredump analysis with gdb. 
 # begun 2015-10-14 by alorbach

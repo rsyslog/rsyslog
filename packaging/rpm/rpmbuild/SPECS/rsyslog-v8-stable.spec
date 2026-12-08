@@ -62,6 +62,8 @@ BuildRequires: python3-docutils
 # but doc/source/conf.py needs_sphinx = '4.5.0'. System packages cannot satisfy
 # this; see doc/BUILDS_README.md "RPM builds".
 BuildRequires: python3-pip
+# sphinxcontrib namespace packages require pkg_resources during doc builds.
+BuildRequires: python3-setuptools
 # Pillow (rst2pdf/doc deps) build requirements
 BuildRequires: libjpeg-turbo-devel
 # it depens on rhbz#1419228
@@ -952,6 +954,7 @@ done
 %files gssapi
 %defattr(-,root,root)
 %{_libdir}/rsyslog/lmgssutil.so
+%{_libdir}/rsyslog/lmnsd_gssapi.so
 %{_libdir}/rsyslog/imgssapi.so
 %{_libdir}/rsyslog/omgssapi.so
 

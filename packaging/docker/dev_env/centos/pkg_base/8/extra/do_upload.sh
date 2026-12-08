@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
 # Definitions common to these scripts
 source $(dirname "$0")/config.sh
 

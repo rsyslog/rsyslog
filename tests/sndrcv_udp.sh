@@ -1,15 +1,26 @@
 #!/bin/bash
-# This runs sends and receives messages via UDP to the standard
-# ports. Note that with UDP we can always have message loss. While this is
-# less likely in a local environment, we strongly limit the amount of data
-# we send in the hope to not lose any messages. However, failure of this
-# test does not necessarily mean that the code is wrong (but it is very likely!)
+# SPDX-License-Identifier: Apache-2.0
+# Developed by Adiscon GmbH for the rsyslog testbench.
+# Licensed under the Apache License, Version 2.0. See COPYING.ASL20.
+#
+# UDP round trip between two rsyslog instances on loopback. The receiver
+# listens with imudp on a dynamically assigned port (port="0", published via
+# a port file); the sender forwards everything it gets over its imtcp input
+# (fed by tcpflood, 50 messages) to that port with a plain UDP action.
+# Oracle: after both instances are shut down the receiver's output must hold
+# the sequence 1..50 (seq_check 1 50).
+# Timing assumption: UDP can lose datagrams, so the send rate is limited
+# (-b1 -W1) and the test sleeps 5 seconds after sending so that every datagram
+# has reached the receiver's input buffers before shutdown drains them. A
+# failure therefore points to a real problem only if it is reproducible.
+# Skipped unless run as root (historic requirement of this test).
 # added 2009-11-11 by Rgerhards
-# This file is part of the rsyslog project, released  under GPLv3
 echo ===============================================================================
 echo \[sndrcv_udp.sh\]: testing sending and receiving via udp
-if [ "$EUID" -ne 0 ]; then
-    exit 77 # Not root, skip this test
+# this test is only run with root privileges, skip otherwise
+if [ "$(id -u)" != "0" ]; then
+    echo "SKIP: must run as root"
+    exit 77
 fi
 export TCPFLOOD_EXTRA_OPTS="-b1 -W1"
 

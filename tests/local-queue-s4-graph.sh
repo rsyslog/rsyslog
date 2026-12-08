@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # This file is part of rsyslog.
 # Released under ASL 2.0.
 # A reverse-declared local ruleset graph fans out to a local queued action and

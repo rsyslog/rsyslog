@@ -29,6 +29,7 @@ Refs: https://github.com/rsyslog/rsyslog/issues/<id>
 - Commit message includes non-technical “why”, Impact (if behavior/tests changed),
   and a one-line Before/After when behavior changed.
 - Used the Commit Assistant or mirrored its structure.
+- If AI tools helped: commit has `Assisted-by: AGENT:MODEL` (tool and model).
 
 ---
 

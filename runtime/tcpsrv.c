@@ -51,6 +51,7 @@
 #include <stdarg.h>
 #include <ctype.h>
 #include <limits.h>
+#include <time.h>
 #include <netinet/in.h>
 #include <netdb.h>
 #include <pthread.h>
@@ -107,6 +108,76 @@ DEFobjCurrIf(regexp);
 
 static void enqueueWork(tcpsrv_io_descr_t *const pioDescr);
 
+#ifdef ENABLE_GSSAPI_STREAM_PROTOTYPE
+    /* Concurrency & Locking: when a driver has timed operations, the session
+     * owner publishes its next deadline before arming the socket and withdraws
+     * it before the next receive or close. The event loop shuts down expired
+     * sockets under the same lock, so the fd cannot be closed and reused under
+     * it. Only the session owner touches the stream or destroys its descriptor.
+     * The short maximum sleep covers deadlines published by a worker while the
+     * event loop is already asleep; no extra thread or fd is needed. */
+    #define TCPSRV_IO_SWEEP_MS 250
+struct tcpsrv_io_wait {
+    int64_t deadline_ms; /* zero when no operation is waiting */
+    int sock;
+    #if defined(ENABLE_IMTCP_EPOLL)
+    tcpsrv_io_descr_t *descr; /* owned until close or post-join teardown */
+    #else
+    nsdsel_waitOp_t direction;
+    #endif
+};
+
+static int64_t monotonic_ms(void) {
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return -1;
+    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
+/* Called by the session owner before publishing socket readiness. */
+static void arm_io_deadline(tcpsrv_t *const srv, const int id, netstrm_t *const stream, const int sock) {
+    const int64_t now = monotonic_ms();
+    const int remaining = stream->Drvr.GetIoTimeoutMs(stream->pDrvrData);
+    pthread_mutex_lock(&srv->io_wait_mutex);
+    srv->io_wait[id].sock = sock;
+    if (remaining < 0) {
+        srv->io_wait[id].deadline_ms = 0;
+    } else if (remaining == 0 || now < 0) {
+        shutdown(sock, SHUT_RDWR);
+        srv->io_wait[id].deadline_ms = 0;
+    } else {
+        srv->io_wait[id].deadline_ms = now + remaining;
+    }
+    pthread_mutex_unlock(&srv->io_wait_mutex);
+}
+
+static void disarm_io_deadline(tcpsrv_t *const srv, const int id) {
+    pthread_mutex_lock(&srv->io_wait_mutex);
+    srv->io_wait[id].deadline_ms = 0;
+    pthread_mutex_unlock(&srv->io_wait_mutex);
+}
+
+static int io_wait_timeout(tcpsrv_t *const srv) {
+    if (srv->io_wait == NULL) return -1;
+    const int64_t now = monotonic_ms();
+    if (now >= 0 && now < srv->next_io_sweep_ms) return (int)(srv->next_io_sweep_ms - now);
+
+    pthread_mutex_lock(&srv->io_wait_mutex);
+    for (int i = 0; i < srv->iSessMax; ++i) {
+        struct tcpsrv_io_wait *const wait = &srv->io_wait[i];
+        if (wait->deadline_ms && (now < 0 || now >= wait->deadline_ms)) {
+            shutdown(wait->sock, SHUT_RDWR);
+            wait->deadline_ms = 0;
+        }
+    }
+    pthread_mutex_unlock(&srv->io_wait_mutex);
+    srv->next_io_sweep_ms = now + TCPSRV_IO_SWEEP_MS;
+    return TCPSRV_IO_SWEEP_MS;
+}
+
+#else
+    #define io_wait_timeout(srv) (-1)
+#endif
+
 /* We check which event notification mechanism we have and use the best available one.
  * We switch back from library-specific drivers, because event notification always works
  * at the socket layer and is conceptually the same. As such, we can reduce code, code
@@ -160,6 +231,9 @@ static rsRetVal ATTR_NONNULL()
         pioDescr->event.data.ptr = (void *)pioDescr;
         if (epoll_ctl(pThis->evtdata.epoll.efd, EPOLL_CTL_ADD, sock, &pioDescr->event) < 0) {
             LogError(errno, RS_RET_ERR_EPOLL_CTL, "epoll_ctl failed on fd %d, isLstn %d\n", sock, isLstn);
+    #ifdef ENABLE_GSSAPI_STREAM_PROTOTYPE
+            if (!isLstn && pThis->io_wait != NULL) ABORT_FINALIZE(RS_RET_ERR_EPOLL_CTL);
+    #endif
         }
     } else if (op == EPOLL_CTL_DEL) {
         dbgprintf("removing epoll entry %d, socket %d\n", id, sock);
@@ -245,6 +319,14 @@ static rsRetVal ATTR_NONNULL() eventNotify_exit(tcpsrv_t *const pThis) {
 }
 
 
+    #ifdef ENABLE_GSSAPI_STREAM_PROTOTYPE
+static nsdsel_waitOp_t poll_session_direction(const tcpsrv_t *const srv, const int id) {
+    return srv->io_wait != NULL ? srv->io_wait[id].direction : NSDSEL_RD;
+}
+    #else
+        #define poll_session_direction(srv, id) NSDSEL_RD
+    #endif
+
 /* Add a socket to the poll set */
 static rsRetVal ATTR_NONNULL() poll_Add(tcpsrv_t *const pThis, netstrm_t *const pStrm, const nsdsel_waitOp_t waitOp) {
     DEFiRet;
@@ -297,7 +379,7 @@ static rsRetVal ATTR_NONNULL() poll_Poll(tcpsrv_t *const pThis, int *const piNum
     assert(pThis->evtdata.poll.currfds >= 1);
 
     /* now do the select */
-    *piNumReady = poll(pThis->evtdata.poll.fds, pThis->evtdata.poll.currfds, -1);
+    *piNumReady = poll(pThis->evtdata.poll.fds, pThis->evtdata.poll.currfds, io_wait_timeout(pThis));
     if (*piNumReady < 0) {
         if (errno == EINTR) {
             DBGPRINTF("tcpsrv received EINTR\n");
@@ -348,6 +430,9 @@ static rsRetVal ATTR_NONNULL()
         default:
             break;
     }
+    #ifdef ENABLE_GSSAPI_STREAM_PROTOTYPE
+    if (pThis->io_wait != NULL && (revent & (POLLERR | POLLHUP))) *pbIsReady = 1;
+    #endif
 
 finalize_it:
     RETiRet;
@@ -402,7 +487,10 @@ static rsRetVal ATTR_NONNULL() addNewLstnPort(tcpsrv_t *const pThis, tcpLstnPara
 
 #ifdef FEATURE_REGEXP
     if (cnf_params->pszStartRegex != NULL) {
-        if (glbl.GetMaxLine(runConf) > (INT_MAX - 1) / 2) {
+        const int eff_line = (pThis->max_message_size > 0 && pThis->max_message_size < glbl.GetMaxLine(runConf))
+                                 ? pThis->max_message_size
+                                 : glbl.GetMaxLine(runConf);
+        if (eff_line > (INT_MAX - 1) / 2) {
             LogError(0, RS_RET_ERR,
                      "imtcp: framing.delimiter.regex requires maxMessageSize <= %d to avoid session buffer overflow",
                      (INT_MAX - 1) / 2);
@@ -613,6 +701,21 @@ static void ATTR_NONNULL() deinit_tcp_listener(tcpsrv_t *const pThis) {
             TCPSessTblStore(pThis, i, NULL);
             /* now get next... */
             i = TCPSessGetNxtSess(pThis, i);
+        }
+#elif defined(ENABLE_GSSAPI_STREAM_PROTOTYPE)
+        /* Both normal and forced input termination reach teardown after all
+         * workers have joined. Close remaining streams before their listener
+         * configuration is destroyed, dropping partial framing as poll does. */
+        if (pThis->io_wait != NULL) {
+            for (i = 0; i < pThis->iSessMax; ++i) {
+                tcps_sess_t *sess = pThis->pSessions[i];
+                if (sess != NULL && sess != &tcpsess_slot_reserved) tcps_sess.Destruct(&sess);
+                tcpsrv_io_descr_t *const descr = pThis->io_wait[i].descr;
+                if (descr != NULL) {
+                    DESTROY_ATOMIC_HELPER_MUT(descr->mut_isInError);
+                    free(descr);
+                }
+            }
         }
 #endif
 
@@ -922,6 +1025,14 @@ static ATTR_NONNULL() rsRetVal closeSess(tcpsrv_t *const pThis, tcpsrv_io_descr_
     DEFiRet;
     assert(pioDescr->ptrType == NSD_PTR_TYPE_SESS);
     tcps_sess_t *pSess = pioDescr->ptr.pSess;
+#ifdef ENABLE_GSSAPI_STREAM_PROTOTYPE
+    if (pThis->io_wait != NULL) {
+        disarm_io_deadline(pThis, pioDescr->id);
+    #if defined(ENABLE_IMTCP_EPOLL)
+        pThis->io_wait[pioDescr->id].descr = NULL;
+    #endif
+    }
+#endif
 
 #if defined(ENABLE_IMTCP_EPOLL)
     /* note: we do not check the result of epoll_Ctl because we cannot do
@@ -1031,6 +1142,10 @@ static rsRetVal ATTR_NONNULL(1)
         pthread_mutex_lock(&pSess->mut);
     }
 
+#ifdef ENABLE_GSSAPI_STREAM_PROTOTYPE
+    if (pThis->io_wait != NULL) disarm_io_deadline(pThis, pioDescr->id);
+#endif
+
     /* explicit state machine */
     enum RecvState { RS_READING, RS_STARVATION, RS_DONE_REARM, RS_DONECLOSE, RS_DONE_HANDOFF };
     enum RecvState state = RS_READING;
@@ -1129,10 +1244,24 @@ static rsRetVal ATTR_NONNULL(1)
     if (pThis->workQueue.numWrkr > 1) {
         STATSCOUNTER_ADD(wrkrData->ctrRead, wrkrData->mutCtrRead, read_calls);
     }
-    if (state == RS_DONE_REARM) {
-        rearmIoEvent(pioDescr); /* re-arm while still holding pSess->mut */
-    }
 #endif
+    if (state == RS_DONE_REARM) {
+#ifdef ENABLE_GSSAPI_STREAM_PROTOTYPE
+        if (pThis->io_wait != NULL) {
+            arm_io_deadline(pThis, pioDescr->id, pSess->pStrm, pioDescr->sock);
+    #if !defined(ENABLE_IMTCP_EPOLL)
+            pThis->io_wait[pioDescr->id].direction = pioDescr->ioDirection;
+    #endif
+        }
+#endif
+#if defined(ENABLE_IMTCP_EPOLL)
+    #ifdef ENABLE_GSSAPI_STREAM_PROTOTYPE
+        if (rearmIoEvent(pioDescr) != RS_RET_OK) state = RS_DONECLOSE;
+    #else
+        rearmIoEvent(pioDescr);
+    #endif
+#endif
+    }
 
     if (pThis->workQueue.numWrkr > 1) {
         pthread_mutex_unlock(&pSess->mut);
@@ -1174,7 +1303,20 @@ static rsRetVal ATTR_NONNULL(1) doSingleAccept(tcpsrv_io_descr_t *const pioDescr
         pDescrNew->ioDirection = NSDSEL_RD;
         CHKiRet(netstrm.GetSock(pNewSess->pStrm, &pDescrNew->sock));
         pDescrNew->ptr.pSess = pNewSess;
+    #ifdef ENABLE_GSSAPI_STREAM_PROTOTYPE
+        if (pThis->io_wait != NULL) {
+            pThis->io_wait[iSess].descr = pDescrNew;
+            arm_io_deadline(pThis, iSess, pNewSess->pStrm, pDescrNew->sock);
+        }
+    #endif
         CHKiRet(epoll_Ctl(pThis, pDescrNew, 0, EPOLL_CTL_ADD));
+#elif defined(ENABLE_GSSAPI_STREAM_PROTOTYPE)
+        if (pThis->io_wait != NULL) {
+            int sock;
+            CHKiRet(netstrm.GetSock(pNewSess->pStrm, &sock));
+            pThis->io_wait[iSess].direction = NSDSEL_RD;
+            arm_io_deadline(pThis, iSess, pNewSess->pStrm, sock);
+        }
 #endif
 
         DBGPRINTF("New session created with NSD %p.\n", pNewSess);
@@ -1182,7 +1324,7 @@ static rsRetVal ATTR_NONNULL(1) doSingleAccept(tcpsrv_io_descr_t *const pioDescr
         DBGPRINTF("tcpsrv: error %d during accept\n", iRet);
     }
 
-#if defined(ENABLE_IMTCP_EPOLL)
+#if defined(ENABLE_IMTCP_EPOLL) || defined(ENABLE_GSSAPI_STREAM_PROTOTYPE)
 finalize_it:
 #endif
     if (iRet != RS_RET_OK) {
@@ -1191,6 +1333,18 @@ finalize_it:
                  "tcpsrv listener (inputname: '%s') failed "
                  "to process incoming connection %s with error %d",
                  (cnf_params->pszInputName == NULL) ? (uchar *)"*UNSET*" : cnf_params->pszInputName, connInfo, iRet);
+#ifdef ENABLE_GSSAPI_STREAM_PROTOTYPE
+        if (pNewSess != NULL) {
+            if (pThis->io_wait != NULL) {
+                disarm_io_deadline(pThis, iSess);
+    #if defined(ENABLE_IMTCP_EPOLL)
+                pThis->io_wait[iSess].descr = NULL;
+    #endif
+            }
+            tcps_sess.Destruct(&pNewSess);
+            TCPSessTblStore(pThis, iSess, NULL);
+        }
+#endif
         if (pDescrNew != NULL) {
             DESTROY_ATOMIC_HELPER_MUT(pDescrNew->mut_isInError);
             free(pDescrNew);
@@ -1664,7 +1818,8 @@ PRAGMA_IGNORE_Wempty_body static ATTR_NONNULL() rsRetVal RunPoll(tcpsrv_t *const
                 continue;
             }
             /* TODO: access to pNsd is NOT really CLEAN, use method... */
-            CHKiRet(poll_Add(pThis, pSess->pStrm, NSDSEL_RD));
+            const nsdsel_waitOp_t direction = poll_session_direction(pThis, iTCPSess);
+            CHKiRet(poll_Add(pThis, pSess->pStrm, direction));
             DBGPRINTF("tcpsrv process session %d:\n", iTCPSess);
 
             /* now get next... */
@@ -1747,13 +1902,14 @@ PRAGMA_IGNORE_Wempty_body static ATTR_NONNULL() rsRetVal RunPoll(tcpsrv_t *const
                 iTCPSess = TCPSessGetNxtSess(pThis, iTCPSess);
                 continue;
             }
-            localRet = poll_IsReady(pThis, pSess->pStrm, NSDSEL_RD, &bIsReady);
+            const nsdsel_waitOp_t direction = poll_session_direction(pThis, iTCPSess);
+            localRet = poll_IsReady(pThis, pSess->pStrm, direction, &bIsReady);
             if (bIsReady || localRet != RS_RET_OK) {
                 workset[iWorkset].pSrv = pThis;
                 workset[iWorkset].ptrType = NSD_PTR_TYPE_SESS;
                 workset[iWorkset].id = iTCPSess;
                 workset[iWorkset].isInError = 0;
-                workset[iWorkset].ioDirection = NSDSEL_RD; /* non-epoll: ensure sane default */
+                workset[iWorkset].ioDirection = direction;
                 CHKiRet(netstrm.GetSock(pSess->pStrm, &(workset[iWorkset].sock)));
                 workset[iWorkset].ptr.pSess = pSess;
                 ++iWorkset;
@@ -1821,7 +1977,7 @@ static rsRetVal ATTR_NONNULL() RunEpoll(tcpsrv_t *const pThis) {
 
     while (glbl.GetGlobalInputTermState() == 0) {
         numEntries = sizeof(workset) / sizeof(tcpsrv_io_descr_t *);
-        localRet = epoll_Wait(pThis, -1, &numEntries, workset);
+        localRet = epoll_Wait(pThis, io_wait_timeout(pThis), &numEntries, workset);
         if (glbl.GetGlobalInputTermState() == 1) {
             break; /* terminate input! */
         }
@@ -1876,6 +2032,16 @@ static rsRetVal ATTR_NONNULL() RunInternal(tcpsrv_t *const pThis) {
     pThis->workQueue.numWrkr = 1;
 #endif
 
+#ifdef ENABLE_GSSAPI_STREAM_PROTOTYPE
+    if (pThis->pNS->Drvr.GetIoTimeoutMs != NULL) {
+        CHKmalloc(pThis->io_wait = calloc(pThis->iSessMax, sizeof(*pThis->io_wait)));
+        if (pthread_mutex_init(&pThis->io_wait_mutex, NULL) != 0) {
+            free(pThis->io_wait);
+            pThis->io_wait = NULL;
+            ABORT_FINALIZE(RS_RET_CONC_CTRL_ERR);
+        }
+    }
+#endif
     eventNotify_init(pThis);
     if (pThis->workQueue.numWrkr > 1) {
         iRet = startWrkrPool(pThis);
@@ -1920,6 +2086,8 @@ BEGINobjConstruct(tcpsrv) /* be sure to specify the object type also in END macr
     pThis->iLstnMax = TCPLSTN_MAX_DEFAULT;
     pThis->addtlFrameDelim = TCPSRV_NO_ADDTL_DELIMITER;
     pThis->maxFrameSize = 200000;
+    pThis->max_message_size = 0;
+    oversizeOptsInit(&pThis->oversize);
     pThis->bDisableLFDelim = 0;
     pThis->discardTruncatedMsg = 0;
     pThis->OnMsgReceive = NULL;
@@ -2004,6 +2172,7 @@ BEGINobjDestruct(tcpsrv) /* be sure to specify the object type also in END and C
 
 
     if (pThis->pNS != NULL) netstrms.Destruct(&pThis->pNS);
+    oversizeOptsDestruct(&pThis->oversize);
     free(pThis->pszDrvrName);
     free(pThis->pszDrvrAuthMode);
     free(pThis->pszDrvrPermitExpiredCerts);
@@ -2014,6 +2183,12 @@ BEGINobjDestruct(tcpsrv) /* be sure to specify the object type also in END and C
     free(pThis->ppLstn);
     free(pThis->ppLstnPort);
     free(pThis->ppioDescrPtr);
+#ifdef ENABLE_GSSAPI_STREAM_PROTOTYPE
+    if (pThis->io_wait != NULL) {
+        pthread_mutex_destroy(&pThis->io_wait_mutex);
+        free(pThis->io_wait);
+    }
+#endif
     free(pThis->pszOrigin);
     DESTROY_ATOMIC_HELPER_MUT(pThis->mut_sessions);
 ENDobjDestruct(tcpsrv)
@@ -2174,6 +2349,25 @@ static rsRetVal ATTR_NONNULL(1) SetMaxFrameSize(tcpsrv_t *pThis, int maxFrameSiz
     DEFiRet;
     ISOBJ_TYPE_assert(pThis, tcpsrv);
     pThis->maxFrameSize = maxFrameSize;
+    RETiRet;
+}
+
+/* Set a per-listener message size cap. 0 means "use the global maxMessageSize". A value
+ * above the global maxMessageSize has no effect: the global value is always the upper bound.
+ */
+static rsRetVal ATTR_NONNULL(1) set_max_message_size(tcpsrv_t *pThis, int max_message_size) {
+    DEFiRet;
+    ISOBJ_TYPE_assert(pThis, tcpsrv);
+    pThis->max_message_size = max_message_size;
+    RETiRet;
+}
+
+/* Set the per-listener oversizemsg.* overrides (deep copy). */
+static rsRetVal ATTR_NONNULL(1, 2) set_oversize_opts(tcpsrv_t *pThis, const oversize_opts_t *opts) {
+    DEFiRet;
+    ISOBJ_TYPE_assert(pThis, tcpsrv);
+    oversizeOptsDestruct(&pThis->oversize);
+    iRet = oversizeOptsCopy(&pThis->oversize, opts);
     RETiRet;
 }
 
@@ -2535,6 +2729,8 @@ BEGINobjQueryInterface(tcpsrv)
     pIf->SetbSPFramingFix = SetbSPFramingFix;
     pIf->SetAddtlFrameDelim = SetAddtlFrameDelim;
     pIf->SetMaxFrameSize = SetMaxFrameSize;
+    pIf->set_max_message_size = set_max_message_size;
+    pIf->set_oversize_opts = set_oversize_opts;
     pIf->SetCompressionMode = SetCompressionMode;
     pIf->SetCompressionDriver = SetCompressionDriver;
     pIf->SetCompressionMaxExpansionRatio = SetCompressionMaxExpansionRatio;

@@ -1,5 +1,12 @@
 #!/bin/bash
-# This is part of the rsyslog testbench, licensed under GPLv3
+# SPDX-License-Identifier: Apache-2.0
+# Developed by Adiscon GmbH for the rsyslog testbench.
+# Licensed under the Apache License, Version 2.0. See COPYING.ASL20.
+#
+# imfile (inotify) with a wildcard in the directory part (input.*/*.logfile):
+# ten directories with one file each are created after startup and must each
+# be picked up. Oracle: content_check_with_count polls (bounded by
+# IMFILECHECKTIMEOUT) until all ten messages arrived.
 . $srcdir/diag.sh check-inotify
 . ${srcdir:=.}/diag.sh init
 export IMFILEINPUTFILES="10"
@@ -28,13 +35,8 @@ input(type="imfile"
 	addMetadata="on"
 )
 
-template(name="outfmt" type="list") {
-  constant(value="HEADER ")
-  property(name="msg" format="json")
-  constant(value=", ")
-  property(name="$!metadata!filename")
-  constant(value="\n")
-}
+template(name="outfmt" type="string"
+	string="REC %msg:::json%, file %$!metadata!filename%\n")
 
 if $msg contains "msgnum:" then
  action(
@@ -58,7 +60,7 @@ done
 ls -d $RSYSLOG_DYNNAME.input.*
 
 # Content check with timeout
-content_check_with_count "HEADER msgnum:" $IMFILEINPUTFILES $IMFILECHECKTIMEOUT
+content_check_with_count "REC msgnum:" $IMFILEINPUTFILES $IMFILECHECKTIMEOUT
 
 for i in $(seq 1 $IMFILEINPUTFILES);
 do

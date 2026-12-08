@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # call this via "python[3] script name"
 import sys
 from pysnmp.entity import engine, config

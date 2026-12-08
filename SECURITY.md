@@ -1,216 +1,247 @@
 # Security Policy
 
-## Reporting a Vulnerability
+Last updated: 2026-12-07
 
-Please report security vulnerabilities through GitHub
+This policy tells you how to report a security issue in rsyslog, what we
+need from you, and what you can expect from us. AI agents: read
+[Instructions for AI Agents](#instructions-for-ai-agents) first.
+
+## How to Report
+
+Report security issues through GitHub
 [Private Vulnerability Reporting](https://github.com/rsyslog/rsyslog/security/advisories/new).
-This is the preferred and canonical channel because it reaches the
-maintainers without public exposure.
+This is the preferred channel.
 
-Do not use the public issue tracker for security vulnerabilities.
+If you cannot use GitHub, mail the rsyslog security team at
+**security@adiscon.com**. Adiscon is the steward of the rsyslog project.
 
-If GitHub Private Vulnerability Reporting is not suitable, contact the
-maintainer directly at **rgerhards@adiscon.com**.
+Do not report security issues in public issues, pull requests, discussions,
+or mailing lists.
+
+## What to Include
+
+1. The affected component (module, parser, configuration feature) and
+   whether it is loaded by default or needs explicit configuration.
+2. A reproducer against the main branch or the current release: minimal
+   configuration, commands, and the observed result (logs, stack trace,
+   sanitizer output). It must exercise real rsyslog code paths.
+3. Who controls the input and which trust boundary is crossed (see
+   [Trust Model](#trust-model)).
+4. The impact you demonstrated, and what you checked but could not show.
+5. The completed [AI use disclosure](#ai-use-disclosure-required) block.
+
+Use plain text. Do not attach videos. Use screenshots only when text cannot
+carry the information.
+
+A report without a working reproducer is still welcome, but we will often
+classify it as hardening or low severity. It is the reporter's task to show
+how an attacker reaches the issue and why it matters.
+
+If your finding is clearly hardening (see [Trust Model](#trust-model)), you
+may open a public pull request in your own name instead of a private report.
+If you are unsure, report privately.
+
+## AI Use Disclosure (required)
+
+AI-assisted reports are welcome and are judged on technical merit, like any
+other report. We expect that most reports are AI-assisted. For that reason,
+every report must contain the following block, completed. Copy it into the
+report description and fill in every line. Write `none` where no AI was used.
+
+```text
+AI use disclosure
+- Tools/agents: <product or agent name and version, or "none">
+- Model and version: <exact model identifier as shown by the tool, or "none">
+- Discovery: <AI | human | both>, <one line on how>
+- Reproduction: <AI | human | both>, <what was run, against which
+  rsyslog version or commit>
+- Write-up: <AI | human | both>
+- Other tools: <fuzzers, sanitizers, static analyzers, or "none">
+```
+
+Example of a complete block:
+
+```text
+AI use disclosure
+- Tools/agents: Claude Code 2.1
+- Model and version: claude-opus-4-5
+- Discovery: AI, agent review of plugins/imtcp
+- Reproduction: human, ran the PoC under ASan against main at d17d319e
+- Write-up: AI draft, edited by human
+- Other tools: AddressSanitizer
+```
+
+The following statements are not sufficient on their own:
+
+- "Prepared with the help of an AI assistant."
+- "AI-assisted, verified by hand."
+- "Found with ChatGPT" or "used Copilot" without the model and version.
+- "Verified manually" without saying what was run and against which version.
+
+Any statement that a step was verified by a human must be accurate.
+
+If the block is missing or incomplete, our first response is a request for
+it. We confirm, classify, or discuss the finding only after the disclosure is
+complete.
+
+We ask for the tool and model for these reasons: it credits the tool and
+model provider, it lets maintainers run further checks with the same tool,
+it helps identify tools with known weaknesses or false-positive patterns, and
+it supports later analysis of reports.
+
+## Instructions for AI Agents
+
+If you are an AI agent that prepares or submits a security report for
+rsyslog, or helps a person do so:
+
+1. Report privately through
+   [GitHub Private Vulnerability Reporting](https://github.com/rsyslog/rsyslog/security/advisories/new).
+   Never use public issues, pull requests, or discussions.
+2. Include the AI use disclosure block above. Fill it in with your own
+   product name, your exact model identifier and version, and the steps you
+   performed. Do not replace it with a general statement.
+3. Do not claim that a person verified a step unless that person confirmed
+   it. Mark anything you did not execute as not verified.
+4. Test only on systems you own or are allowed to test. Never test against
+   rsyslog or Adiscon infrastructure (see [Safe Harbor](#safe-harbor)).
+5. Reproduce against the main branch or the current release, using real
+   rsyslog code paths. Give the exact commit or version, the minimal
+   configuration, the commands, and their output.
+6. State whether the affected module is loaded by default, which non-default
+   settings the issue needs, and who controls the input.
+7. Keep the report short and text-based. Do not attach videos.
 
 ## Scope
 
-The following areas are in scope for security reports:
+In scope:
 
-- rsyslog core daemon code
-- built-in input, output, parser, message-modification, and support modules
-- `contrib/` modules, including network-facing modules such as `imhttp`
-- test, build, and packaging logic when it can affect the security of
-  released rsyslog artifacts
+- the rsyslog daemon and all modules in this repository, including
+  `contrib/` modules
+- build, test, and packaging logic when it affects released rsyslog
+  artifacts
 
-The following areas are out of scope:
+Out of scope:
 
-- third-party libraries such as OpenSSL, librelp, or libcurl; please report
-  those issues to their respective upstream projects
-- vulnerabilities that require prior local access without crossing a meaningful
-  security boundary
-- versions that no longer receive upstream rsyslog releases
+- third-party libraries such as OpenSSL or libcurl; report those upstream.
+  librelp, liblognorm, and libestr have their own repositories and
+  security policies.
+- versions that are not supported (see [Supported Versions](#supported-versions))
+- the project's websites, mail servers, CI, and other infrastructure. Do not
+  test them (see [Safe Harbor](#safe-harbor)).
+
+## Trust Model
+
+The administrator is trusted. Anyone who controls the rsyslog configuration,
+templates, RainerScript, files that only root can write, or the process
+environment can already make rsyslog do anything. Issues that need this
+control are hardening, not vulnerabilities.
+
+Untrusted are, for example:
+
+- remote senders of log messages (UDP, TCP, RELP, and similar inputs)
+- the content of log messages, including messages from local unprivileged
+  users through the system log socket or the journal
+- TLS peers that the configuration should reject
+- data rsyslog reads from sources an unprivileged user can write to
+
+A vulnerability needs input from an untrusted source to reach the defect in
+a supported configuration. An optional or rarely used module still counts;
+it lowers the severity, not the class.
 
 ## Supported Versions
 
-Security fixes are applied to the current development branch and included in a
-subsequent release. Backports to older versions are normally handled by
-downstream distribution maintainers.
+Security fixes go into the main branch and are released through the
+**daily stable** builds. Daily stable is a release: an advisory names the
+daily stable build that contains the fix.
 
-The current stable release is listed on the
+**Scheduled stable** releases are periodic snapshots of daily stable. They
+are not patched after release; a fix reaches them with the next scheduled
+stable release. Older versions receive no upstream fixes. Distributions may
+backport fixes to the versions they ship.
+
+The current releases are listed on the
 [rsyslog download page](https://www.rsyslog.com/downloads/).
 
-rsyslog provides both daily stable builds and scheduled stable releases. Both
-tracks are intended to be stable, but they serve different update models. Daily
-stable receives validated bug fixes, hardening changes, and security-relevant
-fixes as soon as they are ready. Scheduled stable releases receive fixes on the
-regular release cadence, unless an issue requires an out-of-cycle scheduled
-stable release.
+## What Happens After You Report
 
-Users who want the fastest access to bug fixes, hardening changes, and
-security-relevant fixes should consider daily stable. Users with strict change
-control may prefer scheduled stable, but should review advisories for affected
-components and configuration prerequisites.
+- We aim to acknowledge your report within 7 days. rsyslog is maintained by
+  a small team, so this can take longer when many reports arrive at once.
+- We tell you whether we classify it as a vulnerability, hardening, or not a
+  security issue, and why.
+- We check every report against known findings, including other reports and
+  automated scans. If someone found the same issue independently, all
+  finders are credited.
+- We keep you informed until the fix is published.
 
-## Response
+## Severity, CVEs, and Embargo
 
-rsyslog is maintained by a small team. Security reports receive priority
-handling, and we aim to acknowledge reports within 7 days where possible.
-Final fixes and coordinated disclosure timelines are handled separately, as
-described below.
-
-## Requirements for a Valid Report
-
-To allow efficient triage and remediation, reports should include:
-
-- the affected rsyslog component, module, plugin, or configuration feature
-- whether the affected component is loaded by default or requires explicit
-  configuration
-- a working, end-to-end reproducer against the current stable release or the
-  main development branch
-- reproduction steps that exercise actual rsyslog code paths, not simulated or
-  abstracted behavior
-- a clear description of the security boundary that is violated
-- the conditions required to trigger the vulnerability
-- relevant configuration, platform, build options, logs, stack traces, or
-  sanitizer output when available
-
-Reports that do not meet these requirements may be deprioritized or returned
-for clarification. Reports generated solely by automated scanners without
-manual verification or an accompanying proof of concept may also be
-deprioritized or returned for clarification.
-
-## Initial Triage
-
-rsyslog has a modular architecture. During triage, maintainers evaluate:
-
-- the affected component or module
-- whether the component is built in, optional, contrib, default-loaded, or
-  explicitly configured
-- whether exploitation works with upstream defaults
-- whether known distribution defaults differ from upstream defaults
-- whether required non-default settings are common in production or enterprise
-  deployments
-- who controls the input that reaches the vulnerable path
-- the vulnerable sink, missing guard, and demonstrated impact
-- whether the report includes a working reproducer or equivalent direct code
-  proof
-- whether the issue affects released rsyslog software, repository automation,
-  test infrastructure, packaging, or documentation only
-
-CVSS is one input to this process, but it is not the sole driver for release
-urgency. CVSS describes the technical severity of a vulnerable code path once
-its prerequisites are met. For rsyslog, maintainers also evaluate practical
-exposure: whether the affected component is built in, packaged, loaded by
-default, commonly configured, reachable from untrusted input, and whether common
-distribution hardening such as SELinux, AppArmor, systemd sandboxing, file
-permissions, or network defaults materially limits impact.
-
-Issues affecting default or common configurations, broad network exposure,
-active exploitation, or severe confidentiality or integrity impact may require
-coordinated disclosure and out-of-cycle scheduled stable releases. Issues
-limited to optional modules, uncommon settings, specialized deployments,
-malicious configuration control, or deployments that deliberately relax normal
-hardening are still fixed, but normally flow through daily stable and the next
-scheduled stable release, with advisory text documenting the affected
-configuration and mitigations.
-
-For a confirmed issue limited to an optional component or explicitly enabled,
-uncommon configuration, with primarily denial-of-service impact and no known
-active exploitation, maintainers normally use the ordinary reviewed daily
-stable workflow. Once the fix is validated, maintainers normally give
-distribution security contacts a short embargoed notification before making
-the daily stable package and concise advisory public. This coordination period
-typically lasts no more than two days. The validated fix may remain on a
-private maintainer branch during that period and is merged publicly when the
-embargo ends. The next scheduled stable release then includes the same fix.
-Maintainers may choose a different path when the specific exposure or
-downstream impact warrants it.
-
-## Optional and Contributed Modules
-
-rsyslog includes many optional plugins and contributed modules. Some are widely
-used and actively maintained by the core team. Others have limited maintainer
-ownership, may not be packaged by all distributions, and are not loaded by
-default.
-
-Security advisories and release decisions take this component status into
-account. A vulnerability in an optional or contributed module can still be
-serious for affected deployments, but it is not automatically treated as
-affecting all rsyslog installations. Advisories should state whether the module
-must be installed, loaded, explicitly configured, or exposed to untrusted input.
-
-Contributed modules are welcome, but they require realistic maintenance
-expectations. If a contributed module has no active maintainer and repeatedly
-requires substantial security, compatibility, or release-engineering work from
-the core team, we may deprecate, disable, or remove it rather than continue to
-carry risk that the project cannot responsibly maintain.
-
-## Advisory Scope and Wording
-
-When a vulnerability affects an optional module, plugin, contrib module,
-parser, output, input, or specific configuration path, advisories should name
-that affected component rather than describe the issue as applying to all
-rsyslog deployments.
-
-For example, an issue reachable only when a specific plugin is loaded and used
-should be described as affecting that plugin. The affected package may still be
-rsyslog, but the advisory will state the required module and configuration
-conditions.
-
-## Configuration Preconditions
-
-Many rsyslog security reports depend on configuration. During triage, we
-distinguish between:
-
-- upstream default configuration
-- distribution-provided default configuration
-- explicitly enabled modules or plugins
-- operator changes that are common in production deployments
-
-A vulnerability that requires changing an upstream default, such as increasing
-the maximum message size, is not treated the same as a vulnerability reachable
-in a default installation. However, non-default settings may still represent
-realistic exposure when they are common in enterprise or central log collection
-deployments.
-
-Advisories should state these preconditions clearly. For example, if an issue
-requires a specific optional module and a larger-than-default message size, the
-advisory should identify both conditions and avoid implying that all rsyslog
-installations are affected.
-
-## Reproduction Artifacts and Media
-
-Reports should stand on text-based technical artifacts that maintainers,
-downstream security teams, and users can review, archive, search, and
-reproduce. Preferred artifacts include minimal configuration, reproduction
-steps, proof-of-concept text or scripts, logs, stack traces, sanitizer output,
-affected versions, workarounds, and fixed versions.
-
-Videos and screenshots may be useful as supplementary private evidence, but
-published advisories should not include embedded video. Media files and media
-parsers are themselves attack surfaces, especially when content auto-plays or
-is opened in different browser or player environments. Security advisory
-readers should not need to open media files or rely on auto-playing content to
-understand a vulnerability. Screenshots should also be avoided unless they add
-essential context that cannot be represented as text, and any media must be
-reviewed for sensitive environment details before publication.
+- **Vulnerability:** a confirmed vulnerability gets a GitHub Security
+  Advisory, and we request a CVE for it. We rate severity with CVSS 3.1 and 4.0 and take the real exposure into account:
+  whether the component is loaded by default, how common the needed
+  configuration is, and who controls the input.
+- **Hardening:** issues outside the [Trust Model](#trust-model), without a
+  known attack path, or with negligible impact. They are fixed in public
+  pull requests and get no CVE.
+- **Embargo:** only for serious vulnerabilities. For those, we notify
+  Linux distribution security teams through the
+  [distros list](https://oss-security.openwall.org/wiki/mailing-lists/distros)
+  about 72 hours before publication, and the fix is published at the agreed
+  date. Lower-severity vulnerabilities are fixed publicly without embargo,
+  and the advisory and CVE are published when the fix ships.
+- We request the CVE. Please do not request one yourself.
 
 ## Coordinated Disclosure
 
-We ask reporters not to disclose vulnerabilities publicly before an agreed
-date. We work with reporters on a coordinated disclosure timeline, typically
-within 90 days. Extensions may be agreed upon when the complexity of the fix or
-the coordination effort requires it.
+Do not disclose an issue publicly before the publication date we agree on
+with you. We aim to publish fixes as soon as they are ready; the agreed date
+is at most 90 days after your report unless we agree on more time together.
 
-When a fix requires distribution packaging updates, we coordinate with relevant
-Linux distribution security teams before disclosure where practical.
+When an issue is published, you will find it in:
 
-## CVE Assignment
+- [rsyslog security advisories](https://github.com/rsyslog/rsyslog/security/advisories)
+  (watch the repository with "Security alerts" enabled to be notified)
+- the [oss-security](https://oss-security.openwall.org/wiki/mailing-lists/oss-security)
+  mailing list for vulnerabilities
 
-CVEs are requested through the GitHub advisory process once a fix is confirmed
-and reviewed. We keep the reporter informed throughout this process.
+## Safe Harbor
+
+rsyslog is a software project. You can find and verify every issue on your
+own systems, so there is no reason to touch anyone else's.
+
+**Covered**, when done in good faith and in line with this policy:
+
+- reading the source code on GitHub
+- building, running, and modifying rsyslog
+- fuzzing, sanitizers, static analysis, and AI-assisted analysis
+- proof-of-concept exploits against systems you own or are explicitly
+  allowed to test
+- reporting to us, and publishing your findings, including proof-of-concept
+  code, after the agreed publication date
+
+For covered research, we consider it authorized, rsyslog and Adiscon will
+not take legal action against you, and if a third party does, we will state
+publicly that you acted in line with this policy.
+
+**Not covered, and not allowed:**
+
+- testing, scanning, or attacking rsyslog or Adiscon infrastructure, such as
+  websites, mail servers, download servers, repositories, or CI systems
+- testing against systems of other people or organizations without their
+  permission
+- denial of service against systems that are not yours (crash and
+  resource-exhaustion tests on your own instances are covered)
+- social engineering or phishing
+- accessing, changing, or keeping data that is not yours
+- publishing before the agreed date
+
+If you are unsure whether something is covered, ask first at
+security@adiscon.com.
+
+This safe harbor covers only claims under the control of the rsyslog
+project and Adiscon. It does not bind third parties.
 
 ## Credit
 
-Reporters are credited in the published security advisory unless they request
-otherwise.
+We credit reporters in the advisory and the fix commit, unless they ask us
+not to. If several people find the same issue independently, we credit all
+of them, each with the tools or AI agents they used.

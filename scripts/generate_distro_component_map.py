@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Generate best-effort distro package ownership data for rsyslog modules.
 
 The output is support data for security advisories. It answers the practical

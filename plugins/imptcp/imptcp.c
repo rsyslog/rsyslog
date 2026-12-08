@@ -56,6 +56,7 @@
 #include "compat_queue.h"
 #include <netinet/tcp.h>
 #include <stdint.h>
+#include <limits.h>
 #include <zlib.h>
 #include <sys/stat.h>
 #include <regex.h>
@@ -125,6 +126,14 @@ DEFobjCurrIf(glbl) DEFobjCurrIf(net) DEFobjCurrIf(prop) DEFobjCurrIf(datetime) D
 #define COMPRESS_AUTO_MIN_SNIFF_BYTES 2
 #define COMPRESS_AUTO_MAX_SNIFF_BYTES 4096
 
+/* Decompression-amplification guards for stream compression. These mirror the
+ * imtcp defaults (TCPSRV_COMPRESS_MAX_*_DEFAULT in runtime/tcps_sess.h) so both
+ * TCP inputs share one decompression-safety contract. A value of 0 disables the
+ * respective guard.
+ */
+#define DFLT_compressionMaxExpansionRatio 1024ULL
+#define DFLT_compressionMaxDecompressedBytesPerReceive (64ULL * 1024ULL * 1024ULL)
+
 /* config settings */
 typedef struct configSettings_s {
     int bKeepAlive; /* support keep-alive packets */
@@ -157,6 +166,8 @@ struct instanceConf_s {
     int socketBacklog;
     sbool multiLine;
     uint8_t compressionMode;
+    uint64_t compressionMaxExpansionRatio; /* max decompressed:compressed bytes per stream, 0=off */
+    uint64_t compressionMaxDecompressedBytesPerReceive; /* max decompressed bytes per receive, 0=off */
     uchar *pszBindPort; /* port to bind to */
     uchar *pszLstnPortFileName; /* Name of the file with dynamic port used by testbench*/
     uchar *pszBindAddr; /* IP to bind socket to */
@@ -167,6 +178,8 @@ struct instanceConf_s {
     uid_t fileUID; /* IDs for creation */
     gid_t fileGID;
     int maxFrameSize;
+    int max_message_size; /* per-input cap, 0 = global maxMessageSize */
+    oversize_opts_t oversize; /* per-input oversizemsg.* overrides */
     int bFailOnPerms; /* fail creation if chown fails? */
     ruleset_t *pBindRuleset; /* ruleset to bind listener to (use system default if unspecified) */
     uchar *dfltTZ;
@@ -215,6 +228,10 @@ static struct cnfparamdescr inppdescr[] = {{"port", eCmdHdlrString, 0}, /* legac
                                            {"flowcontrol", eCmdHdlrBinary, 0},
                                            {"name", eCmdHdlrString, 0},
                                            {"maxframesize", eCmdHdlrInt, 0},
+                                           {"maxmessagesize", eCmdHdlrSize, 0},
+                                           {"oversizemsg.errorfile", eCmdHdlrGetWord, 0},
+                                           {"oversizemsg.report", eCmdHdlrBinary, 0},
+                                           {"oversizemsg.input.mode", eCmdHdlrGetWord, 0},
                                            {"framing.delimiter.regex", eCmdHdlrString, 0},
                                            {"ruleset", eCmdHdlrString, 0},
                                            {"defaulttz", eCmdHdlrString, 0},
@@ -224,6 +241,8 @@ static struct cnfparamdescr inppdescr[] = {{"port", eCmdHdlrString, 0}, /* legac
                                            {"notifyonconnectionclose", eCmdHdlrBinary, 0},
                                            {"notifyonconnectionopen", eCmdHdlrBinary, 0},
                                            {"compression.mode", eCmdHdlrGetWord, 0},
+                                           {"compression.maxexpansionratio", eCmdHdlrNonNegInt, 0},
+                                           {"compression.maxdecompressedbytesperreceive", eCmdHdlrNonNegInt, 0},
                                            {"keepalive", eCmdHdlrBinary, 0},
                                            {"keepalive.probes", eCmdHdlrInt, 0},
                                            {"keepalive.time", eCmdHdlrInt, 0},
@@ -259,6 +278,7 @@ struct ptcpsrv_s {
     uid_t fileUID; /* IDs for creation */
     gid_t fileGID;
     int maxFrameSize;
+    int max_message_size; /* per-input cap, 0 = global maxMessageSize */
     int bFailOnPerms; /* fail creation if chown fails? */
     sbool bUnixSocket;
     int socketBacklog;
@@ -302,13 +322,18 @@ struct ptcpsess_s {
     DEF_ATOMIC_HELPER_MUT(mutWorkQueued);
     sbool bzInitDone; /* did we do an init of zstrm already? */
     sbool bZipStreamEnd; /* did inflate() already reach the end of the zlib stream? */
+    sbool bZipStreamFailed; /* a decompression guard rejected the stream; do not drain it on close */
     sbool bStreamDecompressed; /* current bytes came from stream decompression */
     z_stream zstrm; /* zip stream to use for tcp compression */
     uint8_t compressionMode;
     uint8_t compressionAutoDetectPending; /* AUTO mode: still sniffing? */
     size_t compressionAutoDetectLen; /* bytes buffered while AUTO mode is still ambiguous */
+    uint64_t compressionTotalBytesIn; /* compressed bytes fed to inflate() over the session */
+    uint64_t compressionTotalBytesOut; /* decompressed bytes produced over the session */
+    uint64_t compressionReceiveBytesOut; /* decompressed bytes produced by the current receive */
     uchar compressionAutoDetectBuf[COMPRESS_AUTO_MAX_SNIFF_BYTES];
     int iMsg; /* index of next char to store in msg */
+    int max_line; /* effective max message size of this session: min(global, per-input maxMessageSize) */
     int iCurrLine; /* 2nd char of current line in regex framing mode */
     int bAtStrtOfFram; /* are we at the very beginning of a new frame? */
     sbool bSuppOctetFram; /**< copy from listener, to speed up access */
@@ -1091,7 +1116,9 @@ static rsRetVal doSubmitMsg(ptcpsess_t *pThis, struct syslogTime *stTime, time_t
 
     /* we now create our own message object and submit it to the queue */
     CHKiRet(msgConstructWithTime(&pMsg, stTime, ttGenTime));
-    MsgSetRawMsg(pMsg, (char *)pThis->pMsg, pThis->iMsg);
+    /* regex framing may buffer up to twice the limit; enforce a per-input cap on the submitted message */
+    MsgSetRawMsg(pMsg, (char *)pThis->pMsg,
+                 (pSrv->max_message_size > 0 && pThis->iMsg > pThis->max_line) ? pThis->max_line : pThis->iMsg);
     MsgSetInputName(pMsg, pSrv->pInputName);
     MsgSetFlowControlType(pMsg, eFLOWCTL_LIGHT_DELAY);
     if (pSrv->dfltTZ != NULL) MsgSetDfltTZ(pMsg, (char *)pSrv->dfltTZ);
@@ -1105,7 +1132,7 @@ static rsRetVal doSubmitMsg(ptcpsess_t *pThis, struct syslogTime *stTime, time_t
     CHKiRet(MsgSetRcvFromPort(pMsg, pThis->peerPort));
     MsgSetRuleset(pMsg, pSrv->pRuleset);
     if (pThis->bFrameOversize) {
-        writeOversizeMessageLog(pMsg);
+        writeOversizeMessageLogOpts(&pSrv->inst->oversize, pMsg);
     }
     localRet = ratelimitAddMsg(pSrv->ratelimiter, pMultiSub, pMsg);
     if (localRet == RS_RET_OK) {
@@ -1145,7 +1172,7 @@ static rsRetVal ATTR_NONNULL() processDataRcvd_regexFraming(ptcpsess_t *const __
     pThis->pMsg[pThis->iMsg++] = c;
     pThis->pMsg[pThis->iMsg] = '\0';
 
-    if (pThis->iMsg == 2 * iMaxLine) {
+    if (pThis->iMsg == 2 * pThis->max_line) {
         LogError(0, RS_RET_OVERSIZE_MSG,
                  "imptcp: more then double max message size (%d) "
                  "received without finding frame terminator via regex - assuming "
@@ -1232,7 +1259,7 @@ static rsRetVal ATTR_NONNULL(1, 2) processDataRcvd(ptcpsess_t *const __restrict_
             if (pThis->iOctetsRemain <= 200000000) {
                 pThis->iOctetsRemain = pThis->iOctetsRemain * 10 + c - '0';
             }
-            if (pThis->iMsg < iMaxLine) {
+            if (pThis->iMsg < pThis->max_line) {
                 *(pThis->pMsg + pThis->iMsg++) = c;
             }
         } else { /* done with the octet count, so this must be the SP terminator */
@@ -1253,17 +1280,20 @@ static rsRetVal ATTR_NONNULL(1, 2) processDataRcvd(ptcpsess_t *const __restrict_
                          " from peer: (hostname) %s, (ip) %s: invalid octet count %d.",
                          propPeerName, propPeerIP, pThis->iOctetsRemain);
                 pThis->eFraming = TCP_FRAMING_OCTET_STUFFING;
-            } else if (pThis->iOctetsRemain > iMaxLine) {
+            } else if (pThis->iOctetsRemain > pThis->max_line) {
                 pThis->bFrameOversize = 1;
                 /* while we can not do anything against it, we can at least log an indication
                  * that something went wrong) -- rgerhards, 2008-03-14
                  */
-                DBGPRINTF("truncating message with %d octets - max msg size is %d\n", pThis->iOctetsRemain, iMaxLine);
-                LogError(0, NO_ERRCODE,
-                         "imptcp: received oversize message from peer: "
-                         "(hostname) %s, (ip) %s: size is %d bytes, max msg "
-                         "size is %d, truncating...",
-                         propPeerName, propPeerIP, pThis->iOctetsRemain, iMaxLine);
+                DBGPRINTF("truncating message with %d octets - max msg size is %d\n", pThis->iOctetsRemain,
+                          pThis->max_line);
+                if (oversizeOptsReport(&pThis->pLstn->pSrv->inst->oversize, 1)) {
+                    LogError(0, NO_ERRCODE,
+                             "imptcp: received oversize message from peer: "
+                             "(hostname) %s, (ip) %s: size is %d bytes, max msg "
+                             "size is %d, truncating...",
+                             propPeerName, propPeerIP, pThis->iOctetsRemain, pThis->max_line);
+                }
             }
             if (pThis->iOctetsRemain > pThis->pLstn->pSrv->maxFrameSize) {
                 LogError(0, NO_ERRCODE,
@@ -1287,7 +1317,7 @@ static rsRetVal ATTR_NONNULL(1, 2) processDataRcvd(ptcpsess_t *const __restrict_
             int iMsg = pThis->iMsg; /* cache value for faster access */
             const sbool isFrameDelim = (c == '\n') || ((pThis->iAddtlFrameDelim != TCPSRV_NO_ADDTL_DELIMITER) &&
                                                        (c == pThis->iAddtlFrameDelim));
-            if (iMsg >= iMaxLine) {
+            if (iMsg >= pThis->max_line) {
                 /* emergency, we now need to flush, no matter if we are at end of message or not... */
                 int i = 1;
                 char currBuffChar;
@@ -1296,10 +1326,12 @@ static rsRetVal ATTR_NONNULL(1, 2) processDataRcvd(ptcpsess_t *const __restrict_
                                                                 currBuffChar != pThis->iAddtlFrameDelim))) {
                     i++;
                 }
-                LogError(0, NO_ERRCODE,
-                         "imptcp %s: message received is at least %d byte larger than "
-                         "max msg size; message will be split starting at: \"%.*s\"\n",
-                         pThis->pLstn->pSrv->pszInputName, i, (i < 32) ? i : 32, *buff);
+                if (oversizeOptsReport(&pThis->pLstn->pSrv->inst->oversize, 1)) {
+                    LogError(0, NO_ERRCODE,
+                             "imptcp %s: message received is at least %d byte larger than "
+                             "max msg size; message will be split starting at: \"%.*s\"\n",
+                             pThis->pLstn->pSrv->pszInputName, i, (i < 32) ? i : 32, *buff);
+                }
                 pThis->bFrameOversize = 1;
                 doSubmitMsg(pThis, stTime, ttGenTime, pMultiSub);
                 iMsg = 0;
@@ -1323,7 +1355,7 @@ static rsRetVal ATTR_NONNULL(1, 2) processDataRcvd(ptcpsess_t *const __restrict_
                         ++(*pnMsgs);
                         pThis->inputState = eAtStrtFram;
                     } else {
-                        if (iMsg < iMaxLine) {
+                        if (iMsg < pThis->max_line) {
                             pThis->pMsg[iMsg++] = c;
                         }
                     }
@@ -1339,7 +1371,7 @@ static rsRetVal ATTR_NONNULL(1, 2) processDataRcvd(ptcpsess_t *const __restrict_
                  * we truncate it. This is the best we can do in light of what the engine supports.
                  * -- rgerhards, 2008-03-14
                  */
-                if (likely(iMsg < iMaxLine)) {
+                if (likely(iMsg < pThis->max_line)) {
                     pThis->pMsg[iMsg++] = c;
                 }
             }
@@ -1351,12 +1383,12 @@ static rsRetVal ATTR_NONNULL(1, 2) processDataRcvd(ptcpsess_t *const __restrict_
             if (buffLen < octetsToCopy) {
                 octetsToCopy = buffLen;
             }
-            if (pThis->iMsg >= iMaxLine) {
+            if (pThis->iMsg >= pThis->max_line) {
                 octetsToDiscard = octetsToCopy;
                 octetsToCopy = 0;
-            } else if (octetsToCopy + pThis->iMsg > iMaxLine) {
-                octetsToDiscard = octetsToCopy - (iMaxLine - pThis->iMsg);
-                octetsToCopy = iMaxLine - pThis->iMsg;
+            } else if (octetsToCopy + pThis->iMsg > pThis->max_line) {
+                octetsToDiscard = octetsToCopy - (pThis->max_line - pThis->iMsg);
+                octetsToCopy = pThis->max_line - pThis->iMsg;
             }
 
             memcpy(pThis->pMsg + pThis->iMsg, *buff, octetsToCopy);
@@ -1466,6 +1498,52 @@ static rsRetVal logCompressedStreamFailure(ptcpsess_t *const pThis, const char *
     return RS_RET_ZLIB_ERR;
 }
 
+/* Account for freshly inflated bytes and enforce the decompression-amplification
+ * guards (stream expansion ratio and per-receive output cap). Must be called for
+ * every chunk inflate() produces, before the chunk is parsed into messages.
+ * Without these limits a tiny compressed stream can force unbounded inflate and
+ * parse work (zip-bomb style CPU denial of service).
+ */
+static rsRetVal checkDecompressedBytesLimit(ptcpsess_t *const pThis, const size_t len) {
+    const instanceConf_t *const inst = pThis->pLstn->pSrv->inst;
+    const uint64_t maxRatio = inst->compressionMaxExpansionRatio;
+    const uint64_t maxPerReceive = inst->compressionMaxDecompressedBytesPerReceive;
+    const char *failure = NULL;
+    DEFiRet;
+
+    if (UINT64_MAX - pThis->compressionReceiveBytesOut < len || UINT64_MAX - pThis->compressionTotalBytesOut < len) {
+        failure = "decompressed byte counter overflowed";
+    } else {
+        const uint64_t newReceiveTotal = pThis->compressionReceiveBytesOut + len;
+        const uint64_t newStreamTotal = pThis->compressionTotalBytesOut + len;
+        if (maxPerReceive != 0 && newReceiveTotal > maxPerReceive) {
+            failure = "decompressed bytes exceeded configured per-receive limit";
+        } else if (maxRatio != 0) {
+            const uint64_t maxByRatio = pThis->compressionTotalBytesIn > UINT64_MAX / maxRatio
+                                            ? UINT64_MAX
+                                            : pThis->compressionTotalBytesIn * maxRatio;
+            if (newStreamTotal > maxByRatio) {
+                failure = "decompressed bytes exceeded configured expansion ratio";
+            }
+        }
+        if (failure == NULL) {
+            pThis->compressionReceiveBytesOut = newReceiveTotal;
+            pThis->compressionTotalBytesOut = newStreamTotal;
+        }
+    }
+
+    if (failure != NULL) {
+        LogError(0, RS_RET_ZLIB_ERR, "imptcp: received invalid compressed stream from peer %s[%s]: %s",
+                 propGetSzStrOrDefault(pThis->peerName, "(hostname unknown)"),
+                 propGetSzStrOrDefault(pThis->peerIP, "(IP unknown)"), failure);
+        pThis->bZipStreamFailed = RSTRUE;
+        ABORT_FINALIZE(RS_RET_ZLIB_ERR);
+    }
+
+finalize_it:
+    RETiRet;
+}
+
 static rsRetVal DataRcvdCompressed(ptcpsess_t *pThis, char *buf, size_t len) {
     struct syslogTime stTime;
     time_t ttGenTime;
@@ -1497,6 +1575,11 @@ static rsRetVal DataRcvdCompressed(ptcpsess_t *pThis, char *buf, size_t len) {
         pThis->bzInitDone = RSTRUE;
     }
 
+    if (UINT64_MAX - pThis->compressionTotalBytesIn < len) {
+        pThis->compressionTotalBytesIn = UINT64_MAX;
+    } else {
+        pThis->compressionTotalBytesIn += len;
+    }
     pThis->zstrm.next_in = (Bytef *)buf;
     pThis->zstrm.avail_in = len;
     /* run inflate() on buffer until everything has been uncompressed */
@@ -1514,6 +1597,7 @@ static rsRetVal DataRcvdCompressed(ptcpsess_t *pThis, char *buf, size_t len) {
         }
         outavail = sizeof(zipBuf) - pThis->zstrm.avail_out;
         if (outavail != 0) {
+            CHKiRet(checkDecompressedBytesLimit(pThis, outavail));
             outtotal += outavail;
             ATOMIC_ADD_uint64(&pThis->pLstn->rcvdDecompressed, &pThis->pLstn->mut_rcvdDecompressed, outavail);
             CHKiRet(DataRcvdUncompressedFromStream(pThis, (char *)zipBuf, outavail, &stTime, ttGenTime));
@@ -1600,6 +1684,7 @@ static rsRetVal DataRcvd(ptcpsess_t *pThis, char *pData, size_t iLen) {
     struct syslogTime stTime;
     DEFiRet;
     ATOMIC_ADD_uint64(&pThis->pLstn->rcvdBytes, &pThis->pLstn->mut_rcvdBytes, iLen);
+    pThis->compressionReceiveBytesOut = 0; /* per-receive decompression budget starts fresh */
 
     if (pThis->compressionAutoDetectPending) {
         /* Buffer session-start bytes until a zlib-looking prefix is proven
@@ -1768,7 +1853,10 @@ static rsRetVal addSess(
     DEFiRet;
     ptcpsess_t *pSess = NULL;
     ptcpsrv_t *pSrv = pLstn->pSrv;
-    int pmsg_size_factor;
+    const int effLine = (pLstn->pSrv->max_message_size > 0 && pLstn->pSrv->max_message_size < iMaxLine)
+                            ? pLstn->pSrv->max_message_size
+                            : iMaxLine;
+    const size_t msgBufSize = 1 + (size_t)effLine * (pLstn->pSrv->inst->startRegex == NULL ? 1 : 2);
     sbool bWorkQueuedMutInit = 0;
     int sessLinked = 0;
 
@@ -1781,20 +1869,19 @@ static rsRetVal addSess(
     bWorkQueuedMutInit = 1;
     pSess->next = NULL;
     if (pLstn->pSrv->inst->startRegex == NULL) {
-        pmsg_size_factor = 1;
         pSess->pMsg_save = NULL;
     } else {
-        pmsg_size_factor = 2;
         pSess->pMsg = NULL;
-        CHKmalloc(pSess->pMsg_save = malloc(1 + iMaxLine * pmsg_size_factor));
+        CHKmalloc(pSess->pMsg_save = malloc(msgBufSize));
     }
-    CHKmalloc(pSess->pMsg = malloc(1 + iMaxLine * pmsg_size_factor));
+    CHKmalloc(pSess->pMsg = malloc(msgBufSize));
     pSess->pLstn = pLstn;
     pSess->sock = sock;
     pSess->bSuppOctetFram = pLstn->bSuppOctetFram;
     pSess->bSPFramingFix = pLstn->bSPFramingFix;
     pSess->inputState = eAtStrtFram;
     pSess->iMsg = 0;
+    pSess->max_line = effLine;
     pSess->iCurrLine = 1;
     pSess->bzInitDone = 0;
     pSess->bZipStreamEnd = 0;
@@ -1865,7 +1952,12 @@ static rsRetVal doZipFinish(ptcpsess_t *pSess) {
 
     if (!pSess->bzInitDone) goto done;
     if (pSess->bZipStreamEnd) goto finalize_it;
+    /* A rejected stream must not be drained: the remaining inflate output would
+     * be parsed into messages even though the guard declared the stream invalid.
+     */
+    if (pSess->bZipStreamFailed) goto finalize_it;
 
+    pSess->compressionReceiveBytesOut = 0; /* final drain gets its own per-receive budget */
     pSess->zstrm.avail_in = 0;
     /* run inflate() on buffer until everything has been compressed */
     do {
@@ -1883,6 +1975,7 @@ static rsRetVal doZipFinish(ptcpsess_t *pSess) {
         }
         outavail = sizeof(zipBuf) - pSess->zstrm.avail_out;
         if (outavail != 0) {
+            CHKiRet(checkDecompressedBytesLimit(pSess, outavail));
             ATOMIC_ADD_uint64(&pSess->pLstn->rcvdDecompressed, &pSess->pLstn->mut_rcvdDecompressed, outavail);
             CHKiRet(DataRcvdUncompressedFromStream(pSess, (char *)zipBuf, outavail, &stTime, 0));
             // TODO: query time!
@@ -1961,6 +2054,8 @@ static rsRetVal createInstance(instanceConf_t **pinst) {
     inst->fileUID = -1;
     inst->fileGID = -1;
     inst->maxFrameSize = 200000;
+    inst->max_message_size = 0;
+    oversizeOptsInit(&inst->oversize);
     inst->fCreateMode = 0644;
     inst->bFailOnPerms = 1;
     inst->bUnlink = 0;
@@ -1983,6 +2078,8 @@ static rsRetVal createInstance(instanceConf_t **pinst) {
     inst->ratelimitBurst = -1;
     inst->ratelimitInterval = -1;
     inst->compressionMode = COMPRESS_NEVER;
+    inst->compressionMaxExpansionRatio = DFLT_compressionMaxExpansionRatio;
+    inst->compressionMaxDecompressedBytesPerReceive = DFLT_compressionMaxDecompressedBytesPerReceive;
     inst->multiLine = 0;
     inst->socketBacklog = 64;
     inst->pszLstnPortFileName = NULL;
@@ -2080,6 +2177,12 @@ static rsRetVal addListner(modConfData_t __attribute__((unused)) * modConf, inst
     pSrv->socketBacklog = inst->socketBacklog;
     pSrv->pszLstnPortFileName = inst->pszLstnPortFileName;
     pSrv->maxFrameSize = inst->maxFrameSize;
+    pSrv->max_message_size = inst->max_message_size;
+    if (inst->max_message_size > glbl.GetMaxLine(runConf)) {
+        LogMsg(0, RS_RET_OK, LOG_WARNING,
+               "imptcp: input maxMessageSize %d exceeds global maxMessageSize %d - the global limit is used",
+               inst->max_message_size, glbl.GetMaxLine(runConf));
+    }
     if (inst->pszBindAddr == NULL) {
         pSrv->lstnIP = NULL;
     } else {
@@ -2098,7 +2201,9 @@ static rsRetVal addListner(modConfData_t __attribute__((unused)) * modConf, inst
     }
 
     pSrv->bUnlink = inst->bUnlink;
-    pSrv->discardTruncatedMsg = inst->discardTruncatedMsg;
+    pSrv->discardTruncatedMsg = inst->oversize.mode == glblOversizeMsgInputMode_Truncate ? 1
+                                : inst->oversize.mode == glblOversizeMsgInputMode_Split  ? 0
+                                                                                         : inst->discardTruncatedMsg;
     pSrv->flowControl = inst->flowControl;
     pSrv->pRuleset = inst->pBindRuleset;
     pSrv->pszInputName = ustrdup((inst->pszInputName == NULL) ? UCHAR_CONSTANT("imptcp") : inst->pszInputName);
@@ -2583,6 +2688,26 @@ BEGINnewInpInst
                     max);
                 ABORT_FINALIZE(RS_RET_PARAM_ERROR);
             }
+        } else if (!strcmp(inppblk.descr[i].name, "maxmessagesize")) {
+            const long long maxMsg = pvals[i].val.d.n;
+            if (maxMsg < 1 || maxMsg > INT_MAX) {
+                parser_errmsg(
+                    "imptcp: invalid value for 'maxMessageSize' parameter given is %lld, valid range is 1..%d", maxMsg,
+                    INT_MAX);
+                ABORT_FINALIZE(RS_RET_PARAM_ERROR);
+            }
+            inst->max_message_size = (int)maxMsg;
+        } else if (!strcmp(inppblk.descr[i].name, "oversizemsg.errorfile")) {
+            free(inst->oversize.error_file);
+            CHKmalloc(inst->oversize.error_file = (uchar *)es_str2cstr(pvals[i].val.d.estr, NULL));
+        } else if (!strcmp(inppblk.descr[i].name, "oversizemsg.report")) {
+            inst->oversize.report = (int)pvals[i].val.d.n;
+        } else if (!strcmp(inppblk.descr[i].name, "oversizemsg.input.mode")) {
+            char *const modeStr = es_str2cstr(pvals[i].val.d.estr, NULL);
+            CHKmalloc(modeStr);
+            iRet = oversizeOptsSetMode(&inst->oversize, "imptcp", (uchar *)modeStr, 1);
+            free(modeStr);
+            CHKiRet(iRet);
         } else if (!strcmp(inppblk.descr[i].name, "framing.delimiter.regex")) {
             CHKmalloc(inst->startRegex = (uchar *)es_str2cstr(pvals[i].val.d.estr, NULL));
         } else if (!strcmp(inppblk.descr[i].name, "ruleset")) {
@@ -2608,6 +2733,10 @@ BEGINnewInpInst
                 ABORT_FINALIZE(RS_RET_PARAM_ERROR);
             }
             free(cstr);
+        } else if (!strcmp(inppblk.descr[i].name, "compression.maxexpansionratio")) {
+            inst->compressionMaxExpansionRatio = (uint64_t)pvals[i].val.d.n;
+        } else if (!strcmp(inppblk.descr[i].name, "compression.maxdecompressedbytesperreceive")) {
+            inst->compressionMaxDecompressedBytesPerReceive = (uint64_t)pvals[i].val.d.n;
         } else if (!strcmp(inppblk.descr[i].name, "maxsessions")) {
             inst->iTCPSessMax = (int)pvals[i].val.d.n;
         } else if (!strcmp(inppblk.descr[i].name, "keepalive")) {
@@ -2784,6 +2913,19 @@ BEGINactivateCnfPrePrivDrop
     iMaxLine = glbl.GetMaxLine(runConf); /* get maximum size we currently support */
     DBGPRINTF("imptcp: config params iMaxLine %d\n", iMaxLine);
 
+    /* The regex path doubles iMaxLine in an int expression while framing. */
+    for (inst = pModConf->root; inst != NULL; inst = inst->next) {
+        const int eff_line =
+            (inst->max_message_size > 0 && inst->max_message_size < iMaxLine) ? inst->max_message_size : iMaxLine;
+        if (inst->startRegex != NULL && eff_line > (INT_MAX - 1) / 2) {
+            LogError(
+                0, RS_RET_INVALID_PARAMS,
+                "imptcp: framing.delimiter.regex requires maxMessageSize <= %d to avoid signed framing-size overflow",
+                (INT_MAX - 1) / 2);
+            ABORT_FINALIZE(RS_RET_INVALID_PARAMS);
+        }
+    }
+
     runModConf = pModConf;
     for (inst = runModConf->root; inst != NULL; inst = inst->next) {
         const rsRetVal localRet = addListner(pModConf, inst);
@@ -2837,6 +2979,7 @@ BEGINfreeCnf
         free(inst->pszInputName);
         free(inst->dfltTZ);
         free(inst->pszRatelimitName);
+        oversizeOptsDestruct(&inst->oversize);
         if (inst->startRegex != NULL) {
             regfree(&inst->start_preg);
             free(inst->startRegex);

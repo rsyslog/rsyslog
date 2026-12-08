@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # .agent/skills/rsyslog_doc_dist/scripts/check-doc-dist.sh
 # Extended verification for documentation distribution.
 # This script ensures that any added/deleted doc files are correctly

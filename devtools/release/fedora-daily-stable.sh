@@ -11,6 +11,7 @@ Commands:
   build-package <prepared-dir> <artifact-dir> <build-log> <expected-evr> <arch>
   sign-rpms <artifact-dir> <fingerprint>
   generate-repo <artifact-dir> <repo-dir> <arch> <fingerprint> <passphrase-file>
+  fetch-verified-metadata <public-url> <repo-dir> <expected-fingerprint> <repo-subdir>...
   verify-repo <repo-url> <arch> <expected-evr> <expected-fingerprint>
   manifest <artifact-dir> <expected-evr> <arch> <channel> <distro> <distro-version>
 EOF
@@ -267,7 +268,7 @@ cmd_build_package() {
 	[ "$actual_evr" = "$expected_evr" ] ||
 		die "built RPM EVR $actual_evr does not match $expected_evr"
 	local package
-	for package in openssl gnutls omotel omazuredce standard full; do
+	for package in openssl gnutls omhttp omotel omazuredce standard full; do
 		find "$artifact_dir/rpms" -maxdepth 1 -type f \
 			-name "rsyslog-${package}-[0-9]*.rpm" -print -quit | grep -q . ||
 			die "rsyslog-$package RPM was not produced"
@@ -293,7 +294,7 @@ case "$command" in
 		shift
 		cmd_build_package "$@"
 		;;
-	sign-rpms | generate-repo | verify-repo | manifest)
+	sign-rpms | generate-repo | fetch-verified-metadata | verify-repo | manifest)
 		exec "$(dirname "$0")/rpm-daily-stable.sh" "$@"
 		;;
 	*)

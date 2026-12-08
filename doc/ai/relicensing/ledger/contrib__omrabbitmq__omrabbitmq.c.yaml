@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: Apache-2.0
+file: contrib/omrabbitmq/omrabbitmq.c
+spdx: Apache-2.0
+former_spdx: LGPL-3.0-or-later
+status: reimplemented
+history_reviewed_at: e4d2e2b42d0b7bbafd7e54f4dbd18260434264b5
+predecessor_blob: c37f6948cf6d3cdddd0aa5c4ceb84ac0ebe3eb59
+method: >-
+  Followed the C file through the contrib move at aad8041e0. Reviewed
+  the historical import, branch and commit credits, current documentation
+  and copyright notices, and copy-aware blame. Compared matching C token
+  runs in the replacement against the import and last LGPL blob. The
+  longest matches are standard headers and rsyslog module entry points.
+  Further matches identify required configuration and diagnostic names,
+  AMQP constants and common module API calls. Wrote the replacement to
+  the documented AMQP publishing and failover contract, rabbitmq-c
+  interfaces, and existing configuration and wire-level tests.
+predecessor:
+  import: 7ff5919279b4da258e05fd3edc38789739a52541
+  original_notices:
+    - Copyright 2012-2013 Vaclav Tomec
+    - Copyright 2014 Rainer Gerhards
+    - Copyright 2022 Hamid Maadani
+  contributors:
+    - name: Vaclav Tomec (vtomec)
+      basis: unverified
+      commits: [7ff591927]
+      note: Imported the LGPL AMQP output module.
+    - name: Philippe Duveau (PMU) and Jean-Philippe Hilaire (PMU)
+      basis: unverified
+      commits: [b2600c2aa, bc0d78c25, 0fa601942, 04b7e6be7, abae82ceb, 11c6365eb, 4dd23cffc, 9ad7324df]
+      note: >-
+        The RST manual credits both as authors. Duveau's Git history
+        includes the feature rewrite and AIX compatibility changes.
+        The shell tests from Duveau have their own Apache-2.0 headers.
+    - name: Hamid Maadani (21stcaveman)
+      basis: unverified
+      commits: [ac75618be, 7209ff1a4]
+      note: TLS and AMQP heartbeat features, also credited in the old header.
+    - name: jtschichold (Palo Alto Networks identity)
+      basis: unverified
+      commits: [91fed2550, c2144a168]
+      note: Optional exchange declaration and exchange parameter types.
+    - name: Michael Coquard (micoq)
+      basis: unverified
+      commits: [5ed3beb56]
+      note: Mutex ownership moved to the per-connection context.
+    - name: Aaron Levy and alakatos (Red Hat)
+      basis: unverified
+      commits: [2e3b767d0, 321fc76f0]
+      note: Nonnegative configuration fields and global configuration plumbing.
+    - name: Adiscon
+      basis: owner
+      note: >-
+        Rainer Gerhards, Andre Lorbach, Pascal Withopf and Jan Gerhards
+        authored the remaining direct source changes.
+  grants: >-
+    The replacement relies on no relicensing grant for the predecessor.
+    Adiscon's own changes are recorded for attribution.
+replacement:
+  - Separate broker dial, exchange setup and connection refresh operations.
+  - Timed connection monitor dials outside the publishing mutex.
+  - Random process starting preference, then alternating worker preferences.
+  - Per-worker publication and active-connection transitions are serialized.
+  - Cancel-safe publishing with partial-connection and property cleanup.
+  - Independent parser, message and AMQP property assembly from the public contract.
+  - Check broker port and heartbeat ranges before narrowing to library types.
+  - Existing AMQP routes, wire properties and test diagnostics.
+distribution: Top-level COPYING.ASL20 ships with the source distribution.

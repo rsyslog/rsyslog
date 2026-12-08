@@ -5,31 +5,42 @@ inputs:
   job-name:
     description: Human-readable CI lane name
     required: true
+  phase-only:
+    description: Retain only phase metadata for tests handling sensitive material
+    default: 'false'
 
 runs:
   using: composite
   steps:
+    # Private CI keeps failure details in job logs without retaining artifacts.
     - name: Prepare versioned evidence
       id: prepare
+      if: ${{ !github.event.repository.private }}
       shell: bash
       env:
+        PHASE_ONLY: ${{ inputs.phase-only }}
         RSYSLOG_FLAKE_JOB_NAME: ${{ inputs.job-name }}
       run: |
-        for path in .ci failed-tests.log tests config.log; do
-          if [ -e "$path" ]; then
-            sudo chmod -R a+rX "$path" 2>/dev/null || chmod -R a+rX "$path" || true
+        args=()
+        if [[ "$PHASE_ONLY" != false ]]; then
+          args+=(--phase-only)
+        else
+          for path in .ci failed-tests.log tests config.log; do
+            if [ -e "$path" ]; then
+              sudo chmod -R a+rX "$path" 2>/dev/null || chmod -R a+rX "$path" || true
+            fi
+          done
+          if [ -d /cores ]; then
+            sudo find /cores -maxdepth 1 -type f -name 'core*' -exec chmod a+r {} + || true
           fi
-        done
-        if [ -d /cores ]; then
-          sudo find /cores -maxdepth 1 -type f -name 'core*' -exec chmod a+r {} + || true
+          devtools/gather-check-logs.sh || true
         fi
-        devtools/gather-check-logs.sh || true
-        python3 devtools/prepare-flake-evidence.py > flake-evidence.outputs
+        python3 devtools/prepare-flake-evidence.py "${args[@]}" > flake-evidence.outputs
         cat flake-evidence.outputs
         cat flake-evidence.outputs >> "$GITHUB_OUTPUT"
 
     - name: Upload versioned evidence
-      if: steps.prepare.outputs.eligible == 'true'
+      if: ${{ !github.event.repository.private && steps.prepare.outputs.eligible == 'true' }}
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
       with:
         name: ${{ steps.prepare.outputs.artifact_name }}

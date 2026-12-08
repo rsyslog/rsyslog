@@ -6,8 +6,12 @@
 # that the policy rejects a missing input module, an invalid port, the port-0 fallback, and a
 # missing ruleset that would otherwise route messages to the default ruleset.
 # A ten-second bound detects a strict-mode hang; surviving three seconds
-# proves the compatibility cases stayed running. The port file proves that the
-# holder is listening before each conflicting rsyslogd starts.
+# after the bind diagnostic proves the conflicting best-effort input stayed
+# running. Slow startup must not consume that window. The port file proves that the
+# holder is listening before each conflicting rsyslogd starts. For the
+# missing-module control, wait for its expected diagnostic; for the
+# missing-ruleset fallback, wait for its own listener before starting the
+# three-second survival window; that window must not include startup time.
 # A two-second termination grace is followed by SIGKILL if a daemon hangs.
 # Test both RainerScript and YAML when the YAML frontend is built. Diagnostics
 # are read from process output because activation fails before input delivery.
@@ -35,42 +39,23 @@ cleanup_holder() {
 }
 trap cleanup_holder EXIT
 
-# Keep the startup bound portable to macOS, where GNU timeout is unavailable.
-# Return 124 when rsyslogd is still running at the deadline, after stopping it.
-run_bounded() {
-	local seconds=$1
-	local config=$2
-	local log=$3
-	local pid elapsed status
-	"$daemon" -n -iNONE -f "$config" -M "$modules" > "$log" 2>&1 &
-	pid=$!
-	for ((elapsed = 0; elapsed < seconds; elapsed++)); do
-		if ! kill -0 "$pid" 2>/dev/null; then
-			wait "$pid"
-			return $?
-		fi
-		sleep 1
-	done
-	if kill -0 "$pid" 2>/dev/null; then
-		kill "$pid" 2>/dev/null || :
-		for ((elapsed = 0; elapsed < 2; elapsed++)); do
-			if ! kill -0 "$pid" 2>/dev/null; then
-				break
-			fi
-			sleep 1
-		done
-		if kill -0 "$pid" 2>/dev/null; then
-			kill -KILL "$pid" 2>/dev/null || :
-		fi
-		wait "$pid" 2>/dev/null || :
-		return 124
-	fi
-	wait "$pid"
-	status=$?
-	return "$status"
-}
+. ${srcdir:=.}/testsuites/imtcp-bind-failure-common.sh
 
 wait_file_exists_for_process "$portfile" "$holder_pid" 10 "imtcp holder" "$holder_log"
+# A live process that never publishes the requested file must time out rather
+# than being mistaken for ready. Zero allows one 100 ms poll; this deliberately
+# absent file tests the timeout branch, not daemon startup speed. The holder
+# stays alive and remains owned by cleanup_holder.
+never_ready_log="$testdir/$RSYSLOG_DYNNAME.never-ready.log"
+if (error_exit() { exit "$1"; }; wait_file_exists_for_process \
+	"$testdir/$RSYSLOG_DYNNAME.never.port" "$holder_pid" 0 \
+	"never-ready helper" "") > "$never_ready_log" 2>&1; then
+	error_exit 1 "readiness wait accepted a live helper without its file"
+fi
+grep -Fq 'Timeout waiting for never-ready helper readiness file' "$never_ready_log" ||
+	error_exit 1 "readiness wait did not diagnose the live never-ready helper"
+kill -0 "$holder_pid" 2>/dev/null || error_exit 1 "readiness timeout stopped the holder"
+
 port=$(cat "$portfile")
 case "$port" in
 	''|*[!0-9]*) error_exit 1 "invalid holder port: $port" ;;
@@ -122,7 +107,7 @@ EOF
 			fi
 			grep -Fq 'activation of module imtcp failed' "$log" || error_exit 1 "$format $case_name missing activation error"
 		else
-			run_bounded 3 "$config" "$log"
+			run_bounded 3 "$config" "$log" "" "Could not create tcp listener"
 			status=$?
 			if [ "$status" -ne 124 ]; then
 				cat "$log"
@@ -140,7 +125,8 @@ EOF
 done
 
 # A missing input module must also be fatal under the global policy. The
-# best-effort control must remain alive for the three-second observation bound.
+# best-effort control must report the missing module before its three-second
+# survival window begins; startup time is not evidence of continued operation.
 for policy in best-effort require-all; do
 	config="$testdir/$RSYSLOG_DYNNAME.missing-$policy.conf"
 	log="$testdir/$RSYSLOG_DYNNAME.missing-$policy.log"
@@ -158,7 +144,7 @@ EOF
 			error_exit 1 "missing input module did not fail strict startup (status $status)"
 		fi
 	else
-		run_bounded 3 "$config" "$log"
+		run_bounded 3 "$config" "$log" "" "input module name 'imtcp-startup-policy-missing' is unknown"
 		status=$?
 		if [ "$status" -ne 124 ]; then
 			cat "$log"
@@ -206,7 +192,7 @@ EOF
 		fi
 		grep -Fq "input-bound ruleset 'missing' not found" "$log" || error_exit 1 "missing strict ruleset diagnostic"
 	else
-		run_bounded 3 "$config" "$log"
+		run_bounded 3 "$config" "$log" "$portfile"
 		status=$?
 		if [ "$status" -ne 124 ] || [ ! -s "$portfile" ]; then
 			cat "$log"

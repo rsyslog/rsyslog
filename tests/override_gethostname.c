@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
 // we need this for dlsym(): #include <dlfcn.h>
 #include <stdio.h>
 

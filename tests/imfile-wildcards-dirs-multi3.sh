@@ -1,5 +1,12 @@
 #!/bin/bash
-# This is part of the rsyslog testbench, licensed under GPLv3
+# SPDX-License-Identifier: Apache-2.0
+# Developed by Adiscon GmbH for the rsyslog testbench.
+# Licensed under the Apache License, Version 2.0. See COPYING.ASL20.
+#
+# imfile (inotify) with wildcards at several levels around a fixed directory
+# (*/*/testdir/*/file.logfile); trees are created, read and removed in several
+# steps. Oracle: cumulative message count polled after each step (bounded by
+# IMFILECHECKTIMEOUT).
 . ${srcdir:=.}/diag.sh init
 export IMFILEINPUTFILES="1"
 export IMFILEINPUTFILESSTEPS="5"
@@ -29,13 +36,8 @@ input(type="imfile"
 	addMetadata="on"
 )
 
-template(name="outfmt" type="list") {
-  constant(value="HEADER ")
-  property(name="msg" format="json")
-  constant(value=", ")
-  property(name="$!metadata!filename")
-  constant(value="\n")
-}
+template(name="outfmt" type="string"
+	string="REC %msg:::json%, file %$!metadata!filename%\n")
 
 if $msg contains "msgnum:" then
  action(
@@ -56,8 +58,8 @@ done
 
 # Start rsyslog now before adding more files
 startup
-# sleep a little to give rsyslog a chance to begin processing
-sleep 2
+# no fixed sleep needed: files created below are picked up by inotify and
+# the checks below poll for the expected content
 
 for j in $(seq 1 $IMFILEINPUTFILESSTEPS);
 do
@@ -78,7 +80,7 @@ do
 
 	# Check correct amount of input files each time
 	IMFILEINPUTFILESALL=$((IMFILEINPUTFILES * j))
-	content_check_with_count "HEADER msgnum:" $IMFILEINPUTFILESALL $IMFILECHECKTIMEOUT
+	content_check_with_count "REC msgnum:" $IMFILEINPUTFILESALL $IMFILECHECKTIMEOUT
 
 	# Delete all but first!
 	for i in $(seq 1 $IMFILEINPUTFILES);

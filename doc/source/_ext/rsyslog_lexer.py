@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # source/_ext/rsyslog_lexer.py
 
 from pygments.lexer import RegexLexer, bygroups
@@ -63,7 +64,7 @@ class RainerScriptLexer(RegexLexer):
 
             # Operators
             (r'(&&|\|\||and|or|not)\b', Operator.Word),
-            (r'(=|==|!=|<>|<=|>=|<|>|:=|contains_i|startswith_i|contains|startswith|endswith)', Operator),
+            (r'(=|==|!=|<>|<=|>=|<|>|:=|contains_i|startswith_i|contains|startswith|endswith|fnmatch)', Operator),
 
             # Variables and Properties
             (r'\$[a-zA-Z0-9_.-]+', Name.Variable),

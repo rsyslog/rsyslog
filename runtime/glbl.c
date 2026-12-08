@@ -58,6 +58,7 @@
 #include "rainerscript.h"
 #include "srUtils.h"
 #include "operatingstate.h"
+#include "reload-preflight.h"
 #include "net.h"
 #include "rsconf.h"
 #include "queue.h"
@@ -155,6 +156,7 @@ static struct cnfparamdescr cnfparamdescr[] = {
     {"parser.permitslashinprogramname", eCmdHdlrBinary, 0},
     {"stdlog.channelspec", eCmdHdlrString, 0},
     {"janitor.interval", eCmdHdlrPositiveInt, 0},
+    {"config.reloadonhup", eCmdHdlrGetWord, 0},
     {"senders.reportnew", eCmdHdlrBinary, 0},
     {"senders.reportgoneaway", eCmdHdlrBinary, 0},
     {"senders.timeoutafter", eCmdHdlrPositiveInt, 0},
@@ -696,6 +698,74 @@ static rsRetVal setDebugLevel(void __attribute__((unused)) * pVal, int level) {
     dbgprintf("debug level %d set via config file\n", level);
     dbgprintf("This is rsyslog version " VERSION "\n");
     RETiRet;
+}
+
+/* parse an oversizemsg.input.mode value; returns RS_RET_INVALID_VALUE for unknown modes */
+rsRetVal ATTR_NONNULL() glblParseOversizeMode(const uchar *const mode, int *const out) {
+    DEFiRet;
+    if (!strcmp((char *)mode, "truncate")) {
+        *out = glblOversizeMsgInputMode_Truncate;
+    } else if (!strcmp((char *)mode, "split")) {
+        *out = glblOversizeMsgInputMode_Split;
+    } else if (!strcmp((char *)mode, "accept")) {
+        *out = glblOversizeMsgInputMode_Accept;
+    } else {
+        ABORT_FINALIZE(RS_RET_INVALID_VALUE);
+    }
+finalize_it:
+    RETiRet;
+}
+
+rsRetVal oversizeOptsSetMode(oversize_opts_t *const opts,
+                             const char *const module,
+                             const uchar *const mode,
+                             const int allow_split) {
+    int val;
+    DEFiRet;
+    if (glblParseOversizeMode(mode, &val) != RS_RET_OK || val == glblOversizeMsgInputMode_Accept ||
+        (val == glblOversizeMsgInputMode_Split && !allow_split)) {
+        LogError(0, RS_RET_INVALID_VALUE, "%s: invalid oversizemsg.input.mode '%s', supported per input: %s", module,
+                 mode, allow_split ? "truncate, split" : "truncate");
+        ABORT_FINALIZE(RS_RET_INVALID_VALUE);
+    }
+    opts->mode = val;
+finalize_it:
+    RETiRet;
+}
+
+void oversizeOptsInit(oversize_opts_t *const opts) {
+    opts->error_file = NULL;
+    opts->report = -1;
+    opts->mode = -1;
+}
+
+void oversizeOptsDestruct(oversize_opts_t *const opts) {
+    free(opts->error_file);
+    oversizeOptsInit(opts);
+}
+
+rsRetVal oversizeOptsCopy(oversize_opts_t *const dst, const oversize_opts_t *const src) {
+    DEFiRet;
+    oversizeOptsInit(dst);
+    dst->report = src->report;
+    dst->mode = src->mode;
+    if (src->error_file != NULL) {
+        CHKmalloc(dst->error_file = ustrdup(src->error_file));
+    }
+finalize_it:
+    RETiRet;
+}
+
+int oversizeOptsActive(const oversize_opts_t *const opts) {
+    return opts->error_file != NULL || opts->report >= 0 || opts->mode >= 0;
+}
+
+int oversizeOptsReport(const oversize_opts_t *const opts, const int dflt) {
+    return (opts != NULL && opts->report >= 0) ? opts->report : dflt;
+}
+
+int oversizeOptsMode(const oversize_opts_t *const opts, const int dflt) {
+    return (opts != NULL && opts->mode >= 0) ? opts->mode : dflt;
 }
 
 static rsRetVal ATTR_NONNULL() setOversizeMsgInputMode(const uchar *const mode) {
@@ -1271,7 +1341,8 @@ void glblProcessCnf(struct cnfobj *o) {
                          loadConf->globals.operatingStateFile);
             } else {
                 loadConf->globals.operatingStateFile = (uchar *)es_str2cstr(cnfparamvals[i].val.d.estr, NULL);
-                osf_open();
+                /* the config reload check child must not write to the live daemon's state file */
+                if (!reloadPreflightIsChild()) osf_open();
             }
         } else if (!strcmp(paramblk.descr[i].name, "security.abortonidresolutionfail")) {
             loadConf->globals.abortOnIDResolutionFail = (int)cnfparamvals[i].val.d.n;
@@ -1497,20 +1568,40 @@ rsRetVal glblDoneLoadCnf(void) {
         } else if (!strcmp(paramblk.descr[i].name, "parser.permitslashinprogramname")) {
             loadConf->globals.parser.bPermitSlashInProgramname = (int)cnfparamvals[i].val.d.n;
         } else if (!strcmp(paramblk.descr[i].name, "debug.logfile")) {
-            if (pszAltDbgFileName == NULL) {
-                pszAltDbgFileName = es_str2cstr(cnfparamvals[i].val.d.estr, NULL);
-                /* can actually happen if debug system also opened altdbg */
-                if (altdbg != -1) {
-                    close(altdbg);
+            if (reloadPreflightIsChild()) {
+                /* config reload check: must not truncate the live daemon's debug log */
+                DBGPRINTF("reload check child: not opening debug.logfile\n");
+            } else {
+                if (pszAltDbgFileName == NULL) {
+                    pszAltDbgFileName = es_str2cstr(cnfparamvals[i].val.d.estr, NULL);
+                    /* can actually happen if debug system also opened altdbg */
+                    if (altdbg != -1) {
+                        close(altdbg);
+                    }
+                    if ((altdbg = open(pszAltDbgFileName, O_WRONLY | O_CREAT | O_TRUNC | O_NOCTTY | O_CLOEXEC,
+                                       S_IRUSR | S_IWUSR)) == -1) {
+                        LogError(0, RS_RET_ERR, "debug log file '%s' could not be opened", pszAltDbgFileName);
+                    }
                 }
-                if ((altdbg = open(pszAltDbgFileName, O_WRONLY | O_CREAT | O_TRUNC | O_NOCTTY | O_CLOEXEC,
-                                   S_IRUSR | S_IWUSR)) == -1) {
-                    LogError(0, RS_RET_ERR, "debug log file '%s' could not be opened", pszAltDbgFileName);
-                }
+                LogMsg(0, RS_RET_OK, LOG_INFO, "debug log file is '%s', fd %d", pszAltDbgFileName, altdbg);
             }
-            LogMsg(0, RS_RET_OK, LOG_INFO, "debug log file is '%s', fd %d", pszAltDbgFileName, altdbg);
         } else if (!strcmp(paramblk.descr[i].name, "janitor.interval")) {
             loadConf->globals.janitorInterval = (int)cnfparamvals[i].val.d.n;
+        } else if (!strcmp(paramblk.descr[i].name, "config.reloadonhup")) {
+            char *const mode = es_str2cstr(cnfparamvals[i].val.d.estr, NULL);
+            if (mode == NULL) {
+                ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
+            } else if (!strcasecmp(mode, "off")) {
+                loadConf->globals.reloadOnHUP = 0;
+            } else if (!strcasecmp(mode, "report")) {
+                loadConf->globals.reloadOnHUP = 1;
+            } else if (!strcasecmp(mode, "on")) {
+                LogError(0, RS_RET_CONF_RELOAD_UNSUPPORTED, "config.reloadOnHUP=\"on\" is not yet supported");
+            } else {
+                LogError(0, RS_RET_INVALID_PARAMS,
+                         "invalid config.reloadOnHUP value '%s', must be \"off\" or \"report\"", mode);
+            }
+            free(mode);
         } else if (!strcmp(paramblk.descr[i].name, "net.ipprotocol")) {
             char *proto = es_str2cstr(cnfparamvals[i].val.d.estr, NULL);
             if (!strcmp(proto, "unspecified")) {
