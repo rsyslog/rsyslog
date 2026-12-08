@@ -3962,15 +3962,32 @@ static int evalStrArrayCmp(es_str_t *const estr_l, const struct cnfarray *__rest
     ret->d.n = var2Number(&l, &convok_l) x var2Number(&r, &convok_r); \
     FREE_BOTH_RET
 
-#define COMP_NUM_BINOP_DIV(x)                            \
-    cnfexprEval(expr->l, &l, usrptr, pWti);              \
-    cnfexprEval(expr->r, &r, usrptr, pWti);              \
-    ret->datatype = 'N';                                 \
-    if ((ret->d.n = var2Number(&r, &convok_r)) == 0) {   \
-        /* division by zero */                           \
-    } else {                                             \
-        ret->d.n = var2Number(&l, &convok_l) x ret->d.n; \
-    }                                                    \
+/* Integer division and modulo with the two inputs C leaves undefined
+ * handled explicitly: a zero divisor yields 0 (long-standing RainerScript
+ * behavior), and a divisor of -1 is computed without the hardware divide,
+ * because LLONG_MIN / -1 and LLONG_MIN % -1 overflow and raise SIGFPE on
+ * common platforms. LLONG_MIN / -1 wraps to LLONG_MIN, x % -1 is 0.
+ */
+static long long rsDivNum(const long long l, const long long r) {
+    if (r == 0) return 0;
+    if (r == -1) return (l == LLONG_MIN) ? LLONG_MIN : -l;
+    return l / r;
+}
+
+static long long rsModNum(const long long l, const long long r) {
+    if (r == 0 || r == -1) return 0;
+    return l % r;
+}
+
+#define COMP_NUM_BINOP_DIV(fn)                              \
+    cnfexprEval(expr->l, &l, usrptr, pWti);                 \
+    cnfexprEval(expr->r, &r, usrptr, pWti);                 \
+    ret->datatype = 'N';                                    \
+    if ((ret->d.n = var2Number(&r, &convok_r)) == 0) {      \
+        /* division by zero */                              \
+    } else {                                                \
+        ret->d.n = fn(var2Number(&l, &convok_l), ret->d.n); \
+    }                                                       \
     FREE_BOTH_RET
 
 /* NOTE: array as right-hand argument MUST be handled by user */
@@ -4345,10 +4362,10 @@ void ATTR_NONNULL() cnfexprEval(const struct cnfexpr *__restrict__ const expr,
             COMP_NUM_BINOP(*);
             break;
         case '/':
-            COMP_NUM_BINOP_DIV(/);
+            COMP_NUM_BINOP_DIV(rsDivNum);
             break;
         case '%':
-            COMP_NUM_BINOP_DIV(%);
+            COMP_NUM_BINOP_DIV(rsModNum);
             break;
         case 'M':
             cnfexprEval(expr->r, &r, usrptr, pWti);
@@ -6006,23 +6023,13 @@ struct cnfexpr *cnfexprOptimize(struct cnfexpr *expr) {
         case '/':
             if (getConstNumber(expr, &ln, &rn)) {
                 expr->nodetype = 'N';
-                if (rn == 0) {
-                    /* division by zero */
-                    ((struct cnfnumval *)expr)->val = 0;
-                } else {
-                    ((struct cnfnumval *)expr)->val = ln / rn;
-                }
+                ((struct cnfnumval *)expr)->val = rsDivNum(ln, rn);
             }
             break;
         case '%':
             if (getConstNumber(expr, &ln, &rn)) {
                 expr->nodetype = 'N';
-                if (rn == 0) {
-                    /* division by zero */
-                    ((struct cnfnumval *)expr)->val = 0;
-                } else {
-                    ((struct cnfnumval *)expr)->val = ln % rn;
-                }
+                ((struct cnfnumval *)expr)->val = rsModNum(ln, rn);
             }
             break;
         case CMP_NE:

@@ -889,6 +889,7 @@ TESTS_DEFAULT = \
 	rscript_ne.sh \
 	rscript_ne_var.sh \
 	rscript_number_comparison_LE.sh \
+	rscript_div_overflow.sh \
 	rscript_number_comparison_LT.sh \
 	rscript_compare_str-numstr.sh \
 	rscript_compare_str-num.sh \
@@ -1078,6 +1079,7 @@ TESTS_DEFAULT_VALGRIND = \
 	tcp-msgreduc-vg.sh \
 	rscript_field-vg.sh \
 	rscript_number_comparison_LE-vg.sh \
+	rscript_div_overflow-vg.sh \
 	rscript_compare_str-str-vg.sh \
 	rscript_compare_str-num-vg.sh \
 	rscript_compare_str-numstr-vg.sh \
