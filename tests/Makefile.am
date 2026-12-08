@@ -2387,12 +2387,14 @@ TESTS_MMDBLOOKUP = \
     mmdb-container.sh \
     mmdb-container-empty.sh \
     mmdb-compound.sh \
-    mmdb-multilevel.sh
+    mmdb-multilevel.sh \
+    mmdb-key-forms.sh
 
 TESTS_MMDBLOOKUP_VALGRIND = \
     mmdb-open-missing-vg.sh \
     mmdb-vg.sh \
-    mmdb-multilevel-vg.sh
+    mmdb-multilevel-vg.sh \
+    mmdb-key-forms-vg.sh
 
 TESTS_GNUTLS = \
 	gtls-absolute-module-path.sh \
