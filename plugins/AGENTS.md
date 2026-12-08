@@ -137,6 +137,14 @@ Run the tests on a host with a readable systemd journal:
 make check TESTS="imjournal-statefile-directory.sh imjournal-statefile-fifo.sh yaml-imjournal-statefile-directory.sh"
 ```
 
+### imjournal field and tag security
+
+`tests/imjournal-field-bounds.sh` and `tests/yaml-imjournal-field-bounds.sh`
+check structured-field and tag limits while preserving oversize message policy.
+`tests/imjournal-tag-control.sh` checks escaping of identifier and PID control
+characters. They require imjournal, `journal_print`, and a readable systemd
+journal; the YAML test additionally requires libyaml.
+
 ### mmaudit audit identifiers
 
 `tests/mmaudit-auditid.sh` verifies complete audit IDs, numeric types, body
@@ -218,6 +226,15 @@ when Linux `/proc/<pid>/stat` is readable. `tests/imklog-logpath-read-error.sh`
 checks that a non-retryable read error ends the input thread. It requires
 Linux `/proc/self/mem` with a successful open and a failing read.
 The `yaml-imklog-logpath-*.sh` companions run the same checks with YAML.
+
+## imklog message sanitization and priority
+
+`tests/imklog_control_chars.sh` checks control-character escaping;
+`tests/imklog_secondary_pri.sh`, `tests/imklog_secondary_pri_permit_off.sh`,
+`tests/imklog_split_continuation.sh`, and `tests/imklog_short_lines.sh` cover
+priority injection, split messages, and short inputs. The `yaml-imklog-secondary-pri*`
+companions cover YAML configuration. These use a regular file as LogPath; YAML
+coverage requires libyaml.
 
 ## imklog internal message facility
 

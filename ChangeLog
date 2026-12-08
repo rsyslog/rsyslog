@@ -1,4 +1,23 @@
 --------------------------------------------------------------------------------------
+Scheduled Release 8.2612.1 (aka 2026.12) 2026-12-08
+
+- 2026-12-08: imjournal: bound journal fields and escape tag controls
+  Limit journal-derived tag and structured field sizes, and escape control
+  characters in identifier and PID values before building the syslog tag.
+  This addresses resource exhaustion and log-record injection by local
+  journal clients. Message oversize handling follows the global policy.
+  See https://github.com/rsyslog/rsyslog/security/advisories/GHSA-pff6-5vr4-hf2h
+  See https://github.com/rsyslog/rsyslog/security/advisories/GHSA-3w8v-2pjp-5r8p
+
+- 2026-12-08: imklog: sanitize kernel text and preserve kernel priority
+  Apply configured control-character escaping to kernel log messages and
+  prevent a second PRI in kernel text or split fragments from changing the
+  message priority. On FreeBSD, a distinct priority-less kernel message
+  case remains under investigation; consult the advisory for details.
+  See https://github.com/rsyslog/rsyslog/security/advisories/GHSA-pw82-9r22-hjqg
+  See https://github.com/rsyslog/rsyslog/security/advisories/GHSA-vj8g-x55g-mp3x
+
+--------------------------------------------------------------------------------------
 Scheduled Release 8.2612.0 (aka 2026.12) 2026-12-08
 
 This release continues our work on security and hardening across rsyslog.
