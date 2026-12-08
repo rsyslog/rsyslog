@@ -1,5 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Robson Pereira.
 # Regression test for https://github.com/rsyslog/rsyslog/issues/8174
 # A symlink glob input is followed by a plain file input that sits in
 # the parent of the symlink directory, so the plain input's file edge
