@@ -4430,13 +4430,19 @@ uchar *MsgGetProp(smsg_t *__restrict__ const pMsg,
             /* we got our end pointer, now do the copy */
             /* TODO: code copied from below, this is a candidate for a separate function */
             iLen = pFldEnd - pFld + 1; /* the +1 is for an actual char, NOT \0! */
-            if (msgPropStrGen(&pRes, pbMustBeFreed, &bufLen, pFld, iLen) != RS_RET_OK) {
-                if (*pbMustBeFreed == 1) {
-                    free(pRes);
-                    *pbMustBeFreed = 0;
-                }
+            /* Copy here instead of via msgPropStrGen(): pFld points into
+             * pRes, and keeping allocation and release in one place lets the
+             * static analyzer follow the ownership of the old buffer.
+             */
+            uchar *const pNew = malloc((size_t)iLen + 1);
+            if (pNew == NULL) {
+                if (*pbMustBeFreed == 1) free(pRes);
+                *pbMustBeFreed = 0;
                 RET_OUT_OF_MEMORY;
             }
+            memcpy(pNew, pFld, (size_t)iLen);
+            pNew[iLen] = '\0';
+            propSetOwned(&pRes, pbMustBeFreed, &bufLen, pNew, iLen);
         } else {
             /* field not found, return error */
             if (*pbMustBeFreed == 1) free(pRes);
