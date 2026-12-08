@@ -74,6 +74,7 @@ Rsyslog requires rich, structured commit messages (plain ASCII).
   - **Impact**: One line if behavior/tests changed.
   - **Before/After**: One-line summary.
   - **Technical Overview**: 4–12 lines describing the change conceptually.
+  - **Credits**: list of finders/reporters when applicable (see 2a).
 - **AI Trailer**: `Assisted-by: AGENT:MODEL [TOOL ...]`, modeled on the Linux
   kernel (e.g. `Assisted-by: Claude Code:claude-opus-5-5` or
   `Assisted-by: Codex:gpt-6.2-sol`), placed in the trailer block. Name the
@@ -82,6 +83,36 @@ Rsyslog requires rich, structured commit messages (plain ASCII).
   formatter). Agents MUST NOT add `Signed-off-by:`; the human submitter is
   responsible for the commit. This replaces the older
   `With the help of AI-Agents: <agent-name>` footer; do not rewrite history.
+
+### 2a. Finder and Reporter Credits
+Every commit that fixes a reported or discovered problem (security fix,
+hardening, bug found by a scanner, fuzzer, audit or person) MUST credit
+everyone who found it, including independent finders of the same issue.
+The only exception: a reporter who asked not to be credited (see the Credit
+section of `SECURITY.md`) is left out.
+- Write the credits as a list, one entry per contributor, never as running
+  text. Use the heading `Found independently by:` only when several people
+  or tools found the issue independently; otherwise use `Found by:`.
+- Each entry names the contributor as they asked to be credited. A person
+  who used no AI tool is listed by name only (`- <name>`); when an AI tool
+  or agent was used, add it with model and version, e.g.
+  `- <name> using Claude Code (Claude Opus 5.5)`.
+- Scanner findings name the scanner and its finding id, e.g.
+  `- Anthropic (Claude OSS Scan, ANT-2026-XXXXXXXX)`.
+- Internal finds: `- <Name> of Adiscon using <tool/model>`.
+- Use the same names and wording as the advisory and the security tracker.
+  Never drop a finder, also not after a squash or rebase.
+- Do not put private details (exploit steps, embargoed advisory text) in
+  the credit list.
+
+Example:
+
+```
+Found independently by:
+- Anthropic (Claude OSS Scan, ANT-2026-SDEP67QW)
+- bl4ckw4t3r using Claude Code (Claude Sonnet 5.5, Claude Opus 5.5,
+  Claude Opus 4.8)
+```
 
 ### 3. Using the Assistant
 - **Offline/Agents**: Use the base prompt at `ai/rsyslog_commit_assistant/base_prompt.txt`.
