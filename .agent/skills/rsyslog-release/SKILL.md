@@ -50,6 +50,10 @@ before requesting approval.
 
 1. Read `AGENTS.local.md` if present. For package archives, read
    `.github/DAILY_STABLE_PACKAGE_ARCHIVE.md` before building or publishing.
+   Before any public branch update, tag push, or GitHub release containing
+   embargoed fixes, verify the agreed disclosure time has arrived and the
+   maintainer has separately authorized disclosure. Approval to prepare or
+   publish a source release alone does not authorize early disclosure.
 2. Fetch `main` and `v8-stable`, and start from the fetched `v8-stable` in
    a dedicated worktree. Preserve unrelated work and do not rewrite released
    history. Verify the maintainer-approved final `main` is a descendant of
@@ -113,7 +117,8 @@ After the tag workflow completes:
   scheduled stable release;
 - keep contributor attribution accurate, naming external contributors and
   using the repository's established Adiscon attribution convention;
-- publish the release only when its body and assets are ready.
+- before publication, recheck any applicable embargo and separate disclosure
+  authorization; publish only when the body and assets are ready.
 
 Before the OBS packaging handoff or the external build handoff to Florian,
 verify that the release and its relevant GitHub Security Advisories are
@@ -320,6 +325,8 @@ A release handoff is complete only when the report includes:
 - signed stable commit and tag identifiers;
 - docs-build result and any known warnings;
 - published release URL, workflow run, asset names, and checksum result;
+- applicable advisory URLs and disclosure status, or that none apply;
+- Florian build handoff and confirmation status, or that it remains pending;
 - announcement Discussion URL;
 - stable-to-main merge commit and remote refs;
 - signed next-cycle main commit and active milestone status;
