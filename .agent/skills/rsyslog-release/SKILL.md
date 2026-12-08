@@ -115,6 +115,20 @@ After the tag workflow completes:
   using the repository's established Adiscon attribution convention;
 - publish the release only when its body and assets are ready.
 
+Before the OBS packaging handoff or the external build handoff to Florian,
+verify that the release and its relevant GitHub Security Advisories are
+published. Check the advisories against the shipped fixes, fixed versions,
+known limitations, and assigned CVEs; if no advisories apply, record that.
+Keep security disclosure authorization and any embargo separate from source
+release approval.
+
+Once the advisories and GitHub release are public and the source tarball and
+checksum are verified, OBS staging and the Florian handoff can proceed in
+parallel. When the email handoff is explicitly authorized, give Florian the
+release link, identify the source artifacts,
+ask him to build and to confirm by email when complete. Do not equate his
+build confirmation with independently verified package publication.
+
 Create a condensed GitHub Discussion in the `Announcements` category after
 publication. Put the direct release link in the first paragraph and include
 short highlights, compatibility notes, hardening/security maintenance, and a
@@ -172,8 +186,9 @@ Treat GitHub milestones as operational state and refresh them before changes:
 
 ## 6. Stage and promote OBS release packages
 
-Start after the GitHub release assets are available; this can run alongside
-the main-branch handoff. Keep the source release and package-publication
+Start after the GitHub release and applicable GitHub Security Advisories are
+published and the release assets are verified; this can run alongside the
+main-branch and Florian handoffs. Keep the source release and package-publication
 statuses separate when manual package actions are still pending.
 
 1. Always review distro/version and architecture coverage for the release.
