@@ -1488,11 +1488,24 @@ static int64_t str2num(es_str_t *s, int *bSuccess) {
         neg = 1;
         i = 0;
     }
-    while (i < s->lenStr && isdigit(c[i])) {
-        num = num * 10 + c[i] - '0';
-        ++i;
+    /* Accumulate unsigned and saturate at the int64 range, so that a long
+     * digit string cannot overflow (signed overflow is undefined) and the
+     * most negative value -9223372036854775808 converts exactly.
+     */
+    {
+        const uint64_t lim = (neg < 0) ? (uint64_t)INT64_MAX + 1 : (uint64_t)INT64_MAX;
+        uint64_t acc = 0;
+        while (i < s->lenStr && isdigit(c[i])) {
+            const unsigned d = (unsigned)(c[i] - '0');
+            acc = (acc > (lim - d) / 10) ? lim : acc * 10 + d;
+            ++i;
+        }
+        if (neg < 0) {
+            num = (acc == (uint64_t)INT64_MAX + 1) ? INT64_MIN : -(int64_t)acc;
+        } else {
+            num = (int64_t)acc;
+        }
     }
-    num *= neg;
     if (bSuccess != NULL) *bSuccess = (i == s->lenStr) ? 1 : 0;
 done:
     return num;
@@ -3962,15 +3975,32 @@ static int evalStrArrayCmp(es_str_t *const estr_l, const struct cnfarray *__rest
     ret->d.n = var2Number(&l, &convok_l) x var2Number(&r, &convok_r); \
     FREE_BOTH_RET
 
-#define COMP_NUM_BINOP_DIV(x)                            \
-    cnfexprEval(expr->l, &l, usrptr, pWti);              \
-    cnfexprEval(expr->r, &r, usrptr, pWti);              \
-    ret->datatype = 'N';                                 \
-    if ((ret->d.n = var2Number(&r, &convok_r)) == 0) {   \
-        /* division by zero */                           \
-    } else {                                             \
-        ret->d.n = var2Number(&l, &convok_l) x ret->d.n; \
-    }                                                    \
+/* Integer division and modulo with the two inputs C leaves undefined
+ * handled explicitly: a zero divisor yields 0 (long-standing RainerScript
+ * behavior), and a divisor of -1 is computed without the hardware divide,
+ * because LLONG_MIN / -1 and LLONG_MIN % -1 overflow and raise SIGFPE on
+ * common platforms. LLONG_MIN / -1 wraps to LLONG_MIN, x % -1 is 0.
+ */
+static long long rs_div_num(const long long l, const long long r) {
+    if (r == 0) return 0;
+    if (r == -1) return (l == LLONG_MIN) ? LLONG_MIN : -l;
+    return l / r;
+}
+
+static long long rs_mod_num(const long long l, const long long r) {
+    if (r == 0 || r == -1) return 0;
+    return l % r;
+}
+
+#define COMP_NUM_BINOP_DIV(fn)                              \
+    cnfexprEval(expr->l, &l, usrptr, pWti);                 \
+    cnfexprEval(expr->r, &r, usrptr, pWti);                 \
+    ret->datatype = 'N';                                    \
+    if ((ret->d.n = var2Number(&r, &convok_r)) == 0) {      \
+        /* division by zero */                              \
+    } else {                                                \
+        ret->d.n = fn(var2Number(&l, &convok_l), ret->d.n); \
+    }                                                       \
     FREE_BOTH_RET
 
 /* NOTE: array as right-hand argument MUST be handled by user */
@@ -4345,10 +4375,10 @@ void ATTR_NONNULL() cnfexprEval(const struct cnfexpr *__restrict__ const expr,
             COMP_NUM_BINOP(*);
             break;
         case '/':
-            COMP_NUM_BINOP_DIV(/);
+            COMP_NUM_BINOP_DIV(rs_div_num);
             break;
         case '%':
-            COMP_NUM_BINOP_DIV(%);
+            COMP_NUM_BINOP_DIV(rs_mod_num);
             break;
         case 'M':
             cnfexprEval(expr->r, &r, usrptr, pWti);
@@ -6006,23 +6036,13 @@ struct cnfexpr *cnfexprOptimize(struct cnfexpr *expr) {
         case '/':
             if (getConstNumber(expr, &ln, &rn)) {
                 expr->nodetype = 'N';
-                if (rn == 0) {
-                    /* division by zero */
-                    ((struct cnfnumval *)expr)->val = 0;
-                } else {
-                    ((struct cnfnumval *)expr)->val = ln / rn;
-                }
+                ((struct cnfnumval *)expr)->val = rs_div_num(ln, rn);
             }
             break;
         case '%':
             if (getConstNumber(expr, &ln, &rn)) {
                 expr->nodetype = 'N';
-                if (rn == 0) {
-                    /* division by zero */
-                    ((struct cnfnumval *)expr)->val = 0;
-                } else {
-                    ((struct cnfnumval *)expr)->val = ln % rn;
-                }
+                ((struct cnfnumval *)expr)->val = rs_mod_num(ln, rn);
             }
             break;
         case CMP_NE:
