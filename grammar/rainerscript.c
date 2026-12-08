@@ -3968,13 +3968,13 @@ static int evalStrArrayCmp(es_str_t *const estr_l, const struct cnfarray *__rest
  * because LLONG_MIN / -1 and LLONG_MIN % -1 overflow and raise SIGFPE on
  * common platforms. LLONG_MIN / -1 wraps to LLONG_MIN, x % -1 is 0.
  */
-static long long rsDivNum(const long long l, const long long r) {
+static long long rs_div_num(const long long l, const long long r) {
     if (r == 0) return 0;
     if (r == -1) return (l == LLONG_MIN) ? LLONG_MIN : -l;
     return l / r;
 }
 
-static long long rsModNum(const long long l, const long long r) {
+static long long rs_mod_num(const long long l, const long long r) {
     if (r == 0 || r == -1) return 0;
     return l % r;
 }
@@ -4362,10 +4362,10 @@ void ATTR_NONNULL() cnfexprEval(const struct cnfexpr *__restrict__ const expr,
             COMP_NUM_BINOP(*);
             break;
         case '/':
-            COMP_NUM_BINOP_DIV(rsDivNum);
+            COMP_NUM_BINOP_DIV(rs_div_num);
             break;
         case '%':
-            COMP_NUM_BINOP_DIV(rsModNum);
+            COMP_NUM_BINOP_DIV(rs_mod_num);
             break;
         case 'M':
             cnfexprEval(expr->r, &r, usrptr, pWti);
@@ -6023,13 +6023,13 @@ struct cnfexpr *cnfexprOptimize(struct cnfexpr *expr) {
         case '/':
             if (getConstNumber(expr, &ln, &rn)) {
                 expr->nodetype = 'N';
-                ((struct cnfnumval *)expr)->val = rsDivNum(ln, rn);
+                ((struct cnfnumval *)expr)->val = rs_div_num(ln, rn);
             }
             break;
         case '%':
             if (getConstNumber(expr, &ln, &rn)) {
                 expr->nodetype = 'N';
-                ((struct cnfnumval *)expr)->val = rsModNum(ln, rn);
+                ((struct cnfnumval *)expr)->val = rs_mod_num(ln, rn);
             }
             break;
         case CMP_NE:
