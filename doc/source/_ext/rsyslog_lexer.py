@@ -99,18 +99,21 @@ class RainerScriptLexer(RegexLexer):
             (r'[*/]', Comment.Multiline),
         ],
         'double_string': [
-            (r'\\"', String.Escape),
-            (r'[^"]+', String.Double),
+            (r'\\.', String.Escape),
+            (r'[^"\\]+', String.Double),
+            (r'\\', String.Double),
             (r'"', String.Double, '#pop'),
         ],
         'single_string': [
-            (r"\\'", String.Escape),
-            (r"[^']+", String.Single),
+            (r"\\.", String.Escape),
+            (r"[^'\\]+", String.Single),
+            (r"\\", String.Single),
             (r"'", String.Single, '#pop'),
         ],
         'backtick_string': [
-            (r"\\`", String.Escape),
-            (r"[^`]+", String.Backtick),
+            (r"\\.", String.Escape),
+            (r"[^`\\]+", String.Backtick),
+            (r"\\", String.Backtick),
             (r"`", String.Backtick, '#pop'),
         ],
         'legacy_action': [
