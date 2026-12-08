@@ -28,9 +28,9 @@ def load_contract(path):
 
     modules = contract.get("module_packages", [])
     module_names = {module.get("module") for module in modules}
-    required_modules = {"openssl", "gnutls", "omotel"}
+    required_modules = {"openssl", "gnutls", "omhttp", "omotel"}
     if not required_modules.issubset(module_names):
-        fail("feature contract must define openssl, gnutls, and omotel module packages")
+        fail("feature contract must define openssl, gnutls, omhttp, and omotel module packages")
     if len(module_names) != len(modules):
         fail("feature contract contains duplicate module names")
 

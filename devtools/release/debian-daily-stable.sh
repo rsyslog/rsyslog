@@ -171,7 +171,7 @@ cmd_build_package() {
   find "$artifact_dir" -maxdepth 1 -type f -name '*.deb' | grep -q . ||
     die "no .deb artifacts collected"
   local package
-  for package in rsyslog-openssl rsyslog-gnutls rsyslog-omotel \
+  for package in rsyslog-openssl rsyslog-gnutls rsyslog-omhttp rsyslog-omotel \
     rsyslog-omazuredce rsyslog-standard rsyslog-full; do
     find "$artifact_dir" -maxdepth 1 -type f \
       -name "${package}_*.deb" -print -quit | grep -q . ||
