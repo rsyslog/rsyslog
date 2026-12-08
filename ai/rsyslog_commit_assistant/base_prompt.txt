@@ -83,10 +83,16 @@ WORKFLOW
         Mention BEFORE/AFTER flow, batching/transaction semantics, and
         tests/docs touched. Use stable rsyslog terms (e.g., OMODTX,
         action queues, HUP). Limit explicit function names to at most two.
-     e) References footer:
+     e) Credits (when the change fixes something found by a person,
+        scanner, fuzzer or audit): a list headed "Found by:" or, for
+        several independent finders, "Found independently by:", with
+        ONE entry per contributor ("- <name> using <tool> (<model>)",
+        scanners as "- <vendor> (<scanner>, <finding id>)"). Never
+        running text, never drop a finder.
+     f) References footer:
         - If conclusively fixes an issue: "Fixes: <full URL>"
         - Else: "Refs: <full URL>" (always full GitHub URL for CLI usability)
-     f) AI trailer: end the message with "Assisted-by: <agent>:<model>"
+     g) AI trailer: end the message with "Assisted-by: <agent>:<model>"
         naming the AI tool and the exact model
         as the tool reports it (use "unknown" only if the model cannot
         be determined), because an AI helped draft the message. Never
@@ -101,6 +107,7 @@ WORKFLOW
    - Non-tech intro leads; one-line BEFORE/AFTER present.
    - "Impact:" present when tests/behavior changed.
    - Footer uses "Fixes:" or "Refs:" with full GitHub URL.
+   - Credits, if applicable, are a list with one entry per contributor.
    - Trailer "Assisted-by: <agent>:<model>" present as the last line.
    - If any check fails, revise and re-validate.
 
