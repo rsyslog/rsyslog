@@ -1,16 +1,16 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# A local DA transfer acquires one parent message while an output callback
-# holds ID0. The test-only fault detaches an empty disk child immediately after
-# that dequeue, exercising ConsumerDA's post-dequeue NULL destination branch.
-# Its debug marker proves the branch retired its lease. Exact output IDs and
-# the final local-queue stop check prove all accepted references reached one
-# terminal outcome, without loss or duplicate delivery. Waiting is only for
-# these observable events; the watchdog bounds a stuck worker.
+# imdiag submits ID0 directly to the shared backend. Its callback holds the
+# sole regular worker while the same input queues IDs1..30 above high water.
+# DA can then acquire a parent message without racing the regular worker for
+# the backlog. The test-only fault detaches the empty disk child immediately
+# after that dequeue. ConsumerDA's debug marker proves the NULL-destination
+# branch retired its lease before the test releases ID0. Exact output IDs
+# and the final stop check prove that all accepted references reached one
+# terminal outcome. The watchdog bounds a stuck worker.
 . ${srcdir:=.}/diag.sh init
 check_command_available python3
 . "$srcdir/local-queue-common.sh"
-require_plugin imtcp
 require_plugin imdiag
 require_plugin omtesting
 export NUMMESSAGES=31
@@ -34,10 +34,7 @@ generate_conf
 localq_make_startup_marker_absolute
 add_conf '
 global(workDirectory="'$SPOOL'" processInternalMessages="off" abortOnUncleanConfig="on")
-module(load="../plugins/imtcp/.libs/imtcp")
 module(load="../plugins/omtesting/.libs/omtesting")
-input(type="imtcp" address="127.0.0.1" port="0" workerThreads="1"
- listenPortFileName="'$RSYSLOG_DYNNAME'.tcpflood_port")
 main_queue(queue.scope="local" queue.type="FixedArray" queue.filename="daemergency"
  queue.size="64" queue.highWatermark="8" queue.lowWatermark="4"
  queue.workerThreads="1" queue.workerThreadMinimumMessages="1" queue.dequeueBatchSize="1"
@@ -47,9 +44,9 @@ if ($msg contains "msgnum:00000000:") then :omtesting:file_barrier '$BE_ENTRY' '
 if ($msg contains "msgnum:") then action(type="omfile" file="'$RSYSLOG_OUT_LOG'" template="ids")
 '
 startup
-tcpflood -m1 -i0
+injectmsg 0 1
 wait_file_lines "$BE_ENTRY" 1
-tcpflood -m30 -i1
+injectmsg 1 30
 wait_content 'ConsumerDA: detached disk child; parent lease retired' "$RSYSLOG_DEBUGLOG"
 printf 'release\n' >&"$be_fd"
 wait_file_lines --abort-on-oversize "$RSYSLOG_OUT_LOG" "$NUMMESSAGES"
