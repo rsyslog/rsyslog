@@ -1,4 +1,5 @@
 {
+  "supplemental_gssapi_stream_driver": true,
   "integrated_baseline_patches": [
     {
       "name": "omclickhouse-backslash-sql-escaping.patch",

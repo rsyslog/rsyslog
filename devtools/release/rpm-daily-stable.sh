@@ -123,7 +123,9 @@ cmd_prepare_sources() {
   [ -n "$source_root" ] || die "dist tarball has no source directory"
   [ "$(find "$tmp_dir" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 1 ] ||
     die "dist tarball must contain exactly one source directory"
-  mv "$source_root" "$tmp_dir/rsyslog-$version"
+  if [ "$source_root" != "$tmp_dir/rsyslog-$version" ]; then
+    mv "$source_root" "$tmp_dir/rsyslog-$version"
+  fi
   tar -C "$tmp_dir" -czf "$sources_dir/rsyslog-$version.tar.gz" \
     "rsyslog-$version"
 
@@ -146,6 +148,18 @@ version = sys.argv[3]
 release = sys.argv[4]
 spec = spec_path.read_text(encoding="utf-8")
 policy = json.loads(policy_path.read_text(encoding="utf-8"))
+
+if policy.get("supplemental_gssapi_stream_driver"):
+    driver = "%{_libdir}/rsyslog/lmnsd_gssapi.so"
+    stanza = r"(?m)(^%files gssapi\n(?:[^%\n][^\n]*\n|%\{[^\n]*\n)*)"
+    matches = list(re.finditer(stanza, spec))
+    if len(matches) != 1:
+        raise SystemExit("expected exactly one %files gssapi section")
+    section = matches[0]
+    if driver not in section[1].splitlines():
+        if re.search(rf"(?m)^{re.escape(driver)}$", spec):
+            raise SystemExit("lmnsd_gssapi.so is already assigned outside %files gssapi")
+        spec = spec[:section.end()] + driver + "\n" + spec[section.end():]
 
 manifest_directive = re.compile(r"^%(?!\{)([A-Za-z]+)(?:\([^)]*\))?(?:\s+|$)")
 main_files_header = re.compile(r"^%files(?:\s+-f\s+\S+)*\s*$")

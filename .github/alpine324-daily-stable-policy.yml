@@ -1,4 +1,5 @@
 {
+  "supplemental_plugin_modules": {"gssapi": ["lmnsd_gssapi"]},
   "supplemental_makedepends": [
     {
       "package": "autoconf-archive",

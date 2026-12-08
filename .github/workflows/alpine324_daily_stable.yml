@@ -20,7 +20,7 @@ name: alpine 3.24 daily stable
         default: main
         type: string
       publish_to_archive:
-        description: Publish to the configured DigitalOcean Spaces archive
+        description: Publish a signed bundle to the packages.rsyslog.com test archive
         required: false
         default: false
         type: boolean
@@ -40,7 +40,8 @@ env:
   PACKAGE_CHANNEL: daily-stable
   PACKAGE_DISTRO: alpine
   PACKAGE_DISTRO_VERSION: '3.24'
-  SPACE_PREFIX: apk/daily-stable/alpine/3.24
+  ARCHIVE_PREFIX: apk/daily-stable/alpine/3.24
+  ARCHIVE_PUBLIC_URL: https://packages.rsyslog.com/apk/daily-stable/alpine/3.24
 
 jobs:
   preflight:
@@ -53,11 +54,14 @@ jobs:
       should_run: ${{ steps.decision.outputs.should_run }}
       should_publish: ${{ steps.decision.outputs.should_publish }}
       source_ref: ${{ steps.decision.outputs.source_ref }}
+      source_sha: ${{ steps.source.outputs.sha }}
+      build_date: ${{ steps.source.outputs.build_date }}
     steps:
       - name: Decide whether this run is active
         id: decision
         env:
           EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_REF: ${{ github.ref }}
           MANUAL_PUBLISH: ${{ inputs.publish_to_archive }}
           MANUAL_SOURCE_REF: ${{ inputs.source_ref }}
           SCHEDULE_ENABLED: ${{ vars.ALPINE324_DAILY_STABLE_ENABLED }}
@@ -75,7 +79,7 @@ jobs:
               fi
               ;;
             schedule)
-              case "${SCHEDULE_ENABLED:-}" in
+              case "${SCHEDULE_ENABLED:-false}" in
                 true)
                   should_run=true
                   should_publish=true
@@ -89,10 +93,31 @@ jobs:
               esac
               ;;
           esac
+          if [ "$should_publish" = true ] &&
+            { [ "$WORKFLOW_REF" != refs/heads/main ] || [ "$source_ref" != main ]; }; then
+            echo "::error::Publication requires workflow and source from main"
+            exit 1
+          fi
           {
             echo "should_run=$should_run"
             echo "should_publish=$should_publish"
             echo "source_ref=$source_ref"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Resolve one source commit for both builds
+        if: steps.decision.outputs.should_run == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.decision.outputs.source_ref }}
+          persist-credentials: false
+
+      - name: Pin source and build date
+        if: steps.decision.outputs.should_run == 'true'
+        id: source
+        run: |
+          {
+            echo "sha=$(git rev-parse HEAD)"
+            echo "build_date=$(TZ=Europe/Berlin date +%F)"
           } >> "$GITHUB_OUTPUT"
 
   build:
@@ -130,7 +155,7 @@ jobs:
           fetch-depth: 0
           path: rsyslog-source
           persist-credentials: false
-          ref: ${{ needs.preflight.outputs.source_ref }}
+          ref: ${{ needs.preflight.outputs.source_sha }}
 
       - name: Record packaged source revision
         id: source
@@ -145,7 +170,17 @@ jobs:
 
       - name: Generate daily package version
         id: version
-        run: "$ALPINE_DAILY_STABLE_HELPER version"
+        env:
+          BUILD_DATE: ${{ needs.preflight.outputs.build_date }}
+        run: |
+          set -euo pipefail
+          pkgver="$(python3 devtools/release/daily-version.py version "$BUILD_DATE")"
+          python3 devtools/release/daily-version.py stamp-configure "$pkgver" rsyslog-source/configure.ac
+          {
+            echo "pkgver=$pkgver"
+            echo "expected_version=$pkgver-r0"
+            echo "archive_date=$BUILD_DATE"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Fetch official Alpine 3.24 packaging baseline
         id: packaging
@@ -335,11 +370,11 @@ jobs:
             echo "- Source ref: \`$SOURCE_REF\`"
             echo "- Source commit: \`$SOURCE_GIT_SHA\`"
             echo "- Alpine packaging baseline: \`$BASELINE_SHA\`"
-            echo "- Archive prefix: \`$SPACE_PREFIX\`"
+            echo "- Archive prefix: \`$ARCHIVE_PREFIX\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
   publish:
-    name: publish DigitalOcean Spaces APK archive
+    name: prepare signed Alpine archive publication
     needs: [preflight, build]
     if: needs.preflight.outputs.should_publish == 'true'
     runs-on: ubuntu-24.04
@@ -347,31 +382,18 @@ jobs:
     environment: debian-daily-stable
     permissions:
       contents: read
+    outputs:
+      manifest_sha256: ${{ steps.bundle.outputs.manifest_sha256 }}
+      run_attempt: ${{ steps.bundle.outputs.run_attempt }}
     env:
-      AWS_ACCESS_KEY_ID: ${{ secrets.DEBIAN_DAILY_STABLE_SPACE_ACCESS_KEY }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.DEBIAN_DAILY_STABLE_SPACE_SECRET_KEY }}
-      AWS_DEFAULT_REGION: ${{ vars.DEBIAN_DAILY_STABLE_SPACE_REGION }}
-      SPACE_BUCKET: ${{ vars.DEBIAN_DAILY_STABLE_SPACE_BUCKET }}
-      SPACE_ENDPOINT: ${{ vars.DEBIAN_DAILY_STABLE_SPACE_ENDPOINT }}
-      REPO_URL: ${{ vars.ALPINE324_DAILY_STABLE_REPO_URL }}
+      ARCHIVE_PUBLICATION_PUBLIC_KEY: >-
+        ssh-ed25519
+        AAAAC3NzaC1lZDI1NTE5AAAAICavKojThGK0MaNgezhI6qnU8dlrjC9d+Pqv8nQ60QnB
     steps:
       - name: Checkout archive automation
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Validate archive configuration
-        run: |
-          set -euo pipefail
-          command -v aws
-          for variable in \
-            AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_DEFAULT_REGION \
-            SPACE_BUCKET SPACE_ENDPOINT REPO_URL; do
-            [ -n "${!variable:-}" ] || {
-              echo "$variable is empty" >&2
-              exit 1
-            }
-          done
 
       - name: Download Alpine x86_64 package artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -391,24 +413,19 @@ jobs:
             (cd "alpine-daily-stable-artifacts/$arch" && sha256sum -c SHA256SUMS)
           done
 
-      - name: Download current repository index
+      - name: Fetch and verify installed archive generation
+        env:
+          EXPECTED_PUBLIC_KEY_SHA256: ${{ vars.ALPINE_DAILY_STABLE_RSA_PUBLIC_KEY_SHA256 }}
+          EXPECTED_VERSION: ${{ needs.build.outputs.expected_version }}
         run: |
           set -euo pipefail
-          for arch in $PACKAGE_REPOSITORY_ARCHITECTURES; do
-            mkdir -p "current-repository/$arch"
-            index_key="$SPACE_PREFIX/$arch/APKINDEX.tar.gz"
-            remote_key="$(
-              aws s3api list-objects-v2 \
-                --endpoint-url "$SPACE_ENDPOINT" --bucket "$SPACE_BUCKET" \
-                --prefix "$index_key" --max-keys 1 \
-                --query 'Contents[0].Key' --output text
-            )"
-            if [ "$remote_key" = "$index_key" ]; then
-              aws s3 cp --only-show-errors --endpoint-url "$SPACE_ENDPOINT" \
-                "s3://$SPACE_BUCKET/$index_key" \
-                "current-repository/$arch/APKINDEX.tar.gz"
-            fi
-          done
+          docker run --rm \
+            -e ARCHIVE_PUBLIC_URL -e EXPECTED_PUBLIC_KEY_SHA256 -e EXPECTED_VERSION \
+            -v "$GITHUB_WORKSPACE:/workspace" -w /workspace alpine:3.24 sh -ec '
+              apk add --no-cache bash curl ca-certificates >/dev/null
+              bash devtools/release/apk-fetch-daily-indexes.sh "$ARCHIVE_PUBLIC_URL" \
+                current-repository alpine-daily-stable-artifacts "$EXPECTED_PUBLIC_KEY_SHA256" "$EXPECTED_VERSION"
+            '
 
       - name: Generate signed incremental APK repository
         env:
@@ -453,62 +470,41 @@ jobs:
               "$snapshot_dir/$arch/"
           done
 
-      - name: Publish immutable APKs and snapshots
+      - name: Assemble and verify publication bundle
+        id: bundle
+        env:
+          ARCHIVE_PUBLICATION_SIGNING_KEY: ${{ secrets.ARCHIVE_PUBLICATION_SIGNING_KEY }}
         run: |
           set -euo pipefail
-          upload_immutable() {
-            local path="$1"
-            local relative_path="${path#apk-repo/}"
-            local key="$SPACE_PREFIX/$relative_path"
-            local local_hash remote_hash remote_key
-            remote_key="$(
-              aws s3api list-objects-v2 \
-                --endpoint-url "$SPACE_ENDPOINT" --bucket "$SPACE_BUCKET" \
-                --prefix "$key" --max-keys 1 \
-                --query 'Contents[0].Key' --output text
-            )"
-            local_hash="$(sha256sum "$path" | awk '{print $1}')"
-            if [ "$remote_key" = "$key" ]; then
-              remote_hash="$(
-                aws s3 cp --quiet --endpoint-url "$SPACE_ENDPOINT" \
-                  "s3://$SPACE_BUCKET/$key" - | sha256sum | awk '{print $1}'
-              )"
-              [ "$remote_hash" = "$local_hash" ] || {
-                echo "immutable archive collision at $key" >&2
-                exit 1
-              }
-              return
-            fi
-            aws s3 cp --only-show-errors --endpoint-url "$SPACE_ENDPOINT" \
-              --acl public-read \
-              --cache-control 'public,max-age=31536000,immutable' \
-              --metadata "sha256=$local_hash,max-age=31536000" \
-              "$path" "s3://$SPACE_BUCKET/$key"
-          }
-          while IFS= read -r -d '' path; do
-            upload_immutable "$path"
-          done < <(
-            find apk-repo/x86_64 apk-repo/aarch64 \
-              -maxdepth 1 -type f -name '*.apk' -print0
-            find apk-repo/snapshots -type f -print0
-          )
-
-      - name: Publish archive key and mutable index
-        run: |
-          set -euo pipefail
-          upload_metadata() {
-            local path="$1"
-            local relative_path="${path#apk-repo/}"
-            aws s3 cp --only-show-errors --endpoint-url "$SPACE_ENDPOINT" \
-              --acl public-read \
-              --cache-control 'public,max-age=60,must-revalidate' \
-              --metadata 'max-age=60' \
-              "$path" "s3://$SPACE_BUCKET/$SPACE_PREFIX/$relative_path"
-          }
-          upload_metadata apk-repo/rsyslog-alpine-archive.rsa.pub
+          tool=devtools/release/archive-publication.sh
+          bundle=archive-publication
+          "$tool" init "$bundle" "$ARCHIVE_PREFIX" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+          while IFS= read -r -d "" path; do
+            "$tool" add immutable "$bundle" "$path" "${path#apk-repo/}"
+          done < <(find apk-repo/x86_64 apk-repo/aarch64 -maxdepth 1 -name '*.apk' -type f -print0
+                   find apk-repo/snapshots -type f -print0)
+          "$tool" add metadata "$bundle" apk-repo/rsyslog-alpine-archive.rsa.pub rsyslog-alpine-archive.rsa.pub
           for arch in $PACKAGE_REPOSITORY_ARCHITECTURES; do
-            upload_metadata "apk-repo/$arch/APKINDEX.tar.gz"
+            "$tool" add metadata "$bundle" "apk-repo/$arch/APKINDEX.tar.gz" "$arch/APKINDEX.tar.gz"
           done
+          key_file="$(mktemp)"
+          trap 'rm -f -- "$key_file"' EXIT
+          printf '%s\n' "${ARCHIVE_PUBLICATION_SIGNING_KEY:?}" > "$key_file"
+          "$tool" sign "$bundle" "$key_file"
+          printf 'rsyslog-archive-publication namespaces="rsyslog-archive-publication" %s\n' \
+            "$ARCHIVE_PUBLICATION_PUBLIC_KEY" > "$RUNNER_TEMP/allowed_signers"
+          "$tool" verify "$bundle" "$RUNNER_TEMP/allowed_signers"
+          echo "manifest_sha256=$(sha256sum "$bundle/manifest" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "run_attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+      - name: Upload signed publication
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: archive-publication-alpine-3.24
+          path: archive-publication/
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
 
   verify:
     name: verify published Alpine 3.24 ${{ matrix.arch }} repository
@@ -523,14 +519,11 @@ jobs:
           - arch: aarch64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
-    environment: debian-daily-stable
+    timeout-minutes: 60
     permissions:
       contents: read
     env:
       ALPINE_ARCH: ${{ matrix.arch }}
-      REPO_URL: ${{ vars.ALPINE324_DAILY_STABLE_REPO_URL }}
-      ORIGIN_REPO_URL: ${{ vars.ALPINE324_DAILY_STABLE_ORIGIN_REPO_URL }}
       EXPECTED_PUBLIC_KEY_SHA256: ${{ vars.ALPINE_DAILY_STABLE_RSA_PUBLIC_KEY_SHA256 }}
       EXPECTED_VERSION: ${{ needs.build.outputs.expected_version }}
     steps:
@@ -539,7 +532,23 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Verify CDN reachability and exact origin installation
+      - name: Wait for the archive to apply this publication
+        env:
+          PUBLICATION_ATTEMPT: ${{ needs.publish.outputs.run_attempt }}
+          PUBLICATION_SHA256: ${{ needs.publish.outputs.manifest_sha256 }}
+        run: |
+          set -euo pipefail
+          expected="$GITHUB_RUN_ID ${PUBLICATION_ATTEMPT:?} ${PUBLICATION_SHA256:?}"
+          for i in $(seq 1 60); do
+            actual="$(curl --max-time 10 -fsSL -H 'Cache-Control: no-cache' "$ARCHIVE_PUBLIC_URL/publication-status.json" |
+              jq -r '[.run,.attempt,.manifest_sha256] | map(tostring) | join(" ")')" || actual=
+            [ "$actual" != "$expected" ] || exit 0
+            sleep 30
+          done
+          echo "::error::the archive did not apply this publication"
+          exit 1
+
+      - name: Install the exact published packages and smoke test
         id: published_install
         shell: bash
         run: |
@@ -550,13 +559,13 @@ jobs:
           docker run --rm \
             -e ALPINE_ARCH -e ALPINE_DAILY_STABLE_HELPER \
             -e EXPECTED_PUBLIC_KEY_SHA256 \
-            -e EXPECTED_VERSION -e ORIGIN_REPO_URL -e REPO_URL \
+            -e EXPECTED_VERSION -e ARCHIVE_PUBLIC_URL \
             -v "$GITHUB_WORKSPACE:/workspace" \
             -w /workspace \
             alpine:3.24 sh -lc '
             apk add --no-cache bash ca-certificates curl python3
             "$ALPINE_DAILY_STABLE_HELPER" verify-published \
-              "$REPO_URL" "$ORIGIN_REPO_URL" "$ALPINE_ARCH" \
+              "$ARCHIVE_PUBLIC_URL" "$ARCHIVE_PUBLIC_URL" "$ALPINE_ARCH" \
               "$EXPECTED_VERSION" "$EXPECTED_PUBLIC_KEY_SHA256"
           ' 2>&1 | tee .ci/flake-evidence/logs/alpine324-published-install.log
           install_status=${PIPESTATUS[0]}

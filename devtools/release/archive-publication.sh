@@ -32,6 +32,8 @@
 #   RPM  every <dir>/repodata/repomd.xml must be followed immediately by its
 #        <dir>/repodata/repomd.xml.asc, and the last entry of the bundle is
 #        a repomd.xml.asc.  Only the .asc may be added after a repomd.xml.
+#   APK  publish the public key before the architecture APKINDEX.tar.gz files.
+#        APK bundles must end with an index; each index is itself signed.
 #
 # Bundle layout:
 #   manifest      rsyslog-archive-publication v1
@@ -133,9 +135,23 @@ cmd_add() {
 			;;
 	esac
 
+	last_path="$(awk 'NR > 4 { p = $4 } END { print p }' "$dir/manifest")"
+	case "$prefix:$rel" in
+		apk/*:*/APKINDEX.tar.gz)
+			[ "$kind" = metadata ] || die "APKINDEX.tar.gz must be metadata: $path"
+			[[ "$rel" =~ ^[A-Za-z0-9_]+/APKINDEX[.]tar[.]gz$ ]] ||
+				die "APKINDEX.tar.gz must be in an architecture directory: $path"
+			;;
+	esac
+	case "$prefix:$last_path" in
+		apk/*:*/APKINDEX.tar.gz)
+			[[ "$rel" =~ ^[A-Za-z0-9_]+/APKINDEX[.]tar[.]gz$ ]] ||
+				die "only another APK index may follow an APK index: $path"
+			;;
+	esac
+
 	# A repomd.xml must be followed by its detached signature, and a
 	# repomd.xml.asc needs its repomd.xml right before it.
-	last_path="$(awk 'NR > 4 { p = $4 } END { print p }' "$dir/manifest")"
 	case "$last_path" in
 		*/repodata/repomd.xml)
 			[ "$path" = "$last_path.asc" ] ||
@@ -195,6 +211,7 @@ cmd_verify() {
 	duplicate="$(awk 'NR > 4 && seen[$4]++ { print $4; exit }' "$manifest")"
 	[ -z "$duplicate" ] || die "duplicate path: $duplicate"
 
+	local seen_apkindex=0
 	local seen_inrelease=0 got_sha got_size pending_repomd="" last_path=""
 	while IFS= read -r line; do
 		line_no=$((line_no + 1))
@@ -250,6 +267,16 @@ cmd_verify() {
 					die "repomd.xml.asc does not directly follow its repomd.xml: $path"
 				;;
 		esac
+		if [[ "$prefix" == apk/* ]]; then
+			if [[ "${path#"$prefix/"}" =~ ^[A-Za-z0-9_]+/APKINDEX[.]tar[.]gz$ ]]; then
+				[ "$kind" = metadata ] || die "APKINDEX.tar.gz must be metadata: $path"
+				seen_apkindex=1
+			elif [ "$seen_apkindex" -eq 1 ]; then
+				die "only another APK index may follow an APK index: $path"
+			elif [[ "$path" == */APKINDEX.tar.gz ]]; then
+				die "APKINDEX.tar.gz must be in an architecture directory: $path"
+			fi
+		fi
 		last_path="$path"
 		if [ "$kind" = metadata ]; then
 			seen_metadata=1
@@ -273,13 +300,17 @@ cmd_verify() {
 	[ "$line_no" -gt 4 ] || die "manifest lists no files"
 	[ -z "$pending_repomd" ] ||
 		die "repomd.xml is not followed by its .asc: $pending_repomd"
-	case "$last_path" in
-		*/repodata/repomd.xml.asc) ;;
-		*)
-			[ "$seen_inrelease" -eq 1 ] ||
-				die "manifest has no terminal InRelease or repomd.xml.asc"
-			;;
-	esac
+	if [[ "$prefix" == apk/* ]]; then
+		[ "$seen_apkindex" -eq 1 ] || die "APK manifest has no terminal APKINDEX.tar.gz"
+	else
+		case "$last_path" in
+			*/repodata/repomd.xml.asc) ;;
+			*)
+				[ "$seen_inrelease" -eq 1 ] ||
+					die "manifest has no terminal InRelease or repomd.xml.asc"
+				;;
+		esac
+	fi
 
 	listed="$((line_no - 4))"
 	actual="$(find "$dir/files" -type f | wc -l | tr -d ' ')"
