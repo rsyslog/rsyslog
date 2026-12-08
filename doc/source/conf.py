@@ -211,7 +211,7 @@ rst_epilog = """
 ###############################################################################
 # BOTH release AND version are needed for manual release builds.
 version = '8.2612'  # IMPORTANT: keep in sync with scheduled stable; build docs before commit.
-release = '8.2612.0'
+release = '8.2612.1'
 # release = version + ' daily stable'
 
 # Allow override from environment (e.g. Docker/CI builds without .git)
