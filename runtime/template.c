@@ -1177,11 +1177,11 @@ static int escNeeded(const uchar c, const int mode) {
 
 
 /* Append control character c (below 0x20) in JSON notation: the short
- * forms of RFC 8259 where one exists, \u00XX otherwise. This is the same
- * encoding the "json" property option uses.
+ * forms of RFC 8259 where one exists, \u00XX otherwise (uppercase hex
+ * digits), the same encoding the "json" property option uses.
  */
-static rsRetVal jsonEscapeCtlChar(cstr_t *const pStrB, const uchar c) {
-    static const char hex[] = "0123456789abcdef";
+static rsRetVal json_escape_ctl_char(cstr_t *const pStrB, const uchar c) {
+    static const char hex[] = "0123456789ABCDEF";
     char buf[6];
     DEFiRet;
 
@@ -1243,7 +1243,7 @@ rsRetVal doEscape(uchar **pp, rs_size_t *pLen, unsigned short *pbMustBeFreed, in
     for (i = 0; i < iLen; ++i) {
         const uchar c = p[i];
         if (mode == JSON_ESCAPE && c < 0x20) {
-            CHKiRet(jsonEscapeCtlChar(pStrB, c));
+            CHKiRet(json_escape_ctl_char(pStrB, c));
             continue;
         } else if (c == '\0') {
             if (mode == SQL_ESCAPE) {

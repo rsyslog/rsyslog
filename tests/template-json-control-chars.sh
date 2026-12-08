@@ -1,5 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Rainer Gerhards and Adiscon GmbH.
 # This is part of the rsyslog testbench, licensed under ASL 2.0
 # Verify that option.json escapes every control character below 0x20, not
 # only quote and backslash. JSON (RFC 8259) does not permit raw control
@@ -64,7 +65,7 @@ injectmsg 0 1
 shutdown_when_empty
 wait_shutdown
 
-export EXPECTED='{"short":"a\bb\fc\nd\re\tf","other":"x\u0007y\u001bz\u001f.","mixed":"q\"\\\n/"}'
+export EXPECTED='{"short":"a\bb\fc\nd\re\tf","other":"x\u0007y\u001Bz\u001F.","mixed":"q\"\\\n/"}'
 cmp_exact
 
 exit_test
