@@ -1075,6 +1075,7 @@ void checkGoneAwaySenders(const time_t tCurr) {
     struct sender_stats *stat;
     const time_t rqdLast = tCurr - runConf->globals.senderStatsTimeout;
     struct tm tm;
+    int more;
 
     pthread_mutex_lock(&mutSenders);
 
@@ -1095,9 +1096,18 @@ void checkGoneAwaySenders(const time_t tCurr) {
                            stat->sender, tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min,
                            tm.tm_sec);
                 }
-                hashtable_remove(stats_senders, (void *)stat->sender);
+                /* Remove through the iterator: hashtable_remove() would free
+                 * the entry the iterator still points to, so the following
+                 * advance would read freed memory. The iterator remove frees
+                 * the key (stat->sender) and advances; the record itself is
+                 * ours to free.
+                 */
+                more = hashtable_iterator_remove(itr);
+                free(stat);
+            } else {
+                more = hashtable_iterator_advance(itr);
             }
-        } while (hashtable_iterator_advance(itr));
+        } while (more);
     }
 
     pthread_mutex_unlock(&mutSenders);

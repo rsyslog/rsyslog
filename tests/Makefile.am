@@ -1183,6 +1183,7 @@ TESTS_LIBYAML_IMPTCP_MMJSONPARSE = \
 	yaml-statements-complex.sh
 
 TESTS_IMTCP = \
+	senders-gone-away.sh \
 	smtradfile-final-lf.sh \
 	omfile-legacy-dynafile-programname.sh \
 	fromhost-port.sh \
@@ -1306,6 +1307,7 @@ TESTS_IMTCP_YAML = \
 	ratelimit-policy-persource-mixed-invalid.sh
 
 TESTS_IMTCP_VALGRIND = \
+	senders-gone-away-vg.sh \
 	smtradfile-final-lf-vg.sh \
 	imtcp-octet-framing-too-long-vg.sh \
 	omfwd-rebind-tcp-vg.sh \
