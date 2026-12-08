@@ -1,5 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Rainer Gerhards and Adiscon GmbH.
+# part of the rsyslog project, released under ASL 2.0
 # Regression test for the sender-tracking expiry sweep
 # (GHSA-r8cr-g3xm-rvg2, OSS scan ANT-2026-SDEP67QW).
 #

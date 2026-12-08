@@ -1,5 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Rainer Gerhards and Adiscon GmbH.
+# part of the rsyslog project, released under ASL 2.0
 # YAML companion for senders-gone-away.sh (sender-tracking expiry sweep).
 #
 # Intent: the YAML frontend must pass the global sender-tracking settings
