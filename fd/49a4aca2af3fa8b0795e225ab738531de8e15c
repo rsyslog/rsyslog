@@ -1,0 +1,23 @@
+doc/source/conf.py
+  s_2cd037ec792c8d::t_ae797f2c2fa272 213-215
+configure.ac
+  s_2cd037ec792c8d::t_ae797f2c2fa272 5-7
+ChangeLog
+  s_2cd037ec792c8d::t_94cab6d3f7b7a4 1-3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fd49a4aca2af3fa8b0795e225ab738531de8e15c",
+  "prompts": {},
+  "sessions": {
+    "s_2cd037ec792c8d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25185-c3c6-78a0-9625-3afbacdd50bb",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}
