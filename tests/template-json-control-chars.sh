@@ -9,13 +9,41 @@
 # Oracle: the output file must match the expected bytes exactly; short forms
 # (\b \f \n \r \t) where JSON defines one, \u00XX otherwise, and plain text,
 # quotes and backslashes as before.
+# yaml-template-json-control-chars.sh runs the same oracle with the template
+# defined in YAML (TPL_JSON_CTL_YAML=1).
 . ${srcdir:=.}/diag.sh init
 generate_conf
 add_conf '
 set $!short = "a\bb\x0cc\nd\re\tf";
 set $!other = "x\x07y\x1bz\x1f.";
 set $!mixed = "q\"\\\n/";
-
+'
+if [ "${TPL_JSON_CTL_YAML:-0}" = 1 ]; then
+    # same template, defined through the YAML frontend
+    add_conf 'include(file="'${RSYSLOG_DYNNAME}'.yaml")'
+    cat > "${RSYSLOG_DYNNAME}.yaml" <<'YAMLEOF'
+templates:
+  - name: json
+    type: list
+    option.json: "on"
+    elements:
+      - constant:
+          value: '{"short":"'
+      - property:
+          name: "$!short"
+      - constant:
+          value: '","other":"'
+      - property:
+          name: "$!other"
+      - constant:
+          value: '","mixed":"'
+      - property:
+          name: "$!mixed"
+      - constant:
+          value: "\"}\n"
+YAMLEOF
+else
+    add_conf '
 template(name="json" type="list" option.json="on") {
         constant(value="{\"short\":\"")
         property(name="$!short")
@@ -25,7 +53,9 @@ template(name="json" type="list" option.json="on") {
         property(name="$!mixed")
         constant(value="\"}\n")
 }
-
+'
+fi
+add_conf '
 :msg, contains, "msgnum:" action(type="omfile" template="json"
                                  file=`echo $RSYSLOG_OUT_LOG`)
 '
