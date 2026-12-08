@@ -89,3 +89,8 @@ skip daily-stable-rpm-metadata-fetch.sh
 # real oracle is the sanitizer lane on Linux; both frontends covered there.
 skip mmanon_simple_32_ipv4_msgstart.sh
 skip yaml-mmanon-simple-32-msgstart.sh
+
+# Sender-tracking expiry: needs a one-minute janitor wait; platform-independent
+# hash table walk whose real oracle is the valgrind lane on Linux.
+skip senders-gone-away*
+skip yaml-senders-gone-away.sh

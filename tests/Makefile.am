@@ -1183,6 +1183,7 @@ TESTS_LIBYAML_IMPTCP_MMJSONPARSE = \
 	yaml-statements-complex.sh
 
 TESTS_IMTCP = \
+	senders-gone-away.sh \
 	smtradfile-final-lf.sh \
 	omfile-legacy-dynafile-programname.sh \
 	fromhost-port.sh \
@@ -1289,6 +1290,7 @@ TESTS_IMTCP_STREAM_ALWAYS_OSSL = \
 	imtcp-stream-always-zlib-tls-ossl.sh
 
 TESTS_IMTCP_YAML = \
+	yaml-senders-gone-away.sh \
 	yaml-imtcp-ratelimit-first-drop.sh \
 	yaml-parser-drop-trailing-cr.sh \
 	yaml-imtcp-ruleset-no-queue-warning.sh \
@@ -1306,6 +1308,7 @@ TESTS_IMTCP_YAML = \
 	ratelimit-policy-persource-mixed-invalid.sh
 
 TESTS_IMTCP_VALGRIND = \
+	senders-gone-away-vg.sh \
 	smtradfile-final-lf-vg.sh \
 	imtcp-octet-framing-too-long-vg.sh \
 	omfwd-rebind-tcp-vg.sh \
@@ -3061,6 +3064,7 @@ EXTRA_DIST += $(TESTS_IMTCP_STREAM_ALWAYS_MBEDTLS)
 EXTRA_DIST += $(TESTS_IMTCP_STREAM_ALWAYS_OSSL)
 EXTRA_DIST += $(TESTS_IMTCP_YAML)
 EXTRA_DIST += testsuites/imtcp-ratelimit-first-drop.yaml
+EXTRA_DIST += testsuites/yaml-senders-gone-away.yaml
 EXTRA_DIST += $(TESTS_IMTCP_VALGRIND)
 EXTRA_DIST += $(TESTS_IMTCP_IMPSTATS)
 EXTRA_DIST += $(TESTS_RATELIMIT)
