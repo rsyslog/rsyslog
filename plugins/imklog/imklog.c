@@ -161,7 +161,7 @@ static rsRetVal enqMsg(uchar *const __restrict__ msg,
                        struct timeval *tp,
                        ratelimit_t *ratelimiter) {
     struct syslogTime st;
-    smsg_t *pMsg;
+    smsg_t *pMsg = NULL;
     size_t len;
     DEFiRet;
 
@@ -182,7 +182,7 @@ static rsRetVal enqMsg(uchar *const __restrict__ msg,
      * the task name). These messages are not run through the parser, so
      * apply its control character handling here, as other inputs do.
      */
-    if (len > 0) parser.SanitizeMsg(pMsg);
+    if (len > 0) CHKiRet(parser.SanitizeMsg(pMsg));
     MsgSetRuleset(pMsg, runModConf->pBindRuleset);
     MsgSetMSGoffs(pMsg, 0); /* we do not have a header... */
     MsgSetRcvFrom(pMsg, glbl.GetLocalHostNameProp());
@@ -191,7 +191,9 @@ static rsRetVal enqMsg(uchar *const __restrict__ msg,
     MsgSetTAG(pMsg, pszTag, ustrlen(pszTag));
     msgSetPRI(pMsg, pri);
     ratelimitAddMsg(ratelimiter, NULL, pMsg);
+    pMsg = NULL; /* ownership transferred to the rate limiter */
 finalize_it:
+    if (pMsg != NULL) msgDestruct(&pMsg);
     RETiRet;
 }
 

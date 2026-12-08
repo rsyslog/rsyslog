@@ -102,11 +102,14 @@ other inputs, controlled by the global ``parser.*`` settings (see
 
 - ``parser.escapeControlCharactersOnReceive`` (default on): control
   characters are escaped, for example ESC becomes ``#033``.
-- ``parser.escapeControlCharacterTab`` (default on): tabs become ``#011``.
+- ``parser.escapeControlCharacterTab`` (default on): when control-character
+  escaping is enabled, tabs become ``#011``.
 - ``parser.escape8BitCharactersOnReceive`` (default off): bytes above 127
   are escaped only if enabled.
 - ``parser.dropTrailingCROnReception`` (default off): a trailing CR is
-  removed only if enabled; otherwise it is escaped as ``#015``.
+  removed if enabled; otherwise it is escaped as ``#015`` when
+  control-character escaping is enabled.
+- ``parser.dropTrailingLFOnReception`` controls removal of a trailing LF.
 
 This module is **not supported on Solaris** and not needed there. For
 Solaris kernel input, use :doc:`imsolaris <imsolaris>`.
