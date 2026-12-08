@@ -1290,6 +1290,7 @@ TESTS_IMTCP_STREAM_ALWAYS_OSSL = \
 	imtcp-stream-always-zlib-tls-ossl.sh
 
 TESTS_IMTCP_YAML = \
+	yaml-senders-gone-away.sh \
 	yaml-imtcp-ratelimit-first-drop.sh \
 	yaml-parser-drop-trailing-cr.sh \
 	yaml-imtcp-ruleset-no-queue-warning.sh \
@@ -3063,6 +3064,7 @@ EXTRA_DIST += $(TESTS_IMTCP_STREAM_ALWAYS_MBEDTLS)
 EXTRA_DIST += $(TESTS_IMTCP_STREAM_ALWAYS_OSSL)
 EXTRA_DIST += $(TESTS_IMTCP_YAML)
 EXTRA_DIST += testsuites/imtcp-ratelimit-first-drop.yaml
+EXTRA_DIST += testsuites/yaml-senders-gone-away.yaml
 EXTRA_DIST += $(TESTS_IMTCP_VALGRIND)
 EXTRA_DIST += $(TESTS_IMTCP_IMPSTATS)
 EXTRA_DIST += $(TESTS_RATELIMIT)
