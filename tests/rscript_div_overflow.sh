@@ -1,5 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Rainer Gerhards and Adiscon GmbH.
+# part of the rsyslog project, released under ASL 2.0
 # Regression test for RainerScript integer division and modulo overflow
 # (GHSA-5jgv-q7cm-r622, audit SCRIPT-V1, OSS scan ANT-2026-P0MQRGWV).
 #
