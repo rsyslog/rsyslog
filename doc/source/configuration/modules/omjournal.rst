@@ -80,7 +80,7 @@ Example 2
 ---------
 
 The `subtree` template is a better fit for structured outputs like this, allowing arbitrary expressions for the destination journal fields using `set` & `reset` directives in *rulsets*.  For instance, here the captured *tags* are translated with `Lookup Tables`
-(to facilitae filtering with ``journalctl -t <TAG>``):
+(to facilitate filtering with ``journalctl -t <TAG>``):
 
 .. code-block:: shell
 
