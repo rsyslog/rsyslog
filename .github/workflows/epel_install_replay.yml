@@ -1,0 +1,100 @@
+# SPDX-License-Identifier: Apache-2.0
+---
+name: EPEL immutable artifact install replay
+
+'on':
+  pull_request:
+    types: [opened, synchronize]
+    paths:
+      - .github/workflows/epel_install_replay.yml
+      - devtools/release/epel-install-test.sh
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  verify:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - major: '9'
+            artifact: 16261188307
+            digest: 7bc4f697bb8d5b5ffaf10a0c159a8112587b2f1e0a10c1d59625708917977689
+            image: docker.io/library/almalinux@sha256:1a53e1f464e0c45e33fa151792506425d07daed052ede38b106a3926f1a73019
+          - major: '10'
+            artifact: 16261108812
+            digest: e0573b5e64b2ffae7626f83c9becae4d84aa942b87ad1f679a4796b369214cda
+            image: docker.io/library/almalinux@sha256:c2c2bc66b35d7c160d5f36a2fdb101a14f1ef826fe484bc71ad2a913ce8fdc03
+    env:
+      ARTIFACT_ID: ${{ matrix.artifact }}
+      ARTIFACT_DIGEST: ${{ matrix.digest }}
+      ALMA_IMAGE: ${{ matrix.image }}
+      EL_MAJOR: ${{ matrix.major }}
+      EXPECTED_EVR: 8.2612.9-5001.el${{ matrix.major }}
+    steps:
+      - name: Checkout only disposable test scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify the exact existing GitHub artifact, without rebuilding
+        id: artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/epel-replay"
+          mkdir -p "$work/candidate"
+          metadata="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID")"
+          jq -e --arg digest "sha256:$ARTIFACT_DIGEST" \
+            '.workflow_run.id == 48257230271 and .digest == $digest and .expired == false' \
+            <<< "$metadata" > /dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$work/artifact.zip"
+          printf '%s  %s\n' "$ARTIFACT_DIGEST" "$work/artifact.zip" | sha256sum --check
+          python3 - "$work" "$EXPECTED_EVR" <<'PY'
+          import pathlib
+          import re
+          import shutil
+          import sys
+          import zipfile
+          work, evr = pathlib.Path(sys.argv[1]), sys.argv[2]
+          extract = re.compile(r"rsyslog(?:-[a-zA-Z0-9_.+-]+)?-" + re.escape(evr)
+                               + r"\.(?:x86_64|noarch)\.rpm")
+          with zipfile.ZipFile(work / "artifact.zip") as bundle:
+              print("Packaged source revision:", bundle.read("source-revision.txt").decode().strip())
+              targets = set()
+              for item in bundle.infolist():
+                  path = pathlib.PurePosixPath(item.filename)
+                  if not extract.fullmatch(path.name) or path.parent.as_posix() != "packages/rpms":
+                      continue
+                  if "-debuginfo-" in path.name or "-debugsource-" in path.name:
+                      continue
+                  if path.name in targets:
+                      raise SystemExit(f"Duplicate binary artifact: {path.name}")
+                  targets.add(path.name)
+                  with bundle.open(item) as source, (work / "candidate" / path.name).open("wb") as target:
+                      shutil.copyfileobj(source, target)
+              if len(targets) != 25:
+                  raise SystemExit(f"Expected 25 ordinary candidate RPMs; got {len(targets)}")
+              print(f"Verified {len(targets)} candidate RPMs for {evr}")
+          PY
+
+      - name: Clean AlmaLinux install and dependency smoke test
+        run: |
+          docker run --rm --platform linux/amd64 \
+            --mount "type=bind,source=$RUNNER_TEMP/epel-replay/candidate,target=/candidate,readonly" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/devtools/release,target=/checks,readonly" \
+            "$ALMA_IMAGE" bash /checks/epel-install-test.sh clean "$EXPECTED_EVR" "$EL_MAJOR"
+
+      - name: Native AlmaLinux package upgrade and dependency smoke test
+        if: always() && steps.artifact.outcome == 'success'
+        run: |
+          docker run --rm --platform linux/amd64 \
+            --mount "type=bind,source=$RUNNER_TEMP/epel-replay/candidate,target=/candidate,readonly" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/devtools/release,target=/checks,readonly" \
+            "$ALMA_IMAGE" bash /checks/epel-install-test.sh native-upgrade "$EXPECTED_EVR" "$EL_MAJOR"
