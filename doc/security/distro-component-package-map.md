@@ -41,7 +41,7 @@ security assessments:
 | `fedora-44`, `fedora-45` | Fedora release and updates repositories |
 | `opensuse-leap-16.0`, `opensuse-tumbleweed` | download.opensuse.org |
 | `alpine-3.23`, `alpine-3.24` | Alpine main repository |
-| `arch` | Arch Linux extra repository |
+| `arch` | Arch Linux extra repository (`not_found` while rsyslog is only in the AUR) |
 | `adiscon-ppa` | Adiscon v8-stable PPA, Ubuntu 24.04 |
 | `adiscon-daily` | packages.rsyslog.com daily stable, Ubuntu 26.04 |
 | `adiscon-rpm` | rpms.adiscon.com v8-stable, EL 9 |
