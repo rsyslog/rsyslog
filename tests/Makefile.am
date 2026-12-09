@@ -2628,6 +2628,7 @@ TESTS_RELP = \
 	 sndrcv_relp_rebind.sh \
 	 omrelp_errmsg_no_connect.sh \
 	 omrelp-shutdown-partial-session.sh \
+	 omrelp-small-stack.sh \
 	 imrelp-basic.sh \
 	 imrelp-basic-oldstyle.sh \
 	 imrelp-basic-hup.sh \
@@ -3716,6 +3717,16 @@ liboverride_recv_imptcp_la_CFLAGS =
 liboverride_recv_imptcp_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
 liboverride_recv_imptcp_la_LIBADD = $(DL_LIBS)
 endif
+
+if ENABLE_RELP
+if OS_LINUX
+check_LTLIBRARIES += liboverride_thread_stack.la
+liboverride_thread_stack_la_SOURCES = override_thread_stack.c
+liboverride_thread_stack_la_CFLAGS =
+liboverride_thread_stack_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
+liboverride_thread_stack_la_LIBADD = $(DL_LIBS) $(PTHREADS_LIBS)
+endif # if OS_LINUX
+endif # if ENABLE_RELP
 
 if ENABLE_IMFILE_TESTS
 if OS_LINUX
