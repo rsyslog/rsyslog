@@ -97,6 +97,15 @@ BEGINobjConstruct(wtp) /* be sure to specify the object type also in END macro! 
     pthread_cond_init(&pThis->condThrdInitDone, NULL);
     pthread_cond_init(&pThis->condThrdTrm, NULL);
     pthread_attr_init(&pThis->attrThrd);
+    /* Use the same stack size as all other rsyslog threads. Without it,
+     * workers get the libc default, which is only 128 KiB on musl (Alpine)
+     * and too small for some output paths, e.g. omrelp with debug output
+     * (issue #7667).
+     */
+    size_t stack_size;
+    if (pthread_attr_getstacksize(&default_thread_attr, &stack_size) == 0) {
+        pthread_attr_setstacksize(&pThis->attrThrd, stack_size);
+    }
     /* Set thread scheduling policy to default */
 #ifdef HAVE_PTHREAD_SETSCHEDPARAM
     pthread_attr_setschedpolicy(&pThis->attrThrd, default_thr_sched_policy);

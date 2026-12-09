@@ -3253,6 +3253,10 @@ EXTRA_DIST += $(TESTS_GNUTLS_OPENSSL_INTEROP)
 EXTRA_DIST += $(TESTS_OMUXSOCK)
 EXTRA_DIST += $(TESTS_OMUXSOCK_VALGRIND)
 EXTRA_DIST += $(TESTS_RELP)
+# needs the Linux-only liboverride_thread_stack preload fixture
+TESTS_RELP_LINUX = \
+	 omrelp-small-stack.sh
+EXTRA_DIST += $(TESTS_RELP_LINUX)
 EXTRA_DIST += $(TESTS_RELP_YAML)
 EXTRA_DIST += $(TESTS_RELP_OPENSSL)
 EXTRA_DIST += $(TESTS_RELP_GNUTLS)
@@ -3720,6 +3724,16 @@ liboverride_recv_imptcp_la_CFLAGS =
 liboverride_recv_imptcp_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
 liboverride_recv_imptcp_la_LIBADD = $(DL_LIBS)
 endif
+
+if ENABLE_RELP
+if OS_LINUX
+check_LTLIBRARIES += liboverride_thread_stack.la
+liboverride_thread_stack_la_SOURCES = override_thread_stack.c
+liboverride_thread_stack_la_CFLAGS =
+liboverride_thread_stack_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
+liboverride_thread_stack_la_LIBADD = $(DL_LIBS) $(PTHREADS_LIBS)
+endif # if OS_LINUX
+endif # if ENABLE_RELP
 
 if ENABLE_IMFILE_TESTS
 if OS_LINUX
@@ -4950,6 +4964,9 @@ endif
 
 if ENABLE_RELP
 TESTS += $(TESTS_RELP)
+if OS_LINUX
+TESTS += $(TESTS_RELP_LINUX)
+endif # OS_LINUX
 if HAVE_LIBYAML
 TESTS += $(TESTS_RELP_YAML)
 endif # HAVE_LIBYAML
