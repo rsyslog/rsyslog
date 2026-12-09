@@ -51,14 +51,15 @@ directory = Path(directory)
 spec = directory / "rsyslog.spec"
 text = spec.read_text(encoding="utf-8")
 if major == "8":
-    old = (
-        "%setup -q -a 1 -T -c\n"
-        "mv build doc\n"
-        "%setup -q -D\n"
+    # Drop only the prep block for the obsolete split HTML doc archive.
+    # The pinned daily dist tarball already contains current doc sources.
+    text, replaced = re.subn(
+        r"(?ms)^# set up rsyslog-doc sources\n.*?"
+        r"^# set up rsyslog sources\n%setup -q -D\n",
+        "%setup -q\n", text,
     )
-    if text.count(old) != 1:
+    if replaced != 1:
         raise SystemExit("EL8 documentation prep changed; review native spec")
-    text = text.replace(old, "%setup -q\n", 1)
     text, removed = re.subn(r"(?m)^Source1:.*\n", "", text)
     if removed != 1:
         raise SystemExit("EL8 documentation source changed; review native spec")
