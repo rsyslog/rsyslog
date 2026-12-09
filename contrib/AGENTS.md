@@ -53,3 +53,18 @@ exact message bytes against ordinary-space and dedup-off controls.
 - `tests/mmcount-maxcardinality.sh` verifies that `maxCardinality` bounds the
   number of tracked values, keeps counting already tracked values, and warns
   once. Its YAML companion checks action parameter parity.
+
+## pmrelayed coverage
+
+- `tests/pmrelayed-basic.sh` checks the restored fromhost-ip, fromhost,
+  fromhost-port and timegenerated, and that invalid values and unknown keys
+  are ignored. `tests/pmrelayed-vars.sh` checks the `$!` and `$.` variables,
+  and `tests/pmrelayed-raw.sh` checks which messages lose their header, with
+  and without a prefix. `tests/pmrelayed-udp.sh` checks that the sender lookup
+  imudp defers does not overwrite the restored values, and
+  `tests/pmrelayed-oversize.sh` checks that the times are still restored when
+  imudp logs a truncated datagram before the parsers, and
+  `tests/pmrelayed-ratelimit.sh` that the input rate limiter still counts on
+  the receiver clock. Each but these two has a `-vg.sh` Valgrind wrapper.
+  `tests/yaml-pmrelayed-prefix.sh` covers the prefix parameter and the parser
+  chain through the YAML frontend.
