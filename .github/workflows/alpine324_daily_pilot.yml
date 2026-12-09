@@ -1,0 +1,303 @@
+# Copyright 2026 Rainer Gerhards and Others
+#
+# https://github.com/rsyslog/rsyslog
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+
+---
+# Candidate-only validation. No environment, production credentials or publication.
+name: Alpine 3.24 package pilot
+
+'on':
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: alpine324-package-pilot-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  ALPINE_DAILY_STABLE_HELPER: devtools/release/alpine-daily-stable.sh
+  ALPINE_POLICY_FILE: .github/alpine324-daily-stable-policy.yml
+  PACKAGE_FEATURE_CONTRACT: .github/daily-stable-package-features.yml
+  ALPINE_BRANCH: 3.24-stable
+  PACKAGE_CHANNEL: daily-stable-pilot
+  PACKAGE_DISTRO: alpine
+  PACKAGE_DISTRO_VERSION: '3.24'
+
+jobs:
+  build:
+    name: Alpine 3.24 package build and clean install (${{ matrix.arch }})
+    if: >-
+      github.repository == 'rsyslog/rsyslog' &&
+      github.event.pull_request.number == 8213 &&
+      github.event.pull_request.head.repo.full_name == 'rsyslog/rsyslog' &&
+      github.event.pull_request.head.ref == 'dot/daily-pull-alpine-el10-pilot'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    permissions:
+      contents: read
+    env:
+      ALPINE_ARCH: ${{ matrix.arch }}
+    steps:
+      - name: Checkout archive automation
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkout source to package
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          path: rsyslog-source
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Record packaged source revision
+        id: source
+        run: |
+          set -euo pipefail
+          source_sha="$(git -C rsyslog-source rev-parse HEAD)"
+          {
+            echo "source_sha=$source_sha"
+            echo "SOURCE_GIT_SHA=$source_sha"
+            echo "RSYSLOG_SOURCE_DIR=$GITHUB_WORKSPACE/rsyslog-source"
+          } | tee -a "$GITHUB_ENV" >> "$GITHUB_OUTPUT"
+
+      - name: Generate daily package version
+        id: version
+        run: |
+          set -euo pipefail
+          BUILD_DATE="$(TZ=Europe/Berlin date +%F)"
+          pkgver="$(python3 devtools/release/daily-version.py version "$BUILD_DATE")"
+          pkgrel="$(python3 devtools/release/daily-version.py revision "$GITHUB_RUN_NUMBER" "$GITHUB_RUN_ATTEMPT")"
+          python3 devtools/release/daily-version.py stamp-configure "$pkgver" rsyslog-source/configure.ac
+          {
+            echo "pkgver=$pkgver"
+            echo "pkgrel=$pkgrel"
+            echo "expected_version=$pkgver-r$pkgrel"
+            echo "archive_date=$BUILD_DATE"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Fetch official Alpine 3.24 packaging baseline
+        id: packaging
+        run: |
+          baseline_dir="$RUNNER_TEMP/alpine-aports"
+          baseline_fetched=false
+          for attempt in 1 2 3; do
+            for baseline_remote in \
+              https://gitlab.alpinelinux.org/alpine/aports.git \
+              https://github.com/alpinelinux/aports.git; do
+              rm -rf "$baseline_dir"
+              if timeout 90s git clone --depth 1 --branch "$ALPINE_BRANCH" \
+                --filter=blob:none --sparse "$baseline_remote" "$baseline_dir"; then
+                if timeout 90s git -C "$baseline_dir" sparse-checkout set main/rsyslog; then
+                  baseline_fetched=true
+                  break
+                fi
+              fi
+              echo "::warning::Alpine baseline fetch failed from $baseline_remote (attempt $attempt/3)"
+            done
+            if [ "$baseline_fetched" = true ]; then
+              break
+            fi
+            [ "$attempt" -eq 3 ] || sleep "$((attempt * 15))"
+          done
+          [ "$baseline_fetched" = true ] || {
+            echo "::error::could not fetch the Alpine $ALPINE_BRANCH packaging baseline"
+            exit 1
+          }
+          baseline_sha="$(git -C "$baseline_dir" rev-parse HEAD)"
+          echo "baseline_sha=$baseline_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Generate rsyslog dist tarball
+        run: |
+          case "$ALPINE_ARCH" in
+            x86_64)
+              RSYSLOG_HOME="$GITHUB_WORKSPACE/rsyslog-source" \
+                RSYSLOG_DEV_CONTAINER=rsyslog/rsyslog_dev_base_ubuntu:26.04 \
+                devtools/devcontainer.sh --rm \
+                  .github/scripts/debian_package_build.sh run_dist_build \
+                  /rsyslog
+              ;;
+            aarch64)
+              sudo apt-get update
+              sudo apt-get install -y --no-install-recommends \
+                autoconf autoconf-archive automake bison build-essential \
+                flex gawk git libestr-dev libfastjson-dev libsystemd-dev \
+                libtool libyaml-dev pkg-config python3-docutils zlib1g-dev
+              .github/scripts/debian_package_build.sh run_dist_build \
+                "$GITHUB_WORKSPACE/rsyslog-source"
+              ;;
+          esac
+          dist_tarball="$(find rsyslog-source -maxdepth 1 -type f \
+            -name 'rsyslog-*.tar.gz' -print -quit)"
+          [ -n "$dist_tarball" ]
+          echo "DIST_TARBALL=$GITHUB_WORKSPACE/$dist_tarball" >> "$GITHUB_ENV"
+
+      - name: Prepare Alpine package sources
+        env:
+          PKGVER: ${{ steps.version.outputs.pkgver }}
+          PKGREL: ${{ steps.version.outputs.pkgrel }}
+        run: |
+          "$ALPINE_DAILY_STABLE_HELPER" prepare-sources \
+            "$RUNNER_TEMP/alpine-aports/main/rsyslog" \
+            "$DIST_TARBALL" \
+            "$RUNNER_TEMP/prepared-aports/main/rsyslog" \
+            "$ALPINE_POLICY_FILE" \
+            "$PACKAGE_FEATURE_CONTRACT" \
+            "$PKGVER" "$PKGREL"
+
+      - name: Generate a runner-local disposable signing key
+        run: |
+          set -euo pipefail
+          umask 077
+          openssl genrsa -traditional -out "$RUNNER_TEMP/rsyslog-alpine-archive.rsa" 2048
+          openssl rsa -in "$RUNNER_TEMP/rsyslog-alpine-archive.rsa" -pubout \
+            -out "$RUNNER_TEMP/rsyslog-alpine-archive.rsa.pub"
+          chmod 644 "$RUNNER_TEMP/rsyslog-alpine-archive.rsa.pub"
+
+      - name: Build signed Alpine packages
+        id: package_build
+        env:
+          EXPECTED_VERSION: ${{ steps.version.outputs.expected_version }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/alpine-package-output"
+          set +e
+          docker run --rm \
+            -e ALPINE_ARCH -e ALPINE_DAILY_STABLE_HELPER -e EXPECTED_VERSION \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -v "$RUNNER_TEMP:/runner-temp" \
+            -w /workspace \
+            alpine:3.24 sh -lc '
+              set -euo pipefail
+              apk update >/dev/null
+              apk add alpine-sdk bash python3 sudo >/dev/null
+              adduser -D builder
+              addgroup builder abuild
+              echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder
+              chmod 440 /etc/sudoers.d/builder
+              install -d -m 775 -o builder -g abuild /var/cache/distfiles
+              chown -R builder:abuild \
+                /runner-temp/prepared-aports \
+                /runner-temp/alpine-package-output
+              install -d -m 700 -o builder -g builder /home/builder/.abuild
+              install -m 600 -o builder -g builder \
+                /runner-temp/rsyslog-alpine-archive.rsa \
+                /home/builder/.abuild/rsyslog-alpine-archive.rsa
+              install -m 644 -o builder -g builder \
+                /runner-temp/rsyslog-alpine-archive.rsa.pub \
+                /home/builder/.abuild/rsyslog-alpine-archive.rsa.pub
+              install -m 644 /runner-temp/rsyslog-alpine-archive.rsa.pub \
+                /etc/apk/keys/rsyslog-alpine-archive.rsa.pub
+              su builder -c "
+                set -e
+                cd /runner-temp/prepared-aports/main/rsyslog
+                abuild checksum
+                APORTSDIR=/runner-temp/prepared-aports \\
+                  REPODEST=/runner-temp/alpine-package-output \\
+                  PACKAGER_PRIVKEY=/home/builder/.abuild/rsyslog-alpine-archive.rsa \\
+                  abuild -r
+              "
+              mkdir -p /runner-temp/alpine-artifacts
+              cp /runner-temp/alpine-package-output/main/$ALPINE_ARCH/*.apk \
+                /runner-temp/alpine-artifacts/
+              cp /runner-temp/prepared-aports/main/rsyslog/APKBUILD \
+                /runner-temp/alpine-artifacts/APKBUILD
+              cp /runner-temp/rsyslog-alpine-archive.rsa.pub \
+                /runner-temp/alpine-artifacts/rsyslog-alpine-archive.rsa.pub
+              "$ALPINE_DAILY_STABLE_HELPER" verify-artifacts \
+                /runner-temp/alpine-artifacts "$EXPECTED_VERSION" "$ALPINE_ARCH"
+            ' 2>&1 | tee "$RUNNER_TEMP/alpine-build.log"
+          build_status=${PIPESTATUS[0]}
+          set -e
+          if [ "$build_status" -eq 0 ]; then
+            sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/alpine-artifacts"
+            cp "$RUNNER_TEMP/alpine-build.log" \
+              "$RUNNER_TEMP/alpine-artifacts/build.log"
+            cp -a "$RUNNER_TEMP/alpine-artifacts" alpine-daily-stable-artifacts
+          fi
+          exit "$build_status"
+
+      - name: Upload package-build failure evidence
+        if: failure() && steps.package_build.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: alpine324-pilot-failure-${{ matrix.arch }}
+          path: ${{ runner.temp }}/alpine-build.log
+          retention-days: 7
+
+      - name: Install exact packages in a fresh Alpine container
+        env:
+          EXPECTED_VERSION: ${{ steps.version.outputs.expected_version }}
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -e EXPECTED_VERSION \
+            -v "$GITHUB_WORKSPACE:/workspace:ro" \
+            -v "$RUNNER_TEMP/alpine-package-output/main:/pilot:ro" \
+            -v "$RUNNER_TEMP/rsyslog-alpine-archive.rsa.pub:/etc/apk/keys/rsyslog-alpine-archive.rsa.pub:ro" \
+            alpine:3.24 sh -ec '
+              test "$(apk --print-arch)" = "$(uname -m)"
+              printf "%s\n" /pilot >> /etc/apk/repositories
+              apk add --no-cache bash \
+                "rsyslog=$EXPECTED_VERSION" \
+                "rsyslog-standard=$EXPECTED_VERSION" \
+                "rsyslog-full=$EXPECTED_VERSION" \
+                "rsyslog-http=$EXPECTED_VERSION" \
+                "rsyslog-gssapi=$EXPECTED_VERSION"
+              apk info -L rsyslog-http | grep -Eq "/rsyslog/omhttp[.]so$"
+              apk info -L rsyslog-http | grep -Eq "/rsyslog/fmhttp[.]so$"
+              apk info -L rsyslog-gssapi | grep -Eq "/rsyslog/lmnsd_gssapi[.]so$"
+              rsyslogd -v | sed -n "1p" | grep -F "${EXPECTED_VERSION%-r*}"
+              /workspace/devtools/release/package-feature-smoke.sh
+            ' | tee alpine-daily-stable-artifacts/install.log
+
+      - name: Generate artifact manifest
+        env:
+          BASELINE_SHA: ${{ steps.packaging.outputs.baseline_sha }}
+          EXPECTED_VERSION: ${{ steps.version.outputs.expected_version }}
+        run: |
+          "$ALPINE_DAILY_STABLE_HELPER" manifest \
+            alpine-daily-stable-artifacts \
+            "$EXPECTED_VERSION" "$ALPINE_ARCH" "$PACKAGE_CHANNEL" \
+            "$PACKAGE_DISTRO" "$PACKAGE_DISTRO_VERSION"
+
+      - name: Upload Alpine package artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: alpine324-pilot-${{ steps.version.outputs.expected_version }}-${{ matrix.arch }}
+          path: alpine-daily-stable-artifacts/
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Summarize build
+        env:
+          BASELINE_SHA: ${{ steps.packaging.outputs.baseline_sha }}
+          EXPECTED_VERSION: ${{ steps.version.outputs.expected_version }}
+        run: |
+          {
+            echo '### Alpine 3.24 package pilot'
+            echo
+            echo "- Version: \`$EXPECTED_VERSION\`"
+            echo "- Source ref: \`$SOURCE_REF\`"
+            echo "- Source commit: \`$SOURCE_GIT_SHA\`"
+            echo "- Alpine packaging baseline: \`$BASELINE_SHA\`"
+            echo "- Archive prefix: \`$ARCHIVE_PREFIX\`"
+          } >> "$GITHUB_STEP_SUMMARY"
