@@ -6,6 +6,7 @@
  * message, for instance with omfwd:
  *
  *   {"fromhost-ip":"192.0.2.19"}<original raw message>
+ *   {"fromhost-ip":"192.0.2.19","fromhost-port":51328}<original raw message>
  *
  * Like pmaixforwardedfrom, this parser does not parse the message. It reads
  * the JSON object at the start of the raw message, applies the keys it knows
@@ -80,6 +81,7 @@ ENDisCompatibleWithFeature
 /* Header values, checked before the message is changed. */
 struct relayed_header {
     const char *fromhost_ip; /* "" to clear it, or NULL */
+    const char *fromhost_port; /* "" to clear it, or NULL */
 };
 
 
@@ -93,6 +95,41 @@ static const char *get_string(struct fjson_object *const val) {
     if (!fjson_object_is_type(val, fjson_type_string)) return NULL;
     text = fjson_object_get_string(val);
     return strlen(text) == (size_t)fjson_object_get_string_len(val) ? text : NULL;
+}
+
+
+/* Reads a fromhost-port value into *port, as text: a JSON integer, or a
+ * decimal string without sign, space or leading zero, from 1 to 65535. Null,
+ * an empty string, 0 and "0" give "", which clears the port. Returns 0 for any
+ * other value.
+ */
+static int parse_port(struct fjson_object *const val, const char **const port) {
+    if (val == NULL) {
+        *port = "";
+        return 1;
+    }
+    if (fjson_object_is_type(val, fjson_type_int)) {
+        const int64_t n = fjson_object_get_int64(val);
+
+        if (n < 0 || n > 65535) return 0;
+        *port = n == 0 ? "" : fjson_object_get_string(val);
+        return 1;
+    }
+    if (fjson_object_is_type(val, fjson_type_string)) {
+        const char *const s = get_string(val);
+        const size_t len = s != NULL ? strlen(s) : 0;
+        int n = 0;
+
+        if (s == NULL || len > 5 || (len > 1 && s[0] == '0')) return 0;
+        for (size_t i = 0; i < len; ++i) {
+            if (s[i] < '0' || s[i] > '9') return 0;
+            n = n * 10 + (s[i] - '0');
+        }
+        if (n > 65535) return 0;
+        *port = n == 0 ? "" : s; /* "" and "0" clear the port */
+        return 1;
+    }
+    return 0;
 }
 
 
@@ -145,6 +182,9 @@ static void read_header(struct fjson_object *const hdr, struct relayed_header *c
             } else {
                 DBGPRINTF("pmrelayed: fromhost-ip is not an IPv4 or IPv6 address, ignored\n");
             }
+        } else if (!strcmp(key, "fromhost-port")) {
+            if (!parse_port(val, &hdr_vals->fromhost_port))
+                DBGPRINTF("pmrelayed: fromhost-port is not a port, ignored\n");
         } else {
             DBGPRINTF("pmrelayed: unknown header key '%s' ignored\n", key);
         }
@@ -205,6 +245,9 @@ BEGINparse
     if (pMsg->msgFlags & NEEDS_DNSRESOL) (void)getRcvFromIP(pMsg);
     if (hdr_vals.fromhost_ip != NULL) {
         CHKiRet(MsgSetRcvFromIPText(pMsg, (const uchar *)hdr_vals.fromhost_ip, strlen(hdr_vals.fromhost_ip)));
+    }
+    if (hdr_vals.fromhost_port != NULL) {
+        CHKiRet(MsgSetRcvFromPortText(pMsg, (const uchar *)hdr_vals.fromhost_port, strlen(hdr_vals.fromhost_port)));
     }
 
     rest_len = len - hdr_len;
