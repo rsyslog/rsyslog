@@ -7,6 +7,8 @@
  *
  *   {"fromhost-ip":"192.0.2.19"}<original raw message>
  *   {"fromhost-ip":"192.0.2.19","fromhost-port":51328}<original raw message>
+ *   {"fromhost-ip":"192.0.2.19","fromhost-port":51328,
+ *    "fromhost":"host1"}<original raw message>
  *
  * Like pmaixforwardedfrom, this parser does not parse the message. It reads
  * the JSON object at the start of the raw message, applies the keys it knows
@@ -82,6 +84,7 @@ ENDisCompatibleWithFeature
 struct relayed_header {
     const char *fromhost_ip; /* "" to clear it, or NULL */
     const char *fromhost_port; /* "" to clear it, or NULL */
+    const char *fromhost; /* "" to clear it, or NULL */
 };
 
 
@@ -131,6 +134,14 @@ static int parse_port(struct fjson_object *const val, const char **const port) {
     }
     return 0;
 }
+
+
+/* The characters a fromhost value may hold: those of a host name and of an
+ * IPv4 or IPv6 address with its zone index. This keeps out spaces, control
+ * and binary characters.
+ */
+static const char fromhost_chars[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_:%";
+#define FROMHOST_MAX_LEN 253 /* the longest DNS name */
 
 
 /* The characters of an IPv6 zone index, an interface name or number. */
@@ -185,6 +196,17 @@ static void read_header(struct fjson_object *const hdr, struct relayed_header *c
         } else if (!strcmp(key, "fromhost-port")) {
             if (!parse_port(val, &hdr_vals->fromhost_port))
                 DBGPRINTF("pmrelayed: fromhost-port is not a port, ignored\n");
+        } else if (!strcmp(key, "fromhost")) {
+            const char *const host = get_string(val);
+            const size_t host_len = host != NULL ? strlen(host) : 0;
+
+            if (val == NULL) {
+                hdr_vals->fromhost = ""; /* null clears fromhost, as "" does */
+            } else if (host != NULL && host_len <= FROMHOST_MAX_LEN && strspn(host, fromhost_chars) == host_len) {
+                hdr_vals->fromhost = host;
+            } else {
+                DBGPRINTF("pmrelayed: fromhost is not a host name or address, ignored\n");
+            }
         } else {
             DBGPRINTF("pmrelayed: unknown header key '%s' ignored\n", key);
         }
@@ -248,6 +270,9 @@ BEGINparse
     }
     if (hdr_vals.fromhost_port != NULL) {
         CHKiRet(MsgSetRcvFromPortText(pMsg, (const uchar *)hdr_vals.fromhost_port, strlen(hdr_vals.fromhost_port)));
+    }
+    if (hdr_vals.fromhost != NULL) {
+        CHKiRet(MsgSetRcvFromText(pMsg, (const uchar *)hdr_vals.fromhost, strlen(hdr_vals.fromhost)));
     }
 
     rest_len = len - hdr_len;
