@@ -11,6 +11,17 @@ name: EPEL Daily Stable package pilot
       - .github/epel-daily-stable.md
       - .github/epel-daily-targets.json
       - devtools/release/epel-install-test.sh
+      - .github/scripts/debian_package_build.sh
+      - .github/daily-stable-package-features.yml
+      - .github/el10-daily-stable-policy.yml
+      - devtools/devcontainer.sh
+      - devtools/release/rpm-daily-stable.sh
+      - devtools/release/package-feature-overlay.py
+      - devtools/release/package-feature-smoke.sh
+      - devtools/release/daily-version.py
+      - devtools/release/validate-rpm-baseline-patches.py
+      - devtools/release/upstream_patch_detect.py
+      - devtools/release/rpm-disable-optional-modules.py
   workflow_dispatch:
     inputs:
       include_epel8:
@@ -85,7 +96,7 @@ jobs:
           version="$(python3 devtools/release/daily-version.py version "$BUILD_DATE")"
           release="$(python3 devtools/release/daily-version.py revision "$GITHUB_RUN_NUMBER" "$GITHUB_RUN_ATTEMPT")"
           python3 devtools/release/daily-version.py stamp-configure "$version" "$source_dir/configure.ac"
-          RSYSLOG_HOME="$source_dir" RSYSLOG_DEV_CONTAINER=rsyslog/rsyslog_dev_base_ubuntu:26.04 \
+          RSYSLOG_HOME="$source_dir" RSYSLOG_DEV_CONTAINER=docker.io/rsyslog/rsyslog_dev_base_ubuntu@sha256:0ad321cee3694feb66b3581b100a1af6bd9f8d93f8000f63d5f03f501fb53281 \
             devtools/devcontainer.sh --rm .github/scripts/debian_package_build.sh run_dist_build /rsyslog
           test -f "$source_dir/rsyslog-$version.tar.gz"
           mkdir -p "$RUNNER_TEMP/epel-build/result"
@@ -107,7 +118,7 @@ jobs:
             --env VERSION --env RELEASE \
             --mount "type=bind,source=$GITHUB_WORKSPACE,target=/source,readonly" \
             --mount "type=bind,source=$RUNNER_TEMP/epel-build,target=/job" \
-            quay.io/rockylinux/rockylinux:10 bash -euo pipefail -c '
+            quay.io/rockylinux/rockylinux@sha256:aec7b43ad559a9374e65e18a201a3e837a77073e4cdc514b086b3cc717488e80 bash -euo pipefail -c '
               dnf -q -y install epel-release
               dnf -q -y install mock mock-core-configs rpm-build cpio curl git tar gzip python3
               bash /source/devtools/release/epel-daily-pilot.sh /job /source

@@ -127,7 +127,7 @@ owner=
 modules=0
 stage="$job/install"
 mkdir -p "$stage"
-required=(rsyslog rsyslog-gssapi rsyslog-full rsyslog-omhttp)
+required=(rsyslog rsyslog-gssapi rsyslog-standard rsyslog-full rsyslog-omhttp)
 declare -A present=()
 for rpm_file in "${rpms[@]}"; do
     IFS=$'\t' read -r name evr package_arch < <(
@@ -140,7 +140,7 @@ for rpm_file in "${rpms[@]}"; do
         modules=$((modules + 1))
     fi
     case "$name" in
-        rsyslog|rsyslog-gssapi|rsyslog-openssl|rsyslog-gnutls|rsyslog-full|\
+        rsyslog|rsyslog-gssapi|rsyslog-openssl|rsyslog-gnutls|rsyslog-standard|rsyslog-full|\
         rsyslog-omhttp|rsyslog-omotel|rsyslog-omazuredce)
             present["$name"]=1
             ;;
@@ -156,3 +156,32 @@ for name in "${required[@]}"; do
     [[ -n "${present[$name]:-}" ]]
 done
 
+
+# Installing the complete set checks solvability, but cannot prove an empty
+# profile actually declares all the modules it promises. Compare exact direct
+# rsyslog-package dependencies to the shared contract before running DNF.
+python3 - "$source/.github/daily-stable-package-features.yml" "$stage" "$expected" <<'PY' \
+    > "$result/profile-requirements.tsv"
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+contract_path, stage_path, evr = sys.argv[1:]
+contract = json.loads(Path(contract_path).read_text(encoding="utf-8"))
+packages = {module["module"]: module["package_names"]["rpm"]
+            for module in contract["module_packages"]}
+for profile in contract["profiles"]:
+    name = profile["package_names"]["rpm"]
+    rpm = Path(stage_path) / f"{name}-{evr}.noarch.rpm"
+    requirements = subprocess.check_output(["rpm", "-qp", "--requires", str(rpm)], text=True)
+    actual = [" ".join(line.split()) for line in requirements.splitlines()
+              if re.match(r"^rsyslog(?=$|[\s(-])", line)]
+    required = {f"{package} = {evr}"
+                for package in ["rsyslog", *(packages[m] for m in profile["modules"])]}
+    if set(actual) != required or len(actual) != len(required):
+        raise SystemExit(f"{name}: expected {sorted(required)}; found {actual}")
+    for requirement in sorted(required):
+        print(f"{name}\t{requirement}")
+PY

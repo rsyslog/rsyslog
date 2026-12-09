@@ -29,14 +29,17 @@ if [[ "$scenario" == native-upgrade ]]; then
     dnf -y --enablerepo="$supplemental_repo" install rsyslog rsyslog-gssapi
     original="$(rpm -q --qf '%{VERSION}-%{RELEASE}' rsyslog)"
     [[ -n "$original" && "$original" != "$expected" ]]
+    # The candidate must be newer, so an exact local RPM install is an upgrade.
+    # Restrict the values to normal RPM EVR characters before the Lua expression.
+    [[ "$original" =~ ^[A-Za-z0-9._+~:-]+$ ]]
+    [[ "$(rpm --eval "%{lua:print(rpm.vercmp('$expected', '$original'))}")" == 1 ]]
     echo "Native package before upgrade: $original"
-    dnf -y --enablerepo="$supplemental_repo" upgrade "$base" "$gssapi"
-    [[ "$(rpm -q --qf '%{VERSION}-%{RELEASE}' rsyslog)" == "$expected" ]]
 fi
 
-# All ordinary local RPMs in one dependency-resolution transaction. Distro/EPEL
-# repository signatures remain enabled; only these already verified local pilot
-# artifacts are intentionally unsigned.
+# Resolve the whole candidate set in one transaction on both paths. In the
+# upgrade case the native base and GSSAPI are already installed, so DNF upgrades
+# them; newly required exact-version siblings (such as omhttp) must also be
+# offered in this same transaction. Distro/EPEL signature checks remain enabled.
 dnf -y --enablerepo="$supplemental_repo" install /candidate/*.rpm
 [[ "$(rpm -q --qf '%{VERSION}-%{RELEASE}' rsyslog)" == "$expected" ]]
 [[ "$(rpm -qf --qf '%{NAME}' /usr/lib64/rsyslog/lmnsd_gssapi.so)" == rsyslog-gssapi ]]
