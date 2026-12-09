@@ -1,0 +1,25 @@
+{
+  "include": [
+    {
+      "major": "8",
+      "minor": "8.10",
+      "source": "rsyslog-8.2102.0-15.el8_10.5.src.rpm",
+      "sha256": "2fb6f8c4a3228e6c83f7ef85d37fd770a5a578189187386f55fe8b62b47b9931",
+      "image": "docker.io/library/almalinux@sha256:974135fa35c47f8406ae9f81e8479fe0c372bdd64244a48770848466ceb694ce"
+    },
+    {
+      "major": "9",
+      "minor": "9.9",
+      "source": "rsyslog-8.2604.0-4.el9_9.1.src.rpm",
+      "sha256": "7ae0d776fb933a7124603b8faa7ce6b5a365dc7eaba9471e797bf2495bec8c05",
+      "image": "docker.io/library/almalinux@sha256:1a53e1f464e0c45e33fa151792506425d07daed052ede38b106a3926f1a73019"
+    },
+    {
+      "major": "10",
+      "minor": "10.3",
+      "source": "rsyslog-8.2604.0-5.el10_3.4.src.rpm",
+      "sha256": "b5f97115205415ba30c5970de7e9a69192e8de349eab282ee0b22296ffe3cd11",
+      "image": "docker.io/library/almalinux@sha256:c2c2bc66b35d7c160d5f36a2fdb101a14f1ef826fe484bc71ad2a913ce8fdc03"
+    }
+  ]
+}

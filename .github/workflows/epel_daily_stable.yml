@@ -9,7 +9,14 @@ name: EPEL Daily Stable package pilot
       - .github/workflows/epel_daily_stable.yml
       - devtools/release/epel-daily-pilot.sh
       - .github/epel-daily-stable.md
+      - .github/epel-daily-targets.json
+      - devtools/release/epel-install-test.sh
   workflow_dispatch:
+    inputs:
+      include_epel8:
+        description: Include the experimental EL8 target after downstream patch review
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -23,11 +30,28 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      build_date: ${{ steps.date.outputs.build_date }}
+      build_date: ${{ steps.target.outputs.build_date }}
+      matrix: ${{ steps.target.outputs.matrix }}
     steps:
-      - name: Pin the run's Berlin build date
-        id: date
-        run: echo "build_date=$(TZ=Europe/Berlin date +%F)" >> "$GITHUB_OUTPUT"
+      - name: Checkout pinned package targets
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Pin the Berlin build date and select package targets
+        id: target
+        env:
+          INCLUDE_EPEL8: ${{ github.event_name == 'workflow_dispatch' && inputs.include_epel8 }}
+        run: |
+          {
+            echo "build_date=$(TZ=Europe/Berlin date +%F)"
+            jq -rc --arg include_epel8 "$INCLUDE_EPEL8" \
+              '"matrix=" + ({include: [.include[] | select(.major != "8" or $include_epel8 == "true")]} | tostring)' \
+              .github/epel-daily-targets.json
+          } >> "$GITHUB_OUTPUT"
+          if [[ "$INCLUDE_EPEL8" != true ]]; then
+            echo "EPEL 8 not run: native AlmaLinux 8.10 backport audit is incomplete." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   package:
     needs: stamp
@@ -37,26 +61,14 @@ jobs:
     timeout-minutes: 110
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - major: '8'
-            minor: '8.10'
-            source: rsyslog-8.2102.0-15.el8_10.5.src.rpm
-            sha256: 2fb6f8c4a3228e6c83f7ef85d37fd770a5a578189187386f55fe8b62b47b9931
-          - major: '9'
-            minor: '9.9'
-            source: rsyslog-8.2604.0-4.el9_9.1.src.rpm
-            sha256: 7ae0d776fb933a7124603b8faa7ce6b5a365dc7eaba9471e797bf2495bec8c05
-          - major: '10'
-            minor: '10.3'
-            source: rsyslog-8.2604.0-5.el10_3.4.src.rpm
-            sha256: b5f97115205415ba30c5970de7e9a69192e8de349eab282ee0b22296ffe3cd11
+      matrix: ${{ fromJSON(needs.stamp.outputs.matrix) }}
     env:
       EL_MAJOR: ${{ matrix.major }}
       ALMA_MINOR: ${{ matrix.minor }}
       BASELINE_SRPM: ${{ matrix.source }}
       BASELINE_SHA256: ${{ matrix.sha256 }}
       BUILD_DATE: ${{ needs.stamp.outputs.build_date }}
+      ALMA_IMAGE: ${{ matrix.image }}
     steps:
       - name: Checkout candidate automation and source revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -80,12 +92,14 @@ jobs:
           cp "$source_dir/rsyslog-$version.tar.gz" "$RUNNER_TEMP/epel-build/source.tar.gz"
           cp "$RUNNER_TEMP/epel-upstream-index" "$RUNNER_TEMP/epel-build/upstream-index"
           git rev-parse HEAD > "$RUNNER_TEMP/epel-build/result/source-revision.txt"
+          printf '%s\n' "$version-$release.el$EL_MAJOR" > "$RUNNER_TEMP/epel-build/result/candidate-evr.txt"
           {
             echo "VERSION=$version"
             echo "RELEASE=$release"
           } >> "$GITHUB_ENV"
 
-      - name: Build and verify EPEL candidate without publication
+      - name: Build EPEL source and binary RPMs without publication
+        id: package_build
         run: |
           set -euo pipefail
           docker run --rm --privileged \
@@ -98,6 +112,29 @@ jobs:
               dnf -q -y install mock mock-core-configs rpm-build cpio curl git tar gzip python3
               bash /source/devtools/release/epel-daily-pilot.sh /job /source
             ' 2>&1 | tee "$RUNNER_TEMP/epel-build/result/pilot.log"
+
+      - name: Clean AlmaLinux install and dependency smoke test
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/epel-build"
+          expected="$(cat "$work/result/candidate-evr.txt")"
+          docker run --rm --platform linux/amd64 \
+            --mount "type=bind,source=$work/install,target=/candidate,readonly" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/devtools/release,target=/checks,readonly" \
+            "$ALMA_IMAGE" bash /checks/epel-install-test.sh clean "$expected" "$EL_MAJOR" \
+            2>&1 | tee "$work/result/clean.log"
+
+      - name: Native AlmaLinux package upgrade and dependency smoke test
+        if: always() && steps.package_build.outcome == 'success'
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/epel-build"
+          expected="$(cat "$work/result/candidate-evr.txt")"
+          docker run --rm --platform linux/amd64 \
+            --mount "type=bind,source=$work/install,target=/candidate,readonly" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/devtools/release,target=/checks,readonly" \
+            "$ALMA_IMAGE" bash /checks/epel-install-test.sh native-upgrade "$expected" "$EL_MAJOR" \
+            2>&1 | tee "$work/result/native-upgrade.log"
 
       - name: Upload candidate RPMs and test evidence
         if: always()
