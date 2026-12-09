@@ -67,6 +67,7 @@ WANTED_PATTERNS = (
     "etc/sysconfig/rsyslog",
     "etc/conf.d/rsyslog",
     "etc/init.d/rsyslog",
+    "usr/share/rsyslog/*.conf",
 )
 MAX_WANTED_FILE = 256 * 1024
 
@@ -597,9 +598,29 @@ def privileges(config: dict[str, Any], systemd: dict[str, Any] | None,
     return {"class": "root", "user": "root", "basis": "no privilege drop configured"}
 
 
+def apply_maintainer_copies(files: dict[str, str], control: dict[str, str]) -> list[str]:
+    """Add configuration that a deb maintainer script installs.
+
+    Ubuntu ships /etc/rsyslog.d/50-default.conf as /usr/share/rsyslog/
+    50-default.conf and installs it from postinst (ucf), so it is not in the
+    package payload under its final path.
+    """
+    postinst = control.get("postinst", "")
+    added = []
+    for path in sorted(p for p in files if p.startswith("/usr/share/rsyslog/")):
+        dest = "/etc/rsyslog.d/" + posixpath.basename(path)
+        if dest in postinst and dest not in files:
+            files[dest] = files[path]
+            added.append(f"{path} -> {dest}")
+    return added
+
+
 def build_profile(files: dict[str, str], names: list[str], control: dict[str, str] | None = None,
                   docker_user: str | None = None) -> dict[str, Any]:
+    files = dict(files)
+    copied = apply_maintainer_copies(files, control or {})
     config = analyze_config(files)
+    config["installed_by_maintainer_script"] = copied
     systemd = analyze_systemd(files)
     apparmor = analyze_apparmor(files, control or {})
     modules_shipped = sorted({posixpath.basename(n)[:-3] for n in names

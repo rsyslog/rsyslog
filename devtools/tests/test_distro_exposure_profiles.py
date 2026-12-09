@@ -150,6 +150,18 @@ class ConfigAnalysisTest(unittest.TestCase):
         self.assertEqual(gen.privileges({}, sd)["class"], "privdrop")
 
 
+class MaintainerCopyTest(unittest.TestCase):
+    def test_ubuntu_default_conf_from_postinst(self):
+        files = {"/etc/rsyslog.conf": UBUNTU_MAIN, "/usr/share/rsyslog/50-default.conf": UBUNTU_DEFAULT}
+        control = {"postinst": "ucf --three-way /usr/share/rsyslog/50-default.conf /etc/rsyslog.d/50-default.conf\n"}
+        prof = gen.build_profile(files, [], control)
+        self.assertIn("omusrmsg", prof["config"]["action_modules"])
+        self.assertEqual(prof["config"]["installed_by_maintainer_script"],
+                         ["/usr/share/rsyslog/50-default.conf -> /etc/rsyslog.d/50-default.conf"])
+        # Without a postinst reference the shared copy is not treated as installed.
+        self.assertNotIn("omusrmsg", gen.build_profile(files, [], {})["config"]["action_modules"])
+
+
 class VersionCompareTest(unittest.TestCase):
     def test_debian(self):
         self.assertGreater(gen.debvercmp("8.2312.0-3ubuntu9.1", "8.2312.0-3ubuntu9"), 0)
