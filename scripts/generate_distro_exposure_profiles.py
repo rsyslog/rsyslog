@@ -73,8 +73,9 @@ MAX_WANTED_FILE = 256 * 1024
 
 NETWORK_INPUTS = {
     "imudp", "imtcp", "imptcp", "imrelp", "imgssapi", "imhttp", "imdtls",
-    "imbeats", "imczmq", "imkafka", "imhiredis", "im3195", "imsnmp",
+    "imbeats", "imczmq", "im3195",
 }
+# imkafka and imhiredis are clients of a broker, not listeners.
 # Output modules that are compiled into rsyslogd and need no module() load.
 BUILTIN_ACTIONS = {"omfile", "omfwd", "omusrmsg", "ompipe", "omdiscard", "omshell"}
 SYSTEMD_KEYS = (
@@ -316,8 +317,9 @@ def payload_deb(data: bytes) -> tuple[dict[str, str], list[str], dict[str, str]]
                         fh = tf.extractfile(member)
                         if fh is not None:
                             control[base] = fh.read(MAX_WANTED_FILE).decode("utf-8", errors="replace")
-        except tarfile.TarError:
-            pass
+        except tarfile.TarError as exc:
+            # The profile stays usable; the gap is recorded with it.
+            control["error"] = f"control archive unreadable: {exc}"
     name = next((n for n in members if n.startswith("data.tar")), None)
     if name is None:
         raise ValueError("deb without data.tar member")
@@ -402,6 +404,29 @@ SELECTOR_RX = re.compile(
 CONTINUATION_RX = re.compile(r"^\s*&\s*(\S.*)$")
 
 
+BACKTICK_ECHO_RX = re.compile(r"^echo\s+\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?\s*$")
+
+
+def resolve_value(value: str, env: dict[str, str] | None) -> str | None:
+    """Resolve a backtick `echo $VAR` value with env; None if unknown."""
+    m = BACKTICK_ECHO_RX.match(value.strip())
+    if not m:
+        return value
+    if env is None or m.group(1) not in env:
+        return None
+    return env[m.group(1)]
+
+
+def enabled_state(params: dict[str, str], env: dict[str, str] | None) -> str:
+    """'on', 'off' or 'conditional' for an object's config.enabled."""
+    if "config.enabled" not in params:
+        return "on"
+    v = resolve_value(params["config.enabled"], env)
+    if v is None:
+        return "conditional"
+    return "off" if v.strip().lower() in ("off", "no", "0", "false", "") else "on"
+
+
 def _params(body: str) -> dict[str, str]:
     params: dict[str, str] = {}
     for key, value in PARAM_RX.findall(body):
@@ -461,11 +486,17 @@ def resolve_include(pattern: str, files: dict[str, str]) -> list[str]:
     return sorted(p for p in files if fnmatch.fnmatch(p, pattern))
 
 
-def analyze_config(files: dict[str, str], entry: str = "/etc/rsyslog.conf") -> dict[str, Any]:
-    """Return modules, inputs, actions and privilege settings of a configuration."""
+def analyze_config(files: dict[str, str], entry: str = "/etc/rsyslog.conf",
+                   env: dict[str, str] | None = None) -> dict[str, Any]:
+    """Return modules, inputs, actions and privilege settings of a configuration.
+
+    Objects with config.enabled="off" (also via `echo $VAR` and env) are
+    skipped; those whose state cannot be resolved are kept and listed in
+    "conditional"."""
     result: dict[str, Any] = {
         "config_files": [], "modules_loaded": set(), "inputs": [], "actions": [],
-        "privdrop_user": None, "privdrop_group": None, "unresolved_includes": [],
+        "privdrop_user": None, "privdrop_group": None, "unresolved_includes": [], "conditional": [],
+        "disabled": [],
     }
     seen: set[str] = set()
 
@@ -483,13 +514,21 @@ def analyze_config(files: dict[str, str], entry: str = "/etc/rsyslog.conf") -> d
         spans = [(s, e) for _, _, s, e in objects]
         includes: list[str] = []
         for kind, params, _, _ in objects:
+            state = enabled_state(params, env)
+            label = f"{kind}({params.get('load') or params.get('type') or ''}"
+            label += f" port={resolve_value(params['port'], env)})" if "port" in params else ")"
+            if state == "off":
+                result["disabled"].append(label)
+                continue
+            if state == "conditional":
+                result["conditional"].append(label)
             if kind == "module" and "load" in params:
                 result["modules_loaded"].add(params["load"].lower().removeprefix("builtin:").removesuffix(".so"))
             elif kind == "input" and "type" in params:
                 entry_ = {"module": params["type"].lower(), "file": path}
                 for k in ("port", "address", "name", "socket", "path"):
                     if k in params:
-                        entry_[k] = params[k]
+                        entry_[k] = resolve_value(params[k], env) or params[k]
                 result["inputs"].append(entry_)
             elif kind == "action" and "type" in params:
                 module = params["type"].lower().removeprefix("builtin:")
@@ -584,14 +623,17 @@ def analyze_apparmor(files: dict[str, str], control: dict[str, str]) -> dict[str
     mode = "complain" if flags and "complain" in flags.group(1) else "enforce"
     hints = [line.strip() for line in control.get("postinst", "").splitlines()
              if "apparmor" in line.lower()][:6]
-    return {"profile": profiles[0], "mode_in_profile": mode, "postinst_apparmor_lines": hints}
+    out = {"profile": profiles[0], "mode_in_profile": mode, "postinst_apparmor_lines": hints}
+    if control.get("error"):
+        out["control_error"] = control["error"]
+    return out
 
 
 def privileges(config: dict[str, Any], systemd: dict[str, Any] | None,
                docker_user: str | None = None) -> dict[str, str]:
     user = docker_user or (systemd or {}).get("directives", {}).get("User")
     if user and user not in ("root", "0"):
-        return {"class": "privdrop", "user": user, "basis": "service runs as non-root user"}
+        return {"class": "privdrop", "user": user, "basis": "started as a non-root user (no root phase)"}
     if config.get("privdrop_user") and config["privdrop_user"] not in ("root", "0"):
         return {"class": "privdrop", "user": config["privdrop_user"],
                 "basis": "rsyslogd drops privileges after start-up (inputs opened as root)"}
@@ -616,10 +658,10 @@ def apply_maintainer_copies(files: dict[str, str], control: dict[str, str]) -> l
 
 
 def build_profile(files: dict[str, str], names: list[str], control: dict[str, str] | None = None,
-                  docker_user: str | None = None) -> dict[str, Any]:
+                  docker_user: str | None = None, env: dict[str, str] | None = None) -> dict[str, Any]:
     files = dict(files)
     copied = apply_maintainer_copies(files, control or {})
-    config = analyze_config(files)
+    config = analyze_config(files, env=env)
     config["installed_by_maintainer_script"] = copied
     systemd = analyze_systemd(files)
     apparmor = analyze_apparmor(files, control or {})
@@ -806,6 +848,16 @@ DOCKER_VARIANTS = (
 )
 
 
+def docker_runtime_env(env: dict[str, str]) -> dict[str, str]:
+    """Environment as minimal/start.sh derives it before rsyslogd starts."""
+    out = dict(env)
+    if out.get("RSYSLOG_ROLE") == "collector":
+        out.setdefault("VESPA_USE_HTTPS", "on")
+        out.setdefault("VESPA_ALLOW_UNSIGNED_CERTS", "off")
+        out["NEED_IMTCP"] = "on" if "on" in (out.get("ENABLE_TCP"), out.get("ENABLE_TLS")) else "off"
+    return out
+
+
 def docker_profiles(repo_root: Path) -> dict[str, Any]:
     base = repo_root / "packaging" / "docker" / "rsyslog"
     layers: dict[str, tuple[dict[str, str], str | None]] = {}
@@ -815,7 +867,8 @@ def docker_profiles(repo_root: Path) -> dict[str, Any]:
         dockerfile = vdir / "Dockerfile"
         if not dockerfile.exists():
             continue
-        files, user = (dict(layers[parent][0]), layers[parent][1]) if parent in layers else ({}, None)
+        files, user, env = ((dict(layers[parent][0]), layers[parent][1], dict(layers[parent][2]))
+                            if parent in layers else ({}, None, {}))
         df = dockerfile.read_text(encoding="utf-8", errors="replace")
         for line in df.splitlines():
             s = line.strip()
@@ -828,14 +881,17 @@ def docker_profiles(repo_root: Path) -> dict[str, Any]:
                         continue
                     target = dest + posixpath.basename(src) if dest.endswith("/") else dest
                     files[target] = path.read_text(encoding="utf-8", errors="replace")
+            m = re.match(r"ENV\s+([A-Za-z_][A-Za-z0-9_]*)=(\S*)", s)
+            if m:
+                env[m.group(1)] = m.group(2).strip('"')
             m = re.match(r"USER\s+(\S+)", s)
             if m:
                 user = m.group(1).split(":")[0]
             if "rm -rf /etc/rsyslog.d/50-default.conf" in s:
                 files.pop("/etc/rsyslog.d/50-default.conf", None)
-        layers[variant] = (files, user)
+        layers[variant] = (files, user, env)
         names = [p.lstrip("/") for p in files]
-        profile = build_profile(files, names, docker_user=user)
+        profile = build_profile(files, names, docker_user=user, env=docker_runtime_env(env))
         profile["image"] = f"rsyslog/rsyslog-{variant}" if variant != "standard" else "rsyslog/rsyslog"
         profile["final_user"] = user or "root"
         out[variant] = profile
@@ -899,11 +955,14 @@ def generate(repo_root: Path, cache: Path, only: set[str] | None = None) -> dict
         "generated_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "description": "Per-distribution rsyslog exposure profiles derived from public package metadata.",
         "caveats": [
-            "Derived from the rsyslog package of each distribution; configuration added by other packages "
-            "or by administrators is not covered.",
+            ("Derived from the rsyslog package of each distribution; configuration added by other packages "
+             "or by administrators is not covered."),
             "mac_default is static knowledge about the distribution, not read from packages.",
-            "privileges 'privdrop' means rsyslogd opens its inputs as root and then drops to the named user.",
+            ("privileges 'privdrop' means rsyslogd does not keep root: either it opens its inputs as root and then "
+             "drops to the named user, or it starts as that user (see privileges.basis)."),
             "Not authoritative for any distribution; confirm downstream-specific claims with its security team.",
+            ("Docker profiles evaluate config.enabled with the image's ENV defaults; inputs that depend on "
+             "unresolved settings are listed under config.conditional."),
         ],
         "targets": {},
     }
@@ -958,6 +1017,8 @@ def main() -> int:
     parser.add_argument("--summary", default=None, help="also write a Markdown summary table here")
     parser.add_argument("--fail-on-error", action="store_true",
                         help="exit 1 if any target could not be profiled")
+    parser.add_argument("--min-ok", type=int, default=0,
+                        help="exit 1 if fewer targets than this were profiled (keeps the last good data)")
     args = parser.parse_args()
     repo_root = Path(args.repo_root).resolve()
     with tempfile.TemporaryDirectory() as tmp:
@@ -971,6 +1032,10 @@ def main() -> int:
     for key in failed:
         print(f"warning: {key}: {data['targets'][key]['status']} {data['targets'][key]['errors'][:2]}",
               file=sys.stderr)
+    ok = len(data["targets"]) - len(failed)
+    if ok < args.min_ok:
+        print(f"error: only {ok} targets profiled, need {args.min_ok}", file=sys.stderr)
+        return 1
     return 1 if args.fail_on_error and failed else 0
 
 

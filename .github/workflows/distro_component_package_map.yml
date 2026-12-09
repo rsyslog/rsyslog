@@ -76,7 +76,9 @@ jobs:
           mkdir -p out
           python3 scripts/generate_distro_component_map.py \
             --output out/distro-component-package-map.json
-          python3 scripts/generate_distro_exposure_profiles.py \
+          # Fail before publishing when most sources were unreachable, so the
+          # data branch keeps the last good data.
+          python3 scripts/generate_distro_exposure_profiles.py --min-ok 12 \
             --output out/distro-exposure-profiles.json \
             --summary out/distro-exposure-summary.md
           tee -a "$GITHUB_STEP_SUMMARY" < out/distro-exposure-summary.md

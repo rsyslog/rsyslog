@@ -231,10 +231,27 @@ class DockerProfileTest(unittest.TestCase):
         self.assertEqual(variants["minimal"]["final_user"], "syslog")
         for name, prof in variants.items():
             self.assertNotIn("omusrmsg", prof["config"]["action_modules"], name)
+        # collector: ENV defaults enable UDP and TCP 514; TLS (6514) and RELP are off.
+        listeners = sorted((i["module"], i["port"]) for i in variants["collector"]["config"]["network_listeners"])
+        self.assertEqual(listeners, [("imtcp", "514"), ("imudp", "514")])
+        self.assertNotIn("imrelp", variants["collector"]["config"]["modules_active"])
+        self.assertEqual(variants["imbeats"]["config"]["network_listeners"][0]["port"], "5044")
+
+    def test_config_enabled(self):
+        conf = ('module(load="imudp" config.enabled=`echo $U`)\n'
+                'input(type="imudp" port="514" config.enabled=`echo $U`)\n'
+                'input(type="imtcp" port="10514" config.enabled="off")\n')
+        files = {"/etc/rsyslog.conf": conf}
+        self.assertEqual(gen.analyze_config(files, env={"U": "off"})["modules_active"], [])
+        cfg = gen.analyze_config(files)
+        self.assertEqual(cfg["modules_active"], ["imudp"])
+        self.assertEqual(len(cfg["conditional"]), 2)
+        self.assertEqual(cfg["disabled"], ["input(imtcp port=10514)"])
 
 
 class TargetTableTest(unittest.TestCase):
-    def test_keys_match_assessment_rules(self):
+    def test_keys_are_valid_assessment_distro_keys(self):
+        # Same pattern and row limit as the per-case distro rows of security assessments.
         import re
         keys = [t.key for t in gen.TARGETS]
         self.assertEqual(len(keys), len(set(keys)))
