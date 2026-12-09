@@ -90,8 +90,8 @@ struct instanceConf_s {
     sbool bEnableTLS;
     sbool bEnableTLSZip;
     sbool bEnableLstn; /* flag to permit disabling of listener in error case */
-    sbool notifyOnConnectionOpen;
-    sbool notifyOnConnectionClose;
+    sbool notify_on_connection_open;
+    sbool notify_on_connection_close;
     int dhBits;
     size_t maxDataSize;
     int oversizeMode;
@@ -267,25 +267,25 @@ finalize_it:
 
 
 #if defined(HAVE_RELP_SESSION_NOTIFICATIONS)
-static void logSessionEvent(const instanceConf_t *const inst, const relpSess_t *const sess, const char *const event) {
+static void log_session_event(const instanceConf_t *const inst, const relpSess_t *const sess, const char *const event) {
     const char *peerIP, *peerPort;
     int established;
     if (relpSessGetPeerInfo(sess, &peerIP, &peerPort, &established) != RELP_RET_OK || !established) return;
 
-    LogMsg(0, RS_RET_NO_ERRCODE, LOG_INFO, "imrelp: RELP session %s peer=%s port=%s listener=%s", event, peerIP, peerPort,
-           inst->pszInputName);
+    LogMsg(0, RS_RET_NO_ERRCODE, LOG_INFO, "imrelp: RELP session %s peer=%s port=%s listener=%s", event, peerIP,
+           peerPort, inst->pszInputName);
 }
 
-static void onSessionOpen(void *const pUsr, const relpSess_t *const sess) {
+static void on_session_open(void *const pUsr, const relpSess_t *const sess) {
     const instanceConf_t *const inst = pUsr;
-    if (inst != NULL && inst->notifyOnConnectionOpen) logSessionEvent(inst, sess, "opened");
+    if (inst != NULL && inst->notify_on_connection_open) log_session_event(inst, sess, "opened");
 }
 
-static void onSessionClose(void *const pUsr,
-                           const relpSess_t *const sess,
-                           const relpRetVal __attribute__((unused)) reason) {
+static void on_session_close(void *const pUsr,
+                             const relpSess_t *const sess,
+                             const relpRetVal __attribute__((unused)) reason) {
     const instanceConf_t *const inst = pUsr;
-    if (inst != NULL && inst->notifyOnConnectionClose) logSessionEvent(inst, sess, "closed");
+    if (inst != NULL && inst->notify_on_connection_close) log_session_event(inst, sess, "closed");
 }
 #endif
 
@@ -302,8 +302,8 @@ static rsRetVal createInstance(instanceConf_t **pinst) {
 
     inst->pszBindPort = NULL;
     inst->pszBindAddr = NULL;
-    inst->notifyOnConnectionOpen = 0;
-    inst->notifyOnConnectionClose = 0;
+    inst->notify_on_connection_open = 0;
+    inst->notify_on_connection_close = 0;
     inst->pszBindRuleset = NULL;
     inst->pszInputName = NULL;
     inst->pBindRuleset = NULL;
@@ -411,8 +411,8 @@ static rsRetVal addListner(modConfData_t __attribute__((unused)) * modConf, inst
         CHKiRet(relpEngineSetOnGenericErr(pRelpEngine, onGenericErr));
         CHKiRet(relpEngineSetOnAuthErr(pRelpEngine, onAuthErr));
 #if defined(HAVE_RELP_SESSION_NOTIFICATIONS)
-        CHKiRet(relpEngineSetOnSessOpen(pRelpEngine, onSessionOpen));
-        CHKiRet(relpEngineSetOnSessClose(pRelpEngine, onSessionClose));
+        CHKiRet(relpEngineSetOnSessOpen(pRelpEngine, on_session_open));
+        CHKiRet(relpEngineSetOnSessClose(pRelpEngine, on_session_close));
 #endif
         if (!glbl.GetDisableDNS(runModConf->pConf)) {
             CHKiRet(relpEngineSetDnsLookupMode(pRelpEngine, 1));
@@ -646,9 +646,9 @@ BEGINnewInpInst
         } else if (!strcmp(inppblk.descr[i].name, "keepalive.interval")) {
             inst->iKeepAliveIntvl = (int)pvals[i].val.d.n;
         } else if (!strcmp(inppblk.descr[i].name, "notifyonconnectionopen")) {
-            inst->notifyOnConnectionOpen = (sbool)pvals[i].val.d.n;
+            inst->notify_on_connection_open = (sbool)pvals[i].val.d.n;
         } else if (!strcmp(inppblk.descr[i].name, "notifyonconnectionclose")) {
-            inst->notifyOnConnectionClose = (sbool)pvals[i].val.d.n;
+            inst->notify_on_connection_close = (sbool)pvals[i].val.d.n;
         } else if (!strcmp(inppblk.descr[i].name, "ratelimit.interval")) {
             inst->ratelimitInterval = (int)pvals[i].val.d.n;
         } else if (!strcmp(inppblk.descr[i].name, "ratelimit.burst")) {
@@ -844,7 +844,7 @@ BEGINcheckCnf
         }
         std_checkRuleset(pModConf, inst);
 #if !defined(HAVE_RELP_SESSION_NOTIFICATIONS)
-        if (inst->notifyOnConnectionOpen || inst->notifyOnConnectionClose) {
+        if (inst->notify_on_connection_open || inst->notify_on_connection_close) {
             LogError(0, RS_RET_CONF_PARAM_INVLD,
                      "imrelp: connection notifications require librelp with server session peer info support");
             ABORT_FINALIZE(RS_RET_CONF_PARAM_INVLD);

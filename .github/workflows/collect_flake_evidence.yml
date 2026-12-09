@@ -12,6 +12,7 @@ name: collect flake evidence
       - weekly_cross_arch
       - weekly_run_macos
       - GSSAPI interoperability
+      - imrelp peer integration (pilot)
       - imbeats tests
       - imhttp Prometheus scrape
       - impstats push to VictoriaMetrics

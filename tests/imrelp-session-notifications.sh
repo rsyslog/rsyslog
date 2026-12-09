@@ -1,5 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 by the rsyslog team
+# This file is part of the rsyslog project, released under ASL 2.0
 # A RELP session without syslog payloads still has open/close notifications.
 # A transport connection without RELP open has neither. Assert the exact
 # two internal log records after synchronized shutdown; the socket timeout

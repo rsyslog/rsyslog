@@ -38,6 +38,13 @@ Input usage
 
    input(type="imrelp" port="2514" notifyOnConnectionOpen="on")
 
+.. code-block:: yaml
+
+   inputs:
+     - type: imrelp
+       port: "2514"
+       notifyOnConnectionOpen: "on"
+
 See also
 --------
 
