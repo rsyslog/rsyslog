@@ -69,19 +69,40 @@ daily_version() {
     "$base" "$date" "$run" "$attempt" "$short_sha"
 }
 
+calendar_upstream_version() {
+  local build_date="$1" iso parsed
+
+  printf '%s\n' "$build_date" | grep -Eq '^[0-9]{8}$' ||
+    die "rsyslog calendar build date must use YYYYMMDD"
+  iso="${build_date:0:4}-${build_date:4:2}-${build_date:6:2}"
+  parsed="$(date -u -d "$iso" +%Y%m%d 2>/dev/null)" ||
+    die "invalid rsyslog calendar build date: $build_date"
+  [ "$parsed" = "$build_date" ] ||
+    die "invalid rsyslog calendar build date: $build_date"
+
+  printf '8.%s%s.%d\n' "${build_date:2:2}" "${build_date:4:2}" "$((10#${build_date:6:2}))"
+}
+
 cmd_version() {
   local base date short_sha run attempt version
-
-  base="$(base_version)"
-  [ -n "$base" ] || die "could not determine base version from configure.ac"
 
   date="${RSYSLOG_BUILD_DATE:-$(date -u +%Y%m%d)}"
   printf '%s\n' "$date" | grep -Eq '^[0-9]{8}$' ||
     die "RSYSLOG_BUILD_DATE must use YYYYMMDD"
-  short_sha="$(short_commit_sha)"
-  run="${GITHUB_RUN_NUMBER:-0}"
-  attempt="${GITHUB_RUN_ATTEMPT:-1}"
-  version="$(daily_version "$base" "$date" "$run" "$attempt" "$short_sha")"
+
+  if [ "${PACKAGE_DISTRO:-}" = ubuntu ] && [ "${PACKAGE_DISTRO_VERSION:-}" = 26.04 ]; then
+    # The pilot publishes at most one immutable source/package set for a build date.
+    # Run, attempt and Git provenance remain in the publication and package manifests.
+    base="$(calendar_upstream_version "$date")"
+    version="$base-1adiscon1"
+  else
+    base="$(base_version)"
+    [ -n "$base" ] || die "could not determine base version from configure.ac"
+    short_sha="$(short_commit_sha)"
+    run="${GITHUB_RUN_NUMBER:-0}"
+    attempt="${GITHUB_RUN_ATTEMPT:-1}"
+    version="$(daily_version "$base" "$date" "$run" "$attempt" "$short_sha")"
+  fi
 
   printf '%s\n' "$version"
 
@@ -792,6 +813,16 @@ cmd_self_test() (
   test_version="$(
     daily_version 8.2606.0 20260725 9 1 31720a4787d4
   )"
+  [ "$(calendar_upstream_version 20261208)" = 8.2612.8 ] ||
+    die "Ubuntu pilot calendar versions must not zero-pad the day"
+  [ "$(calendar_upstream_version 20280229)" = 8.2802.29 ] ||
+    die "calendar version rejected a leap day"
+  if (calendar_upstream_version 20260229) >/dev/null 2>&1; then
+    die "calendar version accepted an invalid date"
+  fi
+  dpkg --compare-versions "$(calendar_upstream_version 20261209)-1adiscon1" \
+    gt '8.2612.0+daily20261207.140.1+gitba288a7d677b-1adiscon1' ||
+    die "Ubuntu pilot calendar version must upgrade its published rollback baseline"
   test_suite="${DEBIAN_SUITE:-trixie}"
   dpkg --compare-versions "$test_version" gt 8.2606.0-4 ||
     die "daily version must sort after the Debian packaging baseline"
