@@ -47,6 +47,7 @@ TEST_COMMAND_RE = re.compile(
     r"|(?:node|python3)\s+tests/pr-coverage-(?:source\.cjs|artifact\.py)"
     r"|python3\s+devtools/test-gssapi-interop\.py\b"
     r"|python3\s+doc/tools/validate-doc-samples\.py\b"
+    r"|(?:devtools/release|/checks)/epel-install-test\.sh\b"
 )
 UPLOAD_RE = re.compile(
     r"^(?:      - |        )uses:\s+"
