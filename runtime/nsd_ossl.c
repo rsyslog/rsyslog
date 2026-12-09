@@ -553,6 +553,17 @@ static rsRetVal osslEndSess(nsd_ossl_t *pThis) {
     RETiRet;
 }
 
+/* Concurrency & Locking (SSL session teardown):
+ * - The SSL object of a session lives in pThis->pNetOssl->ssl and is owned by
+ *   the nsd_ossl instance; only the thread that owns the instance frees it.
+ * - An input thread may be cancelled during shutdown (thrdTerminate). Every
+ *   path that frees the SSL object therefore first copies the pointer, clears
+ *   the shared field and only then calls SSL_free(), with cancellation
+ *   disabled for the free. A cancellation can then never leave a published
+ *   pointer to a half-freed object that a later destructor would free again.
+ * - The previous cancel state is restored right after the free;
+ *   pthread_setcancelstate() is not a cancellation point.
+ */
 static void osslAbortSess(nsd_ossl_t *pThis) {
     int state;
     SSL *ssl;

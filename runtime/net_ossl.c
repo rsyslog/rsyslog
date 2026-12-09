@@ -2725,7 +2725,13 @@ finalize_it:
 #endif
 ENDobjConstruct(net_ossl)
 
-/* destructor for the net_ossl object */
+/* destructor for the net_ossl object
+ * Concurrency & Locking: the SSL and SSL_CTX objects are owned by this
+ * instance. They are detached from pThis before being freed, with thread
+ * cancellation disabled for the whole teardown, so that a cancelled input
+ * thread can never leave a pointer to a half-freed object behind (see the
+ * matching note in nsd_ossl.c).
+ */
 BEGINobjDestruct(net_ossl) /* be sure to specify the object type also in END and CODESTART macros! */
     CODESTARTobjDestruct(net_ossl);
     int state;
