@@ -249,11 +249,15 @@ jobs:
           fi
           exit "$build_status"
 
-      - name: Upload package-build failure evidence
+      - name: Upload pilot build diagnostics
         if: failure() && steps.package_build.outcome == 'failure'
-        uses: ./.github/actions/upload-flake-evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          job-name: EL10 daily stable package build
+          name: el10-pilot-build-failure-${{ matrix.arch }}
+          path: .ci/flake-evidence/logs/el10-package-build.log
+          include-hidden-files: true
+          retention-days: 7
+          if-no-files-found: warn
 
       - name: Generate artifact manifest
         env:

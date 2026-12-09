@@ -61,6 +61,12 @@
   ],
   "supplemental_main_files": [
     {
+      "path": "%{_docdir}/rsyslog/COPYING.BSD-3-Clause",
+      "entry": "%license %{_docdir}/rsyslog/COPYING.BSD-3-Clause",
+      "anchor": "%{_sbindir}/rsyslogd",
+      "reason": "Upstream installs a BSD license copy under the rsyslog documentation path; retain it in the base package."
+    },
+    {
       "path": "%{_bindir}/rsyslog-segqueue",
       "entry": "%attr(755,root,root) %{_bindir}/rsyslog-segqueue",
       "anchor": "%{_sbindir}/rsyslogd",
