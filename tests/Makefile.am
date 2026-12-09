@@ -2211,7 +2211,8 @@ TESTS_LIBYAML_IMTCP_OSSL = \
 	yaml-imtcp-tls-ossl-prioritize-san-reject-cn.sh
 
 TESTS_LIBYAML_IMTCP_GNUTLS = \
-	yaml-imtcp-tls-gtls-cn-attribute.sh
+	yaml-imtcp-tls-gtls-cn-attribute.sh \
+	yaml-imtcp-tls-gtls-prioritize-san-types.sh
 
 TESTS_LIBYAML_IMTCP_MBEDTLS = \
 	yaml-imtcp-tls-mbedtls-depth-expiry.sh \
@@ -2440,7 +2441,8 @@ TESTS_GNUTLS = \
 	imtcp-multi-drvr-basic-parallel.sh
 
 TESTS_GNUTLS_IMTCP = \
-	imtcp-tls-gtls-certinfo-long-names.sh
+	imtcp-tls-gtls-certinfo-long-names.sh \
+	imtcp-tls-gtls-prioritize-san-types.sh
 
 TESTS_GNUTLS_IMTCP_VALGRIND = \
 	imtcp-tls-gtls-certinfo-long-names-vg.sh
