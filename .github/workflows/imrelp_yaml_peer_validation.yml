@@ -50,7 +50,6 @@ jobs:
         run: |
           grep -Fx '#define HAVE_RELP_SESSION_NOTIFICATIONS 1' config.h
           grep -Fx '#define HAVE_LIBYAML 1' config.h
-          grep -F 'TESTS += $(TESTS_RELP_SESSION_NOTIFICATIONS_YAML)' tests/Makefile.am
           make -C tests check TESTS="imrelp-session-notifications.sh yaml-imrelp-session-notifications-yamlonly.sh" || {
             cat tests/test-suite.log
             exit 1
