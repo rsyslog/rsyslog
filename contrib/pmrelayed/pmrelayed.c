@@ -6,7 +6,8 @@
  * message, for instance with omfwd:
  *
  *   {"fromhost-ip":"192.0.2.19","fromhost-port":51328,"fromhost":"host1",
- *    "timegenerated":"2026-12-08T17:00:00.123456+01:00"}<original raw message>
+ *    "timegenerated":"2026-12-08T17:00:00.123456+01:00",
+ *    "!site":"paris",".relay":{"hop":1}}<original raw message>
  *
  * Like pmaixforwardedfrom, this parser does not parse the message. It reads
  * the JSON object at the start of the raw message, applies the keys it knows
@@ -225,9 +226,29 @@ static void read_header(struct fjson_object *const hdr, struct relayed_header *c
             } else {
                 DBGPRINTF("pmrelayed: timegenerated is not an RFC 3339 date, ignored\n");
             }
-        } else {
+        } else if (key[0] != '!' && key[0] != '.') {
             DBGPRINTF("pmrelayed: unknown header key '%s' ignored\n", key);
         }
+    }
+}
+
+
+/* Sets the message variables of the header keys starting with "!" or ".",
+ * with their JSON value as it is, as a reset statement does. A variable that
+ * cannot be set is skipped.
+ */
+static void add_variables(smsg_t *const pMsg, struct fjson_object *const hdr) {
+    struct fjson_object_iterator it = fjson_object_iter_begin(hdr);
+    const struct fjson_object_iterator it_end = fjson_object_iter_end(hdr);
+
+    for (; !fjson_object_iter_equal(&it, &it_end); fjson_object_iter_next(&it)) {
+        const char *const key = fjson_object_iter_peek_name(&it);
+        struct fjson_object *const val = fjson_object_iter_peek_value(&it);
+
+        if (key[0] != '!' && key[0] != '.') continue;
+        /* msgAddJSON() takes over a reference, and drops it on error */
+        if (msgAddJSON(pMsg, (uchar *)key, fjson_object_get(val), 1, 0) != RS_RET_OK)
+            DBGPRINTF("pmrelayed: variable '%s' could not be set, ignored\n", key);
     }
 }
 
@@ -307,6 +328,7 @@ BEGINparse
          */
         pMsg->tTIMESTAMP = hdr_vals.timegenerated;
     }
+    add_variables(pMsg, hdr);
 
     rest_len = len - hdr_len;
     memmove(raw, raw + hdr_len, rest_len);
