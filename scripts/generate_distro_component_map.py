@@ -629,7 +629,7 @@ def generate(repo_root: Path, cache_dir: Path) -> dict[str, Any]:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo-root", default=".", help="rsyslog repository root")
-    parser.add_argument("--output", default="doc/security/distro-component-package-map.json")
+    parser.add_argument("--output", default="distro-component-package-map.json")
     parser.add_argument("--cache-dir", default=None)
     args = parser.parse_args()
 

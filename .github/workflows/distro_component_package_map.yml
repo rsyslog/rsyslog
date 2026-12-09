@@ -4,7 +4,16 @@
 # you may not use this file except in compliance with the License.
 
 ---
-name: distro component package map
+# Regenerates the distro security data used in vulnerability assessments:
+#   - distro-component-package-map.json: which distro package ships which
+#     module file;
+#   - distro-exposure-profiles.json (+ .md summary): per distribution, the
+#     shipped rsyslog version, modules active in the shipped configuration,
+#     network listeners, run user and AppArmor/SELinux defaults.
+# The data is pushed to the automation/distro-security-data branch instead of
+# a pull request: GitHub Actions may not open pull requests in this
+# repository, and generated data does not belong in release tarballs.
+name: distro security data
 
 'on':
   schedule:
@@ -12,80 +21,114 @@ name: distro component package map
     # metadata, so keep it off the critical PR path.
     - cron: '27 3 * * 1'
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'scripts/generate_distro_component_map.py'
+      - 'scripts/generate_distro_exposure_profiles.py'
+      - 'devtools/tests/test_distro_exposure_profiles.py'
+      - '.github/workflows/distro_component_package_map.yml'
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 concurrency:
-  group: ${{ github.workflow }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  DATA_BRANCH: automation/distro-security-data
+
 jobs:
-  update-map:
-    name: update distro component package map
+  generate:
+    name: generate distro security data
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: main
-          fetch-depth: 0
           persist-credentials: false
 
       - name: Install metadata tools
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
+            libarchive-tools \
             python3-defusedxml \
             zstd
 
-      - name: Generate map
+      - name: Unit tests
+        env:
+          RSYSLOG_FLAKE_EVIDENCE_ROOT: ${{ github.workspace }}/.ci/flake-evidence
         run: |
+          devtools/ci-flake-phase.sh run distro-exposure-unit custom -- \
+            python3 -m unittest -v devtools/tests/test_distro_exposure_profiles.py
+
+      - name: Upload unit test failure evidence
+        if: ${{ failure() }}
+        uses: $/.github/actions/upload-flake-evidence
+        with:
+          job-name: distro security data unit tests
+
+      - name: Generate data
+        run: |
+          mkdir -p out
           python3 scripts/generate_distro_component_map.py \
-            --output doc/security/distro-component-package-map.json
+            --output out/distro-component-package-map.json
+          python3 scripts/generate_distro_exposure_profiles.py \
+            --output out/distro-exposure-profiles.json \
+            --summary out/distro-exposure-summary.md
+          cat out/distro-exposure-summary.md >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Detect changes
-        id: changes
-        run: |
-          if git diff --quiet -- doc/security/distro-component-package-map.json; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
+      - name: Upload data
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: distro-security-data
+          path: out/
+          retention-days: 14
 
-      - name: Create pull request
-        if: steps.changes.outputs.changed == 'true'
+  publish:
+    name: publish to data branch
+    needs: generate
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download data
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: distro-security-data
+          path: out
+
+      - name: Commit to data branch
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SOURCE_SHA: ${{ github.sha }}
         run: |
-          branch="automation/distro-component-package-map"
+          set -euo pipefail
+          mkdir data && cd data
+          git init -q
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          git checkout -B "$branch"
-          git add doc/security/distro-component-package-map.json
-          git commit -m "docs: update distro component package map" \
-            -m "Regenerate best-effort rsyslog component-to-distro-package support data from public package metadata."
-          git push --force-with-lease origin "$branch"
-          cat > /tmp/distro-component-package-map-pr.md <<'EOF'
-          Regenerates the best-effort rsyslog component-to-distro-package
-          support data from public package metadata.
-
-          This is advisory support data only and is not authoritative for any
-          distribution.
-          EOF
-          if gh pr view "$branch" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh pr edit "$branch" --repo "$GITHUB_REPOSITORY" \
-              --title "docs: update distro component package map" \
-              --body-file /tmp/distro-component-package-map-pr.md
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          if git fetch -q --depth 1 origin "$DATA_BRANCH"; then
+            git checkout -q -b "$DATA_BRANCH" FETCH_HEAD
           else
-            gh pr create --repo "$GITHUB_REPOSITORY" \
-              --base main \
-              --head "$branch" \
-              --title "docs: update distro component package map" \
-              --body-file /tmp/distro-component-package-map-pr.md \
-              --label documentation \
-              --label security
+            git checkout -q --orphan "$DATA_BRANCH"
           fi
+          cp ../out/*.json ../out/*.md .
+          cat > README.md <<EOF
+          # rsyslog distro security data
+
+          Generated weekly by the "distro security data" workflow on main.
+          Do not edit by hand. Generator and caveats:
+          doc/security/distro-component-package-map.md on main.
+          EOF
+          git add -A
+          # Commit every run, even when only generated_at changed, so that
+          # consumers can tell fresh data from a broken refresh.
+          git commit -q -m "data: update distro security data" -m "Generated from ${SOURCE_SHA}."
+          git push origin "HEAD:refs/heads/${DATA_BRANCH}"
