@@ -22,6 +22,11 @@ core but are compiled directly into the rsyslog binary:
   `tests/yaml-ompipe-module-template.sh` checks the modern actions through YAML.
   `tests/ompipe-default-template.sh` checks the unchanged built-in default when
   no module template is configured.
+- omusrmsg terminal delivery: `tests/omusrmsg-wall-non-tty.sh` adds utmp
+  login records whose terminal name leads to a regular file (through a
+  symlink below /dev/shm and a "../" path) and to a real pty; the pty must get
+  the message and both files must stay unchanged. Needs root and Linux with
+  glibc; skipped on hosts booted with systemd, where omusrmsg asks logind.
 
 - Internal diagnostic mutex fallback coverage is registered as
   `runtime_unit_iminternal_lock` from `tests/unit/iminternal_lock_test.c`.

@@ -600,6 +600,7 @@ TESTS_DEFAULT = \
 	omusrmsg-errmsg-no-params.sh \
 	omusrmsg-noabort.sh \
 	omusrmsg_ratelimit_name.sh \
+	omusrmsg-wall-non-tty.sh \
 	omfile-module-params.sh \
 	omfile-dynafile-template-type-invalid.sh \
 	omfile-dynafile-template-type-list-default.sh \
@@ -5399,6 +5400,7 @@ inputfilegen_SOURCES = inputfilegen.c
 inputfilegen_LDADD = $(SOL_LIBS)
 
 EXTRA_DIST += imuxsock-timestamp-rewrite.py
+EXTRA_DIST += omusrmsg-wall-non-tty.py
 
 # Keep these custom compile rules unconditional. Automake can otherwise emit
 # a generated recipe under a disabled target and attach it to the preceding rule.
