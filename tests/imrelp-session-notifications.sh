@@ -21,9 +21,9 @@ if [ "${IMRELP_SESSION_TEST_YAML:-no}" = yes ]; then
         "${srcdir}/testsuites/yaml-imrelp-session-notifications.yaml" >> "$conf" || error_exit 1
     # Internal messages use the default ruleset, not the input's ruleset.
     # YAML defines both test parameters; this include only selects the log sink.
-    printf '%s\n' '$DefaultRuleset main' > "${RSYSLOG_DYNNAME}.defaults.conf" || error_exit 1
+    printf '%s\n' 'call main' > "${RSYSLOG_DYNNAME}.defaults.conf" || error_exit 1
     add_yaml_conf "include:
-  - file: \"$PWD/${RSYSLOG_DYNNAME}.defaults.conf\""
+  - path: \"$PWD/${RSYSLOG_DYNNAME}.defaults.conf\""
 else
     generate_conf
     add_conf '
