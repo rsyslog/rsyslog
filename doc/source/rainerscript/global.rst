@@ -174,7 +174,7 @@ The following parameters can be set:
   Anything above the maximum size will be truncated.
 
   Note: some modules provide separate parameters that allow overriding this
-  setting (e.g., :doc:`imrelp's MaxDataSize parameter <../../configuration/modules/imrelp>`).
+  setting (e.g., :ref:`imrelp's maxDataSize parameter <param-imrelp-maxdatasize>`).
 
 - **maxOpenFiles**
 
