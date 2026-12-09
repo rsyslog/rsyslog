@@ -1232,7 +1232,7 @@ jobs:
             STATUS=timed_out
             {
               printf '### macOS test suite timed out\n\n'
-              printf '`%s` exceeded its %s-second `make check` budget.\n' \
+              printf '%s exceeded its %s-second make check budget.\n' \
                 "$RSYSLOG_FLAKE_PHASE_NAME" "$MAKE_CHECK_TIMEOUT_SECONDS"
               echo 'A suite timeout alone does not identify a failed test. See the failure evidence when available.'
             } >> "$GITHUB_STEP_SUMMARY"
