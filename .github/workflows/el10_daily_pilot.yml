@@ -285,15 +285,13 @@ jobs:
             echo '### Enterprise Linux 10 daily stable build'
             echo
             echo "- EVR: \`$EXPECTED_EVR\`"
-            echo "- Source ref: \`$SOURCE_REF\`"
             echo "- Source commit: \`$SOURCE_GIT_SHA\`"
             echo "- CentOS Stream 10 packaging baseline: \`$BASELINE_SHA\`"
             echo "- Mock target: \`$RPM_MOCK_CONFIG\`"
-            echo "- Archive prefix: \`$ARCHIVE_PREFIX\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
 
-      - name: Install and smoke-test the built RPMs in clean CentOS Stream
+      - name: Install and smoke-test the built RPMs in clean AlmaLinux 10
         env:
           EXPECTED_EVR: ${{ steps.version.outputs.expected_evr }}
         run: |
@@ -302,10 +300,10 @@ jobs:
             -e EXPECTED_EVR -e RPM_ARCH \
             -v "$GITHUB_WORKSPACE/el10-pilot-artifacts/rpms:/rpms:ro" \
             -v "$GITHUB_WORKSPACE/devtools/release/package-feature-smoke.sh:/package-feature-smoke.sh:ro" \
-            quay.io/centos/centos:stream10 bash -se <<'PILOT'
+            docker.io/library/almalinux:10 bash -se <<'PILOT'
           set -euo pipefail
           . /etc/os-release
-          test "$ID" = centos
+          test "$ID" = almalinux
           test "$VERSION_ID" = 10
           test "$(uname -m)" = "$RPM_ARCH"
           if rpm -q rsyslog; then
