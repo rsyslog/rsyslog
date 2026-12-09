@@ -1,0 +1,3097 @@
+{
+  "caveats": [
+    "Derived from the rsyslog package of each distribution; configuration added by other packages or by administrators is not covered.",
+    "mac_default is static knowledge about the distribution, not read from packages.",
+    "privileges 'privdrop' means rsyslogd does not keep root: either it opens its inputs as root and then drops to the named user, or it starts as that user (see privileges.basis).",
+    "Not authoritative for any distribution; confirm downstream-specific claims with its security team.",
+    "Docker profiles evaluate config.enabled with the image's ENV defaults; inputs that depend on unresolved settings are listed under config.conditional."
+  ],
+  "description": "Per-distribution rsyslog exposure profiles derived from public package metadata.",
+  "generated_at": "2026-12-09T13:22:28Z",
+  "schema_version": 1,
+  "targets": {
+    "adiscon-daily": {
+      "apparmor_profile": {
+        "mode_in_profile": "enforce",
+        "postinst_apparmor_lines": [
+          "# In this version we removed the disabling of the rsyslog apparmor",
+          "rm -f /etc/apparmor.d/disable/usr.sbin.rsyslogd",
+          "# Automatically added by dh_apparmor/5.0.2-0ubuntu1~26.04.1",
+          "APP_PROFILE=\"/etc/apparmor.d/usr.sbin.rsyslogd\"",
+          "LOCAL_APP_PROFILE=\"/etc/apparmor.d/local/usr.sbin.rsyslogd\"",
+          "apparmor_parser -r -T -W \"$APP_PROFILE\" || true"
+        ],
+        "profile": "/etc/apparmor.d/rsyslog.d/README"
+      },
+      "config": {
+        "action_modules": [
+          "omfile",
+          "omusrmsg"
+        ],
+        "actions": [
+          {
+            "file": "/etc/rsyslog.d/50-default.conf",
+            "module": "omfile",
+            "origin": "auth,authpriv.*\t\t\t/var/log/auth.log"
+          },
+          {
+            "file": "/etc/rsyslog.d/50-default.conf",
+            "module": "omfile",
+            "origin": "*.*;auth,authpriv.none\t\t-/var/log/syslog"
+          },
+          {
+            "file": "/etc/rsyslog.d/50-default.conf",
+            "module": "omfile",
+            "origin": "kern.*\t\t\t\t-/var/log/kern.log"
+          },
+          {
+            "file": "/etc/rsyslog.d/50-default.conf",
+            "module": "omfile",
+            "origin": "mail.*\t\t\t\t-/var/log/mail.log"
+          },
+          {
+            "file": "/etc/rsyslog.d/50-default.conf",
+            "module": "omfile",
+            "origin": "mail.err\t\t\t/var/log/mail.err"
+          },
+          {
+            "file": "/etc/rsyslog.d/50-default.conf",
+            "module": "omusrmsg",
+            "origin": "*.emerg\t\t\t\t:omusrmsg:*"
+          }
+        ],
+        "conditional": [],
+        "config_files": [
+          "/etc/rsyslog.conf",
+          "/etc/rsyslog.d/50-default.conf"
+        ],
+        "disabled": [],
+        "inputs": [],
+        "installed_by_maintainer_script": [
+          "/usr/share/rsyslog/50-default.conf -> /etc/rsyslog.d/50-default.conf"
+        ],
+        "modules_active": [
+          "imklog",
+          "imuxsock",
+          "omfile",
+          "omusrmsg"
+        ],
+        "modules_loaded": [
+          "imklog",
+          "imuxsock"
+        ],
+        "network_listeners": [],
+        "privdrop_group": "syslog",
+        "privdrop_user": "syslog",
+        "unresolved_includes": []
+      },
+      "errors": [],
+      "kind": "deb",
+      "label": "rsyslog daily stable (packages.rsyslog.com, Ubuntu 26.04)",
+      "mac_default": {
+        "basis": "AppArmor is enabled by default on Ubuntu",
+        "enabled_by_default": "yes",
+        "framework": "apparmor"
+      },
+      "modules_shipped_in_main_package": [
+        "fmhash",
+        "imfile",
+        "imjournal",
+        "imklog",
+        "imkmsg",
+        "immark",
+        "impstats",
+        "imptcp",
+        "imtcp",
+        "imudp",
+        "imuxsock",
+        "lmnet",
+        "lmnetstrms",
+        "lmnsd_ptcp",
+        "lmregexp",
+        "lmtcpclt",
+        "lmtcpsrv",
+        "lmzlibw",
+        "lmzstdw",
+        "mmanon",
+        "mmexternal",
+        "mmfields",
+        "mmjsonparse",
+        "mmleefparse",
+        "mmpstrucdata",
+        "mmrm1stspace",
+        "mmsequence",
+        "mmutf8fix",
+        "omjournal",
+        "ommail",
+        "omprog",
+        "omuxsock",
+        "pmaixforwardedfrom",
+        "pmciscoios",
+        "pmcisconames",
+        "pmlastmsg",
+        "pmsnare"
+      ],
+      "package": {
+        "name": "rsyslog",
+        "priority": "optional",
+        "sha256": "a5538563f0e1be47a1602de0a70e3b46f5ab360d55eac78eb76f5e2b30118a17",
+        "url": "https://packages.rsyslog.com/apt/daily-stable/ubuntu/26.04/pool/main/r/rsyslog/rsyslog_8.2702.0+daily20261208.141.1+git478da0ef263a-1adiscon1_amd64.deb",
+        "version": "8.2702.0+daily20261208.141.1+git478da0ef263a-1adiscon1"
+      },
+      "privileges": {
+        "basis": "rsyslogd drops privileges after start-up (inputs opened as root)",
+        "class": "privdrop",
+        "user": "syslog"
+      },
+      "secco_row": {
+        "distro": "adiscon-daily",
+        "mac": "apparmor",
+        "privileges": "privdrop"
+      },
+      "source_urls": [
+        "https://packages.rsyslog.com/apt/daily-stable/ubuntu/26.04/dists/resolute/main/binary-amd64/Packages.xz"
+      ],
+      "status": "ok",
+      "systemd": {
+        "directives": {
+          "CapabilityBoundingSet": "CAP_BLOCK_SUSPEND CAP_CHOWN CAP_DAC_OVERRIDE CAP_LEASE CAP_NET_ADMIN CAP_NET_BIND_SERVICE CAP_SYS_ADMIN CAP_SYS_RESOURCE CAP_SYSLOG CAP_MAC_ADMIN CAP_SETGID CAP_SETUID",
+          "ExecStart": "/usr/sbin/rsyslogd -n -iNONE",
+          "NoNewPrivileges": "yes",
+          "ProtectClock": "yes",
+          "ProtectHome": "no",
+          "ProtectHostname": "yes",
+          "RestrictAddressFamilies": "AF_INET AF_INET6 AF_UNIX",
+          "SystemCallFilter": "@system-service",
+          "Type": "notify"
+        },
+        "unit": "/usr/lib/systemd/system/rsyslog.service"
+      }
+    },
+    "adiscon-ppa": {
+      "apparmor_profile": {
+        "mode_in_profile": "enforce",
+        "postinst_apparmor_lines": [
+          "# In this version we removed the disabling of the rsyslog apparmor",
+          "rm -f /etc/apparmor.d/disable/usr.sbin.rsyslogd",
+          "# Automatically added by dh_apparmor/4.0.1really4.0.1-0ubuntu0.24.04.9",
+          "APP_PROFILE=\"/etc/apparmor.d/usr.sbin.rsyslogd\"",
+          "LOCAL_APP_PROFILE=\"/etc/apparmor.d/local/usr.sbin.rsyslogd\"",
+          "apparmor_parser -r -T -W \"$APP_PROFILE\" || true"
+        ],
+        "profile": "/etc/apparmor.d/rsyslog.d/README"
+      },
+      "config": {
+        "action_modules": [
+          "omfile",
+          "omusrmsg"
+        ],
+        "actions": [
+          {
+            "file": "/etc/rsyslog.d/50-default.conf",
+            "module": "omfile",
+            "origin": "auth,authpriv.*\t\t\t/var/log/auth.log"
+          },
+          {
+            "file": "/etc/rsyslog.d/50-default.conf",
+            "module": "omfile",
+            "origin": "*.*;auth,authpriv.none\t\t-/var/log/syslog"
+          },
+          {
+            "file": "/etc/rsyslog.d/50-default.conf",
+            "module": "omfile",
+            "origin": "kern.*\t\t\t\t-/var/log/kern.log"
+          },
+          {
+            "file": "/etc/rsyslog.d/50-default.conf",
+            "module": "omfile",
+            "origin": "mail.*\t\t\t\t-/var/log/mail.log"
+          },
+          {
+            "file": "/etc/rsyslog.d/50-default.conf",
+            "module": "omfile",
+            "origin": "mail.err\t\t\t/var/log/mail.err"
+          },
+          {
+            "file": "/etc/rsyslog.d/50-default.conf",
+            "module": "omusrmsg",
+            "origin": "*.emerg\t\t\t\t:omusrmsg:*"
+          }
+        ],
+        "conditional": [],
+        "config_files": [
+          "/etc/rsyslog.conf",
+          "/etc/rsyslog.d/50-default.conf"
+        ],
+        "disabled": [],
+        "inputs": [],
+        "installed_by_maintainer_script": [
+          "/usr/share/rsyslog/50-default.conf -> /etc/rsyslog.d/50-default.conf"
+        ],
+        "modules_active": [
+          "imklog",
+          "imuxsock",
+          "omfile",
+          "omusrmsg"
+        ],
+        "modules_loaded": [
+          "imklog",
+          "imuxsock"
+        ],
+        "network_listeners": [],
+        "privdrop_group": "syslog",
+        "privdrop_user": "syslog",
+        "unresolved_includes": []
+      },
+      "errors": [],
+      "kind": "deb",
+      "label": "Adiscon PPA v8-stable (Ubuntu 24.04)",
+      "mac_default": {
+        "basis": "AppArmor is enabled by default on Ubuntu",
+        "enabled_by_default": "yes",
+        "framework": "apparmor"
+      },
+      "modules_shipped_in_main_package": [
+        "fmhash",
+        "imfile",
+        "imjournal",
+        "imklog",
+        "imkmsg",
+        "immark",
+        "impstats",
+        "imtcp",
+        "imudp",
+        "imuxsock",
+        "lmnet",
+        "lmnetstrms",
+        "lmnsd_ptcp",
+        "lmregexp",
+        "lmtcpclt",
+        "lmtcpsrv",
+        "lmzlibw",
+        "lmzstdw",
+        "mmanon",
+        "mmexternal",
+        "mmfields",
+        "mmjsonparse",
+        "mmjsontransform",
+        "mmleefparse",
+        "mmpstrucdata",
+        "mmrm1stspace",
+        "mmsequence",
+        "mmutf8fix",
+        "omjournal",
+        "ommail",
+        "omprog",
+        "omuxsock",
+        "pmaixforwardedfrom",
+        "pmciscoios",
+        "pmcisconames",
+        "pmlastmsg",
+        "pmsnare"
+      ],
+      "package": {
+        "name": "rsyslog",
+        "priority": "optional",
+        "sha256": "66d5690e1b9ccb9c726069bc927791528d7645ed4101f7c665768118ca26f7d5",
+        "url": "https://ppa.launchpadcontent.net/adiscon/v8-stable/ubuntu/pool/main/r/rsyslog/rsyslog_8.2612.0-0adiscon1noble1_amd64.deb",
+        "version": "8.2612.0-0adiscon1noble1"
+      },
+      "privileges": {
+        "basis": "rsyslogd drops privileges after start-up (inputs opened as root)",
+        "class": "privdrop",
+        "user": "syslog"
+      },
+      "secco_row": {
+        "distro": "adiscon-ppa",
+        "mac": "apparmor",
+        "privileges": "privdrop"
+      },
+      "source_urls": [
+        "https://ppa.launchpadcontent.net/adiscon/v8-stable/ubuntu/dists/noble/main/binary-amd64/Packages.gz"
+      ],
+      "status": "ok",
+      "systemd": {
+        "directives": {
+          "CapabilityBoundingSet": "CAP_BLOCK_SUSPEND CAP_CHOWN CAP_DAC_OVERRIDE CAP_LEASE CAP_NET_ADMIN CAP_NET_BIND_SERVICE CAP_SYS_ADMIN CAP_SYS_RESOURCE CAP_SYSLOG CAP_MAC_ADMIN CAP_SETGID CAP_SETUID",
+          "ExecStart": "/usr/sbin/rsyslogd -n -iNONE",
+          "NoNewPrivileges": "yes",
+          "ProtectClock": "yes",
+          "ProtectHome": "no",
+          "ProtectHostname": "yes",
+          "RestrictAddressFamilies": "AF_INET AF_INET6 AF_UNIX",
+          "SystemCallFilter": "@system-service",
+          "Type": "notify"
+        },
+        "unit": "/usr/lib/systemd/system/rsyslog.service"
+      }
+    },
+    "adiscon-rpm": {
+      "apparmor_profile": null,
+      "config": {
+        "action_modules": [
+          "omfile",
+          "omusrmsg"
+        ],
+        "actions": [
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "*.info;mail.none;authpriv.none;cron.none                /var/log/messages"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "authpriv.*                                              /var/log/secure"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "mail.*                                                  -/var/log/maillog"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "cron.*                                                  /var/log/cron"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omusrmsg",
+            "origin": "*.emerg                                                 :omusrmsg:*"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "uucp,news.crit                                          /var/log/spooler"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "local7.*                                                /var/log/boot.log"
+          }
+        ],
+        "conditional": [],
+        "config_files": [
+          "/etc/rsyslog.conf"
+        ],
+        "disabled": [],
+        "inputs": [],
+        "installed_by_maintainer_script": [],
+        "modules_active": [
+          "imjournal",
+          "imuxsock",
+          "omfile",
+          "omusrmsg"
+        ],
+        "modules_loaded": [
+          "imjournal",
+          "imuxsock"
+        ],
+        "network_listeners": [],
+        "privdrop_group": null,
+        "privdrop_user": null,
+        "unresolved_includes": [
+          "/etc/rsyslog.d/*.conf"
+        ]
+      },
+      "errors": [],
+      "kind": "rpm",
+      "label": "Adiscon RPM v8-stable (EL 9)",
+      "mac_default": {
+        "basis": "SELinux targeted policy enforcing by default; rsyslogd runs as syslogd_t (policy module 'logging' in selinux-policy, not part of the rsyslog package)",
+        "domain": "syslogd_t",
+        "enabled_by_default": "yes",
+        "framework": "selinux",
+        "mode": "enforcing"
+      },
+      "modules_shipped_in_main_package": [
+        "imdiag",
+        "imfile",
+        "imjournal",
+        "imklog",
+        "immark",
+        "improg",
+        "impstats",
+        "imptcp",
+        "imtcp",
+        "imudp",
+        "imuxsock",
+        "lmcry_gcry",
+        "lmnet",
+        "lmnetstrms",
+        "lmnsd_ptcp",
+        "lmregexp",
+        "lmtcpclt",
+        "lmtcpsrv",
+        "lmzlibw",
+        "lmzstdw",
+        "mmanon",
+        "mmcount",
+        "mmexternal",
+        "mmjsontransform",
+        "mmleefparse",
+        "mmpstrucdata",
+        "mmsequence",
+        "mmutf8fix",
+        "omjournal",
+        "ommail",
+        "omprog",
+        "omruleset",
+        "omstdout",
+        "omtesting",
+        "omuxsock",
+        "pmaixforwardedfrom",
+        "pmcisconames",
+        "pmlastmsg",
+        "pmnull",
+        "pmsnare"
+      ],
+      "package": {
+        "comps_default_groups": [],
+        "name": "rsyslog",
+        "url": "https://rpms.adiscon.com/v8-stable/epel-9/x86_64/RPMS/rsyslog-8.2612.1-1.el9.x86_64.rpm",
+        "version": "8.2612.1-1.el9"
+      },
+      "privileges": {
+        "basis": "no privilege drop configured",
+        "class": "root",
+        "user": "root"
+      },
+      "secco_row": {
+        "distro": "adiscon-rpm",
+        "mac": "selinux",
+        "privileges": "root"
+      },
+      "source_urls": [
+        "https://rpms.adiscon.com/v8-stable/epel-9/x86_64/repodata/repomd.xml"
+      ],
+      "status": "ok",
+      "systemd": {
+        "directives": {
+          "ExecStart": "/usr/sbin/rsyslogd -n $SYSLOGD_OPTIONS",
+          "Type": "notify"
+        },
+        "unit": "/usr/lib/systemd/system/rsyslog.service"
+      }
+    },
+    "alpine-3.23": {
+      "apparmor_profile": null,
+      "config": {
+        "action_modules": [
+          "omfile",
+          "omusrmsg"
+        ],
+        "actions": [
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "kern.*\t\t\t\t\t\t\t/var/log/kern.log"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "*.info;authpriv.none;cron.none;kern.none;mail.none\t-/var/log/messages"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "authpriv.*\t\t\t\t\t\t/var/log/auth.log"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "mail.*\t\t\t\t\t\t\t-/var/log/mail.log"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "cron.*\t\t\t\t\t\t\t-/var/log/cron.log"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omusrmsg",
+            "origin": "*.emerg\t\t\t\t\t\t\t:omusrmsg:*"
+          }
+        ],
+        "conditional": [],
+        "config_files": [
+          "/etc/rsyslog.conf"
+        ],
+        "disabled": [],
+        "inputs": [],
+        "installed_by_maintainer_script": [],
+        "modules_active": [
+          "imklog",
+          "immark",
+          "imuxsock",
+          "omfile",
+          "omusrmsg"
+        ],
+        "modules_loaded": [
+          "imklog",
+          "immark",
+          "imuxsock"
+        ],
+        "network_listeners": [],
+        "privdrop_group": null,
+        "privdrop_user": null,
+        "unresolved_includes": [
+          "/etc/rsyslog.d/*.conf"
+        ]
+      },
+      "errors": [],
+      "kind": "apk",
+      "label": "Alpine 3.23",
+      "mac_default": {
+        "basis": "no MAC framework enabled by default",
+        "enabled_by_default": "no",
+        "framework": "none"
+      },
+      "modules_shipped_in_main_package": [
+        "fmhash",
+        "imfile",
+        "imklog",
+        "immark",
+        "impstats",
+        "imptcp",
+        "imtcp",
+        "imudp",
+        "imuxsock",
+        "lmnet",
+        "lmnetstrms",
+        "lmnsd_ptcp",
+        "lmregexp",
+        "lmtcpclt",
+        "lmtcpsrv",
+        "lmzlibw",
+        "mmexternal",
+        "mmleefparse",
+        "ommail",
+        "omprog",
+        "omstdout"
+      ],
+      "package": {
+        "name": "rsyslog",
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/rsyslog-8.2512.0-r2.apk",
+        "version": "8.2512.0-r2"
+      },
+      "privileges": {
+        "basis": "no privilege drop configured",
+        "class": "root",
+        "user": "root"
+      },
+      "secco_row": {
+        "distro": "alpine-3.23",
+        "mac": "none",
+        "privileges": "root"
+      },
+      "source_urls": [
+        "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/"
+      ],
+      "status": "ok",
+      "systemd": null
+    },
+    "alpine-3.24": {
+      "apparmor_profile": null,
+      "config": {
+        "action_modules": [
+          "omfile",
+          "omusrmsg"
+        ],
+        "actions": [
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omusrmsg",
+            "origin": "action(type=omusrmsg)"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "action(type=omfile)"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "action(type=omfile)"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "action(type=omfile)"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "action(type=omfile)"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "action(type=omfile)"
+          }
+        ],
+        "conditional": [],
+        "config_files": [
+          "/etc/rsyslog.conf"
+        ],
+        "disabled": [],
+        "inputs": [],
+        "installed_by_maintainer_script": [],
+        "modules_active": [
+          "imkmsg",
+          "imuxsock",
+          "omfile",
+          "omusrmsg"
+        ],
+        "modules_loaded": [
+          "imkmsg",
+          "imuxsock",
+          "omfile"
+        ],
+        "network_listeners": [],
+        "privdrop_group": null,
+        "privdrop_user": null,
+        "unresolved_includes": [
+          "/etc/rsyslog.d/*.conf"
+        ]
+      },
+      "errors": [],
+      "kind": "apk",
+      "label": "Alpine 3.24",
+      "mac_default": {
+        "basis": "no MAC framework enabled by default",
+        "enabled_by_default": "no",
+        "framework": "none"
+      },
+      "modules_shipped_in_main_package": [
+        "fmhash",
+        "imfile",
+        "imklog",
+        "imkmsg",
+        "immark",
+        "impstats",
+        "imptcp",
+        "imtcp",
+        "imudp",
+        "imuxsock",
+        "lmnet",
+        "lmnetstrms",
+        "lmnsd_ptcp",
+        "lmregexp",
+        "lmtcpclt",
+        "lmtcpsrv",
+        "lmzlibw",
+        "mmexternal",
+        "mmjsontransform",
+        "mmleefparse",
+        "ommail",
+        "omruleset",
+        "omstdout",
+        "omuxsock"
+      ],
+      "package": {
+        "name": "rsyslog",
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/rsyslog-8.2610.0-r1.apk",
+        "version": "8.2610.0-r1"
+      },
+      "privileges": {
+        "basis": "no privilege drop configured",
+        "class": "root",
+        "user": "root"
+      },
+      "secco_row": {
+        "distro": "alpine-3.24",
+        "mac": "none",
+        "privileges": "root"
+      },
+      "source_urls": [
+        "https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/"
+      ],
+      "status": "ok",
+      "systemd": null
+    },
+    "arch": {
+      "errors": [],
+      "kind": "arch",
+      "label": "Arch Linux",
+      "mac_default": {
+        "basis": "no MAC framework enabled by default",
+        "enabled_by_default": "no",
+        "framework": "none"
+      },
+      "source_urls": [
+        "https://geo.mirror.pkgbuild.com/extra/os/x86_64/extra.db"
+      ],
+      "status": "not_found"
+    },
+    "debian-12": {
+      "apparmor_profile": null,
+      "config": {
+        "action_modules": [
+          "omfile",
+          "omusrmsg"
+        ],
+        "actions": [
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "*.*;auth,authpriv.none\t\t-/var/log/syslog"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "auth,authpriv.*\t\t\t/var/log/auth.log"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "cron.*\t\t\t\t-/var/log/cron.log"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "kern.*\t\t\t\t-/var/log/kern.log"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "mail.*\t\t\t\t-/var/log/mail.log"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "user.*\t\t\t\t-/var/log/user.log"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omusrmsg",
+            "origin": "*.emerg\t\t\t\t:omusrmsg:*"
+          }
+        ],
+        "conditional": [],
+        "config_files": [
+          "/etc/rsyslog.conf"
+        ],
+        "disabled": [],
+        "inputs": [],
+        "installed_by_maintainer_script": [],
+        "modules_active": [
+          "imklog",
+          "imuxsock",
+          "omfile",
+          "omusrmsg"
+        ],
+        "modules_loaded": [
+          "imklog",
+          "imuxsock"
+        ],
+        "network_listeners": [],
+        "privdrop_group": null,
+        "privdrop_user": null,
+        "unresolved_includes": [
+          "/etc/rsyslog.d/*.conf"
+        ]
+      },
+      "errors": [
+        {
+          "error": "HTTP Error 404: Not Found",
+          "url": "https://deb.debian.org/debian/dists/bookworm-updates/main/binary-amd64/Packages.gz"
+        },
+        {
+          "error": "HTTP Error 404: Not Found",
+          "url": "https://deb.debian.org/debian-security/dists/bookworm-security/main/binary-amd64/Packages.gz"
+        }
+      ],
+      "kind": "deb",
+      "label": "Debian 12 (bookworm)",
+      "mac_default": {
+        "basis": "AppArmor is enabled by default since Debian 10",
+        "enabled_by_default": "yes",
+        "framework": "apparmor"
+      },
+      "modules_shipped_in_main_package": [
+        "fmhash",
+        "imfile",
+        "imjournal",
+        "imklog",
+        "imkmsg",
+        "immark",
+        "impstats",
+        "imptcp",
+        "imtcp",
+        "imudp",
+        "imuxsock",
+        "lmnet",
+        "lmnetstrms",
+        "lmnsd_ptcp",
+        "lmregexp",
+        "lmtcpclt",
+        "lmtcpsrv",
+        "lmzlibw",
+        "lmzstdw",
+        "mmanon",
+        "mmexternal",
+        "mmfields",
+        "mmjsonparse",
+        "mmnormalize",
+        "mmpstrucdata",
+        "mmrm1stspace",
+        "mmsequence",
+        "mmutf8fix",
+        "omjournal",
+        "ommail",
+        "omprog",
+        "omuxsock",
+        "pmaixforwardedfrom",
+        "pmciscoios",
+        "pmcisconames",
+        "pmlastmsg",
+        "pmnormalize",
+        "pmsnare"
+      ],
+      "package": {
+        "name": "rsyslog",
+        "priority": "optional",
+        "sha256": "28432316dbf240962bb7c71871615a513f08443af7f745c604576d5b509d2535",
+        "url": "https://deb.debian.org/debian/pool/main/r/rsyslog/rsyslog_8.2302.0-1+deb12u1_amd64.deb",
+        "version": "8.2302.0-1+deb12u1"
+      },
+      "privileges": {
+        "basis": "no privilege drop configured",
+        "class": "root",
+        "user": "root"
+      },
+      "secco_row": {
+        "distro": "debian-12",
+        "mac": "none",
+        "privileges": "root"
+      },
+      "source_urls": [
+        "https://deb.debian.org/debian/dists/bookworm/main/binary-amd64/Packages.gz",
+        "https://deb.debian.org/debian/dists/bookworm-updates/main/binary-amd64/Packages.gz",
+        "https://deb.debian.org/debian-security/dists/bookworm-security/main/binary-amd64/Packages.gz"
+      ],
+      "status": "ok",
+      "systemd": {
+        "directives": {
+          "ExecStart": "/usr/sbin/rsyslogd -n -iNONE",
+          "Type": "notify"
+        },
+        "unit": "/lib/systemd/system/rsyslog.service"
+      }
+    },
+    "debian-13": {
+      "apparmor_profile": null,
+      "config": {
+        "action_modules": [
+          "omfile",
+          "omusrmsg"
+        ],
+        "actions": [
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "*.*;auth,authpriv.none\t\t-/var/log/syslog"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "auth,authpriv.*\t\t\t/var/log/auth.log"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "cron.*\t\t\t\t-/var/log/cron.log"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "kern.*\t\t\t\t-/var/log/kern.log"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "mail.*\t\t\t\t-/var/log/mail.log"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "user.*\t\t\t\t-/var/log/user.log"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omusrmsg",
+            "origin": "*.emerg\t\t\t\t:omusrmsg:*"
+          }
+        ],
+        "conditional": [],
+        "config_files": [
+          "/etc/rsyslog.conf"
+        ],
+        "disabled": [],
+        "inputs": [],
+        "installed_by_maintainer_script": [],
+        "modules_active": [
+          "imklog",
+          "imuxsock",
+          "omfile",
+          "omusrmsg"
+        ],
+        "modules_loaded": [
+          "imklog",
+          "imuxsock"
+        ],
+        "network_listeners": [],
+        "privdrop_group": null,
+        "privdrop_user": null,
+        "unresolved_includes": [
+          "/etc/rsyslog.d/*.conf"
+        ]
+      },
+      "errors": [
+        {
+          "error": "HTTP Error 404: Not Found",
+          "url": "https://deb.debian.org/debian/dists/trixie-updates/main/binary-amd64/Packages.gz"
+        },
+        {
+          "error": "HTTP Error 404: Not Found",
+          "url": "https://deb.debian.org/debian-security/dists/trixie-security/main/binary-amd64/Packages.gz"
+        }
+      ],
+      "kind": "deb",
+      "label": "Debian 13 (trixie)",
+      "mac_default": {
+        "basis": "AppArmor is enabled by default since Debian 10",
+        "enabled_by_default": "yes",
+        "framework": "apparmor"
+      },
+      "modules_shipped_in_main_package": [
+        "fmhash",
+        "imfile",
+        "imjournal",
+        "imklog",
+        "imkmsg",
+        "immark",
+        "impstats",
+        "imptcp",
+        "imtcp",
+        "imudp",
+        "imuxsock",
+        "lmnet",
+        "lmnetstrms",
+        "lmnsd_ptcp",
+        "lmregexp",
+        "lmtcpclt",
+        "lmtcpsrv",
+        "lmzlibw",
+        "lmzstdw",
+        "mmanon",
+        "mmexternal",
+        "mmfields",
+        "mmjsonparse",
+        "mmnormalize",
+        "mmpstrucdata",
+        "mmrm1stspace",
+        "mmsequence",
+        "mmutf8fix",
+        "omjournal",
+        "ommail",
+        "omprog",
+        "omuxsock",
+        "pmaixforwardedfrom",
+        "pmciscoios",
+        "pmcisconames",
+        "pmlastmsg",
+        "pmnormalize",
+        "pmsnare"
+      ],
+      "package": {
+        "name": "rsyslog",
+        "priority": "optional",
+        "sha256": "dd1cde1606196187d98e9e4500210e2f523192cef7aab2f0a0164700ea7fe445",
+        "url": "https://deb.debian.org/debian/pool/main/r/rsyslog/rsyslog_8.2504.0-1+deb13u2_amd64.deb",
+        "version": "8.2504.0-1+deb13u2"
+      },
+      "privileges": {
+        "basis": "no privilege drop configured",
+        "class": "root",
+        "user": "root"
+      },
+      "secco_row": {
+        "distro": "debian-13",
+        "mac": "none",
+        "privileges": "root"
+      },
+      "source_urls": [
+        "https://deb.debian.org/debian/dists/trixie/main/binary-amd64/Packages.gz",
+        "https://deb.debian.org/debian/dists/trixie-updates/main/binary-amd64/Packages.gz",
+        "https://deb.debian.org/debian-security/dists/trixie-security/main/binary-amd64/Packages.gz"
+      ],
+      "status": "ok",
+      "systemd": {
+        "directives": {
+          "CapabilityBoundingSet": "CAP_BLOCK_SUSPEND CAP_CHOWN CAP_DAC_OVERRIDE CAP_LEASE CAP_NET_ADMIN CAP_NET_BIND_SERVICE CAP_SYS_ADMIN CAP_SYS_RESOURCE CAP_SYSLOG",
+          "ExecStart": "/usr/sbin/rsyslogd -n -iNONE",
+          "NoNewPrivileges": "yes",
+          "PrivateDevices": "yes",
+          "PrivateTmp": "yes",
+          "ProtectClock": "yes",
+          "ProtectControlGroups": "yes",
+          "ProtectHome": "yes",
+          "ProtectHostname": "yes",
+          "ProtectKernelModules": "yes",
+          "ProtectKernelTunables": "yes",
+          "ProtectSystem": "full",
+          "RestrictAddressFamilies": "AF_INET AF_INET6 AF_UNIX",
+          "SystemCallFilter": "@system-service",
+          "Type": "notify"
+        },
+        "unit": "/usr/lib/systemd/system/rsyslog.service"
+      }
+    },
+    "docker": {
+      "errors": [],
+      "kind": "docker",
+      "label": "rsyslog container images (from packaging/docker/rsyslog)",
+      "mac_default": {
+        "basis": "confinement depends on the container runtime (seccomp, AppArmor docker-default)",
+        "enabled_by_default": "unclear",
+        "framework": "container-runtime"
+      },
+      "modules_active_any_variant": [
+        "imbeats",
+        "imdocker",
+        "imrelp",
+        "imtcp",
+        "imudp",
+        "omfile",
+        "omfwd",
+        "omhttp",
+        "omstdout"
+      ],
+      "secco_row": {
+        "distro": "docker",
+        "mac": "unclear",
+        "privileges": "unclear"
+      },
+      "source_urls": [],
+      "status": "ok",
+      "variants": {
+        "collector": {
+          "apparmor_profile": null,
+          "config": {
+            "action_modules": [
+              "omfile",
+              "omstdout"
+            ],
+            "actions": [
+              {
+                "file": "/etc/rsyslog.conf",
+                "module": "omstdout",
+                "origin": "action(type=omstdout)"
+              },
+              {
+                "file": "/etc/rsyslog.d/80-file-output.conf",
+                "module": "omfile",
+                "origin": "action(type=omfile)"
+              },
+              {
+                "file": "/etc/rsyslog.d/80-file-output.conf",
+                "module": "omfile",
+                "origin": "action(type=omfile)"
+              }
+            ],
+            "conditional": [],
+            "config_files": [
+              "/etc/rsyslog.conf",
+              "/etc/rsyslog.d/01-main-queue.conf",
+              "/etc/rsyslog.d/02-noise-drop.conf",
+              "/etc/rsyslog.d/10-collector.conf",
+              "/etc/rsyslog.d/80-file-output.conf"
+            ],
+            "disabled": [
+              "module(imrelp)",
+              "input(imtcp port=6514)",
+              "input(imrelp port=2514)"
+            ],
+            "inputs": [
+              {
+                "file": "/etc/rsyslog.d/10-collector.conf",
+                "module": "imudp",
+                "port": "514"
+              },
+              {
+                "file": "/etc/rsyslog.d/10-collector.conf",
+                "module": "imtcp",
+                "port": "514"
+              }
+            ],
+            "installed_by_maintainer_script": [],
+            "modules_active": [
+              "imtcp",
+              "imudp",
+              "omfile",
+              "omstdout"
+            ],
+            "modules_loaded": [
+              "imtcp",
+              "imudp",
+              "omstdout"
+            ],
+            "network_listeners": [
+              {
+                "file": "/etc/rsyslog.d/10-collector.conf",
+                "module": "imudp",
+                "port": "514"
+              },
+              {
+                "file": "/etc/rsyslog.d/10-collector.conf",
+                "module": "imtcp",
+                "port": "514"
+              }
+            ],
+            "privdrop_group": null,
+            "privdrop_user": null,
+            "unresolved_includes": []
+          },
+          "final_user": "root",
+          "image": "rsyslog/rsyslog-collector",
+          "modules_shipped_in_main_package": [],
+          "privileges": {
+            "basis": "no privilege drop configured",
+            "class": "root",
+            "user": "root"
+          },
+          "systemd": null
+        },
+        "dockerlogs": {
+          "apparmor_profile": null,
+          "config": {
+            "action_modules": [
+              "omfwd",
+              "omstdout"
+            ],
+            "actions": [
+              {
+                "file": "/etc/rsyslog.conf",
+                "module": "omstdout",
+                "origin": "action(type=omstdout)"
+              },
+              {
+                "file": "/etc/rsyslog.d/30-docker.conf",
+                "module": "omfwd",
+                "origin": "action(type=omfwd)"
+              }
+            ],
+            "conditional": [],
+            "config_files": [
+              "/etc/rsyslog.conf",
+              "/etc/rsyslog.d/01-main-queue.conf",
+              "/etc/rsyslog.d/02-noise-drop.conf",
+              "/etc/rsyslog.d/30-docker.conf"
+            ],
+            "disabled": [],
+            "inputs": [],
+            "installed_by_maintainer_script": [],
+            "modules_active": [
+              "imdocker",
+              "omfwd",
+              "omstdout"
+            ],
+            "modules_loaded": [
+              "imdocker",
+              "omstdout"
+            ],
+            "network_listeners": [],
+            "privdrop_group": null,
+            "privdrop_user": null,
+            "unresolved_includes": []
+          },
+          "final_user": "root",
+          "image": "rsyslog/rsyslog-dockerlogs",
+          "modules_shipped_in_main_package": [],
+          "privileges": {
+            "basis": "no privilege drop configured",
+            "class": "root",
+            "user": "root"
+          },
+          "systemd": null
+        },
+        "etl": {
+          "apparmor_profile": null,
+          "config": {
+            "action_modules": [
+              "omhttp",
+              "omstdout"
+            ],
+            "actions": [
+              {
+                "file": "/etc/rsyslog.conf",
+                "module": "omstdout",
+                "origin": "action(type=omstdout)"
+              },
+              {
+                "file": "/etc/rsyslog.d/70-vespa_ai.conf",
+                "module": "omhttp",
+                "origin": "action(type=omhttp)"
+              }
+            ],
+            "conditional": [],
+            "config_files": [
+              "/etc/rsyslog.conf",
+              "/etc/rsyslog.d/01-main-queue.conf",
+              "/etc/rsyslog.d/02-noise-drop.conf",
+              "/etc/rsyslog.d/10-collector.conf",
+              "/etc/rsyslog.d/70-vespa_ai.conf"
+            ],
+            "disabled": [],
+            "inputs": [
+              {
+                "file": "/etc/rsyslog.d/10-collector.conf",
+                "module": "imudp",
+                "port": "514"
+              },
+              {
+                "file": "/etc/rsyslog.d/10-collector.conf",
+                "module": "imtcp",
+                "port": "514"
+              },
+              {
+                "file": "/etc/rsyslog.d/10-collector.conf",
+                "module": "imrelp",
+                "port": "2514"
+              }
+            ],
+            "installed_by_maintainer_script": [],
+            "modules_active": [
+              "imrelp",
+              "imtcp",
+              "imudp",
+              "omhttp",
+              "omstdout"
+            ],
+            "modules_loaded": [
+              "imrelp",
+              "imtcp",
+              "imudp",
+              "omhttp",
+              "omstdout"
+            ],
+            "network_listeners": [
+              {
+                "file": "/etc/rsyslog.d/10-collector.conf",
+                "module": "imudp",
+                "port": "514"
+              },
+              {
+                "file": "/etc/rsyslog.d/10-collector.conf",
+                "module": "imtcp",
+                "port": "514"
+              },
+              {
+                "file": "/etc/rsyslog.d/10-collector.conf",
+                "module": "imrelp",
+                "port": "2514"
+              }
+            ],
+            "privdrop_group": null,
+            "privdrop_user": null,
+            "unresolved_includes": []
+          },
+          "final_user": "root",
+          "image": "rsyslog/rsyslog-etl",
+          "modules_shipped_in_main_package": [],
+          "privileges": {
+            "basis": "no privilege drop configured",
+            "class": "root",
+            "user": "root"
+          },
+          "systemd": null
+        },
+        "imbeats": {
+          "apparmor_profile": null,
+          "config": {
+            "action_modules": [
+              "omfile",
+              "omstdout"
+            ],
+            "actions": [
+              {
+                "file": "/etc/rsyslog.conf",
+                "module": "omstdout",
+                "origin": "action(type=omstdout)"
+              },
+              {
+                "file": "/etc/rsyslog.d/10-imbeats.conf",
+                "module": "omfile",
+                "origin": "action(type=omfile)"
+              }
+            ],
+            "conditional": [],
+            "config_files": [
+              "/etc/rsyslog.conf",
+              "/etc/rsyslog.d/01-main-queue.conf",
+              "/etc/rsyslog.d/02-noise-drop.conf",
+              "/etc/rsyslog.d/10-imbeats.conf"
+            ],
+            "disabled": [],
+            "inputs": [
+              {
+                "file": "/etc/rsyslog.d/10-imbeats.conf",
+                "module": "imbeats",
+                "port": "5044"
+              }
+            ],
+            "installed_by_maintainer_script": [],
+            "modules_active": [
+              "imbeats",
+              "omfile",
+              "omstdout"
+            ],
+            "modules_loaded": [
+              "imbeats",
+              "omstdout"
+            ],
+            "network_listeners": [
+              {
+                "file": "/etc/rsyslog.d/10-imbeats.conf",
+                "module": "imbeats",
+                "port": "5044"
+              }
+            ],
+            "privdrop_group": null,
+            "privdrop_user": null,
+            "unresolved_includes": []
+          },
+          "final_user": "syslog",
+          "image": "rsyslog/rsyslog-imbeats",
+          "modules_shipped_in_main_package": [],
+          "privileges": {
+            "basis": "started as a non-root user (no root phase)",
+            "class": "privdrop",
+            "user": "syslog"
+          },
+          "systemd": null
+        },
+        "minimal": {
+          "apparmor_profile": null,
+          "config": {
+            "action_modules": [
+              "omstdout"
+            ],
+            "actions": [
+              {
+                "file": "/etc/rsyslog.conf",
+                "module": "omstdout",
+                "origin": "action(type=omstdout)"
+              }
+            ],
+            "conditional": [],
+            "config_files": [
+              "/etc/rsyslog.conf",
+              "/etc/rsyslog.d/01-main-queue.conf",
+              "/etc/rsyslog.d/02-noise-drop.conf"
+            ],
+            "disabled": [],
+            "inputs": [],
+            "installed_by_maintainer_script": [],
+            "modules_active": [
+              "omstdout"
+            ],
+            "modules_loaded": [
+              "omstdout"
+            ],
+            "network_listeners": [],
+            "privdrop_group": null,
+            "privdrop_user": null,
+            "unresolved_includes": []
+          },
+          "final_user": "syslog",
+          "image": "rsyslog/rsyslog-minimal",
+          "modules_shipped_in_main_package": [],
+          "privileges": {
+            "basis": "started as a non-root user (no root phase)",
+            "class": "privdrop",
+            "user": "syslog"
+          },
+          "systemd": null
+        },
+        "standard": {
+          "apparmor_profile": null,
+          "config": {
+            "action_modules": [
+              "omstdout"
+            ],
+            "actions": [
+              {
+                "file": "/etc/rsyslog.conf",
+                "module": "omstdout",
+                "origin": "action(type=omstdout)"
+              }
+            ],
+            "conditional": [],
+            "config_files": [
+              "/etc/rsyslog.conf",
+              "/etc/rsyslog.d/01-main-queue.conf",
+              "/etc/rsyslog.d/02-noise-drop.conf"
+            ],
+            "disabled": [],
+            "inputs": [],
+            "installed_by_maintainer_script": [],
+            "modules_active": [
+              "omstdout"
+            ],
+            "modules_loaded": [
+              "omstdout"
+            ],
+            "network_listeners": [],
+            "privdrop_group": null,
+            "privdrop_user": null,
+            "unresolved_includes": []
+          },
+          "final_user": "syslog",
+          "image": "rsyslog/rsyslog",
+          "modules_shipped_in_main_package": [],
+          "privileges": {
+            "basis": "started as a non-root user (no root phase)",
+            "class": "privdrop",
+            "user": "syslog"
+          },
+          "systemd": null
+        }
+      }
+    },
+    "fedora-44": {
+      "apparmor_profile": null,
+      "config": {
+        "action_modules": [
+          "omfile",
+          "omusrmsg"
+        ],
+        "actions": [
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "*.info;mail.none;authpriv.none;cron.none                /var/log/messages"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "authpriv.*                                              /var/log/secure"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "mail.*                                                  -/var/log/maillog"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "cron.*                                                  /var/log/cron"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omusrmsg",
+            "origin": "*.emerg                                                 :omusrmsg:*"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "uucp,news.crit                                          /var/log/spooler"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "local7.*                                                /var/log/boot.log"
+          }
+        ],
+        "conditional": [],
+        "config_files": [
+          "/etc/rsyslog.conf"
+        ],
+        "disabled": [],
+        "inputs": [],
+        "installed_by_maintainer_script": [],
+        "modules_active": [
+          "imjournal",
+          "imuxsock",
+          "omfile",
+          "omusrmsg"
+        ],
+        "modules_loaded": [
+          "imjournal",
+          "imuxsock",
+          "omfile"
+        ],
+        "network_listeners": [],
+        "privdrop_group": null,
+        "privdrop_user": null,
+        "unresolved_includes": [
+          "/etc/rsyslog.d/*.conf"
+        ]
+      },
+      "errors": [],
+      "kind": "rpm",
+      "label": "Fedora 44",
+      "mac_default": {
+        "basis": "SELinux targeted policy enforcing by default; rsyslogd runs as syslogd_t (policy module 'logging' in selinux-policy, not part of the rsyslog package)",
+        "domain": "syslogd_t",
+        "enabled_by_default": "yes",
+        "framework": "selinux",
+        "mode": "enforcing"
+      },
+      "modules_shipped_in_main_package": [
+        "fmhash",
+        "fmhttp",
+        "imdocker",
+        "imfile",
+        "imjournal",
+        "imklog",
+        "immark",
+        "improg",
+        "impstats",
+        "imptcp",
+        "imtcp",
+        "imudp",
+        "imuxsock",
+        "lmnet",
+        "lmnetstrms",
+        "lmnsd_ptcp",
+        "lmregexp",
+        "lmtcpclt",
+        "lmtcpsrv",
+        "lmzlibw",
+        "mmanon",
+        "mmcount",
+        "mmexternal",
+        "mmleefparse",
+        "mmutf8fix",
+        "omclickhouse",
+        "omhttp",
+        "omjournal",
+        "ommail",
+        "omprog",
+        "omstdout",
+        "omtesting",
+        "omuxsock",
+        "pmaixforwardedfrom",
+        "pmcisconames",
+        "pmlastmsg",
+        "pmsnare"
+      ],
+      "package": {
+        "comps_default_groups": [
+          "standard(mandatory)"
+        ],
+        "name": "rsyslog",
+        "url": "https://dl.fedoraproject.org/pub/fedora/linux/updates/44/Everything/x86_64/Packages/r/rsyslog-8.2604.0-1.fc44.x86_64.rpm",
+        "version": "8.2604.0-1.fc44"
+      },
+      "privileges": {
+        "basis": "no privilege drop configured",
+        "class": "root",
+        "user": "root"
+      },
+      "secco_row": {
+        "distro": "fedora-44",
+        "mac": "selinux",
+        "privileges": "root"
+      },
+      "source_urls": [
+        "https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/repodata/repomd.xml",
+        "https://dl.fedoraproject.org/pub/fedora/linux/updates/44/Everything/x86_64/repodata/repomd.xml"
+      ],
+      "status": "ok",
+      "systemd": {
+        "directives": {
+          "ExecStart": "/usr/sbin/rsyslogd -n $SYSLOGD_OPTIONS",
+          "LockPersonality": "yes",
+          "MemoryDenyWriteExecute": "yes",
+          "NoNewPrivileges": "yes",
+          "ProtectControlGroups": "yes",
+          "ProtectHome": "read-only",
+          "ProtectKernelModules": "yes",
+          "ProtectKernelTunables": "yes",
+          "RestrictAddressFamilies": "AF_INET AF_INET6 AF_UNIX",
+          "RestrictNamespaces": "net",
+          "SystemCallFilter": "~@clock @debug @module @raw-io @reboot @swap @cpu-emulation @obsolete",
+          "Type": "notify"
+        },
+        "unit": "/usr/lib/systemd/system/rsyslog.service"
+      }
+    },
+    "fedora-45": {
+      "apparmor_profile": null,
+      "config": {
+        "action_modules": [
+          "omfile",
+          "omusrmsg"
+        ],
+        "actions": [
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "*.info;mail.none;authpriv.none;cron.none                /var/log/messages"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "authpriv.*                                              /var/log/secure"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "mail.*                                                  -/var/log/maillog"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "cron.*                                                  /var/log/cron"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omusrmsg",
+            "origin": "*.emerg                                                 :omusrmsg:*"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "uucp,news.crit                                          /var/log/spooler"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "local7.*                                                /var/log/boot.log"
+          }
+        ],
+        "conditional": [],
+        "config_files": [
+          "/etc/rsyslog.conf"
+        ],
+        "disabled": [],
+        "inputs": [],
+        "installed_by_maintainer_script": [],
+        "modules_active": [
+          "imjournal",
+          "imuxsock",
+          "omfile",
+          "omusrmsg"
+        ],
+        "modules_loaded": [
+          "imjournal",
+          "imuxsock",
+          "omfile"
+        ],
+        "network_listeners": [],
+        "privdrop_group": null,
+        "privdrop_user": null,
+        "unresolved_includes": [
+          "/etc/rsyslog.d/*.conf"
+        ]
+      },
+      "errors": [],
+      "kind": "rpm",
+      "label": "Fedora 45",
+      "mac_default": {
+        "basis": "SELinux targeted policy enforcing by default; rsyslogd runs as syslogd_t (policy module 'logging' in selinux-policy, not part of the rsyslog package)",
+        "domain": "syslogd_t",
+        "enabled_by_default": "yes",
+        "framework": "selinux",
+        "mode": "enforcing"
+      },
+      "modules_shipped_in_main_package": [
+        "fmhash",
+        "fmhttp",
+        "imdocker",
+        "imfile",
+        "imjournal",
+        "imklog",
+        "immark",
+        "improg",
+        "impstats",
+        "imptcp",
+        "imtcp",
+        "imudp",
+        "imuxsock",
+        "lmnet",
+        "lmnetstrms",
+        "lmnsd_ptcp",
+        "lmregexp",
+        "lmtcpclt",
+        "lmtcpsrv",
+        "lmzlibw",
+        "mmanon",
+        "mmcount",
+        "mmexternal",
+        "mmleefparse",
+        "mmutf8fix",
+        "omclickhouse",
+        "omhttp",
+        "omjournal",
+        "ommail",
+        "omprog",
+        "omstdout",
+        "omtesting",
+        "omuxsock",
+        "pmaixforwardedfrom",
+        "pmcisconames",
+        "pmlastmsg",
+        "pmsnare"
+      ],
+      "package": {
+        "comps_default_groups": [
+          "standard(mandatory)"
+        ],
+        "name": "rsyslog",
+        "url": "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/Packages/r/rsyslog-8.2604.0-4.fc45.x86_64.rpm",
+        "version": "8.2604.0-4.fc45"
+      },
+      "privileges": {
+        "basis": "no privilege drop configured",
+        "class": "root",
+        "user": "root"
+      },
+      "secco_row": {
+        "distro": "fedora-45",
+        "mac": "selinux",
+        "privileges": "root"
+      },
+      "source_urls": [
+        "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/repodata/repomd.xml",
+        "https://dl.fedoraproject.org/pub/fedora/linux/updates/45/Everything/x86_64/repodata/repomd.xml"
+      ],
+      "status": "ok",
+      "systemd": {
+        "directives": {
+          "ExecStart": "/usr/sbin/rsyslogd -n $SYSLOGD_OPTIONS",
+          "LockPersonality": "yes",
+          "MemoryDenyWriteExecute": "yes",
+          "NoNewPrivileges": "yes",
+          "ProtectControlGroups": "yes",
+          "ProtectHome": "read-only",
+          "ProtectKernelModules": "yes",
+          "ProtectKernelTunables": "yes",
+          "RestrictAddressFamilies": "AF_INET AF_INET6 AF_UNIX",
+          "RestrictNamespaces": "net",
+          "SystemCallFilter": "~@clock @debug @module @raw-io @reboot @swap @cpu-emulation @obsolete",
+          "Type": "notify"
+        },
+        "unit": "/usr/lib/systemd/system/rsyslog.service"
+      }
+    },
+    "opensuse-leap-16.0": {
+      "apparmor_profile": null,
+      "config": {
+        "action_modules": [
+          "omfile",
+          "omusrmsg"
+        ],
+        "actions": [
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omusrmsg",
+            "origin": "*.emerg\t\t\t\t\t :omusrmsg:*"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "mail.*\t\t\t\t\t-/var/log/mail"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "mail.info\t\t\t\t-/var/log/mail.info"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "mail.warning\t\t\t\t-/var/log/mail.warn"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "mail.err\t\t\t\t /var/log/mail.err"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "*.=warning;*.=err\t\t\t-/var/log/warn"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "*.crit\t\t\t\t\t /var/log/warn"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "*.*;mail.none;news.none\t\t\t-/var/log/messages"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "local0.*;local1.*\t\t\t-/var/log/localmessages"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "local2.*;local3.*\t\t\t-/var/log/localmessages"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "local4.*;local5.*\t\t\t-/var/log/localmessages"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "local6.*;local7.*\t\t\t-/var/log/localmessages"
+          }
+        ],
+        "conditional": [],
+        "config_files": [
+          "/etc/rsyslog.conf",
+          "/etc/rsyslog.d/remote.conf",
+          "/etc/rsyslog.d/NetworkManager.frule",
+          "/etc/rsyslog.d/acpid.frule",
+          "/etc/rsyslog.d/firewall.frule"
+        ],
+        "disabled": [],
+        "inputs": [],
+        "installed_by_maintainer_script": [],
+        "modules_active": [
+          "imklog",
+          "immark",
+          "imuxsock",
+          "omfile",
+          "omusrmsg"
+        ],
+        "modules_loaded": [
+          "imklog",
+          "immark",
+          "imuxsock"
+        ],
+        "network_listeners": [],
+        "privdrop_group": null,
+        "privdrop_user": null,
+        "unresolved_includes": [
+          "/run/rsyslog/additional-log-sockets.conf"
+        ]
+      },
+      "errors": [],
+      "kind": "rpm",
+      "label": "openSUSE Leap 16.0",
+      "mac_default": {
+        "basis": "SELinux is the default for new installations; policy derived from the Fedora reference policy (not verified per release)",
+        "domain": "syslogd_t",
+        "enabled_by_default": "yes",
+        "framework": "selinux",
+        "mode": "enforcing"
+      },
+      "modules_shipped_in_main_package": [
+        "fmhash",
+        "fmhttp",
+        "im3195",
+        "imfile",
+        "imjournal",
+        "imklog",
+        "imkmsg",
+        "immark",
+        "impstats",
+        "imptcp",
+        "imtcp",
+        "imudp",
+        "imuxsock",
+        "lmnet",
+        "lmnetstrms",
+        "lmnsd_ptcp",
+        "lmregexp",
+        "lmtcpclt",
+        "lmtcpsrv",
+        "lmzlibw",
+        "mmanon",
+        "mmcount",
+        "mmexternal",
+        "mmfields",
+        "mmkubernetes",
+        "mmpstrucdata",
+        "mmrfc5424addhmac",
+        "mmrm1stspace",
+        "mmsequence",
+        "mmutf8fix",
+        "omhttp",
+        "omjournal",
+        "ommail",
+        "omprog",
+        "omruleset",
+        "omstdout",
+        "omtesting",
+        "omuxsock",
+        "pmaixforwardedfrom",
+        "pmciscoios",
+        "pmcisconames",
+        "pmlastmsg",
+        "pmnormalize",
+        "pmnull",
+        "pmpanngfw",
+        "pmsnare"
+      ],
+      "package": {
+        "comps_default_groups": [],
+        "name": "rsyslog",
+        "url": "https://download.opensuse.org/distribution/leap/16.0/repo/oss/x86_64/rsyslog-8.2608.0-160000.1.1.x86_64.rpm",
+        "version": "8.2608.0-160000.1.1"
+      },
+      "privileges": {
+        "basis": "no privilege drop configured",
+        "class": "root",
+        "user": "root"
+      },
+      "proxy_for": "also the basis of SUSE Linux Enterprise 16",
+      "secco_row": {
+        "distro": "opensuse-leap-16.0",
+        "mac": "selinux",
+        "privileges": "root"
+      },
+      "source_urls": [
+        "https://download.opensuse.org/distribution/leap/16.0/repo/oss/repodata/repomd.xml",
+        "https://download.opensuse.org/distribution/leap/16.0/repo/oss/x86_64/repodata/repomd.xml"
+      ],
+      "status": "ok",
+      "systemd": {
+        "directives": {
+          "ExecStart": "/usr/sbin/rsyslogd -n -iNONE $RSYSLOGD_PARAMS",
+          "Type": "notify"
+        },
+        "unit": "/usr/lib/systemd/system/rsyslog.service"
+      }
+    },
+    "opensuse-tumbleweed": {
+      "apparmor_profile": null,
+      "config": {
+        "action_modules": [
+          "omfile",
+          "omusrmsg"
+        ],
+        "actions": [
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omusrmsg",
+            "origin": "*.emerg\t\t\t\t\t :omusrmsg:*"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "mail.*\t\t\t\t\t-/var/log/mail"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "mail.info\t\t\t\t-/var/log/mail.info"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "mail.warning\t\t\t\t-/var/log/mail.warn"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "mail.err\t\t\t\t /var/log/mail.err"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "*.=warning;*.=err\t\t\t-/var/log/warn"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "*.crit\t\t\t\t\t /var/log/warn"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "*.*;mail.none;news.none\t\t\t-/var/log/messages"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "local0.*;local1.*\t\t\t-/var/log/localmessages"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "local2.*;local3.*\t\t\t-/var/log/localmessages"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "local4.*;local5.*\t\t\t-/var/log/localmessages"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "local6.*;local7.*\t\t\t-/var/log/localmessages"
+          }
+        ],
+        "conditional": [],
+        "config_files": [
+          "/etc/rsyslog.conf",
+          "/etc/rsyslog.d/remote.conf",
+          "/etc/rsyslog.d/NetworkManager.frule",
+          "/etc/rsyslog.d/acpid.frule",
+          "/etc/rsyslog.d/firewall.frule"
+        ],
+        "disabled": [],
+        "inputs": [],
+        "installed_by_maintainer_script": [],
+        "modules_active": [
+          "imklog",
+          "immark",
+          "imuxsock",
+          "omfile",
+          "omusrmsg"
+        ],
+        "modules_loaded": [
+          "imklog",
+          "immark",
+          "imuxsock"
+        ],
+        "network_listeners": [],
+        "privdrop_group": null,
+        "privdrop_user": null,
+        "unresolved_includes": [
+          "/run/rsyslog/additional-log-sockets.conf"
+        ]
+      },
+      "errors": [],
+      "kind": "rpm",
+      "label": "openSUSE Tumbleweed",
+      "mac_default": {
+        "basis": "SELinux is the default for new installations; policy derived from the Fedora reference policy (not verified per release)",
+        "domain": "syslogd_t",
+        "enabled_by_default": "yes",
+        "framework": "selinux",
+        "mode": "enforcing"
+      },
+      "modules_shipped_in_main_package": [
+        "fmhash",
+        "fmhttp",
+        "im3195",
+        "imfile",
+        "imjournal",
+        "imklog",
+        "imkmsg",
+        "immark",
+        "impstats",
+        "imptcp",
+        "imtcp",
+        "imudp",
+        "imuxsock",
+        "lmnet",
+        "lmnetstrms",
+        "lmnsd_ptcp",
+        "lmregexp",
+        "lmtcpclt",
+        "lmtcpsrv",
+        "lmzlibw",
+        "mmanon",
+        "mmcount",
+        "mmexternal",
+        "mmfields",
+        "mmkubernetes",
+        "mmpstrucdata",
+        "mmrfc5424addhmac",
+        "mmrm1stspace",
+        "mmsequence",
+        "mmutf8fix",
+        "omhttp",
+        "omjournal",
+        "ommail",
+        "omprog",
+        "omruleset",
+        "omstdout",
+        "omtesting",
+        "omuxsock",
+        "pmaixforwardedfrom",
+        "pmciscoios",
+        "pmcisconames",
+        "pmlastmsg",
+        "pmnormalize",
+        "pmnull",
+        "pmpanngfw",
+        "pmsnare"
+      ],
+      "package": {
+        "comps_default_groups": [],
+        "name": "rsyslog",
+        "url": "https://download.opensuse.org/tumbleweed/repo/oss/x86_64/rsyslog-8.2608.0-7.1.x86_64.rpm",
+        "version": "8.2608.0-7.1"
+      },
+      "privileges": {
+        "basis": "no privilege drop configured",
+        "class": "root",
+        "user": "root"
+      },
+      "secco_row": {
+        "distro": "opensuse-tumbleweed",
+        "mac": "selinux",
+        "privileges": "root"
+      },
+      "source_urls": [
+        "https://download.opensuse.org/tumbleweed/repo/oss/repodata/repomd.xml"
+      ],
+      "status": "ok",
+      "systemd": {
+        "directives": {
+          "ExecStart": "/usr/sbin/rsyslogd -n -iNONE $RSYSLOGD_PARAMS",
+          "Type": "notify"
+        },
+        "unit": "/usr/lib/systemd/system/rsyslog.service"
+      }
+    },
+    "rhel-10": {
+      "apparmor_profile": null,
+      "config": {
+        "action_modules": [
+          "omfile",
+          "omusrmsg"
+        ],
+        "actions": [
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "action(type=omfile)"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "action(type=omfile)"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "action(type=omfile)"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "action(type=omfile)"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omusrmsg",
+            "origin": "action(type=omusrmsg)"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "action(type=omfile)"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "action(type=omfile)"
+          }
+        ],
+        "conditional": [],
+        "config_files": [
+          "/etc/rsyslog.conf"
+        ],
+        "disabled": [],
+        "inputs": [],
+        "installed_by_maintainer_script": [],
+        "modules_active": [
+          "imjournal",
+          "imuxsock",
+          "omfile",
+          "omusrmsg"
+        ],
+        "modules_loaded": [
+          "imjournal",
+          "imuxsock",
+          "omfile"
+        ],
+        "network_listeners": [],
+        "privdrop_group": null,
+        "privdrop_user": null,
+        "unresolved_includes": [
+          "/etc/rsyslog.d/*.conf"
+        ]
+      },
+      "errors": [],
+      "kind": "rpm",
+      "label": "RHEL 10 family",
+      "mac_default": {
+        "basis": "SELinux targeted policy enforcing by default; rsyslogd runs as syslogd_t (policy module 'logging' in selinux-policy, not part of the rsyslog package)",
+        "domain": "syslogd_t",
+        "enabled_by_default": "yes",
+        "framework": "selinux",
+        "mode": "enforcing"
+      },
+      "modules_shipped_in_main_package": [
+        "fmhash",
+        "fmhttp",
+        "imdocker",
+        "imfile",
+        "imjournal",
+        "imklog",
+        "immark",
+        "improg",
+        "impstats",
+        "imptcp",
+        "imtcp",
+        "imudp",
+        "imuxsock",
+        "lmnet",
+        "lmnetstrms",
+        "lmnsd_ptcp",
+        "lmregexp",
+        "lmtcpclt",
+        "lmtcpsrv",
+        "lmzlibw",
+        "mmanon",
+        "mmcount",
+        "mmexternal",
+        "mmleefparse",
+        "mmutf8fix",
+        "omclickhouse",
+        "omhttp",
+        "omjournal",
+        "ommail",
+        "omprog",
+        "omstdout",
+        "omtesting",
+        "omuxsock",
+        "pmaixforwardedfrom",
+        "pmcisconames",
+        "pmlastmsg",
+        "pmsnare"
+      ],
+      "package": {
+        "comps_default_groups": [
+          "core(mandatory)"
+        ],
+        "name": "rsyslog",
+        "url": "https://repo.almalinux.org/almalinux/10/AppStream/x86_64/os/Packages/rsyslog-8.2604.0-5.el10_3.4.x86_64.rpm",
+        "version": "8.2604.0-5.el10_3.4"
+      },
+      "privileges": {
+        "basis": "no privilege drop configured",
+        "class": "root",
+        "user": "root"
+      },
+      "proxy_for": "AlmaLinux 10 binary rebuild",
+      "secco_row": {
+        "distro": "rhel-10",
+        "mac": "selinux",
+        "privileges": "root"
+      },
+      "source_urls": [
+        "https://repo.almalinux.org/almalinux/10/BaseOS/x86_64/os/repodata/repomd.xml",
+        "https://repo.almalinux.org/almalinux/10/AppStream/x86_64/os/repodata/repomd.xml"
+      ],
+      "status": "ok",
+      "systemd": {
+        "directives": {
+          "ExecStart": "/usr/sbin/rsyslogd -n $SYSLOGD_OPTIONS",
+          "LockPersonality": "yes",
+          "MemoryDenyWriteExecute": "yes",
+          "NoNewPrivileges": "yes",
+          "ProtectControlGroups": "yes",
+          "ProtectHome": "read-only",
+          "ProtectKernelModules": "yes",
+          "ProtectKernelTunables": "yes",
+          "RestrictAddressFamilies": "AF_INET AF_INET6 AF_UNIX",
+          "RestrictNamespaces": "net",
+          "SystemCallFilter": "~@clock @debug @module @raw-io @reboot @swap @cpu-emulation @obsolete",
+          "Type": "notify"
+        },
+        "unit": "/usr/lib/systemd/system/rsyslog.service"
+      }
+    },
+    "rhel-8": {
+      "apparmor_profile": null,
+      "config": {
+        "action_modules": [
+          "omfile",
+          "omusrmsg"
+        ],
+        "actions": [
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "*.info;mail.none;authpriv.none;cron.none                /var/log/messages"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "authpriv.*                                              /var/log/secure"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "mail.*                                                  -/var/log/maillog"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "cron.*                                                  /var/log/cron"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omusrmsg",
+            "origin": "*.emerg                                                 :omusrmsg:*"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "uucp,news.crit                                          /var/log/spooler"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "local7.*                                                /var/log/boot.log"
+          }
+        ],
+        "conditional": [],
+        "config_files": [
+          "/etc/rsyslog.conf"
+        ],
+        "disabled": [],
+        "inputs": [],
+        "installed_by_maintainer_script": [],
+        "modules_active": [
+          "imjournal",
+          "imuxsock",
+          "omfile",
+          "omusrmsg"
+        ],
+        "modules_loaded": [
+          "imjournal",
+          "imuxsock",
+          "omfile"
+        ],
+        "network_listeners": [],
+        "privdrop_group": null,
+        "privdrop_user": null,
+        "unresolved_includes": [
+          "/etc/rsyslog.d/*.conf"
+        ]
+      },
+      "errors": [],
+      "kind": "rpm",
+      "label": "RHEL 8 family",
+      "mac_default": {
+        "basis": "SELinux targeted policy enforcing by default; rsyslogd runs as syslogd_t (policy module 'logging' in selinux-policy, not part of the rsyslog package)",
+        "domain": "syslogd_t",
+        "enabled_by_default": "yes",
+        "framework": "selinux",
+        "mode": "enforcing"
+      },
+      "modules_shipped_in_main_package": [
+        "fmhash",
+        "fmhttp",
+        "imdiag",
+        "imfile",
+        "imjournal",
+        "imklog",
+        "immark",
+        "impstats",
+        "imptcp",
+        "imtcp",
+        "imudp",
+        "imuxsock",
+        "lmnet",
+        "lmnetstrms",
+        "lmnsd_ptcp",
+        "lmregexp",
+        "lmtcpclt",
+        "lmtcpsrv",
+        "lmzlibw",
+        "mmanon",
+        "mmcount",
+        "mmexternal",
+        "mmutf8fix",
+        "omhttp",
+        "omjournal",
+        "ommail",
+        "omprog",
+        "omstdout",
+        "omtesting",
+        "omuxsock",
+        "pmaixforwardedfrom",
+        "pmcisconames",
+        "pmlastmsg",
+        "pmsnare"
+      ],
+      "package": {
+        "comps_default_groups": [
+          "core(mandatory)"
+        ],
+        "name": "rsyslog",
+        "url": "https://repo.almalinux.org/almalinux/8/AppStream/x86_64/os/Packages/rsyslog-8.2102.0-15.el8_10.5.x86_64.rpm",
+        "version": "8.2102.0-15.el8_10.5"
+      },
+      "privileges": {
+        "basis": "no privilege drop configured",
+        "class": "root",
+        "user": "root"
+      },
+      "proxy_for": "AlmaLinux 8 binary rebuild",
+      "secco_row": {
+        "distro": "rhel-8",
+        "mac": "selinux",
+        "privileges": "root"
+      },
+      "source_urls": [
+        "https://repo.almalinux.org/almalinux/8/BaseOS/x86_64/os/repodata/repomd.xml",
+        "https://repo.almalinux.org/almalinux/8/AppStream/x86_64/os/repodata/repomd.xml"
+      ],
+      "status": "ok",
+      "systemd": {
+        "directives": {
+          "ExecStart": "/usr/sbin/rsyslogd -n $SYSLOGD_OPTIONS",
+          "LockPersonality": "yes",
+          "MemoryDenyWriteExecute": "yes",
+          "NoNewPrivileges": "yes",
+          "ProtectControlGroups": "yes",
+          "ProtectHome": "read-only",
+          "ProtectKernelModules": "yes",
+          "ProtectKernelTunables": "yes",
+          "RestrictAddressFamilies": "AF_INET AF_INET6 AF_UNIX",
+          "RestrictNamespaces": "net",
+          "SystemCallFilter": "~@clock @debug @module @raw-io @reboot @swap @cpu-emulation @obsolete",
+          "Type": "notify"
+        },
+        "unit": "/usr/lib/systemd/system/rsyslog.service"
+      }
+    },
+    "rhel-9": {
+      "apparmor_profile": null,
+      "config": {
+        "action_modules": [
+          "omfile",
+          "omusrmsg"
+        ],
+        "actions": [
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "action(type=omfile)"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "action(type=omfile)"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "action(type=omfile)"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "action(type=omfile)"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omusrmsg",
+            "origin": "action(type=omusrmsg)"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "action(type=omfile)"
+          },
+          {
+            "file": "/etc/rsyslog.conf",
+            "module": "omfile",
+            "origin": "action(type=omfile)"
+          }
+        ],
+        "conditional": [],
+        "config_files": [
+          "/etc/rsyslog.conf"
+        ],
+        "disabled": [],
+        "inputs": [],
+        "installed_by_maintainer_script": [],
+        "modules_active": [
+          "imjournal",
+          "imuxsock",
+          "omfile",
+          "omusrmsg"
+        ],
+        "modules_loaded": [
+          "imjournal",
+          "imuxsock",
+          "omfile"
+        ],
+        "network_listeners": [],
+        "privdrop_group": null,
+        "privdrop_user": null,
+        "unresolved_includes": [
+          "/etc/rsyslog.d/*.conf"
+        ]
+      },
+      "errors": [],
+      "kind": "rpm",
+      "label": "RHEL 9 family",
+      "mac_default": {
+        "basis": "SELinux targeted policy enforcing by default; rsyslogd runs as syslogd_t (policy module 'logging' in selinux-policy, not part of the rsyslog package)",
+        "domain": "syslogd_t",
+        "enabled_by_default": "yes",
+        "framework": "selinux",
+        "mode": "enforcing"
+      },
+      "modules_shipped_in_main_package": [
+        "fmhash",
+        "fmhttp",
+        "imfile",
+        "imjournal",
+        "imklog",
+        "immark",
+        "impstats",
+        "imptcp",
+        "imtcp",
+        "imudp",
+        "imuxsock",
+        "lmnet",
+        "lmnetstrms",
+        "lmnsd_ptcp",
+        "lmregexp",
+        "lmtcpclt",
+        "lmtcpsrv",
+        "lmzlibw",
+        "mmanon",
+        "mmcount",
+        "mmexternal",
+        "mmleefparse",
+        "mmutf8fix",
+        "omhttp",
+        "omjournal",
+        "ommail",
+        "omprog",
+        "omstdout",
+        "omtesting",
+        "omuxsock",
+        "pmaixforwardedfrom",
+        "pmcisconames",
+        "pmlastmsg",
+        "pmsnare"
+      ],
+      "package": {
+        "comps_default_groups": [
+          "core(mandatory)"
+        ],
+        "name": "rsyslog",
+        "url": "https://repo.almalinux.org/almalinux/9/AppStream/x86_64/os/Packages/rsyslog-8.2604.0-4.el9_9.1.x86_64.rpm",
+        "version": "8.2604.0-4.el9_9.1"
+      },
+      "privileges": {
+        "basis": "no privilege drop configured",
+        "class": "root",
+        "user": "root"
+      },
+      "proxy_for": "AlmaLinux 9 binary rebuild",
+      "secco_row": {
+        "distro": "rhel-9",
+        "mac": "selinux",
+        "privileges": "root"
+      },
+      "source_urls": [
+        "https://repo.almalinux.org/almalinux/9/BaseOS/x86_64/os/repodata/repomd.xml",
+        "https://repo.almalinux.org/almalinux/9/AppStream/x86_64/os/repodata/repomd.xml"
+      ],
+      "status": "ok",
+      "systemd": {
+        "directives": {
+          "ExecStart": "/usr/sbin/rsyslogd -n $SYSLOGD_OPTIONS",
+          "LockPersonality": "yes",
+          "MemoryDenyWriteExecute": "yes",
+          "NoNewPrivileges": "yes",
+          "ProtectControlGroups": "yes",
+          "ProtectHome": "read-only",
+          "ProtectKernelModules": "yes",
+          "ProtectKernelTunables": "yes",
+          "RestrictAddressFamilies": "AF_INET AF_INET6 AF_UNIX",
+          "RestrictNamespaces": "net",
+          "SystemCallFilter": "~@clock @debug @module @raw-io @reboot @swap @cpu-emulation @obsolete",
+          "Type": "notify"
+        },
+        "unit": "/usr/lib/systemd/system/rsyslog.service"
+      }
+    },
+    "ubuntu-22.04": {
+      "apparmor_profile": {
+        "mode_in_profile": "enforce",
+        "postinst_apparmor_lines": [
+          "# Automatically added by dh_apparmor/3.0.4-2ubuntu2.4",
+          "APP_PROFILE=\"/etc/apparmor.d/usr.sbin.rsyslogd\"",
+          "LOCAL_APP_PROFILE=\"/etc/apparmor.d/local/usr.sbin.rsyslogd\"",
+          "apparmor_parser -r -T -W \"$APP_PROFILE\" || true"
+        ],
+        "profile": "/etc/apparmor.d/usr.sbin.rsyslogd"
+      },
+      "config": {
+        "action_modules": [
+          "omfile",
+          "omusrmsg"
+        ],
+        "actions": [
+          {
+            "file": "/etc/rsyslog.d/50-default.conf",
+            "module": "omfile",
+            "origin": "auth,authpriv.*\t\t\t/var/log/auth.log"
+          },
+          {
+            "file": "/etc/rsyslog.d/50-default.conf",
+            "module": "omfile",
+            "origin": "*.*;auth,authpriv.none\t\t-/var/log/syslog"
+          },
+          {
+            "file": "/etc/rsyslog.d/50-default.conf",
+            "module": "omfile",
+            "origin": "kern.*\t\t\t\t-/var/log/kern.log"
+          },
+          {
+            "file": "/etc/rsyslog.d/50-default.conf",
+            "module": "omfile",
+            "origin": "mail.*\t\t\t\t-/var/log/mail.log"
+          },
+          {
+            "file": "/etc/rsyslog.d/50-default.conf",
+            "module": "omfile",
+            "origin": "mail.err\t\t\t/var/log/mail.err"
+          },
+          {
+            "file": "/etc/rsyslog.d/50-default.conf",
+            "module": "omusrmsg",
+            "origin": "*.emerg\t\t\t\t:omusrmsg:*"
+          }
+        ],
+        "conditional": [],
+        "config_files": [
+          "/etc/rsyslog.conf",
+          "/etc/rsyslog.d/50-default.conf"
+        ],
+        "disabled": [],
+        "inputs": [],
+        "installed_by_maintainer_script": [
+          "/usr/share/rsyslog/50-default.conf -> /etc/rsyslog.d/50-default.conf"
+        ],
+        "modules_active": [
+          "imklog",
+          "imuxsock",
+          "omfile",
+          "omusrmsg"
+        ],
+        "modules_loaded": [
+          "imklog",
+          "imuxsock"
+        ],
+        "network_listeners": [],
+        "privdrop_group": "syslog",
+        "privdrop_user": "syslog",
+        "unresolved_includes": []
+      },
+      "errors": [],
+      "kind": "deb",
+      "label": "Ubuntu 22.04 LTS",
+      "mac_default": {
+        "basis": "AppArmor is enabled by default on Ubuntu",
+        "enabled_by_default": "yes",
+        "framework": "apparmor"
+      },
+      "modules_shipped_in_main_package": [
+        "fmhash",
+        "imfile",
+        "imjournal",
+        "imklog",
+        "imkmsg",
+        "immark",
+        "impstats",
+        "imptcp",
+        "imtcp",
+        "imudp",
+        "imuxsock",
+        "lmnet",
+        "lmnetstrms",
+        "lmnsd_ptcp",
+        "lmregexp",
+        "lmtcpclt",
+        "lmtcpsrv",
+        "lmzlibw",
+        "mmanon",
+        "mmexternal",
+        "mmfields",
+        "mmjsonparse",
+        "mmpstrucdata",
+        "mmrm1stspace",
+        "mmsequence",
+        "mmutf8fix",
+        "omjournal",
+        "ommail",
+        "omprog",
+        "omuxsock",
+        "pmaixforwardedfrom",
+        "pmciscoios",
+        "pmcisconames",
+        "pmlastmsg",
+        "pmsnare"
+      ],
+      "package": {
+        "name": "rsyslog",
+        "priority": "important",
+        "sha256": "3fedede36400e1ec6b3e981d36d224bee824d86824dfed3f6285bf0a9cab090b",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/r/rsyslog/rsyslog_8.2112.0-2ubuntu2.7_amd64.deb",
+        "version": "8.2112.0-2ubuntu2.7"
+      },
+      "privileges": {
+        "basis": "rsyslogd drops privileges after start-up (inputs opened as root)",
+        "class": "privdrop",
+        "user": "syslog"
+      },
+      "secco_row": {
+        "distro": "ubuntu-22.04",
+        "mac": "apparmor",
+        "privileges": "privdrop"
+      },
+      "source_urls": [
+        "https://archive.ubuntu.com/ubuntu/dists/jammy/main/binary-amd64/Packages.gz",
+        "https://archive.ubuntu.com/ubuntu/dists/jammy-updates/main/binary-amd64/Packages.gz",
+        "https://archive.ubuntu.com/ubuntu/dists/jammy-security/main/binary-amd64/Packages.gz"
+      ],
+      "status": "ok",
+      "systemd": {
+        "directives": {
+          "ExecStart": "/usr/sbin/rsyslogd -n -iNONE",
+          "Type": "notify"
+        },
+        "unit": "/lib/systemd/system/rsyslog.service"
+      }
+    },
+    "ubuntu-24.04": {
+      "apparmor_profile": {
+        "mode_in_profile": "enforce",
+        "postinst_apparmor_lines": [
+          "# In this version we removed the disabling of the rsyslog apparmor",
+          "rm -f /etc/apparmor.d/disable/usr.sbin.rsyslogd",
+          "# Automatically added by dh_apparmor/4.0.0-beta3-0ubuntu3",
+          "APP_PROFILE=\"/etc/apparmor.d/usr.sbin.rsyslogd\"",
+          "LOCAL_APP_PROFILE=\"/etc/apparmor.d/local/usr.sbin.rsyslogd\"",
+          "apparmor_parser -r -T -W \"$APP_PROFILE\" || true"
+        ],
+        "profile": "/etc/apparmor.d/rsyslog.d/README"
+      },
+      "config": {
+        "action_modules": [
+          "omfile",
+          "omusrmsg"
+        ],
+        "actions": [
+          {
+            "file": "/etc/rsyslog.d/50-default.conf",
+            "module": "omfile",
+            "origin": "auth,authpriv.*\t\t\t/var/log/auth.log"
+          },
+          {
+            "file": "/etc/rsyslog.d/50-default.conf",
+            "module": "omfile",
+            "origin": "*.*;auth,authpriv.none\t\t-/var/log/syslog"
+          },
+          {
+            "file": "/etc/rsyslog.d/50-default.conf",
+            "module": "omfile",
+            "origin": "kern.*\t\t\t\t-/var/log/kern.log"
+          },
+          {
+            "file": "/etc/rsyslog.d/50-default.conf",
+            "module": "omfile",
+            "origin": "mail.*\t\t\t\t-/var/log/mail.log"
+          },
+          {
+            "file": "/etc/rsyslog.d/50-default.conf",
+            "module": "omfile",
+            "origin": "mail.err\t\t\t/var/log/mail.err"
+          },
+          {
+            "file": "/etc/rsyslog.d/50-default.conf",
+            "module": "omusrmsg",
+            "origin": "*.emerg\t\t\t\t:omusrmsg:*"
+          }
+        ],
+        "conditional": [],
+        "config_files": [
+          "/etc/rsyslog.conf",
+          "/etc/rsyslog.d/50-default.conf"
+        ],
+        "disabled": [],
+        "inputs": [],
+        "installed_by_maintainer_script": [
+          "/usr/share/rsyslog/50-default.conf -> /etc/rsyslog.d/50-default.conf"
+        ],
+        "modules_active": [
+          "imklog",
+          "imuxsock",
+          "omfile",
+          "omusrmsg"
+        ],
+        "modules_loaded": [
+          "imklog",
+          "imuxsock"
+        ],
+        "network_listeners": [],
+        "privdrop_group": "syslog",
+        "privdrop_user": "syslog",
+        "unresolved_includes": []
+      },
+      "errors": [],
+      "kind": "deb",
+      "label": "Ubuntu 24.04 LTS",
+      "mac_default": {
+        "basis": "AppArmor is enabled by default on Ubuntu",
+        "enabled_by_default": "yes",
+        "framework": "apparmor"
+      },
+      "modules_shipped_in_main_package": [
+        "fmhash",
+        "imfile",
+        "imjournal",
+        "imklog",
+        "imkmsg",
+        "immark",
+        "impstats",
+        "imptcp",
+        "imtcp",
+        "imudp",
+        "imuxsock",
+        "lmnet",
+        "lmnetstrms",
+        "lmnsd_ptcp",
+        "lmregexp",
+        "lmtcpclt",
+        "lmtcpsrv",
+        "lmzlibw",
+        "lmzstdw",
+        "mmanon",
+        "mmexternal",
+        "mmfields",
+        "mmjsonparse",
+        "mmpstrucdata",
+        "mmrm1stspace",
+        "mmsequence",
+        "mmutf8fix",
+        "omjournal",
+        "ommail",
+        "omprog",
+        "omuxsock",
+        "pmaixforwardedfrom",
+        "pmciscoios",
+        "pmcisconames",
+        "pmlastmsg",
+        "pmsnare"
+      ],
+      "package": {
+        "name": "rsyslog",
+        "priority": "important",
+        "sha256": "d5ad5e99d3aea0840e2e28f0838ad3778caae6801eef70c92f3b7553b9a32051",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/r/rsyslog/rsyslog_8.2312.0-3ubuntu9.6_amd64.deb",
+        "version": "8.2312.0-3ubuntu9.6"
+      },
+      "privileges": {
+        "basis": "rsyslogd drops privileges after start-up (inputs opened as root)",
+        "class": "privdrop",
+        "user": "syslog"
+      },
+      "secco_row": {
+        "distro": "ubuntu-24.04",
+        "mac": "apparmor",
+        "privileges": "privdrop"
+      },
+      "source_urls": [
+        "https://archive.ubuntu.com/ubuntu/dists/noble/main/binary-amd64/Packages.gz",
+        "https://archive.ubuntu.com/ubuntu/dists/noble-updates/main/binary-amd64/Packages.gz",
+        "https://archive.ubuntu.com/ubuntu/dists/noble-security/main/binary-amd64/Packages.gz"
+      ],
+      "status": "ok",
+      "systemd": {
+        "directives": {
+          "CapabilityBoundingSet": "CAP_BLOCK_SUSPEND CAP_CHOWN CAP_DAC_OVERRIDE CAP_LEASE CAP_NET_ADMIN CAP_NET_BIND_SERVICE CAP_SYS_ADMIN CAP_SYS_RESOURCE CAP_SYSLOG CAP_MAC_ADMIN CAP_SETGID CAP_SETUID",
+          "ExecStart": "/usr/sbin/rsyslogd -n -iNONE",
+          "NoNewPrivileges": "yes",
+          "ProtectClock": "yes",
+          "ProtectHome": "no",
+          "ProtectHostname": "yes",
+          "RestrictAddressFamilies": "AF_INET AF_INET6 AF_UNIX",
+          "SystemCallFilter": "@system-service",
+          "Type": "notify"
+        },
+        "unit": "/usr/lib/systemd/system/rsyslog.service"
+      }
+    },
+    "ubuntu-26.04": {
+      "apparmor_profile": {
+        "mode_in_profile": "enforce",
+        "postinst_apparmor_lines": [
+          "# In this version we removed the disabling of the rsyslog apparmor",
+          "rm -f /etc/apparmor.d/disable/usr.sbin.rsyslogd",
+          "# Automatically added by dh_apparmor/5.0.0~beta1-0ubuntu7",
+          "APP_PROFILE=\"/etc/apparmor.d/usr.sbin.rsyslogd\"",
+          "LOCAL_APP_PROFILE=\"/etc/apparmor.d/local/usr.sbin.rsyslogd\"",
+          "apparmor_parser -r -T -W \"$APP_PROFILE\" || true"
+        ],
+        "profile": "/etc/apparmor.d/rsyslog.d/README"
+      },
+      "config": {
+        "action_modules": [
+          "omfile",
+          "omusrmsg"
+        ],
+        "actions": [
+          {
+            "file": "/etc/rsyslog.d/50-default.conf",
+            "module": "omfile",
+            "origin": "auth,authpriv.*\t\t\t/var/log/auth.log"
+          },
+          {
+            "file": "/etc/rsyslog.d/50-default.conf",
+            "module": "omfile",
+            "origin": "*.*;auth,authpriv.none\t\t-/var/log/syslog"
+          },
+          {
+            "file": "/etc/rsyslog.d/50-default.conf",
+            "module": "omfile",
+            "origin": "kern.*\t\t\t\t-/var/log/kern.log"
+          },
+          {
+            "file": "/etc/rsyslog.d/50-default.conf",
+            "module": "omfile",
+            "origin": "mail.*\t\t\t\t-/var/log/mail.log"
+          },
+          {
+            "file": "/etc/rsyslog.d/50-default.conf",
+            "module": "omfile",
+            "origin": "mail.err\t\t\t/var/log/mail.err"
+          },
+          {
+            "file": "/etc/rsyslog.d/50-default.conf",
+            "module": "omusrmsg",
+            "origin": "*.emerg\t\t\t\t:omusrmsg:*"
+          }
+        ],
+        "conditional": [],
+        "config_files": [
+          "/etc/rsyslog.conf",
+          "/etc/rsyslog.d/50-default.conf"
+        ],
+        "disabled": [],
+        "inputs": [],
+        "installed_by_maintainer_script": [
+          "/usr/share/rsyslog/50-default.conf -> /etc/rsyslog.d/50-default.conf"
+        ],
+        "modules_active": [
+          "imklog",
+          "imuxsock",
+          "omfile",
+          "omusrmsg"
+        ],
+        "modules_loaded": [
+          "imklog",
+          "imuxsock"
+        ],
+        "network_listeners": [],
+        "privdrop_group": "syslog",
+        "privdrop_user": "syslog",
+        "unresolved_includes": []
+      },
+      "errors": [],
+      "kind": "deb",
+      "label": "Ubuntu 26.04 LTS",
+      "mac_default": {
+        "basis": "AppArmor is enabled by default on Ubuntu",
+        "enabled_by_default": "yes",
+        "framework": "apparmor"
+      },
+      "modules_shipped_in_main_package": [
+        "fmhash",
+        "imfile",
+        "imjournal",
+        "imklog",
+        "imkmsg",
+        "immark",
+        "impstats",
+        "imptcp",
+        "imtcp",
+        "imudp",
+        "imuxsock",
+        "lmnet",
+        "lmnetstrms",
+        "lmnsd_ptcp",
+        "lmregexp",
+        "lmtcpclt",
+        "lmtcpsrv",
+        "lmzlibw",
+        "lmzstdw",
+        "mmanon",
+        "mmexternal",
+        "mmfields",
+        "mmjsonparse",
+        "mmleefparse",
+        "mmpstrucdata",
+        "mmrm1stspace",
+        "mmsequence",
+        "mmutf8fix",
+        "omjournal",
+        "ommail",
+        "omprog",
+        "omuxsock",
+        "pmaixforwardedfrom",
+        "pmciscoios",
+        "pmcisconames",
+        "pmlastmsg",
+        "pmsnare"
+      ],
+      "package": {
+        "name": "rsyslog",
+        "priority": "important",
+        "sha256": "5c2e2598175f6672ec65039a0af21e2b4387d5efb6bd54c356e7cd492164e702",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/r/rsyslog/rsyslog_8.2512.0-1ubuntu4.4_amd64.deb",
+        "version": "8.2512.0-1ubuntu4.4"
+      },
+      "privileges": {
+        "basis": "rsyslogd drops privileges after start-up (inputs opened as root)",
+        "class": "privdrop",
+        "user": "syslog"
+      },
+      "secco_row": {
+        "distro": "ubuntu-26.04",
+        "mac": "apparmor",
+        "privileges": "privdrop"
+      },
+      "source_urls": [
+        "https://archive.ubuntu.com/ubuntu/dists/resolute/main/binary-amd64/Packages.gz",
+        "https://archive.ubuntu.com/ubuntu/dists/resolute-updates/main/binary-amd64/Packages.gz",
+        "https://archive.ubuntu.com/ubuntu/dists/resolute-security/main/binary-amd64/Packages.gz"
+      ],
+      "status": "ok",
+      "systemd": {
+        "directives": {
+          "CapabilityBoundingSet": "CAP_BLOCK_SUSPEND CAP_CHOWN CAP_DAC_OVERRIDE CAP_LEASE CAP_NET_ADMIN CAP_NET_BIND_SERVICE CAP_SYS_ADMIN CAP_SYS_RESOURCE CAP_SYSLOG CAP_MAC_ADMIN CAP_SETGID CAP_SETUID",
+          "ExecStart": "/usr/sbin/rsyslogd -n -iNONE",
+          "NoNewPrivileges": "yes",
+          "ProtectClock": "yes",
+          "ProtectHome": "no",
+          "ProtectHostname": "yes",
+          "RestrictAddressFamilies": "AF_INET AF_INET6 AF_UNIX",
+          "SystemCallFilter": "@system-service",
+          "Type": "notify"
+        },
+        "unit": "/usr/lib/systemd/system/rsyslog.service"
+      }
+    }
+  }
+}
