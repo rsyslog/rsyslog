@@ -49,8 +49,8 @@ PYTHON
 wait_file_lines "$RSYSLOG_OUT_LOG" 2
 shutdown_when_empty
 wait_shutdown
-# Internal messages may have a leading space depending on the internal parser.
-sed 's/^ *//' "$RSYSLOG_OUT_LOG" > "$RSYSLOG_DYNNAME.events"
+# Drop only the internal-message formatting and trailing rsyslog version tag.
+sed -E 's/^ *//; s/ \[v[0-9][0-9A-Za-z.+~-]*\]$//' "$RSYSLOG_OUT_LOG" > "$RSYSLOG_DYNNAME.events"
 EXPECTED="imrelp: RELP session opened peer=127.0.0.1 port=$PEER_PORT listener=relp-events
 imrelp: RELP session closed peer=127.0.0.1 port=$PEER_PORT listener=relp-events"
 cmp_exact "$RSYSLOG_DYNNAME.events"

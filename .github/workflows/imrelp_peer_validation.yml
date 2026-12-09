@@ -20,7 +20,7 @@ jobs:
       matrix:
         librelp: [released, paired]
     env:
-      LIBRELP_PEER_API_SHA: 237b9edd4e2ffac559a127202b9612f59aaf98cf
+      LIBRELP_PEER_API_SHA: 3f4203a520f4605eb327378c8eda7a6ff9f6669a
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -65,17 +65,28 @@ jobs:
           grep -Fx '/* #undef HAVE_RELP_SESSION_NOTIFICATIONS */' config.h
           devtools/ci-flake-phase.sh run imrelp-peer-released automake -- \
             make -C tests check TESTS="imrelp-basic.sh"
-          cat > "$RUNNER_TEMP/legacy-relp.conf" <<CONF
-          module(load="$PWD/plugins/imrelp/.libs/imrelp")
-          input(type="imrelp" port="0" notifyOnConnectionOpen="on")
+          moddir="$PWD/plugins/imrelp/.libs:$PWD/runtime/.libs:$PWD/.libs"
+          validate_legacy() {
+            local expected="$1" options="$2" rc=0
+            local conf="$RUNNER_TEMP/legacy-relp.conf" log="$RUNNER_TEMP/legacy-relp.log"
+            cat > "$conf" <<CONF
+          module(load="imrelp")
+          input(type="imrelp" address="127.0.0.1" port="2514" $options)
           action(type="omfile" file="/dev/null")
           CONF
-          if tools/rsyslogd -N1 -f "$RUNNER_TEMP/legacy-relp.conf" > "$RUNNER_TEMP/legacy-relp.log" 2>&1; then
-            cat "$RUNNER_TEMP/legacy-relp.log"
-            exit 1
-          fi
-          grep -F 'connection notifications require librelp with server session peer info support' \
-            "$RUNNER_TEMP/legacy-relp.log"
+            tools/rsyslogd -C -N1 -M "$moddir" -f "$conf" > "$log" 2>&1 || rc=$?
+            cat "$log"
+            if [[ "$expected" == accepted ]]; then
+              test "$rc" -eq 0
+            else
+              test "$rc" -ne 0
+              grep -F 'connection notifications require librelp with server session peer info support' "$log"
+            fi
+          }
+          validate_legacy accepted ''
+          validate_legacy accepted 'notifyOnConnectionOpen="off" notifyOnConnectionClose="off"'
+          validate_legacy rejected 'notifyOnConnectionOpen="on"'
+          validate_legacy rejected 'notifyOnConnectionClose="on"'
 
       - name: Upload evidence for failed tests
         if: failure()

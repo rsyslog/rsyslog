@@ -714,6 +714,13 @@ BEGINnewInpInst
         }
     }
 
+#if !defined(HAVE_RELP_SESSION_NOTIFICATIONS)
+    if (inst->notify_on_connection_open || inst->notify_on_connection_close) {
+        parser_errmsg("imrelp: connection notifications require librelp with server session peer info support");
+        ABORT_FINALIZE(RS_RET_CONF_PARAM_INVLD);
+    }
+#endif
+
     if (inst->myCertFile != NULL && inst->myPrivKeyFile == NULL) {
         LogError(0, RS_RET_ERR,
                  "imrelp: certificate file given but no corresponding "
@@ -843,13 +850,6 @@ BEGINcheckCnf
             CHKmalloc(inst->pszBindRuleset = ustrdup(pModConf->pszBindRuleset));
         }
         std_checkRuleset(pModConf, inst);
-#if !defined(HAVE_RELP_SESSION_NOTIFICATIONS)
-        if (inst->notify_on_connection_open || inst->notify_on_connection_close) {
-            LogError(0, RS_RET_CONF_PARAM_INVLD,
-                     "imrelp: connection notifications require librelp with server session peer info support");
-            ABORT_FINALIZE(RS_RET_CONF_PARAM_INVLD);
-        }
-#endif
 
         if (inst->maxDataSize > IMRELP_MAX_DATA_SIZE) {
             LogError(0, RS_RET_INVALID_PARAMS,
