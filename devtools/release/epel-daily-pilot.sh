@@ -87,6 +87,13 @@ if major != "10":
         "package": "snappy-devel",
         "reason": "The current upstream build probes Snappy for optional compression.",
     })
+if major in {"9", "10"}:
+    policy["supplemental_main_files"].append({
+        "path": "%{_docdir}/rsyslog/COPYING.BSD-3-Clause",
+        "entry": "%license %{_docdir}/rsyslog/COPYING.BSD-3-Clause",
+        "anchor": "%{_sbindir}/rsyslogd",
+        "reason": "Current upstream installs this license in the base package doc directory.",
+    })
 Path(output).write_text(json.dumps(policy), encoding="utf-8")
 PY
 
@@ -105,7 +112,14 @@ bash "$helper" prepare-sources \
 # Do not share Mock roots with other work. Each invocation runs in its own
 # disposable hosted container. Save logs even if the build fails partway.
 bash "$helper" build-package \
-    "$job/prepared" "$config" "$result/packages" "$result/mock-build.log" "$expected" "$arch"
+    "$job/prepared" "$config" "$result/packages" "$result/mock-build.log" "$expected" "$arch" \
+    || {
+        rc=$?
+        if [[ -f "$result/packages/rpms/build.log" ]]; then
+            tail -n 100 "$result/packages/rpms/build.log" >&2
+        fi
+        exit "$rc"
+    }
 
 shopt -s nullglob
 rpms=("$result"/packages/rpms/*.rpm)
