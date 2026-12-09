@@ -122,7 +122,7 @@ bash "$helper" build-package \
     }
 
 shopt -s nullglob
-rpms=("$result"/packages/rpms/*.rpm)
+rpms=("$result"/packages/rpms/*."$arch".rpm "$result"/packages/rpms/*.noarch.rpm)
 [[ "${#rpms[@]}" -gt 0 ]]
 owner=
 modules=0
