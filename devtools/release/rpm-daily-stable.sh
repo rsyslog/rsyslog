@@ -262,6 +262,42 @@ for entry in main_files:
     if count != 1:
         raise SystemExit(f"could not add supplemental main file: {path}")
 
+# A native baseline can already ship an overlay module in its base RPM.
+# Move only a specifically reviewed, exact base-manifest entry. Other package
+# sections and glob-based ownership remain unchanged and checked for ambiguity.
+for entry in policy.get("supplemental_main_file_removals", []):
+    path = entry["path"].strip()
+    if not path or not entry["reason"].strip():
+        raise SystemExit("supplemental base file removal requires path and reason")
+    lines = spec.splitlines(keepends=True)
+    in_main = False
+    matches = []
+    for index, line in enumerate(lines):
+        if main_files_header.fullmatch(line.rstrip("\n")):
+            in_main = True
+            continue
+        if re.match(r"^%files(?:\s|$)", line):
+            in_main = False
+        if in_main and line.strip() == path:
+            matches.append(index)
+    if len(matches) != 1:
+        raise SystemExit(f"expected exactly one explicit base entry to move: {path}")
+    del lines[matches[0]]
+    spec = "".join(lines)
+    if has_manifest_path(path):
+        raise SystemExit(f"base package still owns a moved file: {path}")
+    package = entry.get("require_package", "").strip()
+    if package:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", package):
+            raise SystemExit(f"invalid required package for base file move: {package}")
+        requirement = f"Requires: {package} = %{{version}}-%{{release}}"
+        if requirement not in spec.splitlines():
+            spec, count = re.subn(
+                r"(?m)^(Release:[^\n]*)$", rf"\1\n{requirement}", spec, count=1
+            )
+            if count != 1:
+                raise SystemExit(f"missing Release header for base dependency: {package}")
+
 spec, version_count = re.subn(r"(?m)^Version:\s*.*$", f"Version: {version}", spec)
 spec, release_count = re.subn(
     r"(?m)^Release:\s*.*$", f"Release: {release}%{{?dist}}", spec

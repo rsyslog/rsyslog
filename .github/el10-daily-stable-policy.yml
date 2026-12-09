@@ -59,6 +59,13 @@
       "reason": "The daily-stable omotel package regenerates its protobuf-c message bindings."
     }
   ],
+  "supplemental_main_file_removals": [
+    {
+      "path": "%{_libdir}/rsyslog/omhttp.so",
+      "require_package": "rsyslog-omhttp",
+      "reason": "The package feature overlay ships this module in rsyslog-omhttp; remove the explicit CentOS Stream base-package entry to prevent dual RPM ownership; the exact dependency preserves the module for base-package users on upgrade."
+    }
+  ],
   "supplemental_main_files": [
     {
       "path": "%{_docdir}/rsyslog/COPYING.BSD-3-Clause",
