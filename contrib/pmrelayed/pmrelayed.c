@@ -1,0 +1,245 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* pmrelayed.c
+ *
+ * Restores the data that a relay sends in a JSON header in front of each
+ * message, for instance with omfwd:
+ *
+ *   {"fromhost-ip":"192.0.2.19"}<original raw message>
+ *
+ * Like pmaixforwardedfrom, this parser does not parse the message. It reads
+ * the JSON object at the start of the raw message, applies the keys it knows
+ * to the message, strips the object from the raw message and returns
+ * RS_RET_COULD_NOT_PARSE, so that the next parsers of the chain see the
+ * original message, which starts right after the closing brace. Every key is
+ * optional, so {} is a valid header, and unknown keys and invalid values are
+ * ignored. A message that does not start with a JSON object is passed on
+ * unchanged.
+ *
+ * It must come first in the parser chain. It asks for neither sanitization
+ * nor PRI parsing, so that the core does both right before the next parser,
+ * on the message without the header.
+ *
+ * Concurrency & Locking: the parser keeps no state of its own. It only changes
+ * the message it is given, which belongs to the calling thread while it is
+ * parsed, so it needs no lock.
+ *
+ * Copyright 2026 Julien Thomas
+ *
+ * This file is part of rsyslog.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *       http://www.apache.org/licenses/LICENSE-2.0
+ *       -or-
+ *       see COPYING.ASL20 in the source distribution
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+#include "config.h"
+#include "rsyslog.h"
+#include <stdlib.h>
+#include <string.h>
+#include <assert.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <net/if.h>
+#include <json.h>
+#include "conf.h"
+#include "syslogd-types.h"
+#include "template.h"
+#include "msg.h"
+#include "module-template.h"
+#include "glbl.h"
+#include "errmsg.h"
+#include "parser.h"
+#include "unicode-helper.h"
+#include "rsconf.h"
+
+MODULE_TYPE_PARSER
+MODULE_TYPE_NOKEEP;
+PARSER_NAME("rsyslog.relayed")
+
+DEF_PMOD_STATIC_DATA;
+DEFobjCurrIf(glbl) DEFobjCurrIf(parser)
+
+
+    /* Neither sanitization nor PRI parsing: the PRI must be read after the
+     * header is removed.
+     */
+    BEGINisCompatibleWithFeature CODESTARTisCompatibleWithFeature;
+ENDisCompatibleWithFeature
+
+
+/* Header values, checked before the message is changed. */
+struct relayed_header {
+    const char *fromhost_ip; /* "" to clear it, or NULL */
+};
+
+
+/* Returns the text of a JSON string, or NULL for any other value. A JSON
+ * string may hold a NUL ("\u0000"), where the C string functions would stop:
+ * such a string gives NULL too, so that no value is checked in part only.
+ */
+static const char *get_string(struct fjson_object *const val) {
+    const char *text;
+
+    if (!fjson_object_is_type(val, fjson_type_string)) return NULL;
+    text = fjson_object_get_string(val);
+    return strlen(text) == (size_t)fjson_object_get_string_len(val) ? text : NULL;
+}
+
+
+/* The characters of an IPv6 zone index, an interface name or number. */
+static const char zone_chars[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_";
+
+
+/* Tells whether text is an IPv4 or IPv6 address. An IPv6 address may end with
+ * a zone index, as rsyslog writes the address of a link-local sender:
+ * "fe80::1%eth0". The zone is that of the relay, so only its characters are
+ * checked.
+ */
+static int is_ip_address(const char *const text) {
+    unsigned char addr[sizeof(struct in6_addr)];
+    char addr_text[INET6_ADDRSTRLEN];
+    const char *const zone = strchr(text, '%');
+    size_t len_addr;
+    size_t len_zone;
+
+    if (zone == NULL) return inet_pton(AF_INET, text, addr) == 1 || inet_pton(AF_INET6, text, addr) == 1;
+    len_addr = zone - text;
+    len_zone = strlen(zone + 1);
+    if (len_addr >= sizeof(addr_text) || len_zone == 0 || len_zone >= IF_NAMESIZE) return 0;
+    if (strspn(zone + 1, zone_chars) != len_zone) return 0;
+    memcpy(addr_text, text, len_addr);
+    addr_text[len_addr] = '\0';
+    return inet_pton(AF_INET6, addr_text, addr) == 1;
+}
+
+
+/* Reads the header keys into hdr_vals. Unknown keys and invalid values are
+ * simply ignored, with a debug message.
+ */
+static void read_header(struct fjson_object *const hdr, struct relayed_header *const hdr_vals) {
+    struct fjson_object_iterator it = fjson_object_iter_begin(hdr);
+    const struct fjson_object_iterator it_end = fjson_object_iter_end(hdr);
+
+    memset(hdr_vals, 0, sizeof(*hdr_vals));
+    for (; !fjson_object_iter_equal(&it, &it_end); fjson_object_iter_next(&it)) {
+        const char *const key = fjson_object_iter_peek_name(&it);
+        struct fjson_object *const val = fjson_object_iter_peek_value(&it);
+
+        if (!strcmp(key, "fromhost-ip")) {
+            const char *const ip = get_string(val);
+
+            if (val == NULL || (ip != NULL && ip[0] == '\0')) {
+                hdr_vals->fromhost_ip = ""; /* null or "" clears fromhost-ip */
+            } else if (ip != NULL && is_ip_address(ip)) {
+                hdr_vals->fromhost_ip = ip;
+            } else {
+                DBGPRINTF("pmrelayed: fromhost-ip is not an IPv4 or IPv6 address, ignored\n");
+            }
+        } else {
+            DBGPRINTF("pmrelayed: unknown header key '%s' ignored\n", key);
+        }
+    }
+}
+
+
+BEGINparse
+    uchar *raw;
+    int len;
+    const char *end;
+    const char *chunk;
+    const char *brace;
+    int hdr_len;
+    int rest_len;
+    struct fjson_tokener *tok = NULL;
+    struct fjson_object *hdr = NULL;
+    struct relayed_header hdr_vals;
+    CODESTARTparse;
+    assert(pMsg != NULL);
+    assert(pMsg->pszRawMsg != NULL);
+    raw = pMsg->pszRawMsg;
+    len = pMsg->iLenRawMsg;
+    end = (const char *)raw + len;
+
+    if (raw[0] != '{') {
+        DBGPRINTF("pmrelayed: no header, message left unchanged\n");
+        ABORT_FINALIZE(RS_RET_COULD_NOT_PARSE);
+    }
+    if ((tok = fjson_tokener_new()) == NULL) ABORT_FINALIZE(RS_RET_COULD_NOT_PARSE);
+    /* Parse up to each closing brace in turn and stop at the one that ends
+     * the object. Given the whole message, the tokener would also consume the
+     * whitespace and comments after the object, and a comment would take part
+     * of the message with it.
+     */
+    chunk = (const char *)raw;
+    while ((brace = memchr(chunk, '}', end - chunk)) != NULL) {
+        hdr = fjson_tokener_parse_ex(tok, chunk, brace + 1 - chunk);
+        chunk = brace + 1;
+        if (hdr != NULL || fjson_tokener_get_error(tok) != fjson_tokener_continue) break;
+    }
+    if (hdr == NULL || !fjson_object_is_type(hdr, fjson_type_object)) {
+        DBGPRINTF("pmrelayed: no JSON object, message left unchanged\n");
+        ABORT_FINALIZE(RS_RET_COULD_NOT_PARSE);
+    }
+    hdr_len = chunk - (const char *)raw;
+    if (hdr_len >= len) {
+        DBGPRINTF("pmrelayed: no message after the header, message left unchanged\n");
+        ABORT_FINALIZE(RS_RET_COULD_NOT_PARSE);
+    }
+    read_header(hdr, &hdr_vals);
+
+    /* With imudp, $fromhost-ip, $fromhost and $fromhost-port are only set from
+     * the datagram sender when a script or a template first uses one of them,
+     * and would then overwrite the restored values. Set them now: resolveDNS()
+     * is not public, but every fromhost getter calls it.
+     */
+    if (pMsg->msgFlags & NEEDS_DNSRESOL) (void)getRcvFromIP(pMsg);
+    if (hdr_vals.fromhost_ip != NULL) {
+        CHKiRet(MsgSetRcvFromIPText(pMsg, (const uchar *)hdr_vals.fromhost_ip, strlen(hdr_vals.fromhost_ip)));
+    }
+
+    rest_len = len - hdr_len;
+    memmove(raw, raw + hdr_len, rest_len);
+    raw[rest_len] = '\0';
+    pMsg->iLenRawMsg = rest_len;
+    MsgSetMSGoffs(pMsg, 0);
+
+    DBGPRINTF("pmrelayed: header removed, raw message '%.60s'%s\n", raw, rest_len > 60 ? "..." : "");
+    iRet = RS_RET_COULD_NOT_PARSE;
+
+finalize_it:
+    if (hdr != NULL) fjson_object_put(hdr);
+    if (tok != NULL) fjson_tokener_free(tok);
+ENDparse
+
+
+BEGINmodExit
+    CODESTARTmodExit;
+    objRelease(glbl, CORE_COMPONENT);
+    objRelease(parser, CORE_COMPONENT);
+ENDmodExit
+
+
+BEGINqueryEtryPt
+    CODESTARTqueryEtryPt;
+    CODEqueryEtryPt_STD_PMOD_QUERIES;
+    CODEqueryEtryPt_IsCompatibleWithFeature_IF_OMOD_QUERIES;
+ENDqueryEtryPt
+
+
+BEGINmodInit()
+    CODESTARTmodInit;
+    *ipIFVersProvided = CURR_MOD_IF_VERSION; /* we only support the current interface specification */
+    CODEmodInit_QueryRegCFSLineHdlr CHKiRet(objUse(glbl, CORE_COMPONENT));
+    CHKiRet(objUse(parser, CORE_COMPONENT));
+    DBGPRINTF("pmrelayed parser init called, compiled with version %s\n", VERSION);
+ENDmodInit
