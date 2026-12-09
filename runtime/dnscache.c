@@ -235,6 +235,41 @@ done:
 }
 
 
+/* A name from reverse resolution becomes fromhost, the HOSTNAME fallback
+ * and the string that hostname-based sender ACLs are matched against. DNS
+ * resolvers in glibc reject names with control characters, but other
+ * resolvers, /etc/hosts and NSS modules return them unchanged. Such a name
+ * is not a usable host name, so we treat it like a malicious PTR record.
+ */
+static int ATTR_NONNULL() name_has_control_chars(const char *const name) {
+    const unsigned char *p;
+    for (p = (const unsigned char *)name; *p != '\0'; ++p) {
+        if (*p < 0x20 || *p == 0x7f) return 1;
+    }
+    return 0;
+}
+
+
+/* Copy a name for an error message with control characters as #ooo, the
+ * same notation the message parser uses. dst must hold 4*strlen(src)+1
+ * bytes or it is truncated.
+ */
+static void ATTR_NONNULL() escape_name_for_log(const char *const src, char *const dst, const size_t lenDst) {
+    const unsigned char *p;
+    size_t j = 0;
+    for (p = (const unsigned char *)src; *p != '\0' && j + 1 < lenDst; ++p) {
+        if (*p < 0x20 || *p == 0x7f) {
+            if (j + 5 > lenDst) break;
+            snprintf(dst + j, 5, "#%03o", (unsigned int)*p);
+            j += 4;
+        } else {
+            dst[j++] = (char)*p;
+        }
+    }
+    dst[j] = '\0';
+}
+
+
 /* resolve an address.
  *
  * Please see http://www.hmug.org/man/3/getnameinfo.php (under Caveats)
@@ -277,8 +312,14 @@ static rsRetVal ATTR_NONNULL() resolveAddr(struct sockaddr_storage *addr, dnscac
              * because we should not have obtained a non-numeric address. If
              * we got a numeric one, someone messed with DNS!
              */
+            int bNumeric = 0;
             if (getaddrinfo(fqdnBuf, NULL, &hints, &res) == 0) {
                 freeaddrinfo(res);
+                bNumeric = 1;
+            }
+            if (bNumeric || name_has_control_chars(fqdnBuf)) {
+                char escName[4 * NI_MAXHOST + 1];
+                escape_name_for_log(fqdnBuf, escName, sizeof(escName));
                 /* OK, we know we have evil. The question now is what to do about
                  * it. One the one hand, the message might probably be intended
                  * to harm us. On the other hand, losing the message may also harm us.
@@ -292,7 +333,7 @@ static rsRetVal ATTR_NONNULL() resolveAddr(struct sockaddr_storage *addr, dnscac
                     LogError(0, RS_RET_MALICIOUS_ENTITY,
                              "Malicious PTR record, message dropped "
                              "IP = \"%s\" HOST = \"%s\"",
-                             szIP, fqdnBuf);
+                             szIP, escName);
                     pthread_sigmask(SIG_SETMASK, &omask, NULL);
                     ABORT_FINALIZE(RS_RET_MALICIOUS_ENTITY);
                 }
@@ -306,7 +347,7 @@ static rsRetVal ATTR_NONNULL() resolveAddr(struct sockaddr_storage *addr, dnscac
                 LogError(0, NO_ERRCODE,
                          "Malicious PTR record (message accepted, but used IP "
                          "instead of PTR name: IP = \"%s\" HOST = \"%s\"",
-                         szIP, fqdnBuf);
+                         szIP, escName);
 
                 error = 1; /* that will trigger using IP address below. */
             } else { /* we have a valid entry, so let's create the respective properties */

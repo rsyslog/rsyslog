@@ -502,6 +502,7 @@ TESTS_DEFAULT = \
 	backtick-cat-procfs.sh \
 	preservefqdn-localhostname-internal.sh \
 	net-enabledns-off-localhostname.sh \
+	dnscache-ptr-control-chars.sh \
 	immark.sh \
 	immark-inputname.sh \
 	immark-ruleset.sh \
@@ -3688,6 +3689,12 @@ liboverride_omfwd_udp_family_la_SOURCES = override_omfwd_udp_family.c
 liboverride_omfwd_udp_family_la_CFLAGS =
 liboverride_omfwd_udp_family_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
 liboverride_omfwd_udp_family_la_LIBADD = $(DL_LIBS)
+
+check_LTLIBRARIES += liboverride_getnameinfo_ctrl.la
+liboverride_getnameinfo_ctrl_la_SOURCES = override_getnameinfo_ctrl.c
+liboverride_getnameinfo_ctrl_la_CFLAGS =
+liboverride_getnameinfo_ctrl_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
+liboverride_getnameinfo_ctrl_la_LIBADD = $(DL_LIBS)
 
 check_LTLIBRARIES += liboverride_getaddrinfo.la
 liboverride_getaddrinfo_la_SOURCES = override_getaddrinfo.c
