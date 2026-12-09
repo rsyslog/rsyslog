@@ -327,6 +327,15 @@ mmjsontransform:
   notes:
     - Rewrites JSON trees per message without shared mutable state.
 
+mmdblookup:
+  paths: ["plugins/mmdblookup/"]
+  requires_serialization: false
+  locks:
+    - type: mutex
+      field: wrkrInstanceData.mmdbMutex
+  notes:
+    - Each worker owns its MMDB handle. A HUP reopens it from the thread that handles the HUP while workers run, so doAction() and the reopen both hold the worker's mmdbMutex, and mmdb_is_open is only read under it.
+
 mmjsonrewrite:
   paths: ["plugins/mmjsonrewrite/"]
   requires_serialization: false
