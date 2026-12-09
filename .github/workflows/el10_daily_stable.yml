@@ -820,6 +820,19 @@ jobs:
               module_file="${module_file//./\\.}"
               rpm -ql "$package" | grep -Eq "/rsyslog/$module_file$"
             done
+            # Keep the optional package as the unique owner while preserving
+            # omhttp in installations upgraded from the native base RPM.
+            rpm -q --requires rsyslog > /tmp/rsyslog-requires
+            grep -Fx "rsyslog-omhttp = $EXPECTED_EVR" /tmp/rsyslog-requires
+            for module_owner in lmnsd_gssapi.so:rsyslog-gssapi omhttp.so:rsyslog-omhttp; do
+              module="${module_owner%%:*}"
+              owner="${module_owner#*:}"
+              actual_owner="$(rpm -qf --qf '%{NAME}\n' "/usr/lib64/rsyslog/$module")"
+              if [ "$actual_owner" != "$owner" ]; then
+                echo "Expected $owner to own $module, got $actual_owner" >&2
+                exit 1
+              fi
+            done
             rsyslogd -v
             devtools/release/package-feature-smoke.sh
           ) 2>&1 | tee .ci/flake-evidence/logs/el10-published-install.log
