@@ -68,7 +68,6 @@ EXTRA_DIST = \
     ai/templates/template-tutorial.rst \
     ai/terminology.md \
     build_rag_db.py \
-    security/distro-component-package-map.json \
     security/distro-component-package-map.md \
     security/ghsa-coordination-review-template.md \
     proposed-toc \
