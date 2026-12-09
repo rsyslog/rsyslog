@@ -1,0 +1,27 @@
+---
+name: Native RHEL Daily Stable preflight
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/rhel_daily_stable.yml'
+      - '.github/RHEL_DAILY_STABLE_PILOT.md'
+      - 'devtools/release/daily-version.py'
+      - 'devtools/release/rhel-daily-*'
+      - 'tests/rhel-daily-spec.py'
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate artifact builder and native policy fixtures
+        run: |
+          bash -n devtools/release/rhel-daily-stable.sh
+          python3 tests/rhel-daily-spec.py
