@@ -316,18 +316,25 @@ def apply_alpine(apkbuild_path, contract_path):
     plugins_match = re.search(r'(?ms)^_plugins="\n(?P<body>.*?)\n\s*"$', text)
     if not plugins_match:
         fail("could not find Alpine _plugins block")
-    plugin_entries = [line.strip().split(":", 1)[0] for line in plugins_match.group("body").splitlines()]
+    plugin_entries = {}
+    for line in plugins_match.group("body").splitlines():
+        if line.strip():
+            group, *files = line.strip().split(":")
+            plugin_entries[group] = files or [group]
     for module in modules:
         package_name = module["package_names"]["apk"]
         plugin_name = package_name.removeprefix("rsyslog-")
-        if plugin_name not in plugin_entries:
+        native_owners = {group for group, files in plugin_entries.items() if module["module"] in files}
+        if len(native_owners) > 1:
+            fail(f"Alpine has multiple native package owners for {module['module']}: {sorted(native_owners)}")
+        if not native_owners and plugin_name not in plugin_entries:
             text = replace_once(
                 text,
                 r"(?m)^(\s*omotel(?:\s*:[^\n]+)?\s*)$",
                 rf"\1\n\t{plugin_name}",
                 "Alpine plugin package anchor",
             )
-            plugin_entries.append(plugin_name)
+            plugin_entries[plugin_name] = [module["module"]]
 
         text = add_configure_flag(
             text,

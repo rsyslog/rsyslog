@@ -27,7 +27,9 @@ requires a current-upstream delta.
 | openSUSE Leap | 16.0 | x86_64, aarch64 | `rpm/daily-stable/opensuse/leap/16.0` | `opensuse_leap160_daily_stable.yml` |
 | Alpine | 3.24 | x86_64, aarch64 | `apk/daily-stable/alpine/3.24` | `alpine324_daily_stable.yml` |
 
-Only Debian 13 and Ubuntu 26.04 are published and scheduled at the moment.
+Only Debian 13 and Ubuntu 26.04 are published and scheduled at the moment. The
+[legacy RPM migration matrix](DAILY_STABLE_RPM_MIGRATION.md) lists the separate
+RHEL and EPEL candidates; the generic EL10 build is not a replacement for them.
 The other workflows are disabled until each target has moved to
 `packages.rsyslog.com` (see below).
 

@@ -1,4 +1,5 @@
 {
+  "supplemental_gssapi_stream_driver": true,
   "integrated_baseline_patches": [
     {
       "name": "omclickhouse-backslash-sql-escaping.patch",
@@ -58,7 +59,20 @@
       "reason": "The daily-stable omotel package regenerates its protobuf-c message bindings."
     }
   ],
+  "supplemental_main_file_removals": [
+    {
+      "path": "%{_libdir}/rsyslog/omhttp.so",
+      "require_package": "rsyslog-omhttp",
+      "reason": "The package feature overlay ships this module in rsyslog-omhttp; remove the explicit CentOS Stream base-package entry to prevent dual RPM ownership; the exact dependency preserves the module for base-package users on upgrade."
+    }
+  ],
   "supplemental_main_files": [
+    {
+      "path": "%{_docdir}/rsyslog/COPYING.BSD-3-Clause",
+      "entry": "%license %{_docdir}/rsyslog/COPYING.BSD-3-Clause",
+      "anchor": "%{_sbindir}/rsyslogd",
+      "reason": "Upstream installs a BSD license copy under the rsyslog documentation path; retain it in the base package."
+    },
     {
       "path": "%{_bindir}/rsyslog-segqueue",
       "entry": "%attr(755,root,root) %{_bindir}/rsyslog-segqueue",

@@ -123,7 +123,9 @@ cmd_prepare_sources() {
   [ -n "$source_root" ] || die "dist tarball has no source directory"
   [ "$(find "$tmp_dir" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 1 ] ||
     die "dist tarball must contain exactly one source directory"
-  mv "$source_root" "$tmp_dir/rsyslog-$version"
+  if [ "$source_root" != "$tmp_dir/rsyslog-$version" ]; then
+    mv "$source_root" "$tmp_dir/rsyslog-$version"
+  fi
   tar -C "$tmp_dir" -czf "$sources_dir/rsyslog-$version.tar.gz" \
     "rsyslog-$version"
 
@@ -146,6 +148,36 @@ version = sys.argv[3]
 release = sys.argv[4]
 spec = spec_path.read_text(encoding="utf-8")
 policy = json.loads(policy_path.read_text(encoding="utf-8"))
+
+if policy.get("supplemental_gssapi_stream_driver"):
+    driver = "%{_libdir}/rsyslog/lmnsd_gssapi.so"
+    sections = re.compile(
+        r"(?m)^%(?P<name>files|description|package|prep|build|install|check|"
+        r"clean|changelog|pre|post|preun|postun|pretrans|posttrans|"
+        r"[a-z]*trigger[a-z]*)(?:[ \t].*)?$"
+    )
+    headers = list(sections.finditer(spec))
+    matches = [
+        (idx, header) for idx, header in enumerate(headers)
+        if re.fullmatch(r"%files[ \t]+gssapi(?:[ \t]+-f[ \t]+\S+)*[ \t]*",
+                        header.group())
+    ]
+    if len(matches) != 1:
+        raise SystemExit("expected exactly one %files gssapi section")
+    idx, header = matches[0]
+    end = headers[idx + 1].start() if idx + 1 < len(headers) else len(spec)
+    ownership = re.compile(rf"(?m)^[ \t]*(?:%[^\n]*[ \t]+)?{re.escape(driver)}[ \t]*$")
+    occurrences = list(ownership.finditer(spec))
+    if len(occurrences) > 1 or any(not header.end() < m.start() < end for m in occurrences):
+        raise SystemExit("lmnsd_gssapi.so is already assigned outside its unique %files gssapi entry")
+    if not occurrences:
+        # Keep the new entry under any default attributes declared at the
+        # beginning of this native package manifest.
+        body_start = header.end() + 1
+        defaults = re.match(r"(?:[ \t]*(?:#[^\n]*|%defattr\([^\n]*\))?\n)*",
+                            spec[body_start:end])
+        insert = body_start + defaults.end()
+        spec = spec[:insert] + driver + "\n" + spec[insert:]
 
 manifest_directive = re.compile(r"^%(?!\{)([A-Za-z]+)(?:\([^)]*\))?(?:\s+|$)")
 main_files_header = re.compile(r"^%files(?:\s+-f\s+\S+)*\s*$")
@@ -229,6 +261,42 @@ for entry in main_files:
     )
     if count != 1:
         raise SystemExit(f"could not add supplemental main file: {path}")
+
+# A native baseline can already ship an overlay module in its base RPM.
+# Move only a specifically reviewed, exact base-manifest entry. Other package
+# sections and glob-based ownership remain unchanged and checked for ambiguity.
+for entry in policy.get("supplemental_main_file_removals", []):
+    path = entry["path"].strip()
+    if not path or not entry["reason"].strip():
+        raise SystemExit("supplemental base file removal requires path and reason")
+    lines = spec.splitlines(keepends=True)
+    in_main = False
+    matches = []
+    for index, line in enumerate(lines):
+        if main_files_header.fullmatch(line.rstrip("\n")):
+            in_main = True
+            continue
+        if re.match(r"^%files(?:\s|$)", line):
+            in_main = False
+        if in_main and line.strip() == path:
+            matches.append(index)
+    if len(matches) != 1:
+        raise SystemExit(f"expected exactly one explicit base entry to move: {path}")
+    del lines[matches[0]]
+    spec = "".join(lines)
+    if has_manifest_path(path):
+        raise SystemExit(f"base package still owns a moved file: {path}")
+    package = entry.get("require_package", "").strip()
+    if package:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", package):
+            raise SystemExit(f"invalid required package for base file move: {package}")
+        requirement = f"Requires: {package} = %{{version}}-%{{release}}"
+        if requirement not in spec.splitlines():
+            spec, count = re.subn(
+                r"(?m)^(Release:[^\n]*)$", rf"\1\n{requirement}", spec, count=1
+            )
+            if count != 1:
+                raise SystemExit(f"missing Release header for base dependency: {package}")
 
 spec, version_count = re.subn(r"(?m)^Version:\s*.*$", f"Version: {version}", spec)
 spec, release_count = re.subn(
@@ -809,6 +877,7 @@ cmd_manifest() {
     "$distro" "$distro_version" <<'PY'
 import hashlib
 import json
+import os
 import pathlib
 import sys
 
@@ -819,6 +888,7 @@ manifest = {
     "channel": sys.argv[4],
     "distribution": sys.argv[5],
     "distribution_version": sys.argv[6],
+    "packaging_baseline": os.environ.get("BASELINE_SHA", ""),
     "files": [],
 }
 for path in sorted(root.rglob("*")):
