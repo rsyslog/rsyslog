@@ -18,13 +18,18 @@
  * ignored. A message that does not start with a JSON object is passed on
  * unchanged.
  *
+ * The "prefix" parameter sets a fixed text that must come before the object,
+ * as a protocol marker. A message that does not start with it is passed on
+ * unchanged at once, and the prefix is stripped with the object.
+ *
  * It must come first in the parser chain. It asks for neither sanitization
  * nor PRI parsing, so that the core does both right before the next parser,
  * on the message without the header.
  *
  * Concurrency & Locking: the parser keeps no state of its own. It only changes
  * the message it is given, which belongs to the calling thread while it is
- * parsed, so it needs no lock.
+ * parsed, and the prefix of an instance is only read once the configuration
+ * is loaded, so it needs no lock.
  *
  * Copyright 2026 Julien Thomas
  *
@@ -68,16 +73,67 @@
 MODULE_TYPE_PARSER
 MODULE_TYPE_NOKEEP;
 PARSER_NAME("rsyslog.relayed")
+MODULE_CNFNAME("pmrelayed")
 
 DEF_PMOD_STATIC_DATA;
 DEFobjCurrIf(glbl) DEFobjCurrIf(parser) DEFobjCurrIf(datetime)
 
 
-    /* Neither sanitization nor PRI parsing: the PRI must be read after the
-     * header is removed.
-     */
-    BEGINisCompatibleWithFeature CODESTARTisCompatibleWithFeature;
+    /* parser instance parameters */
+    static struct cnfparamdescr parserpdescr[] = {{"prefix", eCmdHdlrString, 0}};
+static struct cnfparamblk parserpblk = {CNFPARAMBLK_VERSION, sizeof(parserpdescr) / sizeof(struct cnfparamdescr),
+                                        parserpdescr};
+
+struct instanceConf_s {
+    char *prefix; /* text before the header, or NULL */
+    size_t len_prefix;
+};
+
+
+/* Neither sanitization nor PRI parsing: the PRI must be read after the header
+ * is removed.
+ */
+BEGINisCompatibleWithFeature
+    CODESTARTisCompatibleWithFeature;
 ENDisCompatibleWithFeature
+
+
+BEGINfreeParserInst
+    CODESTARTfreeParserInst;
+    if (pInst != NULL) free(pInst->prefix);
+ENDfreeParserInst
+
+
+BEGINcheckParserInst
+    CODESTARTcheckParserInst;
+ENDcheckParserInst
+
+
+BEGINnewParserInst
+    struct cnfparamvals *pvals = NULL;
+    int i;
+    CODESTARTnewParserInst;
+    CHKmalloc(inst = calloc(1, sizeof(instanceConf_t)));
+    if (lst == NULL) FINALIZE; /* default instance, no parameters */
+
+    if ((pvals = nvlstGetParams(lst, &parserpblk, NULL)) == NULL) ABORT_FINALIZE(RS_RET_MISSING_CNFPARAMS);
+    if (Debug) {
+        dbgprintf("parser param blk in pmrelayed:\n");
+        cnfparamsPrint(&parserpblk, pvals);
+    }
+    for (i = 0; i < parserpblk.nParams; ++i) {
+        if (!pvals[i].bUsed) continue;
+        if (!strcmp(parserpblk.descr[i].name, "prefix")) {
+            CHKmalloc(inst->prefix = es_str2cstr(pvals[i].val.d.estr, NULL));
+            inst->len_prefix = strlen(inst->prefix);
+        } else {
+            dbgprintf("pmrelayed: program error, non-handled param '%s'\n", parserpblk.descr[i].name);
+        }
+    }
+finalize_it:
+    CODE_STD_FINALIZERnewParserInst if (pvals != NULL) cnfparamvalsDestruct(pvals, &parserpblk);
+    if (iRet != RS_RET_OK) freeParserInst(inst);
+ENDnewParserInst
 
 
 /* Header values, checked before the message is changed. */
@@ -253,9 +309,10 @@ static void add_variables(smsg_t *const pMsg, struct fjson_object *const hdr) {
 }
 
 
-BEGINparse
+BEGINparse2
     uchar *raw;
     int len;
+    const int len_prefix = (int)pInst->len_prefix;
     const char *end;
     const char *chunk;
     const char *brace;
@@ -264,14 +321,15 @@ BEGINparse
     struct fjson_tokener *tok = NULL;
     struct fjson_object *hdr = NULL;
     struct relayed_header hdr_vals;
-    CODESTARTparse;
-    assert(pMsg != NULL);
+    CODESTARTparse2;
     assert(pMsg->pszRawMsg != NULL);
     raw = pMsg->pszRawMsg;
     len = pMsg->iLenRawMsg;
     end = (const char *)raw + len;
 
-    if (raw[0] != '{') {
+    /* raw is NUL-terminated, so raw[len_prefix] exists once the prefix matched */
+    if ((len_prefix > 0 && (len < len_prefix || memcmp(raw, pInst->prefix, len_prefix) != 0)) ||
+        raw[len_prefix] != '{') {
         DBGPRINTF("pmrelayed: no header, message left unchanged\n");
         ABORT_FINALIZE(RS_RET_COULD_NOT_PARSE);
     }
@@ -281,7 +339,7 @@ BEGINparse
      * whitespace and comments after the object, and a comment would take part
      * of the message with it.
      */
-    chunk = (const char *)raw;
+    chunk = (const char *)raw + len_prefix;
     while ((brace = memchr(chunk, '}', end - chunk)) != NULL) {
         hdr = fjson_tokener_parse_ex(tok, chunk, brace + 1 - chunk);
         chunk = brace + 1;
@@ -342,7 +400,7 @@ BEGINparse
 finalize_it:
     if (hdr != NULL) fjson_object_put(hdr);
     if (tok != NULL) fjson_tokener_free(tok);
-ENDparse
+ENDparse2
 
 
 BEGINmodExit
@@ -355,7 +413,7 @@ ENDmodExit
 
 BEGINqueryEtryPt
     CODESTARTqueryEtryPt;
-    CODEqueryEtryPt_STD_PMOD_QUERIES;
+    CODEqueryEtryPt_STD_PMOD2_QUERIES;
     CODEqueryEtryPt_IsCompatibleWithFeature_IF_OMOD_QUERIES;
 ENDqueryEtryPt
 
