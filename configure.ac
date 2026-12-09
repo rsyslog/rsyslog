@@ -2137,6 +2137,7 @@ AC_ARG_ENABLE(relp,
          esac],
         [enable_relp=no]
 )
+enable_relp_session_notifications=no
 if test "x$enable_relp" = "xyes"; then
 	PKG_CHECK_MODULES(RELP, relp >= 1.2.14)
 	AC_DEFINE([ENABLE_RELP], [1], [Indicator that RELP is present])
@@ -2162,10 +2163,28 @@ if test "x$enable_relp" = "xyes"; then
         AC_CHECK_FUNC([relpSrvSetTlsConfigCmd],
                       [HAVE_RELPENGINESETTLSCFGCMD=1])
 
+        AC_MSG_CHECKING([for librelp server session peer notifications])
+        AC_LINK_IFELSE([AC_LANG_PROGRAM([[#include <librelp.h>]], [[
+                const char *peerIP, *peerPort;
+                int established;
+                relpRetVal (*peerInfo)(const relpSess_t *, const char **, const char **, int *) =
+                        relpSessGetPeerInfo;
+                return peerInfo(0, &peerIP, &peerPort, &established)
+                        + relpEngineSetOnSessOpen(0, 0)
+                        + relpEngineSetOnSessClose(0, 0);
+        ]])], [
+                enable_relp_session_notifications=yes
+                AC_DEFINE([HAVE_RELP_SESSION_NOTIFICATIONS], [1],
+                          [Define if librelp exposes server session callbacks and peer info.])
+        ])
+        AC_MSG_RESULT([$enable_relp_session_notifications])
+
         CFLAGS="$save_CFLAGS"
         LIBS="$save_LIBS"
 fi
 AM_CONDITIONAL(ENABLE_RELP, test x$enable_relp = xyes)
+AM_CONDITIONAL(ENABLE_RELP_SESSION_NOTIFICATIONS,
+               test x$enable_relp_session_notifications = xyes)
 AM_CONDITIONAL([USE_RELPENGINESETTLSCFGCMD], [test "x$HAVE_RELPENGINESETTLSCFGCMD" = x1])
 
 # RELP default port

@@ -2646,6 +2646,8 @@ TESTS_RELP = \
 	 glbl-oversizeMsg-truncate.sh \
 	 glbl-oversizeMsg-split.sh
 
+TESTS_RELP_SESSION_NOTIFICATIONS = imrelp-session-notifications.sh
+
 TESTS_RELP_YAML = \
 	imrelp-persource-ratelimit-policy.sh \
 	 yaml-imrelp-maxDataSize-range.sh
@@ -3257,6 +3259,7 @@ EXTRA_DIST += $(TESTS_RELP)
 TESTS_RELP_LINUX = \
 	 omrelp-small-stack.sh
 EXTRA_DIST += $(TESTS_RELP_LINUX)
+EXTRA_DIST += $(TESTS_RELP_SESSION_NOTIFICATIONS)
 EXTRA_DIST += $(TESTS_RELP_YAML)
 EXTRA_DIST += $(TESTS_RELP_OPENSSL)
 EXTRA_DIST += $(TESTS_RELP_GNUTLS)
@@ -4967,6 +4970,9 @@ TESTS += $(TESTS_RELP)
 if OS_LINUX
 TESTS += $(TESTS_RELP_LINUX)
 endif # OS_LINUX
+if ENABLE_RELP_SESSION_NOTIFICATIONS
+TESTS += $(TESTS_RELP_SESSION_NOTIFICATIONS)
+endif
 if HAVE_LIBYAML
 TESTS += $(TESTS_RELP_YAML)
 endif # HAVE_LIBYAML
