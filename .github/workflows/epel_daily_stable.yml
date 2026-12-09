@@ -125,27 +125,48 @@ jobs:
             ' 2>&1 | tee "$RUNNER_TEMP/epel-build/result/pilot.log"
 
       - name: Clean AlmaLinux install and dependency smoke test
+        id: clean_oracle
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/epel-build"
           expected="$(cat "$work/result/candidate-evr.txt")"
-          docker run --rm --platform linux/amd64 \
+          phase="epel-$EL_MAJOR-clean"
+          rc=0
+          devtools/ci-flake-phase.sh run "$phase" custom -- \
+            docker run --rm --platform linux/amd64 \
             --mount "type=bind,source=$work/install,target=/candidate,readonly" \
             --mount "type=bind,source=$GITHUB_WORKSPACE/devtools/release,target=/checks,readonly" \
-            "$ALMA_IMAGE" bash /checks/epel-install-test.sh clean "$expected" "$EL_MAJOR" \
-            2>&1 | tee "$work/result/clean.log"
+            "$ALMA_IMAGE" bash /checks/epel-install-test.sh clean "$expected" "$EL_MAJOR" || rc=$?
+          cp ".ci/flake-evidence/logs/$phase.log" "$work/result/clean.log"
+          exit "$rc"
 
       - name: Native AlmaLinux package upgrade and dependency smoke test
+        id: native_upgrade_oracle
         if: always() && steps.package_build.outcome == 'success'
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/epel-build"
           expected="$(cat "$work/result/candidate-evr.txt")"
-          docker run --rm --platform linux/amd64 \
+          phase="epel-$EL_MAJOR-native-upgrade"
+          rc=0
+          devtools/ci-flake-phase.sh run "$phase" custom -- \
+            docker run --rm --platform linux/amd64 \
             --mount "type=bind,source=$work/install,target=/candidate,readonly" \
             --mount "type=bind,source=$GITHUB_WORKSPACE/devtools/release,target=/checks,readonly" \
-            "$ALMA_IMAGE" bash /checks/epel-install-test.sh native-upgrade "$expected" "$EL_MAJOR" \
-            2>&1 | tee "$work/result/native-upgrade.log"
+            "$ALMA_IMAGE" bash /checks/epel-install-test.sh native-upgrade "$expected" "$EL_MAJOR" || rc=$?
+          cp ".ci/flake-evidence/logs/$phase.log" "$work/result/native-upgrade.log"
+          exit "$rc"
+
+      - name: Upload install-oracle failure evidence
+        if: >-
+          ${{
+            failure() &&
+            (steps.clean_oracle.outcome == 'failure' ||
+             steps.native_upgrade_oracle.outcome == 'failure')
+          }}
+        uses: $/.github/actions/upload-flake-evidence
+        with:
+          job-name: EPEL ${{ matrix.major }} install smoke tests
 
       - name: Upload candidate RPMs and test evidence
         if: always()

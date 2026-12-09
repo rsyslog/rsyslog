@@ -40,6 +40,7 @@ EXPECTED_UPLOADS = {
     "debian_daily_stable.yml": 2,
     "ubuntu_daily_stable.yml": 2,
     "el10_daily_stable.yml": 2,
+    "epel_daily_stable.yml": 1,
 }
 TEST_COMMAND_RE = re.compile(
     r"run-ci\.sh|make\s+[^\n]*\b(?:check|distcheck)\b|devtools/test-[^\s]+\.sh"

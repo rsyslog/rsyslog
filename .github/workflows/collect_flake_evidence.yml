@@ -20,6 +20,7 @@ name: collect flake evidence
       - debian daily stable
       - ubuntu daily stable
       - el10 daily stable
+      - EPEL Daily Stable package pilot
       - alpine 3.24 daily stable
       - amazon linux 2023 daily stable
       - fedora 44 daily stable
