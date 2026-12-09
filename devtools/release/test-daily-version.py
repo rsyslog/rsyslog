@@ -35,6 +35,16 @@ class DailyVersionTest(unittest.TestCase):
         ):
             self.assertEqual(self.cli("version", date), expected)
 
+    def test_same_day_revisions_are_ordered_and_distinct(self):
+        revisions = [
+            int(self.cli("revision", run, attempt))
+            for run, attempt in ((1, 1), (1, 999), (2, 1), (2, 2), (999999, 999))
+        ]
+        self.assertEqual(revisions, sorted(set(revisions)))
+        self.assertEqual(revisions[-1], 999999999)
+        for run, attempt in (("01", 1), (0, 1), (1000000, 1), (1, 0), (1, 1000), (1, "x")):
+            self.cli("revision", run, attempt, succeeds=False)
+
     def test_invalid_dates(self):
         for date in ("2026-12-1", "20261201", "2026-02-29", "2026-04-31",
                      "2026-12-00", "2100-01-01"):

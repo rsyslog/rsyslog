@@ -65,6 +65,16 @@ def stamp_configure(path, version):
             target.unlink(missing_ok=True)
 
 
+def package_revision(run, attempt):
+    # The source version stays calendar-based. Package-manager revisions
+    # distinguish builds and reruns on the same day without overwriting artifacts.
+    if not re.fullmatch(r"[1-9][0-9]{0,5}", run):
+        raise ValueError("expected a workflow run number between 1 and 999999")
+    if not re.fullmatch(r"[1-9][0-9]{0,2}", attempt):
+        raise ValueError("expected a workflow attempt between 1 and 999")
+    return int(run) * 1000 + int(attempt)
+
+
 def check_deb_upgrade(candidate, installed):
     for baseline in installed:
         for version in (candidate, baseline):
@@ -79,6 +89,9 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     date = commands.add_parser("version", help="print the upstream version for a build date")
     date.add_argument("build_date")
+    revision = commands.add_parser("revision", help="print a same-day package revision")
+    revision.add_argument("run_number")
+    revision.add_argument("run_attempt")
     stamp = commands.add_parser("stamp-configure", help="update only the specified configure.ac")
     stamp.add_argument("version", help="canonical upstream version (without a Git tag's v)")
     stamp.add_argument("configure_ac", type=Path)
@@ -89,6 +102,8 @@ def main():
     try:
         if args.command == "version":
             print(version_for(parse_date(args.build_date)))
+        elif args.command == "revision":
+            print(package_revision(args.run_number, args.run_attempt))
         elif args.command == "stamp-configure":
             stamp_configure(args.configure_ac, args.version)
         else:

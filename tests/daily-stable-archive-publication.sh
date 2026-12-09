@@ -235,7 +235,7 @@ if printf '%s\n' "$ssh_keygen_usage" | grep -Fq 'ssh-keygen -Y verify'; then
 	apk_prefix=apk/daily-stable/alpine/3.24
 	"$publication" init "$apk_bundle" "$apk_prefix" 123 1
 	"$publication" add immutable "$apk_bundle" "$work_dir/pool.deb" x86_64/rsyslog.apk
-	"$publication" add metadata "$apk_bundle" "$work_dir/Release" test.rsa.pub
+	"$publication" add metadata "$apk_bundle" "$work_dir/Release" rsyslog-alpine-archive.rsa.pub
 	if "$publication" add immutable "$apk_bundle" "$work_dir/Release" x86_64/APKINDEX.tar.gz 2>/dev/null; then
 		fail "APK index was accepted as an immutable object"
 	fi
@@ -249,6 +249,15 @@ if printf '%s\n' "$ssh_keygen_usage" | grep -Fq 'ssh-keygen -Y verify'; then
 	"$publication" add metadata "$apk_bundle" "$work_dir/Release" aarch64/APKINDEX.tar.gz
 	"$publication" sign "$apk_bundle" "$work_dir/key"
 	"$publication" verify "$apk_bundle" "$work_dir/allowed" || fail "valid APK bundle rejected"
+
+	apk_missing_key="$work_dir/apk-missing-key"
+	cp -a "$apk_bundle" "$apk_missing_key"
+	sed '/\/rsyslog-alpine-archive.rsa.pub$/d' "$apk_bundle/manifest" >"$apk_missing_key/manifest"
+	rm "$apk_missing_key/files/$apk_prefix/rsyslog-alpine-archive.rsa.pub"
+	"$publication" sign "$apk_missing_key" "$work_dir/key"
+	if "$publication" verify "$apk_missing_key" "$work_dir/allowed" 2>/dev/null; then
+		fail "verified an APK bundle without its archive public key"
+	fi
 
 	apk_bad="$work_dir/apk-bad"
 	cp -a "$apk_bundle" "$apk_bad"

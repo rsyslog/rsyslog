@@ -182,11 +182,12 @@ jobs:
         run: |
           set -euo pipefail
           version="$(python3 devtools/release/daily-version.py version "$BUILD_DATE")"
+          release="$(python3 devtools/release/daily-version.py revision "$GITHUB_RUN_NUMBER" "$GITHUB_RUN_ATTEMPT")"
           python3 devtools/release/daily-version.py stamp-configure "$version" rsyslog-source/configure.ac
           {
             echo "version=$version"
-            echo "release=1"
-            echo "expected_evr=$version-1.el10"
+            echo "release=$release"
+            echo "expected_evr=$version-$release.el10"
             echo "archive_date=$BUILD_DATE"
           } >> "$GITHUB_OUTPUT"
 
@@ -334,6 +335,7 @@ jobs:
 
       - name: Generate artifact manifest
         env:
+          BASELINE_SHA: ${{ steps.packaging.outputs.baseline_sha }}
           EXPECTED_EVR: ${{ steps.version.outputs.expected_evr }}
         run: |
           "$RPM_DAILY_STABLE_HELPER" manifest \
@@ -430,8 +432,17 @@ jobs:
 
       - name: Verify artifact checksums
         run: |
+          set -euo pipefail
+          baseline=
           for arch in $PACKAGE_REPOSITORY_ARCHITECTURES; do
-            (cd "el10-daily-stable-artifacts/$arch" && sha256sum -c SHA256SUMS)
+            artifact_dir="el10-daily-stable-artifacts/$arch"
+            (cd "$artifact_dir" && sha256sum -c SHA256SUMS)
+            current="$(jq -er '.packaging_baseline | select(test("^[a-f0-9]{40}$"))' "$artifact_dir/manifest.json")"
+            if [ -n "$baseline" ] && [ "$current" != "$baseline" ]; then
+              echo "::error::Architecture artifacts have different packaging baseline commits"
+              exit 1
+            fi
+            baseline="$current"
           done
 
       - name: Import signing key and unlock its agent

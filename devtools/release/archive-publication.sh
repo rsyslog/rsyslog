@@ -211,7 +211,7 @@ cmd_verify() {
 	duplicate="$(awk 'NR > 4 && seen[$4]++ { print $4; exit }' "$manifest")"
 	[ -z "$duplicate" ] || die "duplicate path: $duplicate"
 
-	local seen_apkindex=0
+	local seen_apkindex=0 seen_apk_key=0
 	local seen_inrelease=0 got_sha got_size pending_repomd="" last_path=""
 	while IFS= read -r line; do
 		line_no=$((line_no + 1))
@@ -270,9 +270,14 @@ cmd_verify() {
 		if [[ "$prefix" == apk/* ]]; then
 			if [[ "${path#"$prefix/"}" =~ ^[A-Za-z0-9_]+/APKINDEX[.]tar[.]gz$ ]]; then
 				[ "$kind" = metadata ] || die "APKINDEX.tar.gz must be metadata: $path"
+				[ "$seen_apk_key" -eq 1 ] || die "APK index must follow the archive public key: $path"
 				seen_apkindex=1
 			elif [ "$seen_apkindex" -eq 1 ]; then
 				die "only another APK index may follow an APK index: $path"
+			elif [[ "$path" == "$prefix/rsyslog-alpine-archive.rsa.pub" ]]; then
+				[ "$kind" = metadata ] || die "APK archive public key must be metadata: $path"
+				[ "$seen_apk_key" -eq 0 ] || die "duplicate APK archive public key: $path"
+				seen_apk_key=1
 			elif [[ "$path" == */APKINDEX.tar.gz ]]; then
 				die "APKINDEX.tar.gz must be in an architecture directory: $path"
 			fi

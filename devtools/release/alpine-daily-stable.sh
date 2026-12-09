@@ -8,9 +8,9 @@ Usage: alpine-daily-stable.sh <command> [args...]
 
 Commands:
   version
-  prepare-sources <baseline-dir> <dist-tarball> <output-dir> <policy-file> <feature-contract> <pkgver>
+  prepare-sources <baseline-dir> <dist-tarball> <output-dir> <policy-file> <feature-contract> <pkgver> [pkgrel]
   verify-artifacts <artifact-dir> <expected-version> <arch>
-  verify-published <repo-url> <origin-url> <arch> <expected-version> <public-key-sha256>
+  verify-published <repo-url> <arch> <expected-version> <public-key-sha256>
   generate-index <artifact-dir> <previous-index> <repo-dir> <arch> <private-key> <public-key>
   manifest <artifact-dir> <expected-version> <arch> <channel> <distro> <distro-version>
 EOF
@@ -70,6 +70,8 @@ cmd_prepare_sources() {
 	local policy_file="$4"
 	local feature_contract="$5"
 	local pkgver="$6"
+	local pkgrel="${7:-0}"
+	[[ "$pkgrel" =~ ^(0|[1-9][0-9]*)$ ]] || die "pkgrel must be numeric"
 	local tmp_dir source_root
 
 	[ -f "$baseline_dir/APKBUILD" ] ||
@@ -95,7 +97,7 @@ cmd_prepare_sources() {
 	tar -C "$tmp_dir" -czf "$output_dir/rsyslog-$pkgver.tar.gz" \
 		"rsyslog-$pkgver"
 
-	python3 - "$output_dir/APKBUILD" "$policy_file" "$pkgver" "$tmp_dir/rsyslog-$pkgver" <<'PY'
+	python3 - "$output_dir/APKBUILD" "$policy_file" "$pkgver" "$tmp_dir/rsyslog-$pkgver" "$pkgrel" <<'PY'
 import json
 import pathlib
 import re
@@ -105,6 +107,7 @@ import sys
 path = pathlib.Path(sys.argv[1])
 policy = json.loads(pathlib.Path(sys.argv[2]).read_text(encoding="utf-8"))
 pkgver = sys.argv[3]
+pkgrel = sys.argv[5]
 text = path.read_text(encoding="utf-8")
 
 MAKEDEPENDS_RE = re.compile(
@@ -183,7 +186,7 @@ for line in source_lines:
 text = text[:source_assignment.start("body")] + "".join(kept) + text[source_assignment.end("body"):]
 
 text, version_count = re.subn(r"(?m)^pkgver=.*$", f"pkgver={pkgver}", text)
-text, release_count = re.subn(r"(?m)^pkgrel=.*$", "pkgrel=0", text)
+text, release_count = re.subn(r"(?m)^pkgrel=.*$", f"pkgrel={pkgrel}", text)
 text, source_count = re.subn(
     # Older baselines name the file ("$pkgname-$pkgver.tar.gz::URL"); newer
     # ones list the bare release URL as the first source entry. Leave any
@@ -234,14 +237,12 @@ cmd_verify_artifacts() {
 
 cmd_verify_published() {
 	local repo_url="$1"
-	local origin_url="$2"
-	local arch="$3"
-	local expected_version="$4"
-	local expected_public_key_sha256="$5"
+	local arch="$2"
+	local expected_version="$3"
+	local expected_public_key_sha256="$4"
 	local attempt installed_version module_version verification_rc=1
 
 	[ -n "$repo_url" ] || die "missing public Alpine repository URL"
-	[ -n "$origin_url" ] || die "missing Alpine repository origin URL"
 	curl -fsSL "$repo_url/rsyslog-alpine-archive.rsa.pub" \
 		-o /tmp/rsyslog-alpine-cdn-key.pub
 	[ "$(sha256sum /tmp/rsyslog-alpine-cdn-key.pub | awk '{print $1}')" = \
@@ -253,13 +254,13 @@ cmd_verify_published() {
 
 	for attempt in $(seq 1 20); do
 		rm -f /tmp/rsyslog-alpine-archive.rsa.pub
-		if curl -fsSL "$origin_url/rsyslog-alpine-archive.rsa.pub" \
+		if curl -fsSL "$repo_url/rsyslog-alpine-archive.rsa.pub" \
 			-o /tmp/rsyslog-alpine-archive.rsa.pub &&
 			[ "$(sha256sum /tmp/rsyslog-alpine-archive.rsa.pub | awk '{print $1}')" = \
 				"$expected_public_key_sha256" ]; then
 			cp /tmp/rsyslog-alpine-archive.rsa.pub /etc/apk/keys/
-			if ! grep -Fxq "$origin_url" /etc/apk/repositories; then
-				echo "$origin_url" >> /etc/apk/repositories
+			if ! grep -Fxq "$repo_url" /etc/apk/repositories; then
+				echo "$repo_url" >> /etc/apk/repositories
 			fi
 			if apk update --no-cache &&
 				apk add --no-cache \
@@ -271,7 +272,7 @@ cmd_verify_published() {
 				break
 			fi
 		fi
-		echo "Origin repository not ready yet, retrying ($attempt/20)..."
+		echo "Published repository not ready yet, retrying ($attempt/20)..."
 		[ "$attempt" -eq 20 ] || sleep 30
 	done
 	[ "$verification_rc" -eq 0 ] || die "could not install the expected published packages"
@@ -325,7 +326,9 @@ cmd_verify_published() {
 		apk info -L "rsyslog-$package" | grep -Eq "/rsyslog/$module_file$" ||
 			die "$package module file is absent"
 	done
-	rsyslogd -v | sed -n '1p' | grep -F "${expected_version%-r0}" ||
+	apk info -L rsyslog-http | grep -Eq '/rsyslog/fmhttp[.]so$' ||
+		die "rsyslog-http is missing fmhttp.so"
+	rsyslogd -v | sed -n '1p' | grep -F "${expected_version%-r*}" ||
 		die "rsyslogd does not report the calendar package version"
 	"$(dirname "$0")/package-feature-smoke.sh"
 }
@@ -388,6 +391,7 @@ manifest = {
     "channel": sys.argv[4],
     "distribution": sys.argv[5],
     "distribution_version": sys.argv[6],
+    "packaging_baseline": os.environ.get("BASELINE_SHA", ""),
     "source_commit": os.environ.get("SOURCE_GIT_SHA", ""),
     "files": [],
 }

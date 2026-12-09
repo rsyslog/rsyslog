@@ -151,15 +151,33 @@ policy = json.loads(policy_path.read_text(encoding="utf-8"))
 
 if policy.get("supplemental_gssapi_stream_driver"):
     driver = "%{_libdir}/rsyslog/lmnsd_gssapi.so"
-    stanza = r"(?m)(^%files gssapi\n(?:[^%\n][^\n]*\n|%\{[^\n]*\n)*)"
-    matches = list(re.finditer(stanza, spec))
+    sections = re.compile(
+        r"(?m)^%(?P<name>files|description|package|prep|build|install|check|"
+        r"clean|changelog|pre|post|preun|postun|pretrans|posttrans|"
+        r"[a-z]*trigger[a-z]*)(?:[ \t].*)?$"
+    )
+    headers = list(sections.finditer(spec))
+    matches = [
+        (idx, header) for idx, header in enumerate(headers)
+        if re.fullmatch(r"%files[ \t]+gssapi(?:[ \t]+-f[ \t]+\S+)*[ \t]*",
+                        header.group())
+    ]
     if len(matches) != 1:
         raise SystemExit("expected exactly one %files gssapi section")
-    section = matches[0]
-    if driver not in section[1].splitlines():
-        if re.search(rf"(?m)^{re.escape(driver)}$", spec):
-            raise SystemExit("lmnsd_gssapi.so is already assigned outside %files gssapi")
-        spec = spec[:section.end()] + driver + "\n" + spec[section.end():]
+    idx, header = matches[0]
+    end = headers[idx + 1].start() if idx + 1 < len(headers) else len(spec)
+    ownership = re.compile(rf"(?m)^[ \t]*(?:%[^\n]*[ \t]+)?{re.escape(driver)}[ \t]*$")
+    occurrences = list(ownership.finditer(spec))
+    if len(occurrences) > 1 or any(not header.end() < m.start() < end for m in occurrences):
+        raise SystemExit("lmnsd_gssapi.so is already assigned outside its unique %files gssapi entry")
+    if not occurrences:
+        # Keep the new entry under any default attributes declared at the
+        # beginning of this native package manifest.
+        body_start = header.end() + 1
+        defaults = re.match(r"(?:[ \t]*(?:#[^\n]*|%defattr\([^\n]*\))?\n)*",
+                            spec[body_start:end])
+        insert = body_start + defaults.end()
+        spec = spec[:insert] + driver + "\n" + spec[insert:]
 
 manifest_directive = re.compile(r"^%(?!\{)([A-Za-z]+)(?:\([^)]*\))?(?:\s+|$)")
 main_files_header = re.compile(r"^%files(?:\s+-f\s+\S+)*\s*$")
@@ -823,6 +841,7 @@ cmd_manifest() {
     "$distro" "$distro_version" <<'PY'
 import hashlib
 import json
+import os
 import pathlib
 import sys
 
@@ -833,6 +852,7 @@ manifest = {
     "channel": sys.argv[4],
     "distribution": sys.argv[5],
     "distribution_version": sys.argv[6],
+    "packaging_baseline": os.environ.get("BASELINE_SHA", ""),
     "files": [],
 }
 for path in sorted(root.rglob("*")):
