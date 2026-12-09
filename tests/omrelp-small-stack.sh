@@ -12,8 +12,10 @@
 # recreates the Alpine condition on a glibc host.
 # Oracle: all messages arrive at the receiver (seq_check); without the
 # fix the sender segfaults and the sequence is incomplete.
+# Skipped under ASan: the preload would load before the ASan runtime.
 # This file is part of the rsyslog project, released under ASL 2.0
 . ${srcdir:=.}/diag.sh init
+skip_ASAN "LD_PRELOAD conflicts with ASan runtime load order"
 export NUMMESSAGES=100
 ########## receiver ##########
 generate_conf
