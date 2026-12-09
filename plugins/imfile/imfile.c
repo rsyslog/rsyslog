@@ -1074,6 +1074,17 @@ static rsRetVal ATTR_NONNULL() process_symlink(fs_edge_t *const chld, const char
     const int is_file = (S_ISREG(fileInfo.st_mode));
     DBGPRINTF("process_symlink:  found '%s', File: %d (config file: %d), symlink: %d\n", target, is_file, chld->is_file,
               0);
+    /* The target must have the kind the edge expects, as poll_tree()
+     * enforces for real entries: a regular file on a file edge, a directory
+     * on a directory edge. Anything else (a directory, FIFO or device behind
+     * a "*.log" link) would become an active object of the wrong edge type;
+     * file-edge code then follows the leaf node's NULL edge list.
+     */
+    if (chld->is_file ? !is_file : !S_ISDIR(fileInfo.st_mode)) {
+        LogMsg(0, RS_RET_ERR, LOG_WARNING, "imfile: symlink '%s' points to '%s', which is not a %s - ignored", symlink,
+               target, (chld->is_file) ? "regular file" : "directory");
+        ABORT_FINALIZE(RS_RET_ERR); /* caller skips the link itself, too */
+    }
     if (act_obj_add(chld, target, is_file, fileInfo.st_ino, 0, symlink) == RS_RET_OK) {
         /* need to watch parent target as well for proper rotation support */
         const char *parent_path;
