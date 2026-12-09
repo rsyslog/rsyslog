@@ -130,6 +130,7 @@ stage="$job/install"
 mkdir -p "$stage"
 required=(rsyslog rsyslog-gssapi rsyslog-full rsyslog-omhttp)
 declare -A present=()
+install_args=()
 for rpm_file in "${rpms[@]}"; do
     IFS=$'\t' read -r name evr package_arch < <(
         rpm -qp --qf '%{NAME}\t%{VERSION}-%{RELEASE}\t%{ARCH}\n' "$rpm_file"
@@ -144,6 +145,7 @@ for rpm_file in "${rpms[@]}"; do
         rsyslog|rsyslog-gssapi|rsyslog-openssl|rsyslog-gnutls|rsyslog-full|\
         rsyslog-omhttp|rsyslog-omotel|rsyslog-omazuredce)
             cp "$rpm_file" "$stage/"
+            install_args+=("/tmp/epel-candidate/$(basename "$rpm_file")")
             present["$name"]=1
             ;;
     esac
@@ -154,28 +156,33 @@ for name in "${required[@]}"; do
     [[ -n "${present[$name]:-}" ]]
 done
 
+installed_evr() {
+    mock -q -r "$config" --chroot -- rpm -q --qf '%{VERSION}-%{RELEASE}\n' rsyslog | tail -n 1
+}
+
 for scenario in clean native-upgrade; do
     mock -r "$config" --clean
     mock -r "$config" --init
+    mock -r "$config" --install dnf
     mock -r "$config" --copyin "$stage" /tmp/epel-candidate
     mock -r "$config" --copyin "$smoke" /tmp/epel-package-smoke.sh
     if [[ "$scenario" == native-upgrade ]]; then
-        mock -r "$config" --chroot -- 'dnf -y install rsyslog rsyslog-gssapi'
-        installed="$(mock -q -r "$config" --chroot -- "rpm -q --qf '%{VERSION}-%{RELEASE}\n' rsyslog" | tail -n 1)"
+        mock -r "$config" --chroot -- dnf -y install rsyslog rsyslog-gssapi
+        installed="$(installed_evr)"
         [[ -n "$installed" && "$installed" != "$expected" ]]
         printf '%s\t%s\n' "native-installed" "$installed" >> "$result/install-verification.tsv"
-        mock -r "$config" --chroot -- \
-            "dnf -y upgrade /tmp/epel-candidate/rsyslog-$expected.$arch.rpm /tmp/epel-candidate/rsyslog-gssapi-$expected.$arch.rpm"
-        mock -r "$config" --chroot -- \
-            "test \"\$(rpm -q --qf '%{VERSION}-%{RELEASE}' rsyslog)\" = '$expected'"
+        mock -r "$config" --chroot -- dnf -y upgrade \
+            "/tmp/epel-candidate/rsyslog-$expected.$arch.rpm" \
+            "/tmp/epel-candidate/rsyslog-gssapi-$expected.$arch.rpm"
+        [[ "$(installed_evr)" == "$expected" ]]
     fi
     # Ask DNF to solve the exact RPM transaction; unsigned files are
     # intentionally accepted only as local arguments in this disposable pilot.
-    mock -r "$config" --chroot -- 'dnf -y install /tmp/epel-candidate/*.rpm'
-    mock -r "$config" --chroot -- \
-        "test \"\$(rpm -q --qf '%{VERSION}-%{RELEASE}' rsyslog)\" = '$expected'"
-    mock -r "$config" --chroot -- \
-        "test \"\$(rpm -qf --qf '%{NAME}' /usr/lib64/rsyslog/lmnsd_gssapi.so)\" = rsyslog-gssapi"
-    mock -r "$config" --chroot -- 'bash /tmp/epel-package-smoke.sh'
+    mock -r "$config" --chroot -- dnf -y install "${install_args[@]}"
+    [[ "$(installed_evr)" == "$expected" ]]
+    installed_owner="$(mock -q -r "$config" --chroot -- \
+        rpm -qf --qf '%{NAME}\n' /usr/lib64/rsyslog/lmnsd_gssapi.so | tail -n 1)"
+    [[ "$installed_owner" == rsyslog-gssapi ]]
+    mock -r "$config" --chroot -- /bin/bash /tmp/epel-package-smoke.sh
     printf '%s\t%s\n' "$scenario" "$expected" >> "$result/install-verification.tsv"
 done
