@@ -31,7 +31,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             autoconf autoconf-archive automake bison flex gcc g++ libcap-ng-dev libcurl4-openssl-dev \
             libestr-dev libfastjson-dev libgnutls28-dev libgcrypt20-dev librelp-dev libssl-dev libsystemd-dev \
-            libtool libyaml-dev make pkg-config python3 uuid-dev zlib1g-dev
+            libtool libyaml-dev make pkg-config python3 python3-docutils uuid-dev zlib1g-dev
       - name: Build exact librelp API proposal
         if: matrix.librelp == 'paired'
         run: |
