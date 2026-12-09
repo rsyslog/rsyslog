@@ -70,17 +70,13 @@ daily_version() {
 }
 
 calendar_upstream_version() {
-  local build_date="$1" iso parsed
+  local build_date="$1" script_dir iso
 
-  printf '%s\n' "$build_date" | grep -Eq '^[0-9]{8}$' ||
+  [[ "$build_date" =~ ^[0-9]{8}$ ]] ||
     die "rsyslog calendar build date must use YYYYMMDD"
   iso="${build_date:0:4}-${build_date:4:2}-${build_date:6:2}"
-  parsed="$(date -u -d "$iso" +%Y%m%d 2>/dev/null)" ||
-    die "invalid rsyslog calendar build date: $build_date"
-  [ "$parsed" = "$build_date" ] ||
-    die "invalid rsyslog calendar build date: $build_date"
-
-  printf '8.%s%s.%d\n' "${build_date:2:2}" "${build_date:4:2}" "$((10#${build_date:6:2}))"
+  script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  python3 "$script_dir/daily-version.py" version "$iso"
 }
 
 cmd_version() {
@@ -813,8 +809,15 @@ cmd_self_test() (
   test_version="$(
     daily_version 8.2606.0 20260725 9 1 31720a4787d4
   )"
-  [ "$(calendar_upstream_version 20261208)" = 8.2612.8 ] ||
-    die "Ubuntu pilot calendar versions must not zero-pad the day"
+  local day
+  for day in {1..9}; do
+    [ "$(calendar_upstream_version "2026120$day")" = "8.2612.$day" ] ||
+      die "Ubuntu pilot calendar versions must not zero-pad the day"
+  done
+  [ "$(calendar_upstream_version 20261210)" = 8.2612.10 ] &&
+    [ "$(calendar_upstream_version 20261231)" = 8.2612.31 ] &&
+    [ "$(calendar_upstream_version 20270101)" = 8.2701.1 ] ||
+    die "Ubuntu pilot calendar version failed date rollover"
   [ "$(calendar_upstream_version 20280229)" = 8.2802.29 ] ||
     die "calendar version rejected a leap day"
   if (calendar_upstream_version 20260229) >/dev/null 2>&1; then
