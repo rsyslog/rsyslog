@@ -34,6 +34,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -888,7 +889,11 @@ def generate(repo_root: Path, cache: Path, only: set[str] | None = None) -> dict
     for target in TARGETS:
         if only and target.key not in only:
             continue
+        started = time.monotonic()
+        print(f"profiling {target.key} ...", file=sys.stderr, flush=True)
         out["targets"][target.key] = profile_target(target, cache, repo_root)
+        print(f"  {target.key}: {out['targets'][target.key]['status']} in {time.monotonic() - started:.0f} s",
+              file=sys.stderr, flush=True)
     return out
 
 

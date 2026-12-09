@@ -71,6 +71,7 @@ jobs:
           job-name: distro security data unit tests
 
       - name: Generate data
+        timeout-minutes: 30
         run: |
           mkdir -p out
           python3 scripts/generate_distro_component_map.py \
