@@ -1,0 +1,109 @@
+# SPDX-License-Identifier: Apache-2.0
+---
+name: EPEL Daily Stable package pilot
+
+'on':
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - .github/workflows/epel_daily_stable.yml
+      - devtools/release/epel-daily-pilot.sh
+      - .github/epel-daily-stable.md
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: epel-daily-pilot-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stamp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      build_date: ${{ steps.date.outputs.build_date }}
+    steps:
+      - name: Pin the run's Berlin build date
+        id: date
+        run: echo "build_date=$(TZ=Europe/Berlin date +%F)" >> "$GITHUB_OUTPUT"
+
+  package:
+    needs: stamp
+    # Never run the privileged Mock container on a self-hosted runner or fork code.
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 110
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - major: '8'
+            minor: '8.10'
+            source: rsyslog-8.2102.0-15.el8_10.5.src.rpm
+            sha256: 2fb6f8c4a3228e6c83f7ef85d37fd770a5a578189187386f55fe8b62b47b9931
+          - major: '9'
+            minor: '9.9'
+            source: rsyslog-8.2604.0-4.el9_9.1.src.rpm
+            sha256: 7ae0d776fb933a7124603b8faa7ce6b5a365dc7eaba9471e797bf2495bec8c05
+          - major: '10'
+            minor: '10.3'
+            source: rsyslog-8.2604.0-5.el10_3.4.src.rpm
+            sha256: b5f97115205415ba30c5970de7e9a69192e8de349eab282ee0b22296ffe3cd11
+    env:
+      EL_MAJOR: ${{ matrix.major }}
+      ALMA_MINOR: ${{ matrix.minor }}
+      BASELINE_SRPM: ${{ matrix.source }}
+      BASELINE_SHA256: ${{ matrix.sha256 }}
+      BUILD_DATE: ${{ needs.stamp.outputs.build_date }}
+    steps:
+      - name: Checkout candidate automation and source revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Stamp disposable source and generate dist tarball
+        run: |
+          set -euo pipefail
+          source_dir="$RUNNER_TEMP/epel-source"
+          git worktree add --detach "$source_dir" HEAD
+          git log --format='%H %s' HEAD > "$RUNNER_TEMP/epel-upstream-index"
+          version="$(python3 devtools/release/daily-version.py version "$BUILD_DATE")"
+          release="$(python3 devtools/release/daily-version.py revision "$GITHUB_RUN_NUMBER" "$GITHUB_RUN_ATTEMPT")"
+          python3 devtools/release/daily-version.py stamp-configure "$version" "$source_dir/configure.ac"
+          RSYSLOG_HOME="$source_dir" RSYSLOG_DEV_CONTAINER=rsyslog/rsyslog_dev_base_ubuntu:26.04 \
+            devtools/devcontainer.sh --rm .github/scripts/debian_package_build.sh run_dist_build /rsyslog
+          test -f "$source_dir/rsyslog-$version.tar.gz"
+          mkdir -p "$RUNNER_TEMP/epel-build/result"
+          cp "$source_dir/rsyslog-$version.tar.gz" "$RUNNER_TEMP/epel-build/source.tar.gz"
+          cp "$RUNNER_TEMP/epel-upstream-index" "$RUNNER_TEMP/epel-build/upstream-index"
+          git rev-parse HEAD > "$RUNNER_TEMP/epel-build/result/source-revision.txt"
+          {
+            echo "VERSION=$version"
+            echo "RELEASE=$release"
+          } >> "$GITHUB_ENV"
+
+      - name: Build and verify EPEL candidate without publication
+        run: |
+          set -euo pipefail
+          docker run --rm --privileged \
+            --env EL_MAJOR --env ALMA_MINOR --env BASELINE_SRPM --env BASELINE_SHA256 \
+            --env VERSION --env RELEASE \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/source,readonly" \
+            --mount "type=bind,source=$RUNNER_TEMP/epel-build,target=/job" \
+            quay.io/rockylinux/rockylinux:10 bash -euo pipefail -c '
+              dnf -q -y install epel-release
+              dnf -q -y install mock mock-core-configs rpm-build cpio curl git tar gzip python3
+              bash /source/devtools/release/epel-daily-pilot.sh /job /source
+            ' 2>&1 | tee "$RUNNER_TEMP/epel-build/result/pilot.log"
+
+      - name: Upload candidate RPMs and test evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: epel-${{ matrix.major }}-x86_64-pilot-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/epel-build/result/
+          if-no-files-found: warn
+          retention-days: 7
