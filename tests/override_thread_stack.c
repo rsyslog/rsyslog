@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
+/* Copyright 2026 Rainer Gerhards and Adiscon GmbH. */
 /* Test fixture for omrelp-small-stack.sh (issue #7667).
  *
  * musl (Alpine) gives a new thread only 128 KiB of stack unless the creator

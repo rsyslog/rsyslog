@@ -102,9 +102,9 @@ BEGINobjConstruct(wtp) /* be sure to specify the object type also in END macro! 
      * and too small for some output paths, e.g. omrelp with debug output
      * (issue #7667).
      */
-    size_t stackSize;
-    if (pthread_attr_getstacksize(&default_thread_attr, &stackSize) == 0) {
-        pthread_attr_setstacksize(&pThis->attrThrd, stackSize);
+    size_t stack_size;
+    if (pthread_attr_getstacksize(&default_thread_attr, &stack_size) == 0) {
+        pthread_attr_setstacksize(&pThis->attrThrd, stack_size);
     }
     /* Set thread scheduling policy to default */
 #ifdef HAVE_PTHREAD_SETSCHEDPARAM

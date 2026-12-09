@@ -2628,7 +2628,6 @@ TESTS_RELP = \
 	 sndrcv_relp_rebind.sh \
 	 omrelp_errmsg_no_connect.sh \
 	 omrelp-shutdown-partial-session.sh \
-	 omrelp-small-stack.sh \
 	 imrelp-basic.sh \
 	 imrelp-basic-oldstyle.sh \
 	 imrelp-basic-hup.sh \
@@ -3250,6 +3249,10 @@ EXTRA_DIST += $(TESTS_GNUTLS_OPENSSL_INTEROP)
 EXTRA_DIST += $(TESTS_OMUXSOCK)
 EXTRA_DIST += $(TESTS_OMUXSOCK_VALGRIND)
 EXTRA_DIST += $(TESTS_RELP)
+# needs the Linux-only liboverride_thread_stack preload fixture
+TESTS_RELP_LINUX = \
+	 omrelp-small-stack.sh
+EXTRA_DIST += $(TESTS_RELP_LINUX)
 EXTRA_DIST += $(TESTS_RELP_YAML)
 EXTRA_DIST += $(TESTS_RELP_OPENSSL)
 EXTRA_DIST += $(TESTS_RELP_GNUTLS)
@@ -4957,6 +4960,9 @@ endif
 
 if ENABLE_RELP
 TESTS += $(TESTS_RELP)
+if OS_LINUX
+TESTS += $(TESTS_RELP_LINUX)
+endif # OS_LINUX
 if HAVE_LIBYAML
 TESTS += $(TESTS_RELP_YAML)
 endif # HAVE_LIBYAML
