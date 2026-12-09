@@ -5,10 +5,8 @@
  * Restores the data that a relay sends in a JSON header in front of each
  * message, for instance with omfwd:
  *
- *   {"fromhost-ip":"192.0.2.19"}<original raw message>
- *   {"fromhost-ip":"192.0.2.19","fromhost-port":51328}<original raw message>
- *   {"fromhost-ip":"192.0.2.19","fromhost-port":51328,
- *    "fromhost":"host1"}<original raw message>
+ *   {"fromhost-ip":"192.0.2.19","fromhost-port":51328,"fromhost":"host1",
+ *    "timegenerated":"2026-12-08T17:00:00.123456+01:00"}<original raw message>
  *
  * Like pmaixforwardedfrom, this parser does not parse the message. It reads
  * the JSON object at the start of the raw message, applies the keys it knows
@@ -62,6 +60,7 @@
 #include "glbl.h"
 #include "errmsg.h"
 #include "parser.h"
+#include "datetime.h"
 #include "unicode-helper.h"
 #include "rsconf.h"
 
@@ -70,7 +69,7 @@ MODULE_TYPE_NOKEEP;
 PARSER_NAME("rsyslog.relayed")
 
 DEF_PMOD_STATIC_DATA;
-DEFobjCurrIf(glbl) DEFobjCurrIf(parser)
+DEFobjCurrIf(glbl) DEFobjCurrIf(parser) DEFobjCurrIf(datetime)
 
 
     /* Neither sanitization nor PRI parsing: the PRI must be read after the
@@ -85,6 +84,8 @@ struct relayed_header {
     const char *fromhost_ip; /* "" to clear it, or NULL */
     const char *fromhost_port; /* "" to clear it, or NULL */
     const char *fromhost; /* "" to clear it, or NULL */
+    int has_timegenerated; /* timegenerated is set */
+    struct syslogTime timegenerated;
 };
 
 
@@ -98,6 +99,15 @@ static const char *get_string(struct fjson_object *const val) {
     if (!fjson_object_is_type(val, fjson_type_string)) return NULL;
     text = fjson_object_get_string(val);
     return strlen(text) == (size_t)fjson_object_get_string_len(val) ? text : NULL;
+}
+
+
+/* Parses a whole RFC 3339 date. */
+static int parse_timegenerated(const char *const text, struct syslogTime *const ts) {
+    uchar *p = (uchar *)text;
+    int len = strlen(text);
+
+    return datetime.ParseTIMESTAMP3339(ts, &p, &len) == RS_RET_OK && len == 0;
 }
 
 
@@ -207,6 +217,14 @@ static void read_header(struct fjson_object *const hdr, struct relayed_header *c
             } else {
                 DBGPRINTF("pmrelayed: fromhost is not a host name or address, ignored\n");
             }
+        } else if (!strcmp(key, "timegenerated")) {
+            const char *const date = get_string(val);
+
+            if (date != NULL && parse_timegenerated(date, &hdr_vals->timegenerated)) {
+                hdr_vals->has_timegenerated = 1;
+            } else {
+                DBGPRINTF("pmrelayed: timegenerated is not an RFC 3339 date, ignored\n");
+            }
         } else {
             DBGPRINTF("pmrelayed: unknown header key '%s' ignored\n", key);
         }
@@ -274,6 +292,21 @@ BEGINparse
     if (hdr_vals.fromhost != NULL) {
         CHKiRet(MsgSetRcvFromText(pMsg, (const uchar *)hdr_vals.fromhost, strlen(hdr_vals.fromhost)));
     }
+    if (hdr_vals.has_timegenerated) {
+        /* There is no setter for the reception time. Its text forms are only
+         * cached when a template or a script first uses it, which cannot have
+         * happened before the parsers, so there is nothing to reset.
+         * Its Unix form, ttGenTime, is left alone: no property shows it, and
+         * the input rate limiters, which may run the parsers before counting
+         * a message, must count on the receiver clock.
+         */
+        pMsg->tRcvdAt = hdr_vals.timegenerated;
+        /* The next parsers read timereported from the message. An RFC 3164
+         * date has neither a year nor a time zone and keeps those in place:
+         * start from the restored time, as on the relay.
+         */
+        pMsg->tTIMESTAMP = hdr_vals.timegenerated;
+    }
 
     rest_len = len - hdr_len;
     memmove(raw, raw + hdr_len, rest_len);
@@ -294,6 +327,7 @@ BEGINmodExit
     CODESTARTmodExit;
     objRelease(glbl, CORE_COMPONENT);
     objRelease(parser, CORE_COMPONENT);
+    objRelease(datetime, CORE_COMPONENT);
 ENDmodExit
 
 
@@ -309,5 +343,6 @@ BEGINmodInit()
     *ipIFVersProvided = CURR_MOD_IF_VERSION; /* we only support the current interface specification */
     CODEmodInit_QueryRegCFSLineHdlr CHKiRet(objUse(glbl, CORE_COMPONENT));
     CHKiRet(objUse(parser, CORE_COMPONENT));
+    CHKiRet(objUse(datetime, CORE_COMPONENT));
     DBGPRINTF("pmrelayed parser init called, compiled with version %s\n", VERSION);
 ENDmodInit
