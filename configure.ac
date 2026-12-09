@@ -2893,6 +2893,19 @@ AC_ARG_ENABLE(pmaixforwardedfrom,
 AM_CONDITIONAL(ENABLE_PMAIXFORWARDEDFROM, test x$enable_pmaixforwardedfrom = xyes)
 
 
+# settings for pmrelayed
+AC_ARG_ENABLE(pmrelayed,
+        [AS_HELP_STRING([--enable-pmrelayed],[Compiles relayed parser module @<:@default=no@:>@])],
+        [case "${enableval}" in
+         yes) enable_pmrelayed="yes" ;;
+          no) enable_pmrelayed="no" ;;
+           *) AC_MSG_ERROR(bad value ${enableval} for --enable-pmrelayed) ;;
+         esac],
+        [enable_pmrelayed=no]
+)
+AM_CONDITIONAL(ENABLE_PMRELAYED, test x$enable_pmrelayed = xyes)
+
+
 # settings for pmsnare
 AC_ARG_ENABLE(pmsnare,
         [AS_HELP_STRING([--enable-pmsnare],[Compiles snare parser module @<:@default=no@:>@])],
@@ -3850,6 +3863,7 @@ AC_CONFIG_FILES([Makefile \
 		contrib/pmsnare/Makefile \
 		contrib/pmpanngfw/Makefile \
 		contrib/pmaixforwardedfrom/Makefile \
+		contrib/pmrelayed/Makefile \
 		contrib/omhiredis/Makefile \
 		contrib/omrabbitmq/Makefile \
 		contrib/imkmsg/Makefile \
@@ -3970,6 +3984,7 @@ echo "    pmciscoios module will be compiled:       $enable_pmciscoios"
 echo "    pmnull module will be compiled:           $enable_pmnull"
 echo "    pmnormalize module will be compiled:      $enable_pmnormalize"
 echo "    pmaixforwardedfrom module w.be compiled:  $enable_pmaixforwardedfrom"
+echo "    pmrelayed module will be compiled:        $enable_pmrelayed"
 echo "    pmsnare module will be compiled:          $enable_pmsnare"
 echo "    pmdb2diag module will be compiled:        $enable_pmdb2diag"
 echo "    pmpanngfw module will be compiled:        $enable_pmpanngfw"
