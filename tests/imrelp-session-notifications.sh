@@ -8,8 +8,20 @@
 # bounds stalled loopback protocol I/O, not the event-delivery assertion.
 . "${srcdir:=.}/diag.sh" init
 check_command_available python3
-generate_conf
-add_conf '
+if [ "${IMRELP_SESSION_TEST_YAML:-no}" = yes ]; then
+    require_yaml_support
+    generate_conf --yaml-only
+    conf="${TESTCONF_NM}.yaml"
+    # Add test options to the harness's existing global mapping.
+    awk '{ print } /^global:$/ {
+        print "  processInternalMessages: \"on\""
+        print "  internalmsg.severity: \"info\""
+    }' "$conf" > "$conf.tmp" && mv "$conf.tmp" "$conf" || error_exit 1
+    sed "s|@OUTPUT@|$RSYSLOG_OUT_LOG|g" \
+        "${srcdir}/testsuites/yaml-imrelp-session-notifications.yaml" >> "$conf" || error_exit 1
+else
+    generate_conf
+    add_conf '
 global(processInternalMessages="on" internalmsg.severity="info")
 module(load="../plugins/imrelp/.libs/imrelp")
 input(type="imrelp" address="127.0.0.1" port="0" name="relp-events"
@@ -18,6 +30,7 @@ template(name="relp_event" type="string" string="%msg%\n")
 if $msg contains "imrelp: RELP session " then
     action(type="omfile" file="'"$RSYSLOG_OUT_LOG"'" template="relp_event")
 '
+fi
 startup
 assign_single_tcp_listener_port TEST_RELP_PORT
 
