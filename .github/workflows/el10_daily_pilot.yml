@@ -88,10 +88,16 @@ jobs:
             rsyslog-omotel rsyslog-gssapi rsyslog-omazuredce
             rsyslog-standard rsyslog-full
           )
-          shopt -s nullglob
           for package in "${packages[@]}"; do
-            matches=(/rpms/"$package-$EXPECTED_EVR".*.rpm)
-            [ "${#matches[@]}" -eq 1 ]
+            matches=()
+            for arch in "$RPM_ARCH" noarch; do
+              candidate="/rpms/$package-$EXPECTED_EVR.$arch.rpm"
+              if [ -f "$candidate" ]; then matches+=("$candidate"); fi
+            done
+            if [ "${#matches[@]}" -ne 1 ]; then
+              echo "Expected exactly one binary RPM for $package ($EXPECTED_EVR); got ${#matches[@]}" >&2
+              exit 1
+            fi
             local_rpms+=("${matches[0]}")
           done
           # Local artifacts are not signed; distribution repositories still
