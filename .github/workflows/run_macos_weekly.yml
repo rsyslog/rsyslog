@@ -104,6 +104,9 @@ jobs:
         id: run_tests
         continue-on-error: true
         env:
+          MATRIX_OS: ${{ matrix.platform.os }}
+          MATRIX_ARCH: ${{ matrix.platform.arch }}
+          MATRIX_SANITIZER: ${{ matrix.sanitizer }}
           RSYSLOG_FLAKE_PHASE_NAME: >-
             weekly-macos-${{ matrix.platform.os }}-${{ matrix.platform.arch }}-${{ matrix.sanitizer }}
         run: |
@@ -129,10 +132,7 @@ jobs:
           echo "status=$STATUS" >> "$GITHUB_OUTPUT"
           {
             printf "%s,%s,%s,%s\n" \
-              "${{ matrix.platform.os }}" \
-              "${{ matrix.platform.arch }}" \
-              "${{ matrix.sanitizer }}" \
-              "$STATUS"
+              "$MATRIX_OS" "$MATRIX_ARCH" "$MATRIX_SANITIZER" "$STATUS"
           } > result.txt
           exit 0
 
