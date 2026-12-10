@@ -43,12 +43,17 @@
 #include "rsyslog.h"
 #include "obj.h"
 #include "msg.h"
+#include "datetime.h"
 #include "errmsg.h"
 #include "operatingstate.h"
 #include "atomic.h"
 #include "srUtils.h"
 #include "stringbuf.h"
 #include "rsconf.h"
+
+/* definitions for objects we access */
+DEFobjCurrIf(obj);
+DEFobjCurrIf(datetime);
 
 /* static data */
 #ifndef O_LARGEFILE
@@ -126,20 +131,30 @@ static rsRetVal oversizeJsonAddMsg(struct json_object *const json, const smsg_t 
 }
 
 
+/* Adds a time in RFC 3339 form. It is formatted here rather than read with
+ * MsgGetProp(), which would cache the text in the message: an input may log a
+ * message before the parsers, which can still change its times.
+ */
+static rsRetVal oversize_json_add_time(struct json_object *const json,
+                                       const char *const name,
+                                       const struct syslogTime *const stamp) {
+    char buf[CONST_LEN_TIMESTAMP_3339 + 1];
+    struct syslogTime ts = *stamp; /* the formatter does not take a const */
+
+    return oversizeJsonAddStringLen(json, name, (uchar *)buf, datetime.formatTimestamp3339(&ts, buf));
+}
+
+
 static rsRetVal oversizeJsonFromMsg(struct json_object **const json, const smsg_t *const pMsg) {
-    struct templateEntry dateTpe;
     uchar *value = NULL;
     int valueLen = 0;
     DEFiRet;
-
-    memset(&dateTpe, 0, sizeof(dateTpe));
-    dateTpe.data.field.eDateFormat = tplFmtRFC3339Date;
 
     CHKmalloc(*json = json_object_new_object());
     CHKiRet(oversizeJsonAddMsg(*json, pMsg));
     getRawMsg(pMsg, &value, &valueLen);
     CHKiRet(oversizeJsonAddStringLen(*json, "rawmsg", value, valueLen));
-    CHKiRet(oversizeJsonAddProp(*json, (smsg_t *)pMsg, "timereported", PROP_TIMESTAMP, &dateTpe));
+    CHKiRet(oversize_json_add_time(*json, "timereported", &pMsg->tTIMESTAMP));
     CHKiRet(oversizeJsonAddProp(*json, (smsg_t *)pMsg, "hostname", PROP_HOSTNAME, NULL));
     CHKiRet(oversizeJsonAddProp(*json, (smsg_t *)pMsg, "syslogtag", PROP_SYSLOGTAG, NULL));
     CHKiRet(oversizeJsonAddProp(*json, (smsg_t *)pMsg, "inputname", PROP_INPUTNAME, NULL));
@@ -149,7 +164,7 @@ static rsRetVal oversizeJsonFromMsg(struct json_object **const json, const smsg_
     CHKiRet(oversizeJsonAddProp(*json, (smsg_t *)pMsg, "pri", PROP_PRI, NULL));
     CHKiRet(oversizeJsonAddProp(*json, (smsg_t *)pMsg, "syslogfacility", PROP_SYSLOGFACILITY, NULL));
     CHKiRet(oversizeJsonAddProp(*json, (smsg_t *)pMsg, "syslogseverity", PROP_SYSLOGSEVERITY, NULL));
-    CHKiRet(oversizeJsonAddProp(*json, (smsg_t *)pMsg, "timegenerated", PROP_TIMEGENERATED, &dateTpe));
+    CHKiRet(oversize_json_add_time(*json, "timegenerated", &pMsg->tRcvdAt));
     CHKiRet(oversizeJsonAddProp(*json, (smsg_t *)pMsg, "programname", PROP_PROGRAMNAME, NULL));
     CHKiRet(oversizeJsonAddProp(*json, (smsg_t *)pMsg, "protocol-version", PROP_PROTOCOL_VERSION, NULL));
     CHKiRet(oversizeJsonAddProp(*json, (smsg_t *)pMsg, "structured-data", PROP_STRUCTURED_DATA, NULL));
@@ -407,6 +422,15 @@ static void closeOversizeFileList(void) {
             e->fd = -1;
         }
     }
+}
+
+
+rsRetVal errmsgClassInit(void) {
+    DEFiRet;
+    CHKiRet(objGetObjInterface(&obj));
+    CHKiRet(objUse(datetime, CORE_COMPONENT));
+finalize_it:
+    RETiRet;
 }
 
 

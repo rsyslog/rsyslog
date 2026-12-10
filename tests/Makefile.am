@@ -179,7 +179,8 @@ TESTS_OMFWD_UDP_SOURCE_FAMILY_LIBYAML = yaml-omfwd-udp-source-socket-failure.sh 
 TESTS_OMFWD_UDP_SOURCE_FAMILY_VG = omfwd-udp-source-socket-failure-vg.sh
 EXTRA_DIST += $(TESTS_OMFWD_UDP_SOURCE_FAMILY) $(TESTS_OMFWD_UDP_SOURCE_FAMILY_LIBYAML) $(TESTS_OMFWD_UDP_SOURCE_FAMILY_VG)
 
-TESTS_IMUDP_BUFFER_SIZING = imudp-batchsize-range.sh imudp-batchsize-runtime.sh imudp-maxmessagesize.sh
+TESTS_IMUDP_BUFFER_SIZING = imudp-batchsize-range.sh imudp-batchsize-runtime.sh imudp-maxmessagesize.sh \
+	imudp-oversize-errorfile-timereported.sh
 TESTS_IMUDP_BUFFER_SIZING_LIBYAML = yaml-imudp-batchsize-range.sh yaml-imudp-ipfreebind.sh yaml-imudp-maxmessagesize.sh
 EXTRA_DIST += $(TESTS_IMUDP_BUFFER_SIZING) $(TESTS_IMUDP_BUFFER_SIZING_LIBYAML)
 
@@ -2196,6 +2197,27 @@ TESTS_PMNULL_VALGRIND = \
 TESTS_PMNULL_YAML_VALGRIND = \
 	yaml-pmnull-basic-vg.sh
 
+TESTS_PMRELAYED = \
+	pmrelayed-basic.sh \
+	pmrelayed-ratelimit.sh \
+	pmrelayed-raw.sh \
+	pmrelayed-vars.sh
+
+TESTS_PMRELAYED_VALGRIND = \
+	pmrelayed-basic-vg.sh \
+	pmrelayed-raw-vg.sh \
+	pmrelayed-vars-vg.sh
+
+TESTS_PMRELAYED_UDP = \
+	pmrelayed-oversize.sh \
+	pmrelayed-udp.sh
+
+TESTS_PMRELAYED_UDP_VALGRIND = \
+	pmrelayed-udp-vg.sh
+
+TESTS_PMRELAYED_YAML = \
+	yaml-pmrelayed-prefix.sh
+
 TESTS_OMSTDOUT = \
 	omstdout-basic.sh \
 	omstdout-empty-template.sh
@@ -3202,6 +3224,11 @@ EXTRA_DIST += $(TESTS_PMNULL)
 EXTRA_DIST += $(TESTS_PMNULL_YAML)
 EXTRA_DIST += $(TESTS_PMNULL_VALGRIND)
 EXTRA_DIST += $(TESTS_PMNULL_YAML_VALGRIND)
+EXTRA_DIST += $(TESTS_PMRELAYED)
+EXTRA_DIST += $(TESTS_PMRELAYED_VALGRIND)
+EXTRA_DIST += $(TESTS_PMRELAYED_UDP)
+EXTRA_DIST += $(TESTS_PMRELAYED_UDP_VALGRIND)
+EXTRA_DIST += $(TESTS_PMRELAYED_YAML)
 EXTRA_DIST += $(TESTS_OMSTDOUT)
 EXTRA_DIST += $(TESTS_PMNORMALIZE)
 EXTRA_DIST += $(TESTS_PMNORMALIZE_DEBUG)
@@ -4746,6 +4773,22 @@ endif # HAVE_VALGRIND
 endif # HAVE_LIBYAML
 endif # ENABLE_IMTCP_TESTS
 endif # ENABLE_PMNULL
+
+if ENABLE_PMRELAYED
+TESTS += $(TESTS_PMRELAYED_UDP)
+if HAVE_VALGRIND
+TESTS += $(TESTS_PMRELAYED_UDP_VALGRIND)
+endif # HAVE_VALGRIND
+if ENABLE_IMTCP_TESTS
+TESTS += $(TESTS_PMRELAYED)
+if HAVE_VALGRIND
+TESTS += $(TESTS_PMRELAYED_VALGRIND)
+endif # HAVE_VALGRIND
+if HAVE_LIBYAML
+TESTS += $(TESTS_PMRELAYED_YAML)
+endif # HAVE_LIBYAML
+endif # ENABLE_IMTCP_TESTS
+endif # ENABLE_PMRELAYED
 
 
 if ENABLE_OMSTDOUT

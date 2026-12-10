@@ -94,3 +94,6 @@ skip yaml-mmanon-simple-32-msgstart.sh
 # hash table walk whose real oracle is the valgrind lane on Linux.
 skip senders-gone-away*
 skip yaml-senders-gone-away.sh
+
+# pmrelayed: contrib parser module, no Solaris-specific need.
+skip *pmrelayed-*

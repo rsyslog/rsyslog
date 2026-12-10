@@ -43,6 +43,8 @@ typedef struct oversize_opts_s {
  * Closes the oversize-message log fd if open. Intended for orderly shutdown.
  * @note This function is not thread-safe as it accesses a global flag without locks.
  */
+rsRetVal errmsgClassInit(void);
+
 void errmsgExit(void);
 
 /**
