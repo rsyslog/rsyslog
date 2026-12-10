@@ -30,12 +30,6 @@ name: ubuntu daily stable
         required: false
         default: false
         type: boolean
-  # Temporary: validate PR #8224 without using publication credentials.
-  pull_request:
-    types: [synchronize]
-    branches: [main]
-    paths:
-      - '.github/workflows/ubuntu_daily_stable.yml'
   schedule:
     - cron: '23 4 * * *'
 
@@ -76,9 +70,6 @@ jobs:
         id: decision
         env:
           EVENT_NAME: ${{ github.event_name }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
-          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           MANUAL_PUBLISH: ${{ inputs.publish_to_archive }}
           MANUAL_SOURCE_REF: ${{ inputs.source_ref }}
           SCHEDULE_ENABLED: ${{ vars.UBUNTU_DAILY_STABLE_ENABLED }}
@@ -89,15 +80,6 @@ jobs:
           source_ref=main
 
           case "$EVENT_NAME" in
-            pull_request)
-              if [ "$PR_NUMBER" = 8224 ] &&
-                 [ "$PR_HEAD_REF" = dot/ubuntu-2604-daily-calendar ] &&
-                 [ "$PR_HEAD_REPO" = rsyslog/rsyslog ]; then
-                should_run=true
-                should_publish=false
-                source_ref=eedcb56275cdf22b3c859834218f1177200fd520
-              fi
-              ;;
             workflow_dispatch)
               should_run=true
               source_ref="${MANUAL_SOURCE_REF:-main}"
