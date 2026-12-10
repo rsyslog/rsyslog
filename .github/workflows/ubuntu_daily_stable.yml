@@ -61,6 +61,7 @@ jobs:
     permissions:
       contents: read
     outputs:
+      build_date: ${{ steps.decision.outputs.build_date }}
       should_run: ${{ steps.decision.outputs.should_run }}
       should_publish: ${{ steps.decision.outputs.should_publish }}
       source_ref: ${{ steps.decision.outputs.source_ref }}
@@ -103,6 +104,7 @@ jobs:
           esac
 
           {
+            echo "build_date=$(date -u +%Y%m%d)"
             echo "should_run=$should_run"
             echo "should_publish=$should_publish"
             echo "source_ref=$source_ref"
@@ -189,6 +191,8 @@ jobs:
 
       - name: Generate daily package version
         id: version
+        env:
+          RSYSLOG_BUILD_DATE: ${{ needs.preflight.outputs.build_date }}
         run: |
           "$GITHUB_WORKSPACE/$DEBIAN_DAILY_STABLE_HELPER" version
 
@@ -229,6 +233,13 @@ jobs:
           "$GITHUB_WORKSPACE/$DEBIAN_CI_HELPER" install_build_deps \
             "$DEBIAN_BUILD_ROOT/debian-packaging/control" \
             "$DEBIAN_BUILD_ROOT/debian-ci-policy/supplemental_build_deps.txt"
+
+      - name: Stamp the source checkout for the Daily build
+        env:
+          UPSTREAM_VERSION: ${{ steps.version.outputs.upstream_version }}
+        run: |
+          python3 devtools/release/daily-version.py stamp-configure \
+            "$UPSTREAM_VERSION" rsyslog-source/configure.ac
 
       - name: Generate rsyslog dist tarball
         run: |
@@ -295,6 +306,18 @@ jobs:
         uses: $/.github/actions/upload-flake-evidence
         with:
           job-name: Ubuntu 26.04 daily stable package build
+
+      - name: Verify the built rsyslog package version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          UPSTREAM_VERSION: ${{ steps.version.outputs.upstream_version }}
+        run: |
+          set -eu
+          package_file="$GITHUB_WORKSPACE/ubuntu-daily-stable-artifacts/rsyslog_${VERSION}_${DEBIAN_ARCH}.deb"
+          test "$(dpkg-deb -f "$package_file" Version)" = "$VERSION"
+          apt-get install -y --no-install-recommends "$package_file"
+          test "$(dpkg-query -W -f='${Version}' rsyslog)" = "$VERSION"
+          rsyslogd -v | grep -F "rsyslogd  $UPSTREAM_VERSION (aka"
 
       - name: Generate artifact manifest
         env:
