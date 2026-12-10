@@ -3260,6 +3260,9 @@ EXTRA_DIST += $(TESTS_RELP_LINUX)
 EXTRA_DIST += $(TESTS_RELP_YAML)
 EXTRA_DIST += $(TESTS_RELP_OPENSSL)
 EXTRA_DIST += $(TESTS_RELP_GNUTLS)
+EXTRA_DIST += yaml-sndrcv-relp-tls-prio.sh
+EXTRA_DIST += testsuites/sndrcv-relp-tls-prio-receiver.yaml
+EXTRA_DIST += testsuites/sndrcv-relp-tls-prio-sender.yaml
 EXTRA_DIST += $(TESTS_RELP_GNUTLS_CFG)
 EXTRA_DIST += $(TESTS_RELP_VALGRIND)
 EXTRA_DIST += $(TESTS_IMDTLS)
@@ -4975,6 +4978,9 @@ TESTS += $(TESTS_RELP_OPENSSL)
 endif # ENABLE_OPENSSL
 if ENABLE_GNUTLS
 TESTS += $(TESTS_RELP_GNUTLS)
+if HAVE_LIBYAML
+TESTS += yaml-sndrcv-relp-tls-prio.sh
+endif # HAVE_LIBYAML
 if USE_RELPENGINESETTLSCFGCMD
 TESTS += $(TESTS_RELP_GNUTLS_CFG)
 endif # USE_RELPENGINESETTLSCFGCMD
@@ -5372,6 +5378,10 @@ chkseq_SOURCES = chkseq.c
 check_relpEngineVersion = check_relpEngineVersion.c
 have_relpSrvSetOversizeMode = have_relpSrvSetOversizeMode.c
 have_relpEngineSetTLSLibByName = have_relpEngineSetTLSLibByName.c
+if ENABLE_RELP
+have_relpEngineSetTLSLibByName_CPPFLAGS = $(RELP_CFLAGS)
+have_relpEngineSetTLSLibByName_LDADD = $(RELP_LIBS)
+endif
 have_relpSrvSetTlsConfigCmd = have_relpSrvSetTlsConfigCmd.c
 test_id_SOURCES = test_id.c
 
