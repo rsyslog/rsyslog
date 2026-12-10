@@ -1,13 +1,17 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Test for queue data persisting at shutdown. The
-# plan is to start an instance, emit some data, do a relatively
-# fast shutdown and then re-start the engine to process the 
-# remaining data.
+# Exercise an immediate shutdown with an unfinished main queue. A slow
+# action creates a backlog, and each queue mode must leave its own spool
+# format. After restart the output must contain each of the 10,000 IDs
+# at least once. Replay of in-flight delivery is allowed. Missing or
+# out-of-range IDs still fail the oracle.
 # added 2009-05-27 by Rgerhards
 # This file is part of the rsyslog project, released  under ASL 2.0
 # uncomment for debugging support:
 . ${srcdir:=.}/diag.sh init
+export NUMMESSAGES=10000
+queue_type=$1
+spool_dir="${RSYSLOG_DYNNAME}.spool"
 generate_conf
 add_conf '
 $ModLoad ../plugins/imtcp/.libs/imtcp
@@ -38,10 +42,23 @@ echo "*.*     :omtesting:sleep 0 1000" > ${RSYSLOG_DYNNAME}work-delay.conf
 
 # inject 10000 msgs, so that DO hit the high watermark
 startup
-injectmsg 0 10000
+injectmsg
 shutdown_immediate
 wait_shutdown
-check_mainq_spool
+if [ "$queue_type" = Disk ]; then
+    check_mainq_spool
+else
+    [ -s "$spool_dir/mainq.segq/state" ] ||
+        error_exit 1 "segmented DA save-on-shutdown did not persist state"
+    content_check "RSYSLOG-DA-ENGINE-V1 segmentedDisk" "$spool_dir/mainq.da-engine"
+fi
+written=0
+if [ -f "$RSYSLOG_OUT_LOG" ]; then
+    written=$(wc -l < "$RSYSLOG_OUT_LOG")
+fi
+[ "$written" -lt "$NUMMESSAGES" ] ||
+    error_exit 1 "queue drained before the first shutdown"
+printf 'First shutdown left a backlog (%s of %s IDs written)\n' "$written" "$NUMMESSAGES"
 
 echo "Enter phase 2, rsyslogd restart"
 
@@ -49,7 +66,9 @@ echo "Enter phase 2, rsyslogd restart"
 #remove delay
 echo "#" > ${RSYSLOG_DYNNAME}work-delay.conf
 startup
-shutdown_when_empty # shut down rsyslogd when done processing messages
+# The DA child can still be draining when the main queue looks empty.
+wait_seq_check 0 $((NUMMESSAGES - 1)) -d
+shutdown_when_empty
 wait_shutdown
-seq_check 0 9999
+seq_check 0 $((NUMMESSAGES - 1)) -d
 exit_test
