@@ -120,6 +120,14 @@ support expectations change.
   document setup steps in the module metadata and reference any helper scripts
   placed under `tests/`.
 
+### RELP TLS priority strings
+
+`tests/sndrcv_relp_tls_prio.sh` exercises imrelp and omrelp with a custom
+priority string for the selected librelp TLS backend. It verifies all
+50,000 messages in sequence over a loopback connection. Its companion,
+`tests/yaml-sndrcv-relp-tls-prio.sh`, covers the same behavior with YAML
+and requires libyaml and librelp's backend-selector API.
+
 ### imjournal state-file paths
 
 `tests/imjournal-statefile-directory.sh` checks a directory at the configured

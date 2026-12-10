@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+modules:
+  - load: "../plugins/omrelp/.libs/omrelp"
+# @TLSLIB@
+rulesets:
+  - name: relp_send
+    actions:
+      - type: omrelp
+        target: "127.0.0.1"
+        port: "@PORT@"
+        tls: "on"
+        tls.priorityString: "@PRIORITY@"
