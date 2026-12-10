@@ -10,9 +10,13 @@ TLS.PriorityString
    single: omrelp; TLS.PriorityString
    single: TLS.PriorityString
 
+.. meta::
+   :description: Configure RELP TLS priorities or ciphers for the selected librelp TLS backend.
+   :keywords: rsyslog, omrelp, RELP, librelp, TLS, GnuTLS, OpenSSL, cipher list
+
 .. summary-start
 
-Passes a custom GnuTLS priority string to control TLS parameters.
+Passes a TLS configuration string to the backend selected by librelp.
 
 .. summary-end
 
@@ -27,12 +31,28 @@ This parameter applies to :doc:`../../configuration/modules/omrelp`.
 
 Description
 -----------
-This parameter permits to specify the so-called "priority string" to GnuTLS. This string gives complete control over all crypto parameters, including compression setting. For this reason, when the prioritystring is specified, the "tls.compression" parameter has no effect and is ignored. Full information about how to construct a priority string can be found in the GnuTLS manual. At the time of this writing, this information was contained in `section 6.10 of the GnuTLS manual <http://gnutls.org/manual/html_node/Priority-Strings.html>`__. **Note: this is an expert parameter.** Do not use if you do not exactly know what you are doing.
+The syntax and effect of this parameter depend on the TLS backend used by
+librelp. The module-level :ref:`tls.tlsLib <param-omrelp-tls-tlslib>` selects
+the backend when configured. Otherwise, librelp uses the default provided by
+its build. Rsyslog's global ``defaultNetstreamDriver`` setting applies to
+rsyslog stream drivers.
+
+With GnuTLS, specify a `GnuTLS priority string
+<https://gnutls.org/manual/html_node/Priority-Strings.html>`_. An explicit
+priority string overrides the :ref:`param-omrelp-tls-compression` setting.
+
+With OpenSSL, specify an `OpenSSL cipher list
+<https://docs.openssl.org/3.0/man1/openssl-ciphers/#cipher-list-format>`_. Librelp
+passes the value to ``SSL_set_cipher_list()``, which selects available cipher
+suites for TLS 1.2 and earlier. TLS 1.3 cipher suite selection is outside this
+parameter's scope.
 
 Input usage
 -----------
 .. _param-omrelp-input-tls-prioritystring:
 .. _omrelp.parameter.input.tls-prioritystring-usage:
+
+GnuTLS syntax example.
 
 .. code-block:: rsyslog
 
