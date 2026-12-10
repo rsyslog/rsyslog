@@ -1579,7 +1579,8 @@ void setMSGLen(smsg_t *const pM, int lenMsg) {
 }
 
 int getMSGLen(smsg_t *const pM) {
-    return ((pM == NULL) ? 0 : pM->iLenMSG);
+    /* an unset MSG offset (-1) means there is no MSG part yet */
+    return ((pM == NULL || pM->offMSG < 0) ? 0 : pM->iLenMSG);
 }
 
 uchar *getMSG(smsg_t *const pM) {
@@ -1587,7 +1588,7 @@ uchar *getMSG(smsg_t *const pM) {
     if (pM == NULL)
         ret = UCHAR_CONSTANT("");
     else {
-        if (pM->iLenMSG == 0)
+        if (pM->iLenMSG == 0 || pM->offMSG < 0)
             ret = UCHAR_CONSTANT("");
         else
             ret = pM->pszRawMsg + pM->offMSG;
@@ -2769,6 +2770,14 @@ void MsgSetHOSTNAME(smsg_t *pThis, const uchar *pszHOSTNAME, const int lenHOSTNA
  */
 void MsgSetMSGoffs(smsg_t *const pMsg, int offs) {
     ISOBJ_TYPE_assert(pMsg, msg);
+    if (offs < 0) {
+        /* "not set" (e.g. a deserialized message that was never parsed):
+         * keep the marker and report an empty MSG part.
+         */
+        pMsg->offMSG = -1;
+        pMsg->iLenMSG = 0;
+        return;
+    }
     pMsg->offMSG = offs;
     if (offs > pMsg->iLenRawMsg) {
         assert((int)offs - 1 == pMsg->iLenRawMsg);
@@ -2863,9 +2872,10 @@ void ATTR_NONNULL() MsgSetRawMsg(smsg_t *const pThis, const char *const pszRawMs
      * Update cached MSG length. When offMSG already points into the
      * message (e.g. after initial parsing) adjusting iLenMSG avoids the
      * need for a costly re-parse in modules like mmexternal which may
-     * replace the raw message text.
+     * replace the raw message text. While the MSG offset is still unset
+     * (-1) there is no MSG part, so its length must stay 0.
      */
-    if (pThis->iLenRawMsg > pThis->offMSG)
+    if (pThis->offMSG >= 0 && pThis->iLenRawMsg > pThis->offMSG)
         pThis->iLenMSG += deltaSize;
     else
         pThis->iLenMSG = 0;

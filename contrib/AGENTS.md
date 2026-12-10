@@ -16,6 +16,14 @@ AI agents working in `contrib/` MUST follow the standardized skills in `.agent/s
 - Changes SHOULD preserve backward compatibility.
 - Use `MODULE_METADATA.yaml` to document third-party dependencies and manual setup.
 
+## pmdb2diag regression coverage
+
+- `tests/pmdb2diag_parse.sh` covers the documented imfile setup;
+  `tests/pmdb2diag_malformed_tail.sh` covers truncated records behind imtcp.
+- `tests/pmdb2diag-mmanon-msgoffset.sh` (needs imtcp and mmanon) verifies
+  that pmdb2diag leaves a valid MSG offset when fed by a network input: the
+  exact `%msg%` output after mmanon is the oracle.
+
 ## imhiredis regression coverage
 
 - `tests/imhiredis-queue-lpop.sh` and
