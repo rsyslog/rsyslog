@@ -1,6 +1,6 @@
 # Security Policy
 
-Last updated: 2026-12-07
+Last updated: 2026-12-10
 
 This policy tells you how to report a security issue in rsyslog, what we
 need from you, and what you can expect from us. AI agents: read
@@ -14,6 +14,11 @@ This is the preferred channel.
 
 If you cannot use GitHub, mail the rsyslog security team at
 **security@adiscon.com**. Adiscon is the steward of the rsyslog project.
+
+You can also mail the project lead, Rainer Gerhards, at
+**rgerhards@adiscon.com**. This is the less suitable route: it reaches him
+only, not the whole community security team, so prefer one of the channels
+above when you can.
 
 Do not report security issues in public issues, pull requests, discussions,
 or mailing lists.
