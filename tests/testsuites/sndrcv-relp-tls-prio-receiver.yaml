@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+modules:
+  - load: "../plugins/imrelp/.libs/imrelp"
+# @TLSLIB@
+inputs:
+  - type: imrelp
+    address: "127.0.0.1"
+    port: "0"
+    tls: "on"
+    tls.priorityString: "@PRIORITY@"
+    ruleset: relp_receive
+templates:
+  - name: outfmt
+    type: string
+    string: "%msg:F,58:2%\n"
+rulesets:
+  - name: relp_receive
+    filter: ':msg, contains, "msgnum:"'
+    actions:
+      - type: omfile
+        file: "@OUTPUT@"
+        template: outfmt
