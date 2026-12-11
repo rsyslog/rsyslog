@@ -90,6 +90,8 @@ struct instanceConf_s {
     sbool bEnableTLS;
     sbool bEnableTLSZip;
     sbool bEnableLstn; /* flag to permit disabling of listener in error case */
+    sbool notify_on_connection_open;
+    sbool notify_on_connection_close;
     int dhBits;
     size_t maxDataSize;
     int oversizeMode;
@@ -152,6 +154,8 @@ static struct cnfparamdescr inppdescr[] = {{"port", eCmdHdlrString, CNFPARAM_REQ
                                            {"keepalive.probes", eCmdHdlrInt, 0},
                                            {"keepalive.time", eCmdHdlrInt, 0},
                                            {"keepalive.interval", eCmdHdlrInt, 0},
+                                           {"notifyonconnectionopen", eCmdHdlrBinary, 0},
+                                           {"notifyonconnectionclose", eCmdHdlrBinary, 0},
                                            {"maxdatasize", eCmdHdlrSize, 0},
                                            {"oversizemode", eCmdHdlrString, 0},
                                            {"flowcontrol", eCmdHdlrGetWord, 0},
@@ -262,6 +266,29 @@ finalize_it:
 }
 
 
+#if defined(HAVE_RELP_SESSION_NOTIFICATIONS)
+static void log_session_event(const instanceConf_t *const inst, const relpSess_t *const sess, const char *const event) {
+    const char *peerIP, *peerPort;
+    int established;
+    if (relpSessGetPeerInfo(sess, &peerIP, &peerPort, &established) != RELP_RET_OK || !established) return;
+
+    LogMsg(0, RS_RET_NO_ERRCODE, LOG_INFO, "imrelp: RELP session %s peer=%s port=%s listener=%s", event, peerIP,
+           peerPort, inst->pszInputName);
+}
+
+static void on_session_open(void *const pUsr, const relpSess_t *const sess) {
+    const instanceConf_t *const inst = pUsr;
+    if (inst != NULL && inst->notify_on_connection_open) log_session_event(inst, sess, "opened");
+}
+
+static void on_session_close(void *const pUsr,
+                             const relpSess_t *const sess,
+                             const relpRetVal __attribute__((unused)) reason) {
+    const instanceConf_t *const inst = pUsr;
+    if (inst != NULL && inst->notify_on_connection_close) log_session_event(inst, sess, "closed");
+}
+#endif
+
 /* ------------------------------ end callbacks ------------------------------ */
 
 /* create input instance, set default parameters, and
@@ -275,6 +302,8 @@ static rsRetVal createInstance(instanceConf_t **pinst) {
 
     inst->pszBindPort = NULL;
     inst->pszBindAddr = NULL;
+    inst->notify_on_connection_open = 0;
+    inst->notify_on_connection_close = 0;
     inst->pszBindRuleset = NULL;
     inst->pszInputName = NULL;
     inst->pBindRuleset = NULL;
@@ -381,6 +410,10 @@ static rsRetVal addListner(modConfData_t __attribute__((unused)) * modConf, inst
         CHKiRet(relpEngineSetOnErr(pRelpEngine, onErr));
         CHKiRet(relpEngineSetOnGenericErr(pRelpEngine, onGenericErr));
         CHKiRet(relpEngineSetOnAuthErr(pRelpEngine, onAuthErr));
+#if defined(HAVE_RELP_SESSION_NOTIFICATIONS)
+        CHKiRet(relpEngineSetOnSessOpen(pRelpEngine, on_session_open));
+        CHKiRet(relpEngineSetOnSessClose(pRelpEngine, on_session_close));
+#endif
         if (!glbl.GetDisableDNS(runModConf->pConf)) {
             CHKiRet(relpEngineSetDnsLookupMode(pRelpEngine, 1));
         }
@@ -612,6 +645,10 @@ BEGINnewInpInst
             inst->iKeepAliveTime = (int)pvals[i].val.d.n;
         } else if (!strcmp(inppblk.descr[i].name, "keepalive.interval")) {
             inst->iKeepAliveIntvl = (int)pvals[i].val.d.n;
+        } else if (!strcmp(inppblk.descr[i].name, "notifyonconnectionopen")) {
+            inst->notify_on_connection_open = (sbool)pvals[i].val.d.n;
+        } else if (!strcmp(inppblk.descr[i].name, "notifyonconnectionclose")) {
+            inst->notify_on_connection_close = (sbool)pvals[i].val.d.n;
         } else if (!strcmp(inppblk.descr[i].name, "ratelimit.interval")) {
             inst->ratelimitInterval = (int)pvals[i].val.d.n;
         } else if (!strcmp(inppblk.descr[i].name, "ratelimit.burst")) {
@@ -676,6 +713,13 @@ BEGINnewInpInst
                 inppblk.descr[i].name);
         }
     }
+
+#if !defined(HAVE_RELP_SESSION_NOTIFICATIONS)
+    if (inst->notify_on_connection_open || inst->notify_on_connection_close) {
+        parser_errmsg("imrelp: connection notifications require librelp with server session peer info support");
+        ABORT_FINALIZE(RS_RET_CONF_PARAM_INVLD);
+    }
+#endif
 
     if (inst->myCertFile != NULL && inst->myPrivKeyFile == NULL) {
         LogError(0, RS_RET_ERR,
@@ -865,7 +909,13 @@ BEGINfreeCnf
     instanceConf_t *inst, *del;
     int i;
     CODESTARTfreeCnf;
-    if (pRelpEngine != NULL) iRet = relpEngineDestruct(&pRelpEngine);
+    if (pRelpEngine != NULL) {
+#if defined(HAVE_RELP_SESSION_NOTIFICATIONS)
+        /* Configuration teardown can occur after internal message processing has stopped. */
+        relpEngineSetOnSessClose(pRelpEngine, NULL);
+#endif
+        iRet = relpEngineDestruct(&pRelpEngine);
+    }
 
     for (inst = pModConf->root; inst != NULL;) {
         free(inst->pszBindPort);

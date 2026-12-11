@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+modules:
+  - load: "../plugins/imrelp/.libs/imrelp"
+inputs:
+  - type: imrelp
+    address: "127.0.0.1"
+    port: "0"
+    name: relp-events
+    notifyOnConnectionOpen: "on"
+    notifyOnConnectionClose: "on"
+templates:
+  - name: relp_event
+    type: string
+    string: "%msg%\n"
+rulesets:
+  - name: main
+    script: |
+      if $msg contains "imrelp: RELP session " then
+        action(type="omfile" file="@OUTPUT@" template="relp_event")
