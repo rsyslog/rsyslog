@@ -41,6 +41,22 @@ cleanup() {
 trap cleanup EXIT HUP INT TERM
 mkdir -p "$work_dir"
 
+# These Repo Daily helpers are not shipped in release tarballs.
+if [ -f "$repo_dir/devtools/release/daily-rpm-version.sh" ] &&
+	command -v bash >/dev/null 2>&1 &&
+	python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))'; then
+	for variant in fedora:.fc44 amazonlinux:.amzn2023 opensuse:.lp160; do
+		producer=${variant%:*}
+		suffix=${variant#*:}
+		result=$(
+			GITHUB_RUN_NUMBER=12 GITHUB_RUN_ATTEMPT=2 GITHUB_OUTPUT= \
+				RSYSLOG_BUILD_DATE=20261209 \
+				bash "$repo_dir/devtools/release/$producer-daily-stable.sh" version
+		)
+		[ "$result" = "8.2612.9-12002.adiscon1$suffix" ]
+	done
+fi
+
 index="$work_dir/upstream-commits.txt"
 # Two hashes share the prefix aaaaaaaaaa to exercise ambiguous abbreviations.
 printf '%s %s\n' \
