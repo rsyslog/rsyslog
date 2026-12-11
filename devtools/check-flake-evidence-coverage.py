@@ -40,12 +40,14 @@ EXPECTED_UPLOADS = {
     "debian_daily_stable.yml": 2,
     "ubuntu_daily_stable.yml": 2,
     "el10_daily_stable.yml": 2,
+    "epel_daily_stable.yml": 1,
 }
 TEST_COMMAND_RE = re.compile(
     r"run-ci\.sh|make\s+[^\n]*\b(?:check|distcheck)\b|devtools/test-[^\s]+\.sh"
     r"|(?:node|python3)\s+tests/pr-coverage-(?:source\.cjs|artifact\.py)"
     r"|python3\s+devtools/test-gssapi-interop\.py\b"
     r"|python3\s+doc/tools/validate-doc-samples\.py\b"
+    r"|(?:devtools/release|/checks)/epel-install-test\.sh\b"
 )
 UPLOAD_RE = re.compile(
     r"^(?:      - |        )uses:\s+"
