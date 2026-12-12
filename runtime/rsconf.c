@@ -519,6 +519,8 @@ BEGINobjDestruct(rsconf) /* be sure to specify the object type also in END and C
     llDestroy(&(pThis->rulesets.llRulesets));
     ratelimit_cfgsDestruct(&pThis->ratelimit_cfgs);
     releaseCnfModRefs(pThis);
+    for (int i = 0; i < pThis->nSkippedProcSettings; ++i) free(pThis->skippedProcSettings[i]);
+    free(pThis->skippedProcSettings);
 ENDobjDestruct(rsconf)
 
 
@@ -1298,6 +1300,37 @@ finalize_it:
  */
 
 /* legacy config system: set the action resume interval */
+/* Set while this thread performs a detached load (see rsconf_s::bDetached).
+ * Thread-local so that other threads, which may construct objects while the
+ * load runs, are never affected.
+ */
+static __thread sbool detachedLoadActive = 0;
+
+int rsconfLoadIsDetached(void) {
+    return detachedLoadActive;
+}
+
+/* record that a process-wide setting was given in a detached config but not
+ * applied. Each name is recorded once. Out of memory only loses the note.
+ */
+void rsconfNoteSkippedProcSetting(const char *const name) {
+    rsconf_t *const cnf = loadConf;
+    char **newArr;
+
+    if (cnf == NULL || !detachedLoadActive) return;
+    for (int i = 0; i < cnf->nSkippedProcSettings; ++i) {
+        if (!strcmp(cnf->skippedProcSettings[i], name)) return;
+    }
+    newArr = realloc(cnf->skippedProcSettings, (cnf->nSkippedProcSettings + 1) * sizeof(char *));
+    if (newArr == NULL) return;
+    cnf->skippedProcSettings = newArr;
+    if ((newArr[cnf->nSkippedProcSettings] = strdup(name)) != NULL) ++cnf->nSkippedProcSettings;
+    DBGPRINTF("detached config load: process-wide setting '%s' not applied\n", name);
+}
+
+/* $ActionResumeInterval is a load-time default for the actions that follow
+ * it, not a process-wide setting, so detached loads apply it as well.
+ */
 static rsRetVal setActionResumeInterval(void __attribute__((unused)) * pVal, int iNewVal) {
     return actionSetGlobalResumeInterval(iNewVal);
 }
@@ -1307,6 +1340,10 @@ static rsRetVal setActionResumeInterval(void __attribute__((unused)) * pVal, int
  * configs.
  */
 static rsRetVal setMaxFiles(void *pVal, int iFiles) {
+    if (detachedLoadActive) {
+        rsconfNoteSkippedProcSetting("$MaxOpenFiles");
+        return RS_RET_OK;
+    }
     return glblSetMaxOpenFiles(pVal, iFiles);
 }
 
@@ -1402,7 +1439,11 @@ static rsRetVal resetConfigVariables(uchar __attribute__((unused)) * pp, void __
 /* legacy config system: set the action resume interval */
 static rsRetVal setModDir(void __attribute__((unused)) * pVal, uchar *pszNewVal) {
     DEFiRet;
-    iRet = module.SetModDir(pszNewVal);
+    if (detachedLoadActive) {
+        rsconfNoteSkippedProcSetting("$ModDir");
+    } else {
+        iRet = module.SetModDir(pszNewVal);
+    }
     free(pszNewVal);
     RETiRet;
 }
@@ -1766,6 +1807,7 @@ static rsRetVal load(rsconf_t **cnf, uchar *confFile) {
     DEFiRet;
 
     CHKiRet(rsconfConstruct(&loadConf));
+    loadConf->bDetached = detachedLoadActive;
     /* ourConf is the running config. At startup there is none yet, and code
      * that runs during the load and needs "the current config" (e.g. error
      * message settings) has always used the config being loaded. Keep that
@@ -1878,6 +1920,41 @@ finalize_it:
     if (iRet == RS_RET_OK && delayed_iRet != RS_RET_OK) {
         iRet = delayed_iRet;
     }
+    RETiRet;
+}
+
+
+/* Load a config without touching the running daemon (config reload).
+ * The config is never activated by this call. On return, loadConf points to
+ * the new config, also on error; the caller must reset loadConf and dispose
+ * of the config with rsconfDiscard().
+ */
+rsRetVal rsconfLoadDetached(rsconf_t **ppThis, uchar *confFile) {
+    DEFiRet;
+    assert(!detachedLoadActive);
+    detachedLoadActive = 1;
+    iRet = load(ppThis, confFile);
+    detachedLoadActive = 0;
+    RETiRet;
+}
+
+
+/* Free a config that was loaded but never activated, including its actions,
+ * rulesets and main queue. No worker of it may be running (none is started
+ * before activation).
+ */
+rsRetVal rsconfDiscard(rsconf_t **ppThis) {
+    rsconf_t *const cnf = *ppThis;
+    DEFiRet;
+
+    if (cnf == NULL) FINALIZE;
+    ruleset.DestructAllActions(cnf);
+    if (cnf->pMsgQueue != NULL) {
+        qqueueDestruct(&cnf->pMsgQueue);
+        cnf->pMsgQueue = NULL;
+    }
+    iRet = rsconfDestruct(ppThis);
+finalize_it:
     RETiRet;
 }
 
