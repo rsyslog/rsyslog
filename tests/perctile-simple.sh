@@ -4,6 +4,10 @@
 # stats report for each window shows the expected percentiles, min, max, sum
 # and count. Stats reporting is blocked while a batch is processed so that each
 # report covers exactly one complete window (reading the stats empties it).
+# The bucket is limited to one key. The second name must be rejected while both
+# windows of the first name continue to produce their expected percentiles.
+# Rejections are counted in ops_overflow and not logged per message.
+# With PERCTILE_YAML=1 the bucket is defined through the YAML frontend.
 
 . ${srcdir:=.}/diag.sh init
 DELIMITER='|'
@@ -11,6 +15,25 @@ BUCKETNAME='test_bucket'
 STATNAME='test_stat_name'
 # uncomment to test really long statname
 #STATNAME='123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890'
+if [ "${PERCTILE_YAML:-0}" = 1 ]; then
+	# Define the bucket through the YAML frontend (yaml-perctile-simple.sh).
+	cat > "${RSYSLOG_DYNNAME}.yaml" <<YAMLEOF
+perctile_stats:
+  - name: "${BUCKETNAME}"
+    percentiles: ["95", "50", "99"]
+    windowsize: 1000
+    maxcardinality: 1
+    delimiter: "${DELIMITER}"
+YAMLEOF
+	PERCTILE_DEF='include(file="'${RSYSLOG_DYNNAME}'.yaml")'
+else
+	PERCTILE_DEF='percentile_stats(name="'$BUCKETNAME'"
+  percentiles=["95", "50", "99"]
+  windowsize="1000"
+  maxCardinality="1"
+  delimiter="'${DELIMITER}'"
+  )'
+fi
 generate_conf
 add_conf '
 ruleset(name="stats") {
@@ -21,16 +44,14 @@ module(load="../plugins/impstats/.libs/impstats" interval="1" severity="7" Rules
 #module(load="../plugins/impstats/.libs/impstats" format="json" interval="1" severity="7" Ruleset="stats" bracketing="on")
 template(name="outfmt" type="string" string="%$.timestamp% %msg%  val=%$.val%\n")
 
-percentile_stats(name="'$BUCKETNAME'"
-  percentiles=["95", "50", "99"]
-  windowsize="1000"
-  delimiter="'${DELIMITER}'"
-  )
+'"${PERCTILE_DEF}"'
 
 if $msg startswith " msgnum:" then {
   # test with a small window
   set $.val = field($msg, 58, 2);
   set $.status = percentile_observe("'$BUCKETNAME'", "'$STATNAME'", $.val);
+  set $.extra = percentile_observe("'$BUCKETNAME'", "ignored", $.val);
+  if $.extra == 0 then set $.val = "unexpected-key";
   action(type="omfile" file=`echo $RSYSLOG_OUT_LOG` template="outfmt")
 }
 '
@@ -54,6 +75,11 @@ wait_for_stats_flush ${RSYSLOG_DYNNAME}.out.stats.log
 
 echo doing shutdown
 shutdown_when_empty
+wait_shutdown
+check_not_present "unexpected-key" "$RSYSLOG_OUT_LOG"
+# every rejected observation of the second name is counted, none is logged
+custom_content_check "${BUCKETNAME}.ops_overflow=2000" "${RSYSLOG_DYNNAME}.out.stats.log"
+check_not_present "perctile_obs(): name" "${RSYSLOG_DYNNAME}.started"
 custom_content_check "${STATNAME}${DELIMITER}p95=950" "${RSYSLOG_DYNNAME}.out.stats.log"
 custom_content_check "${STATNAME}${DELIMITER}p50=500" "${RSYSLOG_DYNNAME}.out.stats.log"
 custom_content_check "${STATNAME}${DELIMITER}p99=990" "${RSYSLOG_DYNNAME}.out.stats.log"
