@@ -214,6 +214,17 @@ static struct cnfparamblk paramblk = {CNFPARAMBLK_VERSION, sizeof(cnfparamdescr)
                                       cnfparamdescr};
 
 static struct cnfparamvals *cnfparamvals = NULL;
+
+/* Process-wide settings (not part of rsconf_t) must not be changed by a
+ * detached config load (config reload), because the running daemon uses
+ * them. Returns 1, and records the setting's name in the config being
+ * loaded, if the setting must be skipped.
+ */
+static int skipProcSetting(const char *const name) {
+    if (!rsconfLoadIsDetached()) return 0;
+    rsconfNoteSkippedProcSetting(name);
+    return 1;
+}
 /* we need to support multiple calls into our param block, so we need
  * to persist the current settings. Note that this must be re-set
  * each time a new config load begins. This is a hint if we will
@@ -355,6 +366,7 @@ static rsRetVal setLocalHostIPIF(void __attribute__((unused)) * pVal, uchar *pNe
     rsRetVal localRet;
     DEFiRet;
 
+    if (skipProcSetting("$LocalHostIPIF")) FINALIZE;
     CHKiRet(objUse(net, CORE_COMPONENT));
 
     if (propLocalIPIF_set) {
@@ -685,18 +697,37 @@ static rsRetVal legacySetMaxMessageSize(void __attribute__((unused)) * pVal, int
     return RS_RET_OK;
 }
 
+/* $LocalHostName: process-wide, see skipProcSetting() */
+static rsRetVal setLegacyLocalHostName(void __attribute__((unused)) * pVal, uchar *pNewVal) {
+    if (skipProcSetting("$LocalHostName")) {
+        free(pNewVal);
+    } else {
+        free(LocalHostNameOverride);
+        LocalHostNameOverride = pNewVal;
+    }
+    return RS_RET_OK;
+}
+
+/* $PreserveFQDN: process-wide, see skipProcSetting() */
+static rsRetVal setLegacyPreserveFQDN(void __attribute__((unused)) * pVal, int iNewVal) {
+    if (!skipProcSetting("$PreserveFQDN")) bPreserveFQDN = iNewVal;
+    return RS_RET_OK;
+}
+
 static rsRetVal setDebugFile(void __attribute__((unused)) * pVal, uchar *pNewVal) {
     DEFiRet;
-    dbgSetDebugFile(pNewVal);
+    if (!skipProcSetting("$DebugFile")) dbgSetDebugFile(pNewVal);
     free(pNewVal);
     RETiRet;
 }
 
 static rsRetVal setDebugLevel(void __attribute__((unused)) * pVal, int level) {
     DEFiRet;
+    if (skipProcSetting("$DebugLevel")) FINALIZE;
     dbgSetDebugLevel(level);
     dbgprintf("debug level %d set via config file\n", level);
     dbgprintf("This is rsyslog version " VERSION "\n");
+finalize_it:
     RETiRet;
 }
 
@@ -1238,8 +1269,11 @@ static rsRetVal resetConfigVariables(uchar __attribute__((unused)) * pp, void __
     loadConf->globals.pszDfltNetstrmDrvrCertFile = NULL;
     free(loadConf->globals.pszDfltOpensslEngine);
     loadConf->globals.pszDfltOpensslEngine = NULL;
-    free(LocalHostNameOverride);
-    LocalHostNameOverride = NULL;
+    if (!skipProcSetting("$ResetConfigVariables ($LocalHostName, $PreserveFQDN)")) {
+        free(LocalHostNameOverride);
+        LocalHostNameOverride = NULL;
+        bPreserveFQDN = 0;
+    }
     free(loadConf->globals.oversizeMsgErrorFile);
     loadConf->globals.oversizeMsgErrorFile = NULL;
     loadConf->globals.oversizeMsgInputMode = glblOversizeMsgInputMode_Accept;
@@ -1250,7 +1284,6 @@ static rsRetVal resetConfigVariables(uchar __attribute__((unused)) * pp, void __
     loadConf->globals.operatingStateFile = NULL;
     loadConf->globals.bDropMalPTRMsgs = 0;
     loadConf->globals.systemdNotifyReadyDelay = 0;
-    bPreserveFQDN = 0;
     loadConf->globals.iMaxLine = 8192;
     loadConf->globals.reportOversizeMsg = 1;
     loadConf->globals.parser.cCCEscapeChar = '#';
@@ -1482,11 +1515,16 @@ rsRetVal glblDoneLoadCnf(void) {
 #endif
         } else if (!strcmp(paramblk.descr[i].name, "variables.casesensitive")) {
             const int val = (int)cnfparamvals[i].val.d.n;
-            fjson_global_do_case_sensitive_comparison(val);
-            DBGPRINTF("global/config: set case sensitive variables to %d\n", val);
+            /* a libfastjson setting of the whole process */
+            if (!skipProcSetting("global(variables.caseSensitive)")) {
+                fjson_global_do_case_sensitive_comparison(val);
+                DBGPRINTF("global/config: set case sensitive variables to %d\n", val);
+            }
         } else if (!strcmp(paramblk.descr[i].name, "localhostname")) {
-            free(LocalHostNameOverride);
-            LocalHostNameOverride = (uchar *)es_str2cstr(cnfparamvals[i].val.d.estr, NULL);
+            if (!skipProcSetting("global(localHostname)")) {
+                free(LocalHostNameOverride);
+                LocalHostNameOverride = (uchar *)es_str2cstr(cnfparamvals[i].val.d.estr, NULL);
+            }
         } else if (!strcmp(paramblk.descr[i].name, "defaultnetstreamdriverkeyfile")) {
             cstr = (uchar *)es_str2cstr(cnfparamvals[i].val.d.estr, NULL);
             setDfltNetstrmDrvrKeyFile(NULL, cstr);
@@ -1506,9 +1544,10 @@ rsRetVal glblDoneLoadCnf(void) {
             cstr = (uchar *)es_str2cstr(cnfparamvals[i].val.d.estr, NULL);
             setNetstrmDrvrCAExtraFiles(NULL, cstr);
         } else if (!strcmp(paramblk.descr[i].name, "preservefqdn")) {
-            bPreserveFQDN = (int)cnfparamvals[i].val.d.n;
+            if (!skipProcSetting("global(preserveFQDN)")) bPreserveFQDN = (int)cnfparamvals[i].val.d.n;
         } else if (!strcmp(paramblk.descr[i].name, "compactjsonstring")) {
-            glblJsonFormatOpt = cnfparamvals[i].val.d.n ? JSON_C_TO_STRING_PLAIN : JSON_C_TO_STRING_SPACED;
+            if (!skipProcSetting("global(compactJsonString)"))
+                glblJsonFormatOpt = cnfparamvals[i].val.d.n ? JSON_C_TO_STRING_PLAIN : JSON_C_TO_STRING_SPACED;
         } else if (!strcmp(paramblk.descr[i].name, "dropmsgswithmaliciousdnsptrrecords")) {
             loadConf->globals.bDropMalPTRMsgs = (int)cnfparamvals[i].val.d.n;
         } else if (!strcmp(paramblk.descr[i].name, "action.reportsuspension")) {
@@ -1538,9 +1577,10 @@ rsRetVal glblDoneLoadCnf(void) {
         } else if (!strcmp(paramblk.descr[i].name, "debug.gnutls")) {
             loadConf->globals.iGnuTLSLoglevel = (int)cnfparamvals[i].val.d.n;
         } else if (!strcmp(paramblk.descr[i].name, "debug.abortonprogramerror")) {
-            glblAbortOnProgramError = (int)cnfparamvals[i].val.d.n;
+            if (!skipProcSetting("global(debug.abortOnProgramError)"))
+                glblAbortOnProgramError = (int)cnfparamvals[i].val.d.n;
         } else if (!strcmp(paramblk.descr[i].name, "debug.unloadmodules")) {
-            glblUnloadModules = (int)cnfparamvals[i].val.d.n;
+            if (!skipProcSetting("global(debug.unloadModules)")) glblUnloadModules = (int)cnfparamvals[i].val.d.n;
         } else if (!strcmp(paramblk.descr[i].name, "parser.controlcharacterescapeprefix")) {
             uchar *tmp = (uchar *)es_str2cstr(cnfparamvals[i].val.d.estr, NULL);
             setParserControlCharacterEscapePrefix(NULL, tmp);
@@ -1575,6 +1615,8 @@ rsRetVal glblDoneLoadCnf(void) {
             if (reloadPreflightIsChild()) {
                 /* config reload check: must not truncate the live daemon's debug log */
                 DBGPRINTF("reload check child: not opening debug.logfile\n");
+            } else if (skipProcSetting("global(debug.logFile)")) {
+                /* detached load: same reason as for the check child */
             } else {
                 if (pszAltDbgFileName == NULL) {
                     pszAltDbgFileName = es_str2cstr(cnfparamvals[i].val.d.estr, NULL);
@@ -1682,6 +1724,7 @@ rsRetVal glblDoneLoadCnf(void) {
                 loadConf->globals.intMsgsSeverityFilter = DFLT_INT_MSGS_SEV_FILTER;
             }
         } else if (!strcmp(paramblk.descr[i].name, "environment")) {
+            if (skipProcSetting("global(environment)")) continue;
             for (int j = 0; j < cnfparamvals[i].val.d.ar->nmemb; ++j) {
                 char *const var = es_str2cstr(cnfparamvals[i].val.d.ar->arr[j], NULL);
                 do_setenv(var);
@@ -1692,6 +1735,7 @@ rsRetVal glblDoneLoadCnf(void) {
         } else if (!strcmp(paramblk.descr[i].name, "allmessagestostderr")) {
             loadConf->globals.bAllMsgToStderr = (int)cnfparamvals[i].val.d.n;
         } else if (!strcmp(paramblk.descr[i].name, "debug.files")) {
+            if (skipProcSetting("global(debug.files)")) continue;
             free(glblDbgFiles); /* "fix" Coverity false positive */
             glblDbgFilesNum = cnfparamvals[i].val.d.ar->nmemb;
             glblDbgFiles = (char **)malloc(cnfparamvals[i].val.d.ar->nmemb * sizeof(char *));
@@ -1700,7 +1744,7 @@ rsRetVal glblDoneLoadCnf(void) {
             }
             qsort(glblDbgFiles, glblDbgFilesNum, sizeof(char *), qs_arrcmp_glblDbgFiles);
         } else if (!strcmp(paramblk.descr[i].name, "debug.whitelist")) {
-            glblDbgWhitelist = (int)cnfparamvals[i].val.d.n;
+            if (!skipProcSetting("global(debug.whitelist)")) glblDbgWhitelist = (int)cnfparamvals[i].val.d.n;
         } else if (!strcmp(paramblk.descr[i].name, "shutdown.queue.doublesize")) {
             loadConf->globals.shutdownQueueDoubleSize = (int)cnfparamvals[i].val.d.n;
         } else if (!strcmp(paramblk.descr[i].name, "umask")) {
@@ -1737,7 +1781,7 @@ rsRetVal glblDoneLoadCnf(void) {
         }
     }
 
-    if (loadConf->globals.debugOnShutdown && Debug != DEBUG_FULL) {
+    if (loadConf->globals.debugOnShutdown && Debug != DEBUG_FULL && !skipProcSetting("global(debug.onShutdown)")) {
         Debug = DEBUG_ONDEMAND;
         stddbg = -1;
     }
@@ -1756,7 +1800,7 @@ finalize_it:
      * hostname. These messages are currently in iminternal queue. Once they
      * are taken from that queue, the hostname will be adapted.
      */
-    queryLocalHostname(loadConf);
+    if (!rsconfLoadIsDetached()) queryLocalHostname(loadConf);
     RETiRet;
 }
 
@@ -1788,12 +1832,12 @@ BEGINAbstractObjClassInit(glbl, 1, OBJ_IS_CORE_MODULE) /* class, version */
                              NULL, NULL));
     CHKiRet(regCfSysLineHdlr((uchar *)"defaultnetstreamdrivercertfile", 0, eCmdHdlrGetWord, setDfltNetstrmDrvrCertFile,
                              NULL, NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"localhostname", 0, eCmdHdlrGetWord, NULL, &LocalHostNameOverride, NULL));
+    CHKiRet(regCfSysLineHdlr((uchar *)"localhostname", 0, eCmdHdlrGetWord, setLegacyLocalHostName, NULL, NULL));
     CHKiRet(regCfSysLineHdlr((uchar *)"localhostipif", 0, eCmdHdlrGetWord, setLocalHostIPIF, NULL, NULL));
     CHKiRet(regCfSysLineHdlr((uchar *)"netstreamdrivercaextrafiles", 0, eCmdHdlrGetWord, setNetstrmDrvrCAExtraFiles,
                              NULL, NULL));
     CHKiRet(regCfSysLineHdlr((uchar *)"optimizeforuniprocessor", 0, eCmdHdlrGoneAway, NULL, NULL, NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"preservefqdn", 0, eCmdHdlrBinary, NULL, &bPreserveFQDN, NULL));
+    CHKiRet(regCfSysLineHdlr((uchar *)"preservefqdn", 0, eCmdHdlrBinary, setLegacyPreserveFQDN, NULL, NULL));
     CHKiRet(regCfSysLineHdlr((uchar *)"maxmessagesize", 0, eCmdHdlrSize, legacySetMaxMessageSize, NULL, NULL));
 
     /* Deprecated parser config options */
