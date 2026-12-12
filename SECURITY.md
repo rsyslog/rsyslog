@@ -289,7 +289,10 @@ apply to such a pull request as well.
   lane of the CI container matrix with all tests enabled, plus the static
   analyzer. State which lanes you ran and that they passed;
 - pass a security review of the change, done with a model suited for
-  security work, with no open findings. Name the tool and model you used;
+  security work, with no open findings. Name the tool and model you used.
+  A private fix does not get the hosted pull request review that
+  `AGENTS.md` relies on for public changes, so for private fixes this review
+  is required before you send the patch;
 - disclose AI use in the commit message with an `Assisted-by: AGENT:MODEL`
   trailer.
 - be licensed under the Apache License 2.0. Say so explicitly when you send
