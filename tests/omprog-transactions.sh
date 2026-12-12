@@ -5,8 +5,14 @@
 # This test tests omprog with the confirmMessages=on and useTransactions=on
 # parameters, with the external program successfully confirming all messages
 # and transactions.
+# OMPROG_TRANSACTIONS_SINGLE=1 adds forceSingleInstance="on" (used by
+# omprog-transactions-single.sh).
 
 . ${srcdir:=.}/diag.sh init
+single_inst=""
+if [ "${OMPROG_TRANSACTIONS_SINGLE:-0}" = "1" ]; then
+    single_inst='forceSingleInstance="on"'
+fi
 generate_conf
 add_conf '
 module(load="../plugins/omprog/.libs/omprog")
@@ -23,6 +29,7 @@ template(name="outfmt" type="string" string="%msg%\n")
         queue.dequeueBatchSize="6"
         confirmMessages="on"
         useTransactions="on"
+        '"$single_inst"'
         beginTransactionMark="BEGIN TRANSACTION"
         commitTransactionMark="COMMIT TRANSACTION"
         action.resumeRetryCount="10"

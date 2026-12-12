@@ -1676,6 +1676,7 @@ TESTS_OMPROG = \
 	omprog-invalid-args.sh \
 	omprog-empty-template.sh \
 	omprog-transactions.sh \
+	omprog-transactions-single.sh \
 	omprog-resume-interval.sh \
 	omprog-if-error.sh \
 	omprog-transactions-failed-messages.sh \
