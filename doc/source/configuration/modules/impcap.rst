@@ -265,6 +265,8 @@ fragments, so the fields of application protocols (``HTTP_*``, ``FTP_*``,
   record header at the start of the TCP payload. Only the first record of a
   packet is decoded. ``SMB_version`` is always ``2``.
 
+* At most 128 HTTP header fields are recorded per packet. If there are more,
+  ``HTTP_header_fields_truncated`` is ``true``.
 * IPv4 fragments have ``IP_frag_offset`` (in units of 8 bytes), ``IP_frag_more``
   and ``IP_frag_id``, like ``IP6_frag_*`` for IPv6. Only the first fragment is
   decoded beyond the IP header. Later fragments have no ports; their bytes are

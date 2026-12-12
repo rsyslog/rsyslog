@@ -4,9 +4,11 @@
  * - SMB2 metadata only for a record that starts at the segment start,
  *   including the first segment of a longer record and coalesced records;
  * - IPv4 and IPv6 non-first fragments keep their bytes, get no ports and
- *   carry fragment fields.
+ *   carry fragment fields;
+ * - at most 128 HTTP header fields per record, with a truncation marker
+ *   only when fields were dropped.
  * Oracle: every CHECK must hold; a failed CHECK prints its line and the
- * program exits 1. */
+ * program exits 1. In sanitizer builds an unaligned load aborts the test. */
 #include "config.h"
 #include <stdlib.h>
 #include <stdio.h>
@@ -61,5 +63,25 @@ int main(void) {
         free(tail);
         json_object_put(obj);
     }
+    /* Preserve the first 128 fields in order and omit later fields. */
+    char http[4096] = "GET / HTTP/1.1\r\n";
+    size_t used = strlen(http);
+    for (int i = 1; i <= 129; i++) used += snprintf(http + used, sizeof(http) - used, "Key%d: ok\r\n", i);
+    obj = json_object_new_object();
+    free(http_parse((const uchar *)http, used, obj));
+    struct json_object *fields = NULL;
+    CHECK(fjson_object_object_get_ex(obj, "HTTP_header_fields", &fields));
+    CHECK(fjson_object_object_get_ex(fields, "Key128", &field));
+    CHECK(!fjson_object_object_get_ex(fields, "Key129", &field));
+    CHECK(fjson_object_object_get_ex(obj, "HTTP_header_fields_truncated", &field) && json_object_get_boolean(field));
+    json_object_put(obj);
+    /* Exactly 128 fields are complete: no truncation marker. */
+    used = strlen("GET / HTTP/1.1\r\n");
+    http[used] = '\0';
+    for (int i = 1; i <= 128; i++) used += snprintf(http + used, sizeof(http) - used, "Key%d: ok\r\n", i);
+    obj = json_object_new_object();
+    free(http_parse((const uchar *)http, used, obj));
+    CHECK(!fjson_object_object_get_ex(obj, "HTTP_header_fields_truncated", &field));
+    json_object_put(obj);
     return 0;
 }
