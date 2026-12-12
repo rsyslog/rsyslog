@@ -291,6 +291,8 @@ source="https://github.com/rsyslog/rsyslog/releases/download/v$pkgver/rsyslog-$p
 	"
 _plugins="
 	omotel
+	http:omhttp:fmhttp
+	gssapi:imgssapi:omgssapi
 	"
 build() {
 	./configure \
@@ -303,14 +305,16 @@ fixture  rsyslog-8.2610.0.tar.gz
 APKBUILD
 	bash "$alpine_helper" prepare-sources "$alpine_fixture/baseline" \
 		"$alpine_fixture/dist.tar.gz" "$alpine_fixture/prepared" "$alpine_policy" \
-		"$repo_dir/.github/daily-stable-package-features.yml" 8.2612.0_p20261127001
+		"$repo_dir/.github/daily-stable-package-features.yml" 8.2612.8 1001
 	prepared="$alpine_fixture/prepared/APKBUILD"
-	grep -Fx 'pkgver=8.2612.0_p20261127001' "$prepared" >/dev/null
-	grep -Fx 'pkgrel=0' "$prepared" >/dev/null
+	grep -Fx 'pkgver=8.2612.8' "$prepared" >/dev/null
+	grep -Fx 'pkgrel=1001' "$prepared" >/dev/null
+	grep -Fx $'\thttp:omhttp:fmhttp' "$prepared" >/dev/null
+	grep -Fx $'\tgssapi:imgssapi:omgssapi:lmnsd_gssapi' "$prepared" >/dev/null
 	grep -Fx 'source="$pkgname-$pkgver.tar.gz' "$prepared" >/dev/null
 	test "$(grep -c '^[[:blank:]]*autoconf-archive[[:blank:]]*$' "$prepared")" -eq 1
-	tar -xOf "$alpine_fixture/prepared/rsyslog-8.2612.0_p20261127001.tar.gz" \
-		rsyslog-8.2612.0_p20261127001/README | grep -Fx 'test source' >/dev/null
+	tar -xOf "$alpine_fixture/prepared/rsyslog-8.2612.8.tar.gz" \
+		rsyslog-8.2612.8/README | grep -Fx 'test source' >/dev/null
 else
 	echo "Skipping Alpine source preparation checks: need the helper, policy and Python 3.9+"
 fi

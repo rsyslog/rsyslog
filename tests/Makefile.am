@@ -148,6 +148,8 @@ EXTRA_DIST += $(TESTS_JSON_OMITIFZERO)
 
 TESTS_JSONF_AUTO = jsonf-auto-leading-zero.sh
 TESTS_JSONF_AUTO_YAML = yaml-jsonf-auto-leading-zero.sh
+TESTS_CONFIG_LOAD_ABORT_YAML = yaml-config-load-abort.sh
+EXTRA_DIST += $(TESTS_CONFIG_LOAD_ABORT_YAML) config-load-abort-common.sh
 EXTRA_DIST += $(TESTS_JSONF_AUTO) $(TESTS_JSONF_AUTO_YAML)
 
 TESTS_TEMPLATE_REGEX_BOUNDS = template-regex-index-bounds.sh
@@ -502,6 +504,7 @@ TESTS_DEFAULT = \
 	backtick-cat-procfs.sh \
 	preservefqdn-localhostname-internal.sh \
 	net-enabledns-off-localhostname.sh \
+	dnscache-ptr-control-chars.sh \
 	immark.sh \
 	immark-inputname.sh \
 	immark-ruleset.sh \
@@ -624,6 +627,7 @@ TESTS_DEFAULT = \
 	reload-report-timeout.sh \
 	reload-report-on-unsupported.sh \
 	rscript-parse-error-noleak.sh \
+	config-load-abort.sh \
 	rscript_privdropuser.sh \
 	rscript_privdropuserid.sh \
 	rscript_privdropgroup.sh \
@@ -2210,7 +2214,8 @@ TESTS_LIBYAML_IMTCP_OSSL = \
 	yaml-imtcp-tls-ossl-prioritize-san-reject-cn.sh
 
 TESTS_LIBYAML_IMTCP_GNUTLS = \
-	yaml-imtcp-tls-gtls-cn-attribute.sh
+	yaml-imtcp-tls-gtls-cn-attribute.sh \
+	yaml-imtcp-tls-gtls-prioritize-san-types.sh
 
 TESTS_LIBYAML_IMTCP_MBEDTLS = \
 	yaml-imtcp-tls-mbedtls-depth-expiry.sh \
@@ -2439,7 +2444,8 @@ TESTS_GNUTLS = \
 	imtcp-multi-drvr-basic-parallel.sh
 
 TESTS_GNUTLS_IMTCP = \
-	imtcp-tls-gtls-certinfo-long-names.sh
+	imtcp-tls-gtls-certinfo-long-names.sh \
+	imtcp-tls-gtls-prioritize-san-types.sh
 
 TESTS_GNUTLS_IMTCP_VALGRIND = \
 	imtcp-tls-gtls-certinfo-long-names-vg.sh
@@ -2759,6 +2765,7 @@ TESTS_IMFILE_EXTENDED = \
 
 TESTS_IMFILE = \
 	imfile-basic.sh \
+	imfile-nul-byte-template-options.sh \
 	imfile-basic-legacy.sh \
 	imfile-delay-message.sh \
 	imfile-discard-truncated-line.sh \
@@ -2819,6 +2826,8 @@ TESTS_IMFILE = \
 	imfile-rename.sh \
 	imfile-symlink.sh \
 	imfile-symlink-multi.sh \
+	imfile-symlink-sibling-file.sh \
+	imfile-symlink-to-dir.sh \
 	imfile-inotify-fd-release-on-delete.sh \
 	imfile-symlink-ext-tmp-dir-tree.sh \
 	imfile-logrotate.sh \
@@ -2860,6 +2869,8 @@ imfile-rename.log: imfile-rename-while-stopped.log
 imfile-symlink.log: imfile-rename.log
 imfile-symlink-multi.log: imfile-symlink.log
 imfile-symlink-ext-tmp-dir-tree.log: imfile-symlink-multi.log
+imfile-symlink-sibling-file.log: imfile-symlink-ext-tmp-dir-tree.log
+imfile-symlink-to-dir.log: imfile-symlink-sibling-file.log
 imfile-logrotate-async.log: imfile-logrotate.log
 imfile-logrotate-multiple.log: imfile-logrotate-async.log
 imfile-logrotate-copytruncate.log: imfile-logrotate-multiple.log
@@ -3245,6 +3256,10 @@ EXTRA_DIST += $(TESTS_GNUTLS_OPENSSL_INTEROP)
 EXTRA_DIST += $(TESTS_OMUXSOCK)
 EXTRA_DIST += $(TESTS_OMUXSOCK_VALGRIND)
 EXTRA_DIST += $(TESTS_RELP)
+# needs the Linux-only liboverride_thread_stack preload fixture
+TESTS_RELP_LINUX = \
+	 omrelp-small-stack.sh
+EXTRA_DIST += $(TESTS_RELP_LINUX)
 EXTRA_DIST += $(TESTS_RELP_YAML)
 EXTRA_DIST += $(TESTS_RELP_OPENSSL)
 EXTRA_DIST += $(TESTS_RELP_GNUTLS)
@@ -3688,6 +3703,12 @@ liboverride_omfwd_udp_family_la_CFLAGS =
 liboverride_omfwd_udp_family_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
 liboverride_omfwd_udp_family_la_LIBADD = $(DL_LIBS)
 
+check_LTLIBRARIES += liboverride_getnameinfo_ctrl.la
+liboverride_getnameinfo_ctrl_la_SOURCES = override_getnameinfo_ctrl.c
+liboverride_getnameinfo_ctrl_la_CFLAGS =
+liboverride_getnameinfo_ctrl_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
+liboverride_getnameinfo_ctrl_la_LIBADD = $(DL_LIBS)
+
 check_LTLIBRARIES += liboverride_getaddrinfo.la
 liboverride_getaddrinfo_la_SOURCES = override_getaddrinfo.c
 liboverride_getaddrinfo_la_CFLAGS =
@@ -3706,6 +3727,16 @@ liboverride_recv_imptcp_la_CFLAGS =
 liboverride_recv_imptcp_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
 liboverride_recv_imptcp_la_LIBADD = $(DL_LIBS)
 endif
+
+if ENABLE_RELP
+if OS_LINUX
+check_LTLIBRARIES += liboverride_thread_stack.la
+liboverride_thread_stack_la_SOURCES = override_thread_stack.c
+liboverride_thread_stack_la_CFLAGS =
+liboverride_thread_stack_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
+liboverride_thread_stack_la_LIBADD = $(DL_LIBS) $(PTHREADS_LIBS)
+endif # if OS_LINUX
+endif # if ENABLE_RELP
 
 if ENABLE_IMFILE_TESTS
 if OS_LINUX
@@ -3779,6 +3810,7 @@ if HAVE_LIBYAML
 TESTS += $(TESTS_LOCAL_QUEUE_CONFIG_YAML)
 TESTS += $(TESTS_LOCAL_OMFILE_YAML)
 TESTS += $(TESTS_JSONF_AUTO_YAML)
+TESTS += $(TESTS_CONFIG_LOAD_ABORT_YAML)
 endif
 if ENABLE_IMDIAG
 if HAVE_LIBYAML
@@ -4936,6 +4968,9 @@ endif
 
 if ENABLE_RELP
 TESTS += $(TESTS_RELP)
+if OS_LINUX
+TESTS += $(TESTS_RELP_LINUX)
+endif # OS_LINUX
 if HAVE_LIBYAML
 TESTS += $(TESTS_RELP_YAML)
 endif # HAVE_LIBYAML

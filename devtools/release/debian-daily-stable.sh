@@ -69,19 +69,39 @@ daily_version() {
     "$base" "$date" "$run" "$attempt" "$short_sha"
 }
 
+calendar_upstream_version() {
+  local build_date="$1" script_dir iso
+
+  [[ "$build_date" =~ ^[0-9]{8}$ ]] ||
+    die "rsyslog calendar build date must use YYYYMMDD"
+  iso="${build_date:0:4}-${build_date:4:2}-${build_date:6:2}"
+  script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  python3 "$script_dir/daily-version.py" version "$iso"
+}
+
 cmd_version() {
   local base date short_sha run attempt version
-
-  base="$(base_version)"
-  [ -n "$base" ] || die "could not determine base version from configure.ac"
 
   date="${RSYSLOG_BUILD_DATE:-$(date -u +%Y%m%d)}"
   printf '%s\n' "$date" | grep -Eq '^[0-9]{8}$' ||
     die "RSYSLOG_BUILD_DATE must use YYYYMMDD"
-  short_sha="$(short_commit_sha)"
-  run="${GITHUB_RUN_NUMBER:-0}"
-  attempt="${GITHUB_RUN_ATTEMPT:-1}"
-  version="$(daily_version "$base" "$date" "$run" "$attempt" "$short_sha")"
+
+  case "${PACKAGE_DISTRO:-}:${PACKAGE_DISTRO_VERSION:-}" in
+  ubuntu:26.04 | debian:13)
+    # The pilot publishes at most one immutable source/package set for a build date.
+    # Run, attempt and Git provenance remain in the publication and package manifests.
+    base="$(calendar_upstream_version "$date")"
+    version="$base-1adiscon1"
+    ;;
+  *)
+    base="$(base_version)"
+    [ -n "$base" ] || die "could not determine base version from configure.ac"
+    short_sha="$(short_commit_sha)"
+    run="${GITHUB_RUN_NUMBER:-0}"
+    attempt="${GITHUB_RUN_ATTEMPT:-1}"
+    version="$(daily_version "$base" "$date" "$run" "$attempt" "$short_sha")"
+    ;;
+  esac
 
   printf '%s\n' "$version"
 
@@ -792,6 +812,32 @@ cmd_self_test() (
   test_version="$(
     daily_version 8.2606.0 20260725 9 1 31720a4787d4
   )"
+  local day
+  for day in {1..9}; do
+    [ "$(calendar_upstream_version "2026120$day")" = "8.2612.$day" ] ||
+      die "APT calendar versions must not zero-pad the day"
+  done
+  [ "$(calendar_upstream_version 20261210)" = 8.2612.10 ] &&
+    [ "$(calendar_upstream_version 20261231)" = 8.2612.31 ] &&
+    [ "$(calendar_upstream_version 20270101)" = 8.2701.1 ] ||
+    die "APT calendar version failed date rollover"
+  [ "$(calendar_upstream_version 20280229)" = 8.2802.29 ] ||
+    die "calendar version rejected a leap day"
+  if (calendar_upstream_version 20260229) >/dev/null 2>&1; then
+    die "calendar version accepted an invalid date"
+  fi
+  dpkg --compare-versions "$(calendar_upstream_version 20261209)-1adiscon1" \
+    gt '8.2612.0+daily20261207.140.1+gitba288a7d677b-1adiscon1' ||
+    die "Ubuntu pilot calendar version must upgrade its published rollback baseline"
+  [ "$(PACKAGE_DISTRO=ubuntu PACKAGE_DISTRO_VERSION=26.04 \
+    RSYSLOG_BUILD_DATE=20261209 GITHUB_OUTPUT= cmd_version)" = 8.2612.9-1adiscon1 ] ||
+    die "Ubuntu 26.04 did not select the calendar package version"
+  [ "$(PACKAGE_DISTRO=debian PACKAGE_DISTRO_VERSION=13 \
+    RSYSLOG_BUILD_DATE=20261209 GITHUB_OUTPUT= cmd_version)" = 8.2612.9-1adiscon1 ] ||
+    die "Debian 13 did not select the calendar package version"
+  dpkg --compare-versions 8.2612.9-1adiscon1 \
+    gt '8.2612.1+daily20261208.154.1+gite5572218e97e-1adiscon1' ||
+    die "Debian calendar version must upgrade its pre-cutover baseline"
   test_suite="${DEBIAN_SUITE:-trixie}"
   dpkg --compare-versions "$test_version" gt 8.2606.0-4 ||
     die "daily version must sort after the Debian packaging baseline"

@@ -94,7 +94,8 @@ template(name="raw" type="string" string="%msg%")
              tls.authmode="certvalid" template="raw" action.resumeRetryCount="0")
 ''')
         check = subprocess.run([str(RSYSLOG), "-M", str(BUILD / "runtime/.libs"),
-                                "-N1", "-f", str(cfg)], capture_output=True, text=True, timeout=20)
+                                "-N1", "-f", str(cfg)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               universal_newlines=True, timeout=20)
         if config_error:
             assert check.returncode != 0, f"{label}: malformed pin was accepted"
             assert "fingerprint authentication requires" in check.stdout + check.stderr, (
@@ -164,7 +165,7 @@ template(name="raw" type="string" string="%msg%")
 
 
 pin = subprocess.check_output(["openssl", "x509", "-in", str(CERT), "-noout",
-                               "-fingerprint", "-sha256"], text=True).strip().split("=", 1)[1]
+                               "-fingerprint", "-sha256"], universal_newlines=True).strip().split("=", 1)[1]
 pin = "SHA256:" + pin
 run_case("name-wrong-ip", "name", None, False)
 run_case("name-explicit-cn", "name", "rsyslog client", True)
@@ -182,12 +183,12 @@ with tempfile.TemporaryDirectory(prefix="omdtls-san-") as directory:
     key, csr, cert, extensions = (tmp / name for name in ("leaf.key", "leaf.csr", "leaf.pem", "leaf.ext"))
     subprocess.run(["openssl", "req", "-new", "-newkey", "rsa:2048", "-nodes",
                     "-keyout", str(key), "-out", str(csr), "-subj", "/CN=expected.test"],
-                   check=True, capture_output=True)
+                   check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     extensions.write_text("subjectAltName=DNS:other.test,IP:127.0.0.1\n")
     subprocess.run(["openssl", "x509", "-req", "-in", str(csr), "-CA", str(CERTS / "ca.pem"),
                     "-CAkey", str(CERTS / "ca-key.pem"), "-set_serial", "0x85F1",
                     "-out", str(cert), "-days", "1", "-extfile", str(extensions)],
-                   check=True, capture_output=True)
+                   check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     run_case("name-san-over-cn", "name", "expected.test", False, cert=cert, key=key)
     run_case("name-matching-san", "name", "other.test", True, cert=cert, key=key)
     run_case("name-matching-ip-san", "name", None, True, cert=cert, key=key)

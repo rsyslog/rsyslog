@@ -1112,8 +1112,8 @@ finalize_it:
  * if mode = SQL_ESCAPE, then backslashes are changed to slashes.
  * rgerhards 2005-09-22
  */
-static void doEmergencyEscape(register uchar *p, int mode) {
-    while (*p) {
+static void doEmergencyEscape(uchar *p, const rs_size_t len, int mode) {
+    for (rs_size_t i = 0; i < len; ++i, ++p) {
         if ((mode == SQL_ESCAPE || mode == STDSQL_ESCAPE) && *p == '\'') {
             *p = '"';
         } else if (mode == JSON_ESCAPE) {
@@ -1121,11 +1121,12 @@ static void doEmergencyEscape(register uchar *p, int mode) {
                 *p = '\'';
             } else if (*p == '\\') {
                 *p = '/';
+            } else if (*p == '\0') {
+                *p = ' ';
             }
         } else if ((mode == SQL_ESCAPE) && *p == '\\') {
             *p = '/';
         }
-        ++p;
     }
 }
 
@@ -1153,10 +1154,31 @@ static void doEmergencyEscape(register uchar *p, int mode) {
  * JSON_ESCAPE for everyone requiring escaped JSON (e.g. ElasticSearch).
  * 2005-09-22 rgerhards
  */
+/* Returns true if byte c must be rewritten in escape mode "mode". The value
+ * is processed by its byte length, so a NUL byte inside the value is a byte
+ * like any other: for JSON it is encoded as \u0000 (a raw NUL is not valid
+ * inside a JSON string), for the MySQL-style SQL mode as \0. Standard SQL
+ * has no escape for it, so it is passed through unchanged there.
+ */
+static int escNeeded(const uchar c, const int mode) {
+    switch (mode) {
+        case STDSQL_ESCAPE:
+            return c == '\'';
+        case SQL_ESCAPE:
+            return c == '\'' || c == '\\' || c == '\0';
+        case JSON_ESCAPE:
+            return c == '"' || c == '\\' || c == '\0';
+        default:
+            return 0;
+    }
+}
+
+
 rsRetVal doEscape(uchar **pp, rs_size_t *pLen, unsigned short *pbMustBeFreed, int mode) {
     DEFiRet;
-    uchar *p = NULL;
-    int iLen;
+    uchar *p;
+    rs_size_t i;
+    rs_size_t iLen;
     cstr_t *pStrB = NULL;
     uchar *pszGenerated;
 
@@ -1165,36 +1187,39 @@ rsRetVal doEscape(uchar **pp, rs_size_t *pLen, unsigned short *pbMustBeFreed, in
     assert(pLen != NULL);
     assert(pbMustBeFreed != NULL);
 
-    /* first check if we need to do anything at all... */
-    if (mode == STDSQL_ESCAPE)
-        for (p = *pp; *p && *p != '\''; ++p);
-    else if (mode == SQL_ESCAPE)
-        for (p = *pp; *p && *p != '\'' && *p != '\\'; ++p);
-    else if (mode == JSON_ESCAPE)
-        for (p = *pp; *p && *p != '"' && *p != '\\'; ++p);
-    /* when we get out of the loop, we are either at the
-     * string terminator or the first character to escape */
-    if (p && *p == '\0') FINALIZE; /* nothing to do in this case! */
-
     p = *pp;
     iLen = *pLen;
+
+    /* first check if we need to do anything at all. The value is scanned by
+     * its length, not as C string: it may contain NUL bytes (e.g. from
+     * inputs that do not run the parser), and the caller copies *pLen bytes.
+     */
+    for (i = 0; i < iLen && !escNeeded(p[i], mode); ++i);
+    if (i == iLen) FINALIZE; /* nothing to do in this case! */
+
     CHKiRet(cstrConstruct(&pStrB));
 
-    while (*p) {
-        if ((mode == SQL_ESCAPE || mode == STDSQL_ESCAPE) && *p == '\'') {
+    for (i = 0; i < iLen; ++i) {
+        const uchar c = p[i];
+        if (c == '\0') {
+            if (mode == JSON_ESCAPE) {
+                CHKiRet(rsCStrAppendStrWithLen(pStrB, (uchar *)"\\u0000", 6));
+                continue;
+            } else if (mode == SQL_ESCAPE) {
+                CHKiRet(rsCStrAppendStrWithLen(pStrB, (uchar *)"\\0", 2));
+                continue;
+            }
+        } else if ((mode == SQL_ESCAPE || mode == STDSQL_ESCAPE) && c == '\'') {
             CHKiRet(cstrAppendChar(pStrB, (mode == STDSQL_ESCAPE) ? '\'' : '\\'));
-            iLen++; /* reflect the extra character */
-        } else if ((mode == SQL_ESCAPE) && *p == '\\') {
+        } else if ((mode == SQL_ESCAPE) && c == '\\') {
             CHKiRet(cstrAppendChar(pStrB, '\\'));
-            iLen++; /* reflect the extra character */
-        } else if ((mode == JSON_ESCAPE) && (*p == '"' || *p == '\\')) {
+        } else if ((mode == JSON_ESCAPE) && (c == '"' || c == '\\')) {
             CHKiRet(cstrAppendChar(pStrB, '\\'));
-            iLen++; /* reflect the extra character */
         }
-        CHKiRet(cstrAppendChar(pStrB, *p));
-        ++p;
+        CHKiRet(cstrAppendChar(pStrB, c));
     }
     cstrFinalize(pStrB);
+    iLen = (rs_size_t)cstrLen(pStrB);
     CHKiRet(cstrConvSzStrAndDestruct(&pStrB, &pszGenerated, 0));
 
     if (*pbMustBeFreed) free(*pp); /* discard previous value */
@@ -1205,7 +1230,7 @@ rsRetVal doEscape(uchar **pp, rs_size_t *pLen, unsigned short *pbMustBeFreed, in
 
 finalize_it:
     if (iRet != RS_RET_OK) {
-        doEmergencyEscape(*pp, mode);
+        doEmergencyEscape(*pp, *pLen, mode);
         if (pStrB != NULL) cstrDestruct(&pStrB);
     }
 

@@ -76,6 +76,11 @@ collection, and process orchestration).
   x509/name check: only the real subject CN attribute may authorize a peer,
   never `CN=` text inside another attribute, with PrioritizeSAN off and on
   (GnuTLS tests and imtcp required).
+- `tests/imtcp-tls-gtls-prioritize-san-types.sh` (RainerScript) and
+  `tests/yaml-imtcp-tls-gtls-prioritize-san-types.sh` (YAML) cover the
+  `nsd_gtls.c` SAN scan with PrioritizeSAN on: SANs of any type (e.g. URI)
+  suppress the CN fallback, and an over-long SAN entry does not hide the
+  DNS names after it (GnuTLS tests and imtcp required).
 - `msg.c` property replacer options (MsgGetProp post-processing) are covered
   one at a time by `tests/template-property-transformations.sh` and chained on
   one property, which reaches the in-place paths, by

@@ -16,8 +16,10 @@ import io
 import json
 import os
 import subprocess
+import sys
 import tarfile
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -29,6 +31,10 @@ import defusedxml.ElementTree as ET
 
 
 HTTP_TIMEOUT = 45
+# A slow server can keep every single read under HTTP_TIMEOUT and still
+# stall a run for hours, so each download also has an overall deadline.
+FETCH_DEADLINE = 300
+FETCH_MAX_BYTES = 512 * 1024 * 1024
 USER_AGENT = "rsyslog-distro-component-map/1.0"
 
 
@@ -224,12 +230,27 @@ def fetch_url(url: str, cache_dir: Path, errors: list[dict[str, str]]) -> bytes 
     if cache_path.exists():
         return cache_path.read_bytes()
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    deadline = time.monotonic() + FETCH_DEADLINE
+    chunks: list[bytes] = []
+    size = 0
     try:
         with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT) as response:  # nosec B310 - scheme checked above.
-            data = response.read()
-    except (urllib.error.URLError, TimeoutError) as exc:
+            while True:
+                chunk = response.read(1 << 20)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                size += len(chunk)
+                if size > FETCH_MAX_BYTES:
+                    errors.append({"url": url, "error": f"larger than {FETCH_MAX_BYTES} bytes"})
+                    return None
+                if time.monotonic() > deadline:
+                    errors.append({"url": url, "error": f"download took longer than {FETCH_DEADLINE} s"})
+                    return None
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
         errors.append({"url": url, "error": str(exc)})
         return None
+    data = b"".join(chunks)
     cache_path.write_bytes(data)
     return data
 
@@ -612,6 +633,7 @@ def generate(repo_root: Path, cache_dir: Path) -> dict[str, Any]:
         "sources": {},
     }
     for source in SOURCES:
+        print(f"reading {source.key} ...", file=sys.stderr, flush=True)
         if source.kind == "deb_contents":
             result = parse_deb_contents(source, components, cache_dir)
         elif source.kind == "deb_packages":
@@ -629,7 +651,7 @@ def generate(repo_root: Path, cache_dir: Path) -> dict[str, Any]:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo-root", default=".", help="rsyslog repository root")
-    parser.add_argument("--output", default="doc/security/distro-component-package-map.json")
+    parser.add_argument("--output", default="distro-component-package-map.json")
     parser.add_argument("--cache-dir", default=None)
     args = parser.parse_args()
 

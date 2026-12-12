@@ -1158,10 +1158,24 @@ static rsRetVal gtlsChkPeerName(nsd_gtls_t *pThis, gnutls_x509_crt_t *pCert) {
     while (!bFoundPositiveMatch) { /* loop broken below */
         szAltNameLen = sizeof(szAltName);
         gnuRet = gnutls_x509_crt_get_subject_alt_name(*pCert, iAltName, szAltName, &szAltNameLen, NULL);
-        if (gnuRet < 0)
+        if (gnuRet == GNUTLS_E_REQUESTED_DATA_NOT_AVAILABLE) break; /* no more SANs */
+        /* Every SAN entry counts for PrioritizeSAN, whatever its type, as in
+         * the ossl driver: a certificate that carries SANs is not matched by
+         * its CN. An entry too long for our buffer is no usable DNS name or
+         * IP address; we skip it and look at the following ones. Any other
+         * error means we cannot read the SANs, so we stop, but still do not
+         * fall back to the CN when SANs are prioritized.
+         */
+        bHaveSAN = 1;
+        if (gnuRet == GNUTLS_E_SHORT_MEMORY_BUFFER) {
+            dbgprintf("subject alt name %d too long, ignoring for name match\n", iAltName);
+            CHKiRet(rsCStrAppendStr(pStr, (uchar *)"SAN: <too long>; "));
+            ++iAltName;
+            continue;
+        } else if (gnuRet < 0) {
+            dbgprintf("error %d reading subject alt name %d, ignoring the remaining ones\n", gnuRet, iAltName);
             break;
-        else if (gnuRet == GNUTLS_SAN_DNSNAME) {
-            bHaveSAN = 1;
+        } else if (gnuRet == GNUTLS_SAN_DNSNAME) {
             if (szAltNameLen == 0 || szAltNameLen >= sizeof(szAltName)) {
                 embeddedNul = NULL;
             } else {
@@ -1183,7 +1197,6 @@ static rsRetVal gtlsChkPeerName(nsd_gtls_t *pThis, gnutls_x509_crt_t *pCert) {
             CHKiRet(gtlsChkOnePeerName(pThis, (uchar *)szAltName, &bFoundPositiveMatch));
             /* do NOT break, because there may be multiple dNSName's! */
         } else if (gnuRet == GNUTLS_SAN_IPADDRESS) {
-            bHaveSAN = 1;
             const int family = (szAltNameLen == sizeof(struct in6_addr))
                                    ? AF_INET6
                                    : ((szAltNameLen == sizeof(struct in_addr)) ? AF_INET : AF_UNSPEC);
