@@ -6,6 +6,11 @@
  * counts. Inputs take it for every message if senders.keepTrack is on.
  * Reports therefore copy the table and release the mutex before they call
  * the output handler, which may wait for a full queue.
+ *
+ * Counters: mutCtr protects the counter list of one object. JSON and
+ * Prometheus reports copy names and values under it and release it before
+ * they format the report, because a counter can be destructed as soon as the
+ * mutex is free. No counter node may be used after that.
  */
 
 /* The statsobj object.
@@ -470,6 +475,44 @@ static intctr_t accumulatedValue(ctr_t *pCtr) {
 }
 
 
+/* Counter nodes and their names can disappear as soon as mutCtr is released.
+ * Keep values and names together in report order and never expose live nodes. */
+typedef struct statsSample {
+    struct statsSample *next;
+    uint64_t value;
+    uchar name[];
+} statsSample;
+
+static void freeSamples(statsSample *sample) {
+    while (sample != NULL) {
+        statsSample *next = sample->next;
+        free(sample);
+        sample = next;
+    }
+}
+
+/* Counters with a name longer than maxNameLength are left out and not reset. */
+static rsRetVal snapshotCounters(statsobj_t *o, int8_t reset, size_t maxNameLength, statsSample **head) {
+    statsSample **tail = head;
+    DEFiRet;
+    pthread_mutex_lock(&o->mutCtr);
+    for (ctr_t *ctr = o->ctrRoot; ctr != NULL; ctr = ctr->next) {
+        const size_t len = strlen((const char *)ctr->name) + 1;
+        statsSample *sample;
+        if (len - 1 > maxNameLength) continue;
+        CHKmalloc(sample = malloc(sizeof(*sample) + len));
+        memcpy(sample->name, ctr->name, len);
+        sample->value = accumulatedValue(ctr);
+        sample->next = NULL;
+        *tail = sample;
+        tail = &sample->next;
+        resetResettableCtr(ctr, reset);
+    }
+finalize_it:
+    pthread_mutex_unlock(&o->mutCtr);
+    RETiRet;
+}
+
 /* get all the object's countes together as CEE. */
 static rsRetVal getStatsLineCEE(statsobj_t *pThis, cstr_t **ppcstr, const statsFmtType_t fmt, const int8_t bResetCtrs) {
     cstr_t *pcstr = NULL;
@@ -820,11 +863,11 @@ finalize_it:
  *       because we need the performance. It is OK that the counters in question are
  *       not 100% precise.
  */
-static ATTR_NO_SANITIZE_THREAD rsRetVal emitPrometheusForObject(statsobj_t *o,
-                                                                rsRetVal (*cb)(void *, const char *),
-                                                                void *usrptr,
-                                                                int8_t bResetCtrs) {
-    ctr_t *pCtr;
+static rsRetVal emitPrometheusForObject(statsobj_t *o,
+                                        rsRetVal (*cb)(void *, const char *),
+                                        void *usrptr,
+                                        int8_t bResetCtrs) {
+    statsSample *samples = NULL;
     char *raw_name = NULL;
     char *metric_name = NULL;
     const char *escaped_origin;
@@ -834,77 +877,44 @@ static ATTR_NO_SANITIZE_THREAD rsRetVal emitPrometheusForObject(statsobj_t *o,
     char *escaped_object_alloc = NULL;
     char *escaped_counter_alloc = NULL;
     char *line = NULL;
-    rsRetVal iRet;
-    uint64_t value;
+    DEFiRet;
     const char *objName = (const char *)o->name;
     const char *origin = o->origin ? (const char *)o->origin : "";
     const size_t maxNameLength = runConf->globals.prometheusMaxNameLength;
 
-    /* Iterate each counter in o->ctrRoot.  Lock while walking the linked list. */
-    pthread_mutex_lock(&o->mutCtr);
-    for (pCtr = o->ctrRoot; pCtr != NULL; pCtr = pCtr->next) {
-        /* Do not consume resettable counters that cannot be rendered. */
-        if (strlen(objName) > maxNameLength || strlen((const char *)pCtr->name) > maxNameLength ||
-            strlen(origin) > maxNameLength) {
-            continue;
-        }
-        /* 1) Read the current accumulated value.  Might be IntCtr or Int. */
-        switch (pCtr->ctrType) {
-            case ctrType_IntCtr:
-                value = getIntCtrValue(pCtr->val.pIntCtr);
-                break;
-            case ctrType_Int:
-                value = (uint64_t)getIntValue(pCtr->val.pInt);
-                break;
-            default:
-                value = 0;
-                break;
-        }
-
-        /* 2) Optionally reset if requested and allowed. */
-        if ((bResetCtrs && (pCtr->flags & CTR_FLAG_RESETTABLE)) || (pCtr->flags & CTR_FLAG_MUST_RESET)) {
-            switch (pCtr->ctrType) {
-                case ctrType_IntCtr:
-                    resetIntCtrValue(pCtr->val.pIntCtr);
-                    break;
-                case ctrType_Int:
-                    resetIntValue(pCtr->val.pInt);
-                    break;
-                default:
-                    break;
-            }
-        }
-        pthread_mutex_unlock(&o->mutCtr);
-
-        /* 3) Build the metric name: "<object>_<counter>_total". */
-        if (asprintf(&raw_name, "%s_%s_total", objName, pCtr->name) < 0) {
+    /* Do not consume resettable counters that cannot be rendered. */
+    if (strlen(objName) > maxNameLength || strlen(origin) > maxNameLength) FINALIZE;
+    CHKiRet(snapshotCounters(o, bResetCtrs, maxNameLength, &samples));
+    for (statsSample *sample = samples; sample; sample = sample->next) {
+        /* Build the metric name: "<object>_<counter>_total". */
+        if (asprintf(&raw_name, "%s_%s_total", objName, sample->name) < 0) {
             raw_name = NULL;
-            return RS_RET_OUT_OF_MEMORY;
+            ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
         }
         if (raw_name == NULL || encodePrometheusMetricName((const uchar *)raw_name, &metric_name) != RS_RET_OK ||
             escapePrometheusHelp(origin, &escaped_origin, &escaped_origin_alloc) != RS_RET_OK ||
             escapePrometheusHelp(objName, &escaped_object, &escaped_object_alloc) != RS_RET_OK ||
-            escapePrometheusHelp((const char *)pCtr->name, &escaped_counter, &escaped_counter_alloc) != RS_RET_OK) {
+            escapePrometheusHelp((const char *)sample->name, &escaped_counter, &escaped_counter_alloc) != RS_RET_OK) {
             free(raw_name);
             free(metric_name);
             free(escaped_origin_alloc);
             free(escaped_object_alloc);
             free(escaped_counter_alloc);
-            return RS_RET_OUT_OF_MEMORY;
+            ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
         }
         if (asprintf(&line,
                      "# HELP %s rsyslog stats: origin=\"%s\" object=\"%s\", counter=\"%s\"\n"
                      "# TYPE %s counter\n"
                      "%s %llu\n",
                      metric_name, escaped_origin, escaped_object, escaped_counter, metric_name, metric_name,
-                     (unsigned long long)value) < 0) {
+                     (unsigned long long)sample->value) < 0) {
             line = NULL;
             free(raw_name);
             free(metric_name);
             free(escaped_origin_alloc);
             free(escaped_object_alloc);
             free(escaped_counter_alloc);
-            return RS_RET_OUT_OF_MEMORY;
+            ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
         }
         iRet = cb(usrptr, line);
         free(raw_name);
@@ -914,15 +924,12 @@ static ATTR_NO_SANITIZE_THREAD rsRetVal emitPrometheusForObject(statsobj_t *o,
         free(escaped_counter_alloc);
         free(line);
         raw_name = metric_name = escaped_origin_alloc = escaped_object_alloc = escaped_counter_alloc = line = NULL;
-        if (iRet != RS_RET_OK) return iRet;
-
-        /* Acquire the lock again before advancing to the next counter */
-        pthread_mutex_lock(&o->mutCtr);
+        if (iRet != RS_RET_OK) FINALIZE;
     }
-    pthread_mutex_unlock(&o->mutCtr);
-    return RS_RET_OK;
+finalize_it:
+    freeSamples(samples);
+    RETiRet;
 }
-
 
 static rsRetVal generatePrometheusStats(rsRetVal (*cb)(void *, const char *), void *usrptr, int8_t bResetCtrs) {
     statsobj_t *o;

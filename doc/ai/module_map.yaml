@@ -178,6 +178,16 @@ runtime_statsobj_senders:
     - mutSenders guards the sender hash table and its counters. Report functions copy names and counts under it and release it before formatting and before the output callback runs, because the callback may wait for a full queue.
     - Inputs may record a sender at any time; a count that arrives after the copy is part of the next report.
 
+runtime_statsobj_counters:
+  paths: ["runtime/statsobj.c"]
+  requires_serialization: false
+  locks:
+    - type: mutex
+      field: statsobj_t.mutCtr
+  notes:
+    - mutCtr guards the counter list of one statsobj_t. JSON and Prometheus reports copy names and values, and reset counters, in one pass under it (snapshotCounters()). They release it before formatting and before the output callback runs, so a counter may be destructed meanwhile.
+    - Counter nodes and their names must not be used after mutCtr is released.
+
 runtime_stringbuf_regex_cache:
   paths: ["runtime/stringbuf.c", "runtime/stringbuf.h"]
   requires_serialization: false

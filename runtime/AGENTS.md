@@ -237,6 +237,8 @@ collection, and process orchestration).
   json-elasticsearch reports equal names once.
 - `tests/stats-json-many-counters.sh` and its YAML companion: `statsobj.c`:
   JSON reports with 50000 counters finish in time (python3).
+- `tests/stats-prometheus-ctr-destruct.sh` and its YAML companion:
+  `statsobj.c`: the Prometheus renderer uses no counter destructed meanwhile.
 ## Coding expectations
 - Follow `COMMENTING_STYLE.md` and add/update "Concurrency & Locking" blocks in
   files that manage shared state (queues, network sessions, statistics).
