@@ -1271,10 +1271,14 @@ static rsRetVal resetConfigVariables(uchar __attribute__((unused)) * pp, void __
 /* Prepare for new config
  */
 void glblPrepCnf(void) {
-    free(mainqCnfObj);
-    mainqCnfObj = NULL;
-    free(cnfparamvals);
-    cnfparamvals = NULL;
+    if (mainqCnfObj != NULL) {
+        cnfobjDestruct(mainqCnfObj);
+        mainqCnfObj = NULL;
+    }
+    if (cnfparamvals != NULL) {
+        cnfparamvalsDestruct(cnfparamvals, &paramblk);
+        cnfparamvals = NULL;
+    }
 }
 
 /* handle the timezone() object. Each incarnation adds one additional
