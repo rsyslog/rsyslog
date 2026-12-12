@@ -1806,7 +1806,9 @@ TESTS_IMPROG_VALGRIND = \
 
 TESTS_MMDARWIN = \
 	mmdarwin_errmsg_no_params.sh \
-	mmdarwin_errmsg_no_sock.sh
+	mmdarwin_errmsg_no_sock.sh \
+	mmdarwin-failed-connect-fd.sh \
+	yaml-mmdarwin-failed-connect-fd.sh
 
 TESTS_MMDARWIN_VALGRIND = \
 	mmdarwin_errmsg_no_sock-vg.sh

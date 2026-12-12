@@ -171,7 +171,6 @@ static rsRetVal openSocket(wrkrInstanceData_t *pWrkrData) {
                  "via socket '%s'",
                  pWrkrData->pData->pSockName);
 
-        pWrkrData->sock = INVLD_SOCK;
         ABORT_FINALIZE(RS_RET_NO_SOCKET);
     }
 
