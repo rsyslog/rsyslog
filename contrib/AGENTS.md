@@ -85,6 +85,9 @@ exact message bytes against ordinary-space and dedup-off controls.
   no omamqp1 action.
 - `runtime_unit_impcap_payload` (`tests/unit/impcap_payload_test.c`) checks the
   payload boundaries of the impcap parsers with in-memory frames.
+- `runtime_unit_impcap_metadata` (`tests/unit/impcap_metadata_test.c`) checks
+  when impcap sets SMB2 fields, ports of IP fragments and HTTP header fields,
+  with in-memory frames.
 - `tests/omamqp1-foreign-link.sh` and its YAML companion check that omamqp1
   disconnects a peer that starts own links. `tests/amqp-hostile-peer.py` acts as
   the peer, no AMQP broker is needed (python3).

@@ -247,6 +247,28 @@ Set a maximum number of packets to process at a time. This parameter allows to l
 packets at a time.
 
 
+.. _impcap-field-semantics:
+
+Meaning of the fields
+=====================
+
+Impcap decodes each packet on its own. It does not reassemble TCP streams or IP
+fragments, so the fields of application protocols (``HTTP_*``, ``FTP_*``,
+``SMB_*``, ``DNS_*``) describe the bytes of a single packet.
+
+.. warning::
+
+   A sender can write packet content that looks like the header of such a
+   protocol. Take these fields as hints, not as proof of what happened.
+
+* ``SMB_*`` fields are set only if an SMB2 header starts directly after the 4-byte
+  record header at the start of the TCP payload. Only the first record of a
+  packet is decoded. ``SMB_version`` is always ``2``.
+
+.. versionchanged:: 8.2702.0
+   ``SMB_*``: before, impcap searched the whole payload for the text ``SMB``, so
+   other content could get these fields. SMB1 is no longer decoded.
+
 .. _Supported interface types:
 
 Supported interface types
