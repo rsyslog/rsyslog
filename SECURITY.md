@@ -292,6 +292,8 @@ apply to such a pull request as well.
   security work, with no open findings. Name the tool and model you used;
 - disclose AI use in the commit message with an `Assisted-by: AGENT:MODEL`
   trailer.
+- be licensed under the Apache License 2.0. Say so explicitly when you send
+  the patch; new files carry the Apache-2.0 SPDX header.
 
 If our CI or review finds problems, we send them back to you. After two such
 rounds we write our own fix; for larger changes we may allow more rounds.
