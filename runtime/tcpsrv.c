@@ -1173,6 +1173,10 @@ static rsRetVal ATTR_NONNULL(1)
             case RS_READING:
                 /* maxReads==0 is intentional and documented: it disables starvation protection. */
                 while (state == RS_READING && (maxReads == 0 || read_calls < maxReads)) {
+                    if (glbl.GetGlobalInputTermState()) {
+                        state = RS_DONE_REARM;
+                        break;
+                    }
                     iRet = pThis->pRcvData(pSess, buf, sizeof(buf), &iRcvd, &oserr, &pioDescr->ioDirection);
 
                     switch (iRet) {
@@ -1365,7 +1369,7 @@ static rsRetVal ATTR_NONNULL(1)
     int nAccept = 0;
 #endif
 
-    while (bRun) {
+    while (bRun && !glbl.GetGlobalInputTermState()) {
         iRet = doSingleAccept(pioDescr);
         if (iRet != RS_RET_OK) {
             bRun = 0;
@@ -1555,7 +1559,7 @@ static tcpsrv_io_descr_t ATTR_NONNULL() * dequeueWork(tcpsrv_t *pSrv) {
         pthread_cond_wait(&queue->workRdy, &queue->mut);
     }
 
-    if (queue->head == NULL) {
+    if (queue->head == NULL || glbl.GetGlobalInputTermState()) {
         pioDescr = NULL;
         goto finalize_it;
     }
