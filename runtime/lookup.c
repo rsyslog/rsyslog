@@ -148,7 +148,16 @@ static rsRetVal lookupActivateTable(lookup_ref_t *pThis) {
     int initialized = 0;
 
     DBGPRINTF("lookupActivateTable called\n");
+#ifdef HAVE_PTHREAD_RWLOCKATTR_SETKIND_NP
+    pthread_rwlockattr_t attr;
+    CHKiConcCtrl(pthread_rwlockattr_init(&attr));
+    int rc = pthread_rwlockattr_setkind_np(&attr, PTHREAD_RWLOCK_PREFER_WRITER_NONRECURSIVE_NP);
+    if (rc == 0) rc = pthread_rwlock_init(&pThis->rwlock, &attr);
+    pthread_rwlockattr_destroy(&attr);
+    CHKiConcCtrl(rc);
+#else
     CHKiConcCtrl(pthread_rwlock_init(&pThis->rwlock, NULL));
+#endif
     pThis->rwlock_initialized = 1;
     initialized++; /*1*/
     CHKiConcCtrl(pthread_mutex_init(&pThis->reloader_mut, NULL));
