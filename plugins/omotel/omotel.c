@@ -1938,7 +1938,13 @@ static rsRetVal omotel_flush_batch_locked(wrkrInstanceData_t *pWrkrData, omotel_
             }
             /* Don't clear batch on 5xx - it will be retried */
         } else {
-            /* Other status codes (1xx, 3xx) - track latency if available */
+            /* The HTTP client treats redirects as final. Retire the rejected
+             * batch exactly as for a nonretryable client response. */
+            if (iRet == RS_RET_DISCARDMSG) {
+                STATSCOUNTER_INC(pWrkrData->ctrBatchesDropped, pWrkrData->mutCtrBatchesDropped);
+                omotel_batch_clear(batch);
+                iRet = RS_RET_OK;
+            }
             if (latency_ms > 0) {
                 STATSCOUNTER_ADD(pWrkrData->httpRequestLatencyMs, pWrkrData->mutHttpRequestLatencyMs, latency_ms);
             }

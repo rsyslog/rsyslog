@@ -3,10 +3,11 @@
 # This file is part of the rsyslog project, released under ASL 2.0
 ## omotel-http-batch.sh -- smoke-test OTLP batching and retries
 ##
-## Starts the omhttp test server, emits four messages through omotel with
-## batching and gzip enabled, and verifies the collector captured two payloads
-## with the expected retry behaviour and record order. The second body
-## must replace a Latin-1 byte and preserve a valid UTF-8 character.
+## Starts the omhttp test server, emits eight messages through omotel with
+## batching and gzip enabled, and verifies the collector captured three payloads
+## with the expected retry behaviour and record order. Request four is a
+## redirect. Its two records must be omitted and the final two must arrive.
+## The second body must replace a Latin-1 byte and preserve a valid UTF-8 character.
 ## Bodies come from %rawmsg% and only the injected messages are routed to
 ## omotel, so the payload count is exact. The oracle polls the mock collector
 ## and fails the test if the payloads never match.
@@ -16,7 +17,7 @@
 # Check if omotel module is available
 require_plugin omotel
 
-omhttp_start_server 0 --decompress --fail-every 2 --fail-with 503
+omhttp_start_server 0 --decompress --fail-every 2 --fail-with 503 --redirect-fourth
 
 : "${omhttp_server_lstnport:?missing mock server port}"
 generate_conf
@@ -46,10 +47,14 @@ startup
 injectmsg_literal $'msg 1
 msg 2 \xe9 \xc3\xa9
 msg 3
-msg 4'
+msg 4
+msg 5
+msg 6
+msg 7
+msg 8'
 
 # Wait for batches to flush (batch.timeout.ms="1000" + retry time)
-# With batch.max_items="2", we expect 2 batches:
+# With batch.max_items="2", we expect 4 batches:
 # - Batch 1 (msg 1-2): should succeed immediately
 # - Batch 2 (msg 3-4): will fail with 503, then retry up to 3 times
 # Worst case retry time: 3 retries with exponential backoff up to 100ms = ~700ms
@@ -86,8 +91,8 @@ except Exception as e:
     sys.stderr.write(f"failed to fetch payloads: {e}\n")
     sys.exit(1)
 
-if len(payloads) != 2:
-    sys.stderr.write(f"expected 2 payloads, got {len(payloads)}\n")
+if len(payloads) != 3:
+    sys.stderr.write(f"expected 3 payloads, got {len(payloads)}\n")
     if len(payloads) > 0:
         sys.stderr.write(f"first payload preview: {str(payloads[0])[:200]}...\n")
     sys.exit(1)
@@ -108,10 +113,10 @@ for payload in payloads:
         sys.stderr.write(f"payload: {payload[:200]}...\n")
         sys.exit(1)
 
-expected = [f"msg {i}" for i in range(1, 5)]
+expected = [f"msg {i}" for i in [1, 2, 3, 4, 7, 8]]
 expected[1] = "msg 2 \ufffd \u00e9"
-if batch_sizes != [2, 2]:
-    sys.stderr.write(f"unexpected batch sizes {batch_sizes}, expected [2, 2]\n")
+if batch_sizes != [2, 2, 2]:
+    sys.stderr.write(f"unexpected batch sizes {batch_sizes}, expected [2, 2, 2]\n")
     sys.exit(1)
 
 if records != expected:
