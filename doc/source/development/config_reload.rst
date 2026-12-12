@@ -252,6 +252,26 @@ M2 - repeatable in-process load and classification
    repeatable-load module flag; reference resolution to running objects;
    canonical descriptions and diff; ``report`` becomes object-level.
 
+   M2.6 (canonical descriptions, comparison, object-level ``report``):
+   ``runtime/reload-describe.c`` records each config object while it is
+   loaded: parameter lists with lower-case, sorted names (so RainerScript and
+   YAML give the same text), legacy ``$`` lines verbatim and in order (one
+   object; any change needs a restart), and at the end of the load every
+   ruleset body rendered from its optimized statement tree. Named objects
+   are matched by kind and name, unnamed ones (inputs) by their whole text.
+   Only ruleset bodies are classified as live-capable (the M4 scope);
+   everything else needs a restart. A running config keeps its description
+   only when ``config.reloadOnHUP`` is set. In ``report`` mode, after the
+   validation child succeeded, the daemon loads the changed config detached
+   on the main thread (its messages diverted, not logged), compares, reports
+   and discards it. A module without the repeatable-load flag is refused
+   before any of its code runs for the new config, and the report falls back
+   to file level and names the module (decision 1). The testbench's repeated
+   load check (``RSYSLOG_TESTBENCH_LOAD_TWICE``) also requires every reload to
+   be described completely and to compare equal to the first load.
+   Known limit until M3: a queue created by another thread while the detached
+   load runs takes its timeout defaults from the detached config.
+
 M3 - swap primitives, inert when off
    Per-batch gate, ``wti_t`` registry, ``call`` resolving through the ruleset
    instead of a cached body pointer, growable action tables, stable action

@@ -81,6 +81,7 @@
 #include "rswatch.h"
 #include "cfgfiles.h"
 #include "reload-preflight.h"
+#include "reload-describe.h"
 
 /* some global vars we need to differentiate between environments,
  * for TZ-related things see
@@ -1568,6 +1569,16 @@ static void devLoadTwice(const rsRetVal firstRet) {
                         reload->skippedProcSettings[j]);
             for (int j = 0; j < reload->nRefusedModules; ++j)
                 fprintf(stderr, "rsyslogd: dev: %s: module needs a restart: %s\n", label, reload->refusedModules[j]);
+            if (getenv("RSYSLOG_DEV_DESCRIBE") != NULL) {
+                struct reloadDescDiff diff = {0, 0};
+                char changes[2048];
+                reloadDescDevPrint(reload, label);
+                if (reloadDescCompare(first, reload, &diff, changes, sizeof(changes)) == 0)
+                    fprintf(stderr, "rsyslogd: dev: %s: compared: live=%d restart=%d: %s\n", label, diff.nLive,
+                            diff.nRestart, changes);
+                else
+                    fprintf(stderr, "rsyslogd: dev: %s: compared: not available\n", label);
+            }
         }
         if (strcmp(fpBefore, fpAfter)) {
             fprintf(stderr, "rsyslogd: dev: %s changed process state: before '%s' after '%s'\n", label, fpBefore,
@@ -1874,6 +1885,9 @@ static void initAll(int argc, char **argv) {
     resetErrMsgsFlag();
     reloadPreflightNoteCwd(); /* relative -f/-M paths are resolved against this */
     localRet = rsconf.Load(&ourConf, ConfFile);
+    if (iConfigVerify && getenv("RSYSLOG_DEV_DESCRIBE") != NULL) {
+        reloadDescDevPrint(loadConf, "first load");
+    }
     if (iConfigVerify && getenv("RSYSLOG_DEV_LOAD_TWICE") != NULL) {
         devLoadTwice(localRet);
     }

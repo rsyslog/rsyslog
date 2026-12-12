@@ -9,6 +9,11 @@
 # templates, a named parser instance, include() and $IncludeConfig, and a
 # lookup table. A second, small config covers $ResetConfigVariables.
 # Oracle: see config-load-twice-common.sh. No message is processed.
+# Finally, the object comparison of the config reload report must see a
+# change the optimizer hides in a function node: a severity comparison
+# inside a compound condition becomes an argument-less prifilt() whose
+# predicate is its mask; changing the threshold must report the ruleset as
+# changed (live-capable), not as equal.
 . ${srcdir:=.}/diag.sh init
 . $srcdir/config-load-twice-common.sh
 
@@ -75,4 +80,15 @@ module(load="../plugins/imtcp/.libs/imtcp")
 *.* $(pwd)/${RSYSLOG_DYNNAME}.reset.log;resetTpl
 CONF_EOF
 load_twice_check "${RSYSLOG_DYNNAME}.reset.conf"
+
+for sev in 3 4; do
+	printf 'if ($syslogseverity <= %s and $msg contains "x") then {\n\taction(type="omfile" file="%s")\n}\n' \
+		"$sev" "$(pwd)/${RSYSLOG_DYNNAME}.sev.log" >"${RSYSLOG_DYNNAME}.sev$sev.conf"
+done
+dev_reload_run "${RSYSLOG_DYNNAME}.sev3.conf" 1 "${RSYSLOG_DYNNAME}.sev4.conf"
+if ! grep -q '^rsyslogd: dev: reload 1: compared: live=1 restart=0: ruleset "RSYSLOG_DefaultRuleset" changed$' \
+	"${LT_LOG}"; then
+	echo "FAIL: changed severity threshold not seen by the object comparison"
+	error_exit 1
+fi
 exit_test

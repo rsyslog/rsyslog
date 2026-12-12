@@ -19,7 +19,8 @@ EXTRA_DIST = \
 EXTRA_DIST += $(TESTS_WEEKDAY_RANGE)
 
 TESTS_RELOAD_REPORT_YAML = reload-report-basic-yaml.sh reload-report-off-yaml.sh \
-	reload-report-timeout-yaml.sh reload-report-on-unsupported-yaml.sh
+	reload-report-timeout-yaml.sh reload-report-on-unsupported-yaml.sh \
+	reload-report-objects-yaml.sh
 TESTS_RELOAD_REPORT_IMPSTATS = reload-report-burst.sh
 TESTS_RELOAD_REPORT_IMPSTATS_YAML = reload-report-burst-yaml.sh
 TESTS_RELOAD_REPORT_IMTCP_YAML = reload-report-exitcode.sh
@@ -628,6 +629,7 @@ TESTS_DEFAULT = \
 	exec_tpl-concurrency.sh \
 	imdiag-hup-count.sh \
 	reload-report-basic.sh \
+	reload-report-objects.sh \
 	reload-report-off.sh \
 	reload-report-timeout.sh \
 	reload-report-on-unsupported.sh \
