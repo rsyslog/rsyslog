@@ -196,6 +196,8 @@ struct tcpsrv_s {
         int addtlFrameDelim; /**< additional frame delimiter for plain TCP syslog
                      framing (e.g. to handle NetScreen) */
         int maxFrameSize; /**< max frame size for octet counted*/
+        int max_message_size; /**< per-listener message size cap (0 = use global maxMessageSize) */
+        oversize_opts_t oversize; /**< per-listener oversizemsg.* overrides */
         uint8_t compressionMode;
         uint8_t compressionDriver;
         uint64_t compressionMaxExpansionRatio;
@@ -228,6 +230,11 @@ struct tcpsrv_s {
         /* work queue */
         workQueue_t workQueue;
         int currWrkrs;
+#ifdef ENABLE_GSSAPI_STREAM_PROTOTYPE
+        struct tcpsrv_io_wait *io_wait; /* allocated only for drivers with timed I/O */
+        pthread_mutex_t io_wait_mutex;
+        int64_t next_io_sweep_ms; /* event-loop thread only */
+#endif
 };
 
 
@@ -258,6 +265,8 @@ BEGINinterface(tcpsrv) /* name must also be changed in ENDinterface macro! */
     /* set methods */
     rsRetVal (*SetAddtlFrameDelim)(tcpsrv_t *, int);
     rsRetVal (*SetMaxFrameSize)(tcpsrv_t *, int);
+    rsRetVal (*set_max_message_size)(tcpsrv_t *, int);
+    rsRetVal (*set_oversize_opts)(tcpsrv_t *, const oversize_opts_t *);
     rsRetVal (*SetCompressionMode)(tcpsrv_t *, int);
     rsRetVal (*SetCompressionDriver)(tcpsrv_t *, int);
     rsRetVal (*SetCompressionMaxExpansionRatio)(tcpsrv_t *, uint64_t);
@@ -360,7 +369,7 @@ BEGINinterface(tcpsrv) /* name must also be changed in ENDinterface macro! */
                                     const char *const networkNamespace);
 
 ENDinterface(tcpsrv)
-#define tcpsrvCURR_IF_VERSION 32 /* increment whenever you change the interface structure! */
+#define tcpsrvCURR_IF_VERSION 34 /* increment whenever you change the interface structure! */
 /* change for v4:
  * - SetAddtlFrameDelim() added -- rgerhards, 2008-12-10
  * - SetInputName() added -- rgerhards, 2008-12-10

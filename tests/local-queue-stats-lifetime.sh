@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # Verify local stats adapter destruction serializes with the actual native
 # statsobj reader in an initialized local-queue daemon. The testbench-only
 # imdiag command blocks the adapter's pre-read callback under statsobj's global

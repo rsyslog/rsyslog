@@ -10,6 +10,10 @@
 # flush. The held batch must keep only row 2 on, so that endTransaction()
 # sends rows 2 to 4 once. The oracle: rows 0, 2, 3, 4 inserted exactly once,
 # and exactly one error record, for message 1.
+# The action runs in a ruleset whose queue dequeues the five messages as one
+# batch (minDequeueBatchSize), so a slow worker cannot split them into two
+# transactions. A transaction that endTransaction() suspends after a split is
+# resent in full by the engine (at-least-once delivery); that is not tested.
 # The stub writes its port file after bind. The EXIT trap kills it.
 # This file is part of the rsyslog project, released under ASL 2.0
 . ${srcdir:=.}/diag.sh init
@@ -47,16 +51,25 @@ module(load="../plugins/omclickhouse/.libs/omclickhouse")
 template(name="outfmt" option.sql="on" type="string"
          string="INSERT INTO rsyslog.poison (id, message) VALUES (%msg:F,58:2%, '\''%msg%'\'')")
 
-:syslogtag, contains, "tag" action(type="omclickhouse"
-                                   server="127.0.0.1"
-                                   port="'"$port"'"
-                                   usehttps="off"
-                                   bulkmode="on"
-                                   maxbytes="150"
-                                   template="outfmt"
-                                   errorfile="'"$errfile"'"
-                                   action.resumeInterval="1"
-                                   action.resumeRetryCount="-1")
+# All five messages must reach the action in one batch. Without this, a slow
+# worker can let rows 0 to 2 form their own transaction, which takes the
+# endTransaction() path instead of the early maxBytes flush this test is about.
+# The ruleset queue sees only the injected messages, no internal ones.
+ruleset(name="ch" queue.type="FixedArray"
+        queue.minDequeueBatchSize="5" queue.minDequeueBatchSize.timeout="20000") {
+    action(type="omclickhouse"
+           server="127.0.0.1"
+           port="'"$port"'"
+           usehttps="off"
+           bulkmode="on"
+           maxbytes="150"
+           template="outfmt"
+           errorfile="'"$errfile"'"
+           action.resumeInterval="1"
+           action.resumeRetryCount="-1")
+}
+
+:syslogtag, contains, "tag" call ch
 
 action(type="omfile" file="'"$RSYSLOG_OUT_LOG"'")
 '

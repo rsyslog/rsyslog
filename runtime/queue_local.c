@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
 /* Experimental local queues with a shared memory/DA backend.
  * Copyright 2026 Adiscon GmbH.
  * Licensed under the Apache License, Version 2.0.

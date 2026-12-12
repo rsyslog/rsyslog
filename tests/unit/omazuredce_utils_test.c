@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
 /* Unit coverage for omazuredce request-size and timer-stop helpers.
  *
  * The timer test freezes a waiter after it observed a false stop predicate.

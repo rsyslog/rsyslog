@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Find the OTLP HTTP listener port owned by an OTEL Collector process."""
 
 import argparse

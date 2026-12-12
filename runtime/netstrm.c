@@ -503,6 +503,14 @@ finalize_it:
 }
 
 
+#ifdef ENABLE_GSSAPI_STREAM_PROTOTYPE
+static rsRetVal SetGSSOptions(netstrm_t *pThis, const uchar *service, unsigned timeout_secs) {
+    if (pThis == NULL || pThis->pDrvrData == NULL || pThis->Drvr.SetGSSParameters == NULL)
+        return RS_RET_VALUE_NOT_SUPPORTED;
+    return pThis->Drvr.SetGSSParameters(pThis->pDrvrData, (const char *)service, timeout_secs, 1, 0);
+}
+#endif
+
 /* queryInterface function
  */
 BEGINobjQueryInterface(netstrm)
@@ -550,6 +558,11 @@ BEGINobjQueryInterface(netstrm)
     pIf->SetDrvrTlsKeyFile = SetDrvrTlsKeyFile;
     pIf->SetDrvrTlsCertFile = SetDrvrTlsCertFile;
     pIf->SetDrvrRemoteSNI = SetDrvrRemoteSNI;
+#ifdef ENABLE_GSSAPI_STREAM_PROTOTYPE
+    pIf->SetGSSOptions = SetGSSOptions;
+#else
+    pIf->SetGSSOptions = NULL;
+#endif
 finalize_it:
 ENDobjQueryInterface(netstrm)
 

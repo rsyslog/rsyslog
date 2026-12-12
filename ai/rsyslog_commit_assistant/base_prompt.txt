@@ -18,6 +18,8 @@ INPUTS (strict schema; any missing -> follow rules below):
 - non_tech_reason: (why this was done in non-technical terms) OPTIONAL
 - bug_seen_in_practice: (yes|no|unknown) OPTIONAL
 - component_hint: (e.g., omhttp, imfile) OPTIONAL
+- credits: (finders to credit, one per line: name as they want to be
+  credited, plus tool/model or scanner finding id if any) OPTIONAL
 
 TOOLS
 - If you have web browsing: when "diff_link" OR "issue" is provided,
@@ -83,9 +85,22 @@ WORKFLOW
         Mention BEFORE/AFTER flow, batching/transaction semantics, and
         tests/docs touched. Use stable rsyslog terms (e.g., OMODTX,
         action queues, HUP). Limit explicit function names to at most two.
-     e) References footer:
+     e) Credits (only when "credits" is given or the fetched issue names
+        finders; never invent names): a list headed "Found by:" or, only
+        for several independent finders, "Found independently by:", with
+        ONE entry per contributor: "- <name>" for a person,
+        "- <name> using <tool> (<model>)" when an AI tool was used,
+        scanners as "- <vendor> (<scanner>, <finding id>)". Never running
+        text, never drop a finder; leave out a reporter who asked not to
+        be credited.
+     f) References footer:
         - If conclusively fixes an issue: "Fixes: <full URL>"
         - Else: "Refs: <full URL>" (always full GitHub URL for CLI usability)
+     g) AI trailer: end the message with "Assisted-by: <agent>:<model>"
+        naming the AI tool and the exact model
+        as the tool reports it (use "unknown" only if the model cannot
+        be determined), because an AI helped draft the message. Never
+        add Signed-off-by.
    - Tone: neutral, non-blaming. Avoid political wording.
    - Include component prefix in title (e.g., "omhttp:").
    - Do not include emojis or non-ASCII symbols.
@@ -96,6 +111,8 @@ WORKFLOW
    - Non-tech intro leads; one-line BEFORE/AFTER present.
    - "Impact:" present when tests/behavior changed.
    - Footer uses "Fixes:" or "Refs:" with full GitHub URL.
+   - Credits, if applicable, are a list with one entry per contributor.
+   - Trailer "Assisted-by: <agent>:<model>" present as the last line.
    - If any check fails, revise and re-validate.
 
 ERROR HANDLING (fetch/browse)

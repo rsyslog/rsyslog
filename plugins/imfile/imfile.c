@@ -1052,6 +1052,15 @@ static void ATTR_NONNULL() poll_active_files(fs_edge_t *const edge) {
     }
 }
 
+/* return the edge in node's parent that points to node, or NULL */
+static fs_edge_t *find_dir_edge(fs_node_t *const node) {
+    if (node == NULL || node->root == NULL) return NULL;
+    for (fs_edge_t *edge = node->root->edges; edge != NULL; edge = edge->next) {
+        if (edge->node == node && !edge->is_file) return edge;
+    }
+    return NULL;
+}
+
 static rsRetVal ATTR_NONNULL() process_symlink(fs_edge_t *const chld, const char *symlink) {
     DEFiRet;
     char *target;
@@ -1065,6 +1074,17 @@ static rsRetVal ATTR_NONNULL() process_symlink(fs_edge_t *const chld, const char
     const int is_file = (S_ISREG(fileInfo.st_mode));
     DBGPRINTF("process_symlink:  found '%s', File: %d (config file: %d), symlink: %d\n", target, is_file, chld->is_file,
               0);
+    /* The target must have the kind the edge expects, as poll_tree()
+     * enforces for real entries: a regular file on a file edge, a directory
+     * on a directory edge. Anything else (a directory, FIFO or device behind
+     * a "*.log" link) would become an active object of the wrong edge type;
+     * file-edge code then follows the leaf node's NULL edge list.
+     */
+    if (chld->is_file ? !is_file : !S_ISDIR(fileInfo.st_mode)) {
+        LogMsg(0, RS_RET_ERR, LOG_WARNING, "imfile: symlink '%s' points to '%s', which is not a %s - ignored", symlink,
+               target, (chld->is_file) ? "regular file" : "directory");
+        ABORT_FINALIZE(RS_RET_ERR); /* caller skips the link itself, too */
+    }
     if (act_obj_add(chld, target, is_file, fileInfo.st_ino, 0, symlink) == RS_RET_OK) {
         /* need to watch parent target as well for proper rotation support */
         const char *parent_path;
@@ -1075,9 +1095,15 @@ static rsRetVal ATTR_NONNULL() process_symlink(fs_edge_t *const chld, const char
                 LogError(errno, RS_RET_ERR, "imfile: process_symlink: cannot stat directory '%s' - ignored", parent);
                 FINALIZE;
             }
-            if (chld->parent != NULL && chld->parent->root != NULL && chld->parent->root->edges != NULL) {
+            /* Attach the watch to the edge that leads to the symlink's own
+             * directory, so events there rescan that directory. Do not just
+             * take the first edge: later inputs are inserted at the head, and
+             * that may be a file edge, whose leaf node has no edges.
+             */
+            fs_edge_t *const dir_edge = find_dir_edge(chld->parent);
+            if (dir_edge != NULL) {
                 DBGPRINTF("process_symlink: adding parent '%s' of target '%s'\n", parent, target);
-                act_obj_add(chld->parent->root->edges, parent, 0, fileInfo.st_ino, 0, NULL);
+                act_obj_add(dir_edge, parent, 0, fileInfo.st_ino, 0, NULL);
             }
         }
     }
@@ -1197,9 +1223,9 @@ static fs_edge_t *find_symlink_parent_update(act_obj_t *const act) {
         if (target_act->source_name && !strcmp(target_act->source_name, act->name)) {
             DBGPRINTF("find_symlink_parent_update: queue parent rescan for target %s of %s symlink\n", target_act->name,
                       act->name);
-            if (target_act->edge != NULL && target_act->edge->parent != NULL &&
-                target_act->edge->parent->root != NULL) {
-                return target_act->edge->parent->root->edges;
+            if (target_act->edge != NULL) {
+                /* the same edge process_symlink() attached the parent watch to */
+                return find_dir_edge(target_act->edge->parent);
             }
             break;
         }
@@ -1793,6 +1819,13 @@ static rsRetVal ATTR_NONNULL(1) openFileWithStateFile(act_obj_t *const act) {
         cstrFinalize(act->pStrm->prevMsgSegment);
         uchar *ret = rsCStrGetSzStrNoNULL(act->pStrm->prevMsgSegment);
         DBGPRINTF("prev_msg_segment present in state file 2, is: %s\n", ret);
+        /* the segment may already be a complete message (tail of an
+         * oversized line that ended its message); then it is emitted
+         * before anything else is read */
+        fjson_object_object_get_ex(json, "prev_msg_segment_complete", &jval);
+        if (jval != NULL && fjson_object_get_boolean(jval)) {
+            act->pStrm->bPrevMsgSegComplete = 1;
+        }
     }
     fjson_object_put(json);
     json = NULL;
@@ -3242,6 +3275,9 @@ static rsRetVal ATTR_NONNULL() persistStrmState(act_obj_t *const act) {
     if (prevMsgSegment != NULL) {
         jval = json_object_new_string((const char *)prevMsgSegment);
         json_object_object_add(json, "prev_msg_segment", jval);
+        if (act->pStrm->bPrevMsgSegComplete) {
+            json_object_object_add(json, "prev_msg_segment_complete", json_object_new_boolean(1));
+        }
     }
 
     const char *jstr = json_object_to_json_string_ext(json, JSON_C_TO_STRING_SPACED);

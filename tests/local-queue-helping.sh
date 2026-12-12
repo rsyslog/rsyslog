@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # One dedicated BE worker is held on ID0. After an actual single imtcp producer
 # starts and empties FE1, imdiag submits ID2 to BE. Its callback can run only on
 # the helper. While that borrowed callback is held, publish local ID3 and BE

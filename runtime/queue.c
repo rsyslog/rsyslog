@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: LGPL-3.0-or-later */
+/* SPDX-License-Identifier: Apache-2.0 */
 /* queue.c
  *
  * This file implements the queue object and its several queueing methods.
@@ -6,8 +6,8 @@
  * File begun on 2008-01-03 by RGerhards
  *
  * There is some in-depth documentation available in doc/dev_queue.html
- * (and in the web doc set on https://www.rsyslog.com/doc/). Be sure to read it
- * if you are getting acquainted to the object.
+ * (and in the web doc set on https://www.rsyslog.com/doc/). Please read it before
+ * working on this object.
  *
  * NOTE: as of 2009-04-22, I have begin to remove the qqueue* prefix from static
  * function names - this makes it really hard to read and does not provide much
@@ -17,21 +17,19 @@
  *
  * This file is part of the rsyslog runtime library.
  *
- * The rsyslog runtime library is free software: you can redistribute it and/or modify
- * it under the terms of the GNU Lesser General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
  *
- * The rsyslog runtime library is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU Lesser General Public License for more details.
+ *       http://www.apache.org/licenses/LICENSE-2.0
+ *       -or-
+ *       see COPYING.ASL20 in the source distribution
  *
- * You should have received a copy of the GNU Lesser General Public License
- * along with the rsyslog runtime library.  If not, see <http://www.gnu.org/licenses/>.
- *
- * A copy of the GPL can be found in the file "COPYING" in this distribution.
- * A copy of the LGPL can be found in the file "COPYING.LESSER" in this distribution.
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
  */
 
 /**
@@ -717,8 +715,8 @@ static rsRetVal qqueueClearWtiSource(qqueue_t *const pThis, wti_t *const pWti) {
 
 /* This function drains the queue in cases where this needs to be done. The most probable
  * reason is a HUP which needs to discard data (because the queue is configured to be lossy).
- * During a shutdown, this is typically not needed, as the OS frees up resources and does
- * this much quicker than when we clean up ourselves. -- rgerhards, 2008-10-21
+ * During a shutdown it is normally unnecessary: process exit releases the memory faster
+ * than an orderly cleanup would. -- rgerhards, 2008-10-21
  * This function returns void, as it makes no sense to communicate an error back, even if
  * it happens.
  * This functions works "around" the regular deque mechanism, because it is only used to
@@ -936,7 +934,7 @@ static rsRetVal StartDA(qqueue_t *pThis) {
         pThis->cryprovNameFull = NULL;
     }
 
-    iRet = qqueueStart(runConf, pThis->pqDA);
+    iRet = qqueueStart(pThis->pqDA);
     /* file not found is expected, that means it is no previous QIF available */
     if (iRet != RS_RET_OK && iRet != RS_RET_FILE_NOT_FOUND) {
         errno = 0; /* else an errno is shown in errmsg! */
@@ -980,7 +978,7 @@ static rsRetVal ATTR_NONNULL() InitDA(qqueue_t *const pThis, const int bLockMute
     /* check if we already have a DA worker pool. If not, initiate one. Please note that the
      * pool is created on first need but never again destructed (until the queue is). This
      * is intentional. We assume that when we need it once, we may also need it on another
-     * occasion. Resources used are quite minimal when no worker is running.
+     * occasion. An idle pool without running workers costs very little.
      * rgerhards, 2008-01-24
      * NOTE: this is the DA worker *pool*, not the DA queue!
      */
@@ -1931,8 +1929,8 @@ finalize_it:
  * with all on-disk structures kept as-is as much as possible. However,
  * we do not really stop or destruct the in-memory disk queue object.
  * Practice has shown that this may cause races during destruction which
- * themselves can lead to segfault. So we prefer to was some resources by
- * keeping the queue active.
+ * themselves can lead to segfault. We therefore accept the small resource cost of
+ * keeping the queue object alive.
  * Instead, the queue is switched to direct mode, so that at least
  * some processing can happen. Of course, this may still have lots of
  * undesired side-effects, but is probably better than aborting the
@@ -2893,7 +2891,6 @@ rsRetVal qqueueConstruct(qqueue_t **ppThis,
     pThis->iDeqtWinToHr = 25; /* disable time-windowed dequeuing by default */
     pThis->iDeqBatchSize = 8; /* conservative default, should still provide good performance */
     pThis->iMinDeqBatchSize = 0; /* conservative default, should still provide good performance */
-    pThis->isRunning = 0;
     pThis->onCorruption = QUEUE_ON_CORRUPTION_SAFE_MODE;
     pThis->diskQueueType = QDA_ENGINE_AUTO;
     pThis->effectiveDiskQueueType = QDA_ENGINE_AUTO;
@@ -2913,6 +2910,26 @@ rsRetVal qqueueConstruct(qqueue_t **ppThis,
 finalize_it:
     OBJCONSTRUCT_CHECK_SUCCESS_AND_CLEANUP
     RETiRet;
+}
+
+
+/* Queue timeout defaults come from the config that owns the new queue:
+ * the config being loaded while a load is in progress, otherwise the
+ * running config (queues created after activation, e.g. by the testbench).
+ */
+static rsconf_t *queue_defaults_conf(void) {
+    return (loadConf != NULL) ? loadConf : runConf;
+}
+
+static void set_timeout_defaults(qqueue_t *const q,
+                                 const int to_q_shutdown,
+                                 const int to_act_shutdown,
+                                 const int to_enq,
+                                 const int to_wrk_shutdown) {
+    q->toQShutdown = to_q_shutdown; /* queue shutdown */
+    q->toActShutdown = to_act_shutdown; /* action shutdown (in phase 2) */
+    q->toEnq = to_enq; /* timeout for queue enqueue */
+    q->toWrkShutdown = to_wrk_shutdown; /* timeout for worker thread shutdown */
 }
 
 
@@ -2937,10 +2954,11 @@ void qqueueSetDefaultsActionQueue(qqueue_t *pThis) {
     pThis->iMaxFileSize = 1024 * 1024;
     pThis->iPersistUpdCnt = 0; /* persist queue info every n updates */
     pThis->bSyncQueueFiles = 0;
-    pThis->toQShutdown = loadConf->globals.actq_dflt_toQShutdown; /* queue shutdown */
-    pThis->toActShutdown = loadConf->globals.actq_dflt_toActShutdown; /* action shutdown (in phase 2) */
-    pThis->toEnq = loadConf->globals.actq_dflt_toEnq; /* timeout for queue enque */
-    pThis->toWrkShutdown = loadConf->globals.actq_dflt_toWrkShutdown; /* timeout for worker thread shutdown */
+    {
+        const globals_t *const g = &queue_defaults_conf()->globals;
+        set_timeout_defaults(pThis, g->actq_dflt_toQShutdown, g->actq_dflt_toActShutdown, g->actq_dflt_toEnq,
+                             g->actq_dflt_toWrkShutdown);
+    }
     pThis->iMinMsgsPerWrkr = -1; /* minimum messages per worker needed to start a new one */
     pThis->bSaveOnShutdown = 1; /* save queue on shutdown (when DA enabled)? */
     pThis->sizeOnDiskMax = 0; /* unlimited */
@@ -2970,10 +2988,11 @@ void qqueueSetDefaultsRulesetQueue(qqueue_t *pThis) {
     pThis->iMaxFileSize = 16 * 1024 * 1024;
     pThis->iPersistUpdCnt = 0; /* persist queue info every n updates */
     pThis->bSyncQueueFiles = 0;
-    pThis->toQShutdown = ourConf->globals.ruleset_dflt_toQShutdown;
-    pThis->toActShutdown = ourConf->globals.ruleset_dflt_toActShutdown;
-    pThis->toEnq = ourConf->globals.ruleset_dflt_toEnq;
-    pThis->toWrkShutdown = ourConf->globals.ruleset_dflt_toWrkShutdown;
+    {
+        const globals_t *const g = &queue_defaults_conf()->globals;
+        set_timeout_defaults(pThis, g->ruleset_dflt_toQShutdown, g->ruleset_dflt_toActShutdown, g->ruleset_dflt_toEnq,
+                             g->ruleset_dflt_toWrkShutdown);
+    }
     pThis->iMinMsgsPerWrkr = -1; /* minimum messages per worker needed to start a new one */
     pThis->bSaveOnShutdown = 1; /* save queue on shutdown (when DA enabled)? */
     pThis->sizeOnDiskMax = 0; /* unlimited */
@@ -4379,7 +4398,7 @@ finalize_it:
     DBGPRINTF("regular consumer finished, iret=%d, szlog %d sz phys %d\n", iRet, getLogicalQueueSize(pThis),
               getPhysicalQueueSize(pThis));
 
-    /* now we are done, but potentially need to re-acquire the mutex */
+    /* finished; take the queue mutex again if the caller expects to hold it */
     if (bNeedReLock) qqueueLock(pThis);
     /* The local BE is this pool's physical source (enforced by
      * qqueueBindWtiSource). A first empty dequeue has not initialized the
@@ -4478,7 +4497,7 @@ static rsRetVal ConsumerDA(qqueue_t *pThis, wti_t *pWti) {
         iRet = qqueueEnqMsg(disk_destination, eFLOWCTL_NO_DELAY, MsgAddRef(pWti->batch.pElem[i].pMsg));
         if (iRet != RS_RET_OK) {
             if (iRet == RS_RET_ERR_QUEUE_EMERGENCY) {
-                /* Queue emergency error occurred */
+                /* the queue reported an emergency error */
                 DBGOPRINT((obj_t *)pThis,
                           "ConsumerDA:qqueueEnqMsg caught RS_RET_ERR_QUEUE_EMERGENCY,"
                           "aborting loop.\n");
@@ -4536,7 +4555,7 @@ finalize_it:
         DBGOPRINT((obj_t *)pThis, "ConsumerDA:qqueueEnqMsg returns with iRet %d\n", iRet);
     }
 
-    /* now we are done, but potentially need to re-acquire the mutex */
+    /* finished; take the queue mutex again if the caller expects to hold it */
     if (bNeedReLock) qqueueLock(pThis);
 
     RETiRet;
@@ -4602,7 +4621,7 @@ static void qqueueLocalLegacyRead(statsobj_t *const stats, void *const owner) {
 /* start up the queue - it must have been constructed and parameters defined
  * before.
  */
-rsRetVal qqueueStart(rsconf_t *cnf, qqueue_t *pThis) /* this is the ConstructionFinalizer */
+rsRetVal qqueueStart(qqueue_t *pThis) /* this is the ConstructionFinalizer */
 {
     DEFiRet;
     uchar pszBuf[64];
@@ -4620,18 +4639,13 @@ rsRetVal qqueueStart(rsconf_t *cnf, qqueue_t *pThis) /* this is the Construction
          * the local-only admission wrapper. Any failure is fatal to startup. */
     }
 
-    /* do not modify the queue if it's already running(happens when dynamic config reload is invoked
-     * and the queue is used in the new config as well)
-     */
-    if (pThis->isRunning) FINALIZE;
-
     dbgoprint((obj_t *)pThis, "starting queue\n");
 
     if (pThis->pszSpoolDir == NULL) {
         /* note: we need to pick the path so late as we do not have
          *       the workdir during early config load
          */
-        if ((pThis->pszSpoolDir = (uchar *)strdup((char *)glbl.GetWorkDir(cnf))) == NULL)
+        if ((pThis->pszSpoolDir = (uchar *)strdup((char *)glbl.GetWorkDir(runConf))) == NULL)
             ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
         pThis->lenSpoolDir = ustrlen(pThis->pszSpoolDir);
     }
@@ -4975,8 +4989,6 @@ finalize_it:
         if (pThis->local_graph_conf != NULL)
             fprintf(stderr, "local queue test: startup unwind complete %s\n", obj.GetName((obj_t *)pThis));
 #endif
-    } else {
-        pThis->isRunning = 1;
     }
     RETiRet;
 }
@@ -5438,8 +5450,9 @@ static rsRetVal doEnqSingleObjContext(qqueue_t *pThis, flowControl_t flowCtlType
     const int acceptedHandoff = sourceRetry || (pThis->local_graph_conf != NULL && qqueueLocalWorkerProducer());
 
     STATSCOUNTER_INC(pThis->ctrEnqueued, pThis->mutCtrEnqueued);
-    /* size.enqueued mirrors enqueued: counted on arrival, before discard checks,
-     * so it represents inbound byte volume (rejected slice tracked by ctrFDscrd). */
+    /* size.enqueued is counted together with "enqueued", i.e. before any discard
+     * decision, so it measures the byte volume that arrived; full-queue discards
+     * are counted separately via ctrFDscrd. */
     STATSCOUNTER_ADD(pThis->ctrSizeEnqueued, pThis->mutCtrSizeEnqueued, (uint64_t)pMsg->iLenRawMsg);
     if (pThis->local_graph_closed && !sourceRetry) goto graph_closed;
     if (qqueueLocalIsClosed(pThis)) ABORT_FINALIZE(RS_RET_FORCE_TERM);

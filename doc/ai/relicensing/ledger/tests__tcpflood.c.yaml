@@ -1,0 +1,92 @@
+# SPDX-License-Identifier: Apache-2.0
+# Provenance ledger entry; see doc/ai/relicensing/README.md for the format.
+file: tests/tcpflood.c
+spdx: Apache-2.0
+former_spdx: GPL-3.0-or-later
+status: relicensed
+history_reviewed_at: fff498e53 # main
+method: "git blame -w -M -C -C; git log --diff-filter=A; credit scan of commit texts; sysklogd 1.4.1 comparison (8c0a18588)"
+note: >-
+  Testbench load generator, created 2009-04-08 by Rainer Gerhards
+  (7cc7166cb). Before this change 2634 of 2692 lines were Adiscon (Rainer
+  Gerhards, Andre Lorbach, Pascal Withopf, Jan Gerhards). No credits in
+  Adiscon-authored commit texts. The sysklogd comparison (syslogd.c,
+  klogd.c, syslog.c, pidfile.c, ksym.c; 8-token exact and 15-token
+  identifier-normalised windows, 4-word comment windows) found only
+  #include lists, varargs boilerplate and generic error-exit idioms, at
+  most 22 tokens long. The contributor assessment below records the scope
+  of that review. The later OpenSSL comparison is recorded separately.
+openssl_followup:
+  reviewed_at: 4580fa010
+  introduced_by: 2f30c4270
+  compared_release: OpenSSL_1_0_2o
+  sources:
+    - https://github.com/openssl/openssl/blob/OpenSSL_1_0_2o/crypto/bio/bio_cb.c
+    - https://github.com/openssl/openssl/blob/OpenSSL_1_0_2o/doc/ssl/SSL_get_error.pod
+    - https://openssl-library.org/source/license/
+  evidence: >-
+    The rsyslog import and the historical BIO callback have the same
+    eleven distinct switch cases in the same order and fourteen identical
+    diagnostic format strings. Nine of those strings remained at the
+    reviewed revision. The OpenSSL source credits Eric Young. The
+    SSL_ERROR_ZERO_RETURN comment in sendTLS also shared a continuous
+    22-word passage with the manual. The comparison identifies matching
+    material; the exact version or intermediary used in 2018 is unknown.
+  disposition: >-
+    Removed the local BIO callback implementation and the manual excerpt.
+    Codex wrote the replacement traceSocketBio() for this change. It was
+    compared against the historical OpenSSL callback: it uses a bounded
+    operation-name table and a single new diagnostic format, rather than
+    the earlier ordered switch and inherited diagnostic strings. The
+    Apache-2.0 declaration does not rely on treating the historical
+    OpenSSL/SSLeay material as Apache-licensed.
+contributors:
+  - name: Janmejay Singh
+    commits: [6c52f29d5, b1539ad32, 5595d0a9e]
+    lines_surviving: 7
+    lines_replaced: 24
+    basis: replaced_and_non_protectable
+    note: >-
+      Octet-counted framing, send-error text and progress-interval code.
+      Reimplemented: addOctetCount() (now also checks that the frame fits
+      the buffer), errnoText() for the reentrant strerror variants, and a
+      constant progressEvery value. Renamed octateCountFramed to
+      bOctetCountFramed and error_number to lastErrno. What remains is
+      braces, #else/#endif lines, "return buf;", a buffer declaration and
+      one "break;".
+  - name: Hayden Roche (wolfSSL)
+    commits: [1178e1cfb]
+    lines_surviving: 21
+    basis: non_protectable
+    note: >-
+      ENABLE_WOLFSSL preprocessor guards around existing OpenSSL code, the
+      <wolfssl/options.h> include and the wolfSSL_Debugging_ON() call, all
+      dictated by the wolfSSL API. The guarded code itself is Adiscon's.
+  - name: Thomas Deutschmann
+    commits: [853de91b2]
+    lines_surviving: 2
+    basis: non_protectable
+    note: ENABLE_RELP guard around the librelp.h include.
+  - name: Attila Lakatos (Red Hat)
+    commits: [9b6525b1d]
+    lines_surviving: 1
+    basis: non_protectable
+    note: one #endif line of the OPENSSL_NO_ENGINE guard.
+  - name: Louis Bouchard
+    commits: [600ddb0ce]
+    lines_surviving: 0
+    lines_replaced: 1
+    basis: replaced
+    note: random extra-data length expression, rewritten.
+  - name: Jakub Kulík
+    commits: [ee3f88ffe]
+    lines_surviving: 0
+    lines_removed: 1
+    basis: replaced
+    note: <strings.h> include removed; index() replaced by strchr().
+  - name: Michael Biebl
+    commits: [6569133c7]
+    lines_surviving: 0
+    lines_replaced: 1
+    basis: reworded
+    note: typo fix in the -B option comment; the sentence was rewritten.

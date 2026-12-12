@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Rainer Gerhards and Adiscon GmbH.
+global:
+  processInternalMessages: "on"
+  defaultNetstreamDriverCAFile: "@FIXTURES@/ca.pem"
+  defaultNetstreamDriverCertFile: "@FIXTURES@/machine-cert.pem"
+  defaultNetstreamDriverKeyFile: "@FIXTURES@/machine-key.pem"
+modules:
+  - load: "../plugins/imtcp/.libs/imtcp"
+    StreamDriver.Name: mbedtls
+    StreamDriver.Mode: 1
+    StreamDriver.AuthMode: x509/certvalid
+inputs:
+  - type: imtcp
+    address: "127.0.0.1"
+    port: 0
+    listenPortFileName: "@DYNNAME@.tcpflood_port"
+    StreamDriver.TlsVerifyDepth: 2
+  - type: imtcp
+    address: "127.0.0.1"
+    port: 0
+    listenPortFileName: "@DYNNAME@.depth3"
+    StreamDriver.TlsVerifyDepth: 3
+    StreamDriver.PermitExpiredCerts: warn

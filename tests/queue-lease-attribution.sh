@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # Run the testbench-only queue source-attribution completion fixture through
 # imdiag in an initialized local-queue daemon. Its explicit OK reply proves
 # both distinct callback-owner/source terminal paths and a real ConsumerReg()

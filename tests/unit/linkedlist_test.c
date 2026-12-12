@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
 /* Verify list ownership, iteration, deletion and destructor counts. Failed
  * allocations must report failure after releasing both temporary values and
  * entries already owned by the test list, rather than terminating the process.

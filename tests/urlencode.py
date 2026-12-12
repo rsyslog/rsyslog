@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # call this via "python[3] script name"
 # a small url encoder for testbench purposes
 # written 2018-11-05 by Rainer Gerhards

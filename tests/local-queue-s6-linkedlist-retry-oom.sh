@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # Fail replacement-node allocation for a borrowed transactional BE lease after
 # cooperative FORCE_TERM. The shared A1/Bempty oracle and final distinction
 # between retry discard and shutdown discard prove one source disposition.

@@ -325,7 +325,7 @@ cmd_build_package() {
 	[ "$actual_evr" = "$expected_evr" ] ||
 		die "built RPM EVR $actual_evr does not match $expected_evr"
 	local package
-	for package in module-ossl module-gtls module-omotel module-omazuredce \
+	for package in module-ossl module-gtls module-omhttp module-omotel module-omazuredce \
 		standard full; do
 		find "$artifact_dir/rpms" -maxdepth 1 -type f \
 			-name "rsyslog-${package}-[0-9]*.rpm" -print -quit | grep -q . ||

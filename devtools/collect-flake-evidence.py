@@ -151,19 +151,36 @@ def main() -> int:
     github = GitHub(args.repo, os.environ["GITHUB_TOKEN"])
     run = github.json(f"/actions/runs/{args.run_id}")
     jobs = github.json(f"/actions/runs/{args.run_id}/attempts/{args.attempt}/jobs?per_page=100")["jobs"]
+    # Use the API's source workflow identity for both workflow_run and manual harvests.
+    phase_only = (run.get("path", "").partition("@")[0] == ".github/workflows/gssapi_interop.yml" or
+                  run["name"] == "GSSAPI interoperability")
+    if phase_only and args.output.exists() and any(args.output.iterdir()):
+        raise ValueError("metadata-only harvest requires an empty output directory")
     entries = []
     for job in jobs:
         if job.get("conclusion") not in ("failure", "timed_out"):
             continue
         raw = github.get(f"/actions/jobs/{job['id']}/logs")
         text = normalize_log(decode_job_logs(raw))
+        if phase_only:
+            # Keep raw bytes in memory only. Ordinary Automake failures during
+            # setup and arbitrary phase names are outside this workflow's oracle.
+            markers = []
+            for line in text.splitlines():
+                match = BEGIN_RE.fullmatch(line) or END_RE.fullmatch(line)
+                if match and match.groups()[:2] == ("gssapi-interop", "custom"):
+                    markers.append(line)
+            text = "\n".join(markers)
         phases = phases_from_log(text, job["name"])
         if not phases:
             continue
-        job_dir = args.output / "jobs" / str(job["id"])
-        job_dir.mkdir(parents=True, exist_ok=True)
-        log_path = job_dir / "job.log"
-        log_path.write_text(text, encoding="utf-8")
+        files = []
+        if not phase_only:
+            job_dir = args.output / "jobs" / str(job["id"])
+            job_dir.mkdir(parents=True, exist_ok=True)
+            log_path = job_dir / "job.log"
+            log_path.write_text(text, encoding="utf-8")
+            files.append(log_path.relative_to(args.output).as_posix())
         entries.append({
             "source": {
                 "repository": args.repo,
@@ -177,12 +194,13 @@ def main() -> int:
                 "url": run["html_url"],
             },
             "phases": phases,
-            "files": [log_path.relative_to(args.output).as_posix()],
+            "files": files,
         })
     if not entries:
         print("No eligible test failures found.")
         return 0
     manifest = {"schema_version": 1, "collector": "fallback", "entries": entries}
+    args.output.mkdir(parents=True, exist_ok=True)
     (args.output / "flake-evidence.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print(f"Prepared {len(entries)} fallback evidence entries.")
     return 0

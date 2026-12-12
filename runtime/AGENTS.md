@@ -55,6 +55,15 @@ collection, and process orchestration).
 - Partial local-graph startup failure, worker-pool rollback, DA child unwind,
   and legacy disabled-action cleanup are covered by
   `tests/local-queue-startup-failure.sh` (imtcp and imdiag required).
+- Mbed TLS authentication and transport tests are registered in `tests/Makefile.am`.
+  `imtcp-tls-mbedtls-authorized-peers.sh` covers SHA-256 pins, DNS SAN precedence,
+  and Common Name fallback. `imtcp-tls-mbedtls-depth-expiry.sh` and
+  `yaml-imtcp-tls-mbedtls-depth-expiry.sh` check the chain-depth boundary and
+  delivery with an expired leaf and a warning. `mbedtls-unsupported-options.sh`
+  and `yaml-mbedtls-unsupported-options.sh` check imtcp and omfwd diagnostics.
+  `sndrcv_mbedtls_plain_credentials.sh` checks plaintext forwarding with
+  irrelevant TLS credentials. `runtime_unit_mbedtls_io` checks that application
+  I/O waits for authorization and covers partial I/O, retry, and peer closure.
 - **Existing smoke coverage:** `tests/omfile-sizelimitcmd-async.sh` covers
   `stream.c` size-limit rotation with `asyncWriting="on"`, i.e. that the async
   writer thread survives a rotation. `tests/omfile-sizelimitcmd-many.sh` covers
@@ -62,6 +71,34 @@ collection, and process orchestration).
 - `tests/imtcp-tls-gtls-certinfo-long-names.sh` (and its `-vg` wrapper)
   covers the `nsd_gtls.c` peer certificate-info dump with a long DN and SAN,
   i.e. the name buffer growth path (GnuTLS tests and imtcp required).
+- `tests/imtcp-tls-gtls-cn-attribute.sh` (RainerScript) and
+  `tests/yaml-imtcp-tls-gtls-cn-attribute.sh` (YAML) cover the `nsd_gtls.c`
+  x509/name check: only the real subject CN attribute may authorize a peer,
+  never `CN=` text inside another attribute, with PrioritizeSAN off and on
+  (GnuTLS tests and imtcp required).
+- `tests/imtcp-tls-gtls-prioritize-san-types.sh` (RainerScript) and
+  `tests/yaml-imtcp-tls-gtls-prioritize-san-types.sh` (YAML) cover the
+  `nsd_gtls.c` SAN scan with PrioritizeSAN on: SANs of any type (e.g. URI)
+  suppress the CN fallback, and an over-long SAN entry does not hide the
+  DNS names after it (GnuTLS tests and imtcp required).
+- `msg.c` property replacer options (MsgGetProp post-processing) are covered
+  one at a time by `tests/template-property-transformations.sh` and chained on
+  one property, which reaches the in-place paths, by
+  `tests/template-property-chained-transformations.sh` and its YAML twin
+  `tests/yaml-template-property-chained-transformations.sh`.
+- The `$NOW` family of system properties (every part, local time and UTC) and
+  the `$uptime` format are covered by `tests/now-family-all-parts.sh`
+  (libfaketime required).
+- The `uuid` message property (format, stable per message and across actions,
+  unique per message) is covered by `tests/uuid-property.sh` (uuid support
+  required).
+- JSON variable array subscripts (`$!name[N]`: index, leading zero, past the
+  end, empty or non-numeric index, literal fallback) are covered by
+  `tests/json-array-index-forms.sh` (mmjsonparse required).
+- `msg.c` property name resolution (aliases, case-insensitive names, `!`/`$!`
+  JSON references), `pri-text` and the `date.inUTC` option are covered by
+  `tests/property-name-aliases.sh` and its YAML twin
+  `tests/yaml-property-name-aliases.sh`.
 - When changing exported symbols, update `runtime/Makefile.am` and ensure the library version script (if touched) remains consistent with existing SONAME policies.
 
 - Classic disk-queue serializer callback ABI and message round-trip coverage is
@@ -78,6 +115,10 @@ collection, and process orchestration).
 - `datetime.c` `date-ordinal` handling of UTC offsets (both signs, large
   positive offsets on 1 January) and the 23:59:59 end-of-day boundary is
   covered by `tests/timereported-dateordinal-utcoffset.sh`.
+
+- Local and UTC ordinal formatting in string and list templates is covered by
+  `tests/timestamp-dateordinal-offset.sh` and its YAML companion
+  `tests/yaml-timestamp-dateordinal-offset.sh`, including leap-year end.
 
 - The shared input rate limiter has imtcp coverage in
   `tests/omfile-legacy-dynafile-programname.sh` for default-disabled limits,

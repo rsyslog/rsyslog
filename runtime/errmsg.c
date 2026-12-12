@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /* The errmsg object.
  *
  * Module begun 2008-03-05 by Rainer Gerhards, based on some code
@@ -293,7 +294,16 @@ void __attribute__((format(printf, 4, 5))) LogMsg(
  * else that we could do in that case.
  * rgerhards, 2018-05-03
  */
-rsRetVal ATTR_NONNULL() writeOversizeMessageLog(const smsg_t *const pMsg) {
+/* Per-input oversize error files: one open descriptor per distinct path. */
+struct oversizeFileEntry {
+    char *path;
+    int fd;
+    struct oversizeFileEntry *next;
+};
+static struct oversizeFileEntry *oversizeFileList = NULL;
+
+/* Append one JSON line describing pMsg to file, using/updating *pfd. */
+static rsRetVal ATTR_NONNULL() writeOversizeRecord(const uchar *const file, int *const pfd, const smsg_t *const pMsg) {
     struct json_object *json = NULL;
     char *rendered = NULL;
     struct json_object *jval;
@@ -301,29 +311,17 @@ rsRetVal ATTR_NONNULL() writeOversizeMessageLog(const smsg_t *const pMsg) {
     size_t toWrite;
     ssize_t wrRet;
     int dummy;
-    int mutexLocked = 0;
     DEFiRet;
-    ISOBJ_TYPE_assert(pMsg, msg);
 
-    if (glblGetOversizeMsgErrorFile(runConf) == NULL) {
-        FINALIZE;
-    }
-
-    pthread_mutex_lock(&oversizeMsgLogMut);
-    mutexLocked = 1;
-
-    if (fdOversizeMsgLog == -1) {
-        fdOversizeMsgLog =
-            open((char *)glblGetOversizeMsgErrorFile(runConf), O_WRONLY | O_CREAT | O_APPEND | O_LARGEFILE | O_CLOEXEC,
-                 S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP);
-        if (fdOversizeMsgLog == -1) {
-            LogError(errno, RS_RET_ERR, "error opening oversize message log file %s",
-                     glblGetOversizeMsgErrorFile(runConf));
+    if (*pfd == -1) {
+        *pfd = open((char *)file, O_WRONLY | O_CREAT | O_APPEND | O_LARGEFILE | O_CLOEXEC,
+                    S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP);
+        if (*pfd == -1) {
+            LogError(errno, RS_RET_ERR, "error opening oversize message log file %s", file);
             FINALIZE;
         }
     }
 
-    assert(fdOversizeMsgLog != -1);
     CHKiRet(oversizeJsonFromMsg(&json, pMsg));
 
     /* Preserve the historical oversize errorfile field name while also
@@ -340,21 +338,75 @@ rsRetVal ATTR_NONNULL() writeOversizeMessageLog(const smsg_t *const pMsg) {
      * calling malloc() -- write() does NOT need '\0'!
      */
     rendered[toWrite - 1] = '\n'; /* NO LONGER A STRING! */
-    wrRet = write(fdOversizeMsgLog, rendered, toWrite);
+    wrRet = write(*pfd, rendered, toWrite);
     if (wrRet != (ssize_t)toWrite) {
-        LogError(errno, RS_RET_IO_ERROR, "error writing oversize message log file %s, write returned %lld",
-                 glblGetOversizeMsgErrorFile(runConf), (long long)wrRet);
+        LogError(errno, RS_RET_IO_ERROR, "error writing oversize message log file %s, write returned %lld", file,
+                 (long long)wrRet);
     }
 
 finalize_it:
     free(rendered);
-    if (mutexLocked) {
-        pthread_mutex_unlock(&oversizeMsgLogMut);
-    }
     if (json != NULL) {
         fjson_object_put(json);
     }
     RETiRet;
+}
+
+rsRetVal ATTR_NONNULL() writeOversizeMessageLog(const smsg_t *const pMsg) {
+    DEFiRet;
+    ISOBJ_TYPE_assert(pMsg, msg);
+
+    if (glblGetOversizeMsgErrorFile(runConf) == NULL) {
+        FINALIZE;
+    }
+
+    pthread_mutex_lock(&oversizeMsgLogMut);
+    iRet = writeOversizeRecord(glblGetOversizeMsgErrorFile(runConf), &fdOversizeMsgLog, pMsg);
+    pthread_mutex_unlock(&oversizeMsgLogMut);
+
+finalize_it:
+    RETiRet;
+}
+
+rsRetVal ATTR_NONNULL(2) writeOversizeMessageLogOpts(const oversize_opts_t *const opts, const smsg_t *const pMsg) {
+    struct oversizeFileEntry *e;
+    DEFiRet;
+    ISOBJ_TYPE_assert(pMsg, msg);
+
+    if (opts == NULL || opts->error_file == NULL) {
+        return writeOversizeMessageLog(pMsg);
+    }
+
+    pthread_mutex_lock(&oversizeMsgLogMut);
+    for (e = oversizeFileList; e != NULL; e = e->next) {
+        if (!strcmp(e->path, (char *)opts->error_file)) break;
+    }
+    if (e == NULL) {
+        e = calloc(1, sizeof(*e));
+        if (e == NULL || (e->path = strdup((char *)opts->error_file)) == NULL) {
+            free(e);
+            pthread_mutex_unlock(&oversizeMsgLogMut);
+            ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
+        }
+        e->fd = -1;
+        e->next = oversizeFileList;
+        oversizeFileList = e;
+    }
+    iRet = writeOversizeRecord(opts->error_file, &e->fd, pMsg);
+    pthread_mutex_unlock(&oversizeMsgLogMut);
+
+finalize_it:
+    RETiRet;
+}
+
+static void closeOversizeFileList(void) {
+    struct oversizeFileEntry *e;
+    for (e = oversizeFileList; e != NULL; e = e->next) {
+        if (e->fd != -1) {
+            close(e->fd);
+            e->fd = -1;
+        }
+    }
 }
 
 
@@ -364,12 +416,21 @@ void errmsgDoHUP(void) {
         close(fdOversizeMsgLog);
         fdOversizeMsgLog = -1;
     }
+    closeOversizeFileList();
     pthread_mutex_unlock(&oversizeMsgLogMut);
 }
 
 
 void errmsgExit(void) {
+    struct oversizeFileEntry *e;
     if (fdOversizeMsgLog != -1) {
         close(fdOversizeMsgLog);
+    }
+    closeOversizeFileList();
+    while (oversizeFileList != NULL) {
+        e = oversizeFileList;
+        oversizeFileList = e->next;
+        free(e->path);
+        free(e);
     }
 }

@@ -30,6 +30,7 @@
 #include <assert.h>
 #include <string.h>
 #include <stdarg.h>
+#include <stdint.h>
 #include <ctype.h>
 #include <stdlib.h>
 #include <time.h>
@@ -68,6 +69,11 @@
 #ifndef O_NOFOLLOW
     #define O_NOFOLLOW 0
 #endif
+
+#define IMJOURNAL_PID_MAXLEN 64
+/* Preserve a practical number of structured fields while making the memory
+ * retained for one journal entry a fixed multiple of maxMessageSize. */
+#define IMJOURNAL_JSON_TOTAL_FACTOR 16
 
 
 MODULE_TYPE_INPUT;
@@ -445,6 +451,9 @@ static rsRetVal sanitizeValue(const char *in, size_t len, char **out) {
     char *buf, *p;
     DEFiRet;
 
+    if (len == SIZE_MAX) {
+        ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
+    }
     CHKmalloc(p = buf = malloc(len + 1));
     memcpy(buf, in, len);
     buf[len] = '\0';
@@ -460,51 +469,122 @@ finalize_it:
 }
 
 
+/* Sanitize a binary journal field for use in a syslog tag. Keep this
+ * independent of the parser's message-control-character settings because
+ * tag components do not pass through parser.SanitizeMsg(). NUL retains the
+ * historical replacement with a space; all other C0 controls and DEL use
+ * rsyslog's stable #ooo representation.
+ */
+static rsRetVal sanitizeTagValue(const char *in, size_t len, size_t maxLen, char **out) {
+    char *buf;
+    size_t i;
+    size_t pos = 0;
+    DEFiRet;
+
+    if (maxLen == SIZE_MAX) {
+        ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
+    }
+    CHKmalloc(buf = malloc(maxLen + 1));
+    for (i = 0; i < len; ++i) {
+        const unsigned char c = (unsigned char)in[i];
+        const size_t add = c != '\0' && (c < 0x20 || c == 0x7f) ? 4 : 1;
+        if (add > maxLen - pos) {
+            break;
+        }
+        if (c == '\0') {
+            buf[pos++] = ' ';
+        } else if (c < 0x20 || c == 0x7f) {
+            buf[pos++] = '#';
+            buf[pos++] = (char)('0' + ((c >> 6) & 0x07));
+            buf[pos++] = (char)('0' + ((c >> 3) & 0x07));
+            buf[pos++] = (char)('0' + (c & 0x07));
+        } else {
+            buf[pos++] = (char)c;
+        }
+    }
+    buf[pos] = '\0';
+    *out = buf;
+
+finalize_it:
+    RETiRet;
+}
+
+
 /* Read JSON part of single journald message and return it as JSON object
  */
-static rsRetVal readJSONfromJournalMsg(struct journalContext_s *journalContext, struct fjson_object **json) {
+static rsRetVal readJSONfromJournalMsg(struct journalContext_s *journalContext,
+                                       size_t maxValueLen,
+                                       size_t maxTotalLen,
+                                       struct fjson_object **json) {
     DEFiRet;
     const void *get;
     const void *equal_sign;
     struct fjson_object *jval;
     size_t l;
-    long prefixlen = 0;
+    size_t prefixlen = 0;
+    size_t totalLen = 0;
+    int pass;
 
     CHKmalloc(*json = fjson_object_new_object());
 
-    SD_JOURNAL_FOREACH_DATA(journalContext->j, get, l) {
-        char *data;
-        char *name;
+    /* journald's enumeration order is unspecified. Preserve its protected
+     * underscore-prefixed metadata before client fields can spend the bounded
+     * JSON budget; journal clients cannot submit fields in this namespace.
+     */
+    for (pass = 0; pass < 2; ++pass) {
+        SD_JOURNAL_FOREACH_DATA(journalContext->j, get, l) {
+            char *data;
+            char *name;
 
-        /* locate equal sign, this is always present */
-        equal_sign = memchr(get, '=', l);
+            /* locate equal sign, this is always present */
+            equal_sign = memchr(get, '=', l);
 
-        /* ... but we know better than to trust the specs */
-        if (equal_sign == NULL) {
-            LogError(0, RS_RET_ERR,
-                     "SD_JOURNAL_FOREACH_DATA()"
-                     " returned a malformed field without '=' (length %zu)",
-                     l);
-            continue; /* skip the entry */
-        }
+            /* ... but we know better than to trust the specs */
+            if (equal_sign == NULL) {
+                LogError(0, RS_RET_ERR,
+                         "SD_JOURNAL_FOREACH_DATA()"
+                         " returned a malformed field without '=' (length %zu)",
+                         l);
+                continue; /* skip the entry */
+            }
 
-        /* get length of journal data prefix */
-        prefixlen = ((char *)equal_sign - (char *)get);
+            /* get length of journal data prefix */
+            prefixlen = (size_t)((char *)equal_sign - (char *)get);
 
-        CHKmalloc(name = strndup(get, prefixlen));
+            const int isTrusted = prefixlen != 0 && ((const char *)get)[0] == '_';
+            if (isTrusted != (pass == 0)) {
+                continue;
+            }
 
-        prefixlen++; /* remove '=' */
+            if (prefixlen > maxTotalLen - totalLen) {
+                continue;
+            }
 
-        CHKiRet_Hdlr(sanitizeValue(((const char *)get) + prefixlen, l - prefixlen, &data)) {
+            CHKmalloc(name = strndup(get, prefixlen));
+
+            prefixlen++; /* remove '=' */
+
+            size_t valueLen = l - prefixlen;
+            const size_t remaining = maxTotalLen - totalLen - (prefixlen - 1);
+            if (valueLen > maxValueLen) {
+                valueLen = maxValueLen;
+            }
+            if (valueLen > remaining) {
+                valueLen = remaining;
+            }
+
+            CHKiRet_Hdlr(sanitizeValue(((const char *)get) + prefixlen, valueLen, &data)) {
+                free(name);
+                FINALIZE;
+            }
+
+            /* and save them to json object */
+            jval = fjson_object_new_string((char *)data);
+            fjson_object_object_add(*json, name, jval);
+            totalLen += prefixlen - 1 + valueLen;
+            free(data);
             free(name);
-            FINALIZE;
         }
-
-        /* and save them to json object */
-        jval = fjson_object_new_string((char *)data);
-        fjson_object_object_add(*json, name, jval);
-        free(data);
-        free(name);
     }
 finalize_it:
     if (iRet != RS_RET_OK) {
@@ -627,6 +707,7 @@ static rsRetVal readjournal(struct journalContext_s *journalContext, ruleset_t *
     /* Information from messages */
     char *message = NULL;
     char *sys_iden;
+    char *sys_pid = NULL;
     char *sys_iden_help = NULL;
 
     const void *get;
@@ -636,6 +717,10 @@ static rsRetVal readjournal(struct journalContext_s *journalContext, ruleset_t *
 
     int severity = cs.iDfltSeverity;
     int facility = cs.iDfltFacility;
+    const size_t maxMessageSize = glbl.GetMaxLine(runModConf->pConf);
+    const size_t maxJSONTotal = maxMessageSize > SIZE_MAX / IMJOURNAL_JSON_TOTAL_FACTOR
+                                    ? SIZE_MAX
+                                    : maxMessageSize * IMJOURNAL_JSON_TOTAL_FACTOR;
 
     /* Get message text */
     r = journalGetData(journalContext, "MESSAGE", &get, &length);
@@ -645,6 +730,8 @@ static rsRetVal readjournal(struct journalContext_s *journalContext, ruleset_t *
                ", submitting empty message");
         CHKmalloc(message = strdup(""));
     } else {
+        /* Preserve the generic oversizemsg.input.mode policy. Structured
+         * journal fields are bounded separately before JSON allocation. */
         CHKiRet(sanitizeValue(((const char *)get) + 8, length - 8, &message));
     }
     STATSCOUNTER_INC(statsCounter.ctrRead, statsCounter.mutCtrRead);
@@ -723,54 +810,53 @@ static rsRetVal readjournal(struct journalContext_s *journalContext, ruleset_t *
         }
     }
 
-    /* Get message identifier, client pid and add ':' */
-    if (journalGetData(journalContext, "SYSLOG_IDENTIFIER", &get, &length) >= 0) {
-        CHKiRet(sanitizeValue(((const char *)get) + 18, length - 18, &sys_iden));
-    } else if (journalGetData(journalContext, "_COMM", &get, &length) >= 0) {
-        CHKiRet(sanitizeValue(((const char *)get) + 6, length - 6, &sys_iden));
-    } else {
-        CHKmalloc(sys_iden = strdup(cs.dfltTag));
-    }
-
     /* trying to get PID, default is "SYSLOG_PID" property */
     if (journalGetData(journalContext, pidFieldName, &pidget, &pidlength) >= 0) {
-        char *sys_pid;
         int val_ofs;
 
         val_ofs = strlen(pidFieldName) + 1; /* name + '=' */
-        CHKiRet_Hdlr(sanitizeValue(((const char *)pidget) + val_ofs, pidlength - val_ofs, &sys_pid)) {
-            free(sys_iden);
-            FINALIZE;
-        }
-        r = asprintf(&sys_iden_help, "%s[%s]:", sys_iden, sys_pid);
-        free(sys_pid);
+        CHKiRet(
+            sanitizeTagValue(((const char *)pidget) + val_ofs, pidlength - val_ofs, IMJOURNAL_PID_MAXLEN, &sys_pid));
     } else {
         /* this is fallback, "SYSLOG_PID" doesn't exist so trying to get "_PID" property */
         if (bPidFallBack && journalGetData(journalContext, "_PID", &pidget, &pidlength) >= 0) {
-            char *sys_pid;
             int val_ofs;
 
             val_ofs = strlen("_PID") + 1; /* name + '=' */
-            CHKiRet_Hdlr(sanitizeValue(((const char *)pidget) + val_ofs, pidlength - val_ofs, &sys_pid)) {
-                free(sys_iden);
-                FINALIZE;
-            }
-            r = asprintf(&sys_iden_help, "%s[%s]:", sys_iden, sys_pid);
-            free(sys_pid);
-        } else {
-            /* there is no PID property available */
-            r = asprintf(&sys_iden_help, "%s:", sys_iden);
+            CHKiRet(sanitizeTagValue(((const char *)pidget) + val_ofs, pidlength - val_ofs, IMJOURNAL_PID_MAXLEN,
+                                     &sys_pid));
         }
     }
 
+    const size_t tagPunctuationLen = sys_pid == NULL ? 1 : 3;
+    const size_t pidLen = sys_pid == NULL ? 0 : strlen(sys_pid);
+    const size_t identifierMaxLen = CONF_TAG_MAXSIZE - 1 - tagPunctuationLen - pidLen;
+
+    /* Get message identifier and build a tag bounded to CONF_TAG_MAXSIZE - 1. */
+    if (journalGetData(journalContext, "SYSLOG_IDENTIFIER", &get, &length) >= 0) {
+        CHKiRet(sanitizeTagValue(((const char *)get) + 18, length - 18, identifierMaxLen, &sys_iden));
+    } else if (journalGetData(journalContext, "_COMM", &get, &length) >= 0) {
+        CHKiRet(sanitizeTagValue(((const char *)get) + 6, length - 6, identifierMaxLen, &sys_iden));
+    } else {
+        CHKiRet(sanitizeTagValue(cs.dfltTag, strlen(cs.dfltTag), identifierMaxLen, &sys_iden));
+    }
+
+    if (sys_pid == NULL) {
+        r = asprintf(&sys_iden_help, "%s:", sys_iden);
+    } else {
+        r = asprintf(&sys_iden_help, "%s[%s]:", sys_iden, sys_pid);
+    }
+
     free(sys_iden);
+    free(sys_pid);
+    sys_pid = NULL;
 
     if (-1 == r) {
         STATSCOUNTER_INC(statsCounter.ctrFailed, statsCounter.mutCtrFailed);
         ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
     }
 
-    CHKiRet(readJSONfromJournalMsg(journalContext, &json));
+    CHKiRet(readJSONfromJournalMsg(journalContext, maxMessageSize, maxJSONTotal, &json));
 
     /* calculate timestamp */
     r = sd_journal_get_realtime_usec(journalContext->j, &timestamp);
@@ -799,6 +885,7 @@ finalize_it:
         }
     }
     free(sys_iden_help);
+    free(sys_pid);
     free(message);
     RETiRet;
 }

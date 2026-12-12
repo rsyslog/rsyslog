@@ -48,6 +48,12 @@
 
 /* globals */
 static int fklog = -1; /* kernel log fd */
+/* nonzero if the next data read continues a line whose first part was
+ * already submitted (split at maxMessageSize or flushed when the read
+ * loop ended). Such a fragment has no kernel prefix: it must not be
+ * parsed for a PRI or a timestamp.
+ */
+static int bNextIsContinuation = 0;
 
 #ifndef _PATH_KLOG
     #ifdef OS_LINUX
@@ -80,23 +86,29 @@ static int fklog = -1; /* kernel log fd */
  * prevents us from doing so). However, the difference is very minor.
  * rgerhards, 2011-06-24
  */
-static void submitSyslog(modConfData_t *pModConf, syslog_pri_t pri, uchar *buf) {
+static void submitSyslog(modConfData_t *pModConf, syslog_pri_t pri, uchar *buf, const int bContinuation) {
     long secs;
     long usecs;
     long secOffs;
     long usecOffs;
     unsigned i;
-    unsigned bufsize;
+    int endpri;
     unsigned nDigits;
     int bPlausible = 1; /* kernel timestamp value can be used as message time */
     struct timespec monotonic, realtime;
     struct timeval tv;
     struct timeval *tp = NULL;
 
-    /* find end of pri */
-    int endpri = 1;
-    while (buf[endpri] != '>' && endpri < 5) ++endpri;
-    if (endpri > 4 || buf[endpri + 1] != '[') goto done;
+    if (bContinuation) goto done;
+
+    /* find end of pri. All scans below stop at the string terminator:
+     * buf may be empty or shorter than a kernel prefix, and the bytes
+     * behind its terminator are stale data or outside the buffer.
+     */
+    if (buf[0] != '<') goto done;
+    endpri = 1;
+    while (endpri < 5 && buf[endpri] != '\0' && buf[endpri] != '>') ++endpri;
+    if (endpri > 4 || buf[endpri] != '>' || buf[endpri + 1] != '[') goto done;
     DBGPRINTF("imklog: kernel timestamp detected, extracting it\n");
 
     /* we now try to parse the timestamp. iff it parses, we assume
@@ -142,8 +154,7 @@ static void submitSyslog(modConfData_t *pModConf, syslog_pri_t pri, uchar *buf) 
     /* we have a timestamp */
     DBGPRINTF("kernel timestamp is %ld %ld\n", secs, usecs);
     if (!pModConf->bKeepKernelStamp) {
-        bufsize = strlen((char *)buf);
-        memmove(buf + endpri + 1, buf + i, bufsize - i + 1);
+        memmove(buf + endpri + 1, buf + i, strlen((char *)buf + i) + 1);
     }
 
     if (!pModConf->bParseKernelStamp) {
@@ -187,11 +198,11 @@ static void submitSyslog(modConfData_t *pModConf, syslog_pri_t pri, uchar *buf) 
     tp = &tv;
 
 done:
-    Syslog(pModConf, pri, buf, tp);
+    Syslog(pModConf, pri, buf, tp, !bContinuation);
 }
 #else /* now comes the BSD "code" (just a shim) */
-static void submitSyslog(modConfData_t *pModConf, syslog_pri_t pri, uchar *buf) {
-    Syslog(pModConf, pri, buf, NULL);
+static void submitSyslog(modConfData_t *pModConf, syslog_pri_t pri, uchar *buf, const int bContinuation) {
+    Syslog(pModConf, pri, buf, NULL, !bContinuation);
 }
 #endif /* #ifdef LINUX */
 
@@ -226,6 +237,7 @@ rsRetVal klogWillRunPrePrivDrop(modConfData_t *pModConf) {
     char errmsg[2048];
     DEFiRet;
 
+    bNextIsContinuation = 0;
     fklog = open((char *)GetPath(pModConf), O_RDONLY, 0);
     if (fklog < 0) {
         imklogLogIntMsg(LOG_ERR, "imklog: cannot open kernel log (%s): %s.", GetPath(pModConf),
@@ -338,16 +350,21 @@ static rsRetVal readklog(modConfData_t *pModConf) {
 
         for (p = (char *)pRcv; (q = strchr(p, '\n')) != NULL; p = q + 1) {
             *q = '\0';
-            submitSyslog(pModConf, LOG_INFO, (uchar *)p);
+            submitSyslog(pModConf, LOG_INFO, (uchar *)p, bNextIsContinuation);
+            bNextIsContinuation = 0;
         }
         len = strlen(p);
         if (len >= iMaxLine - 1) {
-            submitSyslog(pModConf, LOG_INFO, (uchar *)p);
+            submitSyslog(pModConf, LOG_INFO, (uchar *)p, bNextIsContinuation);
+            bNextIsContinuation = 1;
             len = 0;
         }
         if (len > 0) memmove(pRcv, p, len + 1);
     }
-    if (len > 0) submitSyslog(pModConf, LOG_INFO, pRcv);
+    if (len > 0) {
+        submitSyslog(pModConf, LOG_INFO, pRcv, bNextIsContinuation);
+        bNextIsContinuation = 1;
+    }
 
     if (pRcv != bufRcv) free(pRcv);
     RETiRet;

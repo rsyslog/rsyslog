@@ -1378,20 +1378,55 @@ static int tableNameOk(const char *table) {
     return 1;
 }
 
-static rsRetVal rejectEscapedJsonTemplate(instanceData *const pData) {
+/* JSONEachRow treats each line of the body as one JSON object. Every value
+ * that comes from the message must therefore be JSON-escaped by the template,
+ * otherwise a quote or line break in a sender-controlled property (msg,
+ * hostname, syslogtag, ...) can end the object and start a new row.
+ * Accept a template only if it escapes all of its properties:
+ * - a subtree template (rendered by json-c), or
+ * - every property uses format="json" or format="jsonf". In an option.jsonf
+ *   list template every property must use format="jsonf": the template
+ *   engine adds the braces and commas, so a format="json" value there has no
+ *   key and the row would not be a JSON object.
+ * Plugin-generated templates (type="plugin", including built-in templates
+ * that map to a strgen module) cannot be inspected and are refused.
+ * Whole-template option.sql, option.stdsql and option.json rewrite the
+ * object's own quotes and are refused as well. Constant text is written by
+ * the administrator and is not checked.
+ */
+static rsRetVal checkJsonEachRowTemplate(instanceData *const pData) {
     struct template *tpl;
+    struct templateEntry *pTpe;
     DEFiRet;
 
     if (loadModConf == NULL || loadModConf->pConf == NULL || pData->tplName == NULL) FINALIZE;
     tpl = tplFind(loadModConf->pConf, (char *)pData->tplName, (int)strlen((char *)pData->tplName));
-    /* option.jsonf builds one escaped object per message and is accepted.
-     * Whole-string SQL or JSON escaping would rewrite the object's own quotes.
-     */
-    if (tpl != NULL && (tpl->optFormatEscape == SQL_ESCAPE || tpl->optFormatEscape == STDSQL_ESCAPE ||
-                        tpl->optFormatEscape == JSON_ESCAPE)) {
+    if (tpl == NULL) FINALIZE; /* the core reports the unknown template */
+    if (tpl->optFormatEscape == SQL_ESCAPE || tpl->optFormatEscape == STDSQL_ESCAPE ||
+        tpl->optFormatEscape == JSON_ESCAPE) {
         LogError(0, RS_RET_CONFIG_ERROR,
                  "omclickhouse: format jsoneachrow does not accept template '%s' "
                  "with option.stdsql, option.sql, or option.json",
+                 pData->tplName);
+        ABORT_FINALIZE(RS_RET_CONFIG_ERROR);
+    }
+    if (tpl->bHaveSubtree) FINALIZE;
+    if (tpl->pStrgen != NULL) {
+        LogError(0, RS_RET_CONFIG_ERROR,
+                 "omclickhouse: format jsoneachrow does not accept the plugin-generated "
+                 "template '%s'; use a template that JSON-escapes every property",
+                 pData->tplName);
+        ABORT_FINALIZE(RS_RET_CONFIG_ERROR);
+    }
+    for (pTpe = tpl->pEntryRoot; pTpe != NULL; pTpe = pTpe->pNext) {
+        if (pTpe->eEntryType != FIELD) continue;
+        if (pTpe->data.field.options.bJSONf) continue;
+        if (pTpe->data.field.options.bJSON && tpl->optFormatEscape != JSONF) continue;
+        LogError(0, RS_RET_CONFIG_ERROR,
+                 "omclickhouse: format jsoneachrow requires template '%s' to "
+                 "JSON-escape every property: use format=\"jsonf\" on each property "
+                 "of an option.jsonf list template, or format=\"json\" / :::json "
+                 "on each property of a string template",
                  pData->tplName);
         ABORT_FINALIZE(RS_RET_CONFIG_ERROR);
     }
@@ -1589,7 +1624,7 @@ BEGINnewActInst
                      "[A-Za-z0-9_.]");
             ABORT_FINALIZE(RS_RET_CONFIG_ERROR);
         }
-        CHKiRet(rejectEscapedJsonTemplate(pData));
+        CHKiRet(checkJsonEachRowTemplate(pData));
     } else if (pData->table != NULL) {
         LogError(0, RS_RET_CONFIG_ERROR, "omclickhouse: table is only valid with format jsoneachrow");
         ABORT_FINALIZE(RS_RET_CONFIG_ERROR);

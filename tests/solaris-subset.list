@@ -34,6 +34,10 @@ skip imtcp-permittedpeer-invalid-input.sh
 # zlib/zstd writers (about 320 s) and sender/receiver round trips (about 300 s).
 skip gzipwr_*
 skip sndrcv_*
+# omudpspoof raw-socket round trip and config checks: not portability-relevant.
+skip omudpspoof-invalid-source.sh
+skip omudpspoof-mtu-range.sh
+skip yaml-omudpspoof-*
 
 # imfile: keep a handful of basic tests, skip the rest (about 450 s in total).
 skip imfile-*
@@ -80,3 +84,17 @@ skip yaml-mmjsonparse-find-json-scan-stats-yamlonly.sh
 # Debian archive publication is covered in the package test lane.
 skip daily-stable-archive-publication.sh
 skip daily-stable-rpm-metadata-fetch.sh
+
+# mmanon simple IPv4 at message start: platform-independent string walk whose
+# real oracle is the sanitizer lane on Linux; both frontends covered there.
+skip mmanon_simple_32_ipv4_msgstart.sh
+skip yaml-mmanon-simple-32-msgstart.sh
+
+# pmdb2diag behind imtcp with mmanon: platform-independent MSG offset and
+# anonymization oracle; the sanitizer lane on Linux is the real check.
+skip pmdb2diag-mmanon-msgoffset.sh
+
+# Sender-tracking expiry: needs a one-minute janitor wait; platform-independent
+# hash table walk whose real oracle is the valgrind lane on Linux.
+skip senders-gone-away*
+skip yaml-senders-gone-away.sh

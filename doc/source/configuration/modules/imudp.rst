@@ -145,6 +145,22 @@ Input Parameters
      - .. include:: ../../reference/parameters/imudp-rcvbufsize.rst
         :start-after: .. summary-start
         :end-before: .. summary-end
+   * - :ref:`param-imudp-maxmessagesize`
+     - .. include:: ../../reference/parameters/imudp-maxmessagesize.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
+   * - :ref:`param-imudp-oversizemsg-errorfile`
+     - .. include:: ../../reference/parameters/imudp-oversizemsg-errorfile.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
+   * - :ref:`param-imudp-oversizemsg-report`
+     - .. include:: ../../reference/parameters/imudp-oversizemsg-report.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
+   * - :ref:`param-imudp-oversizemsg-input-mode`
+     - .. include:: ../../reference/parameters/imudp-oversizemsg-input-mode.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
    * - :ref:`param-imudp-allowedsender`
      - .. include:: ../../reference/parameters/imudp-allowedsender.rst
         :start-after: .. summary-start
@@ -380,3 +396,7 @@ Additional Resources
    ../../reference/parameters/imudp-name-appendport
    ../../reference/parameters/imudp-defaulttz
    ../../reference/parameters/imudp-rcvbufsize
+   ../../reference/parameters/imudp-maxmessagesize
+   ../../reference/parameters/imudp-oversizemsg-errorfile
+   ../../reference/parameters/imudp-oversizemsg-report
+   ../../reference/parameters/imudp-oversizemsg-input-mode

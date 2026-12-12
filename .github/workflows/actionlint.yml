@@ -20,5 +20,7 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           filter_mode: file
           fail_level: any
+      - name: Test calendar package versions
+        run: python3 devtools/release/test-daily-version.py
       - name: Check flake-evidence coverage
         run: python3 devtools/check-flake-evidence-coverage.py

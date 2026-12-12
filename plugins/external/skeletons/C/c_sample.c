@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
 /* A simple sample for an external C program acting
  * as a rsyslog output plugin.
  * Copyright (C) 2014 by Adiscon GmbH.

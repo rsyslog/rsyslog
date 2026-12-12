@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
 # Check Python style, optionally formatting first with autopep8.
 
 set -eu

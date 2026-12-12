@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: Apache-2.0
+# Provenance ledger entry; see doc/ai/relicensing/README.md for the format.
+file: plugins/imsolaris/imsolaris.c
+spdx: Apache-2.0
+former_spdx: GPL-3.0-or-later
+status: relicensed
+history_reviewed_at: 6c6449ecb # main
+method: "git blame -w -M -C -C; git log --follow; credit scan of commit texts; sysklogd 1.4.1 comparison (8c0a18588)"
+note: >-
+  Created 2010-04-15 by Rainer Gerhards (b00e7946e). 402 of 418 lines were
+  Adiscon (Rainer Gerhards, Jan Gerhards, PascalWithopf). No credits in
+  Adiscon-authored commit texts. The sysklogd comparison (syslogd.c,
+  klogd.c) found only #include lists, license boilerplate and generic
+  error-check idioms. The Sun code lives in sun_cddl.c, which keeps its
+  CDDL license.
+contributors:
+  - name: Jakub Kulík
+    commits: [91abeed23]
+    lines_surviving: 4
+    lines_removed: 6
+    basis: replaced_and_non_protectable
+    note: >-
+      "Fix message timestamps on Solaris": took the reception time from
+      log_ctl.ttime. Reimplemented as constructMsgAtLogTime(), which builds
+      the message with msgConstructWithTime() instead of overwriting the
+      reception time afterwards. What remains is the IGNDATE flag in the
+      existing flags assignment, the datetime #include and the
+      objUse()/objRelease() lines for it (fixed object API).
+  - name: BurramsettyAkshayaPranathi
+    commits: [a3b06324a]
+    lines_surviving: 0
+    basis: replaced
+    note: spelling fix in a comment; the sentence was rewritten.
+  - name: alakatos (Red Hat)
+    lines_surviving: 2
+    basis: non_protectable
+    note: rsconf.h include and glbl.GetMaxLine(runConf) API call.
+  - name: purnima
+    lines_surviving: 1
+    basis: non_protectable
+    note: smsg_t declaration.
+  - name: Martin Carpenter
+    lines_surviving: 1
+    basis: non_protectable
+    note: CHKiRet(submitMsg(pMsg)) call.
+  - name: Peter Portante
+    lines_surviving: 1
+    basis: non_protectable
+    note: malloc() cast/CHKmalloc line.

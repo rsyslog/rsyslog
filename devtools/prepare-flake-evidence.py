@@ -56,6 +56,7 @@ def parse_phase(path: Path) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", default="flake-evidence", type=Path)
+    parser.add_argument("--phase-only", action="store_true", help="emit phase metadata without attaching files")
     args = parser.parse_args()
     evidence_root = Path(os.environ.get("RSYSLOG_FLAKE_EVIDENCE_ROOT", ".ci/flake-evidence"))
     phase_dir = evidence_root / "phases"
@@ -68,30 +69,32 @@ def main() -> int:
         print("eligible=false")
         return 0
 
-    candidates = []
-    candidates.extend(path for path in phase_dir.glob("*.phase") if path.is_file())
-    standard_paths = [
-        Path("failed-tests.log"), Path("tests/failed-tests.log"),
-        Path("tests/test-suite.log"), Path("config.log"),
-    ]
-    for path in standard_paths:
-        if path.is_file():
-            candidates.append(path)
-    for pattern in ("tests/*.log", "tests/*.trs", "core", "core.*", "tests/core", "tests/core.*"):
-        candidates.extend(path for path in Path().glob(pattern) if path.is_file())
-    if Path("/cores").is_dir():
-        candidates.extend(path for path in Path("/cores").glob("core*") if path.is_file())
-    if (evidence_root / "logs").is_dir():
-        candidates.extend(path for path in (evidence_root / "logs").glob("*.log") if path.is_file())
-    candidates = sorted(set(candidates))
+    only_distcheck = all(phase["type"] == "distcheck" for phase in failed)
+    logs = []
+    if only_distcheck or not args.phase_only:
+        for path in (Path("failed-tests.log"), Path("tests/failed-tests.log"), Path("tests/test-suite.log"),
+                     Path("config.log")):
+            if path.is_file():
+                logs.append(path)
+        for pattern in ("tests/*.log", "tests/*.trs"):
+            logs.extend(path for path in Path().glob(pattern) if path.is_file())
+        logs.extend(path for path in (evidence_root / "logs").glob("*.log") if path.is_file())
 
-    combined = "\n".join(
-        path.read_text(encoding="utf-8", errors="replace")
-        for path in candidates if path.suffix in (".log", ".trs", ".txt")
-    )
-    if all(phase["type"] == "distcheck" for phase in failed) and not AUTOMAKE_RE.search(combined):
+    # A distcheck can fail during the build. Its Automake failure signature
+    # determines eligibility even when no diagnostic files may be attached.
+    if only_distcheck and not any(AUTOMAKE_RE.search(path.read_text(encoding="utf-8", errors="replace"))
+                                  for path in logs):
         print("eligible=false")
         return 0
+
+    candidates = []
+    if not args.phase_only:
+        candidates.extend(logs)
+        candidates.extend(path for path in phase_dir.glob("*.phase") if path.is_file())
+        for pattern in ("core", "core.*", "tests/core", "tests/core.*"):
+            candidates.extend(path for path in Path().glob(pattern) if path.is_file())
+        candidates.extend(path for path in Path("/cores").glob("core*") if path.is_file())
+    candidates = sorted(set(candidates))
 
     if args.output.exists():
         shutil.rmtree(args.output)

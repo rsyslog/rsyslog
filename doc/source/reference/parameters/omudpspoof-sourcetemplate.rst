@@ -35,6 +35,8 @@ This is the name of the template that contains a numerical IP address that is to
 
 So in essence, the default template spoofs the address of the system the message was received from. This is considered the most important use case.
 
+If the template does not yield a valid IPv4 address (for example, because the message was received over IPv6), the message is discarded and an error is logged. The error is logged once and then suppressed until a valid source address is seen again.
+
 Action usage
 ------------
 .. _param-omudpspoof-action-sourcetemplate:

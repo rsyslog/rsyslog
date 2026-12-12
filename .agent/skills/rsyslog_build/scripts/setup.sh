@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # .agent/skills/rsyslog_build/scripts/setup.sh
 # Standard environment setup for rsyslog agents.
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 ## run-test-udp.sh: Run the UDP test with a local venv.
 ##
 ## Usage:

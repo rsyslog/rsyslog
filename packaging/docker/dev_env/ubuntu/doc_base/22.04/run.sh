@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 printf "\n\n================== ENTER DOCKER CONTAINER\n"
 
 if [ "$RSYSLOG_HOME" == "" ]; then

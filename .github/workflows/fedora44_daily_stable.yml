@@ -699,9 +699,10 @@ jobs:
             dnf -q -y install \
               "rsyslog-$EXPECTED_EVR" \
               "rsyslog-crypto-$EXPECTED_EVR" \
-              "rsyslog-standard-$EXPECTED_EVR"
+              "rsyslog-standard-$EXPECTED_EVR" \
+              "rsyslog-omhttp-$EXPECTED_EVR"
             for package in rsyslog rsyslog-crypto rsyslog-openssl rsyslog-gnutls \
-              rsyslog-omotel rsyslog-standard; do
+              rsyslog-omhttp rsyslog-omotel rsyslog-standard; do
               installed_evr="$(
                 rpm -q --qf '%{VERSION}-%{RELEASE}\n' "$package"
               )"
@@ -732,6 +733,7 @@ jobs:
             for package_file in \
               rsyslog-openssl:lmnsd_ossl.so \
               rsyslog-gnutls:lmnsd_gtls.so \
+              rsyslog-omhttp:omhttp.so \
               rsyslog-omotel:omotel.so \
               rsyslog-omazuredce:omazuredce.so; do
               package="${package_file%%:*}"

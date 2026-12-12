@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /* Opens a large number of tcp connections and sends
  * messages over them. This is used for stress-testing.
  *
@@ -34,10 +35,9 @@
  *      only that exact same message is sent.
  * -I   read specified input file, do NOT generate own test data. The test
  *      completes when eof is reached.
- * -B   The specified file (-I) is binary. No data processing is done by
- *      tcpflood. If multiple connections are specified, data is read in
- *      chunks and spread across the connections without taking any record
- *      delimiters into account.
+ * -B   The specified file (-I) is binary and is sent unmodified. With
+ *      several connections, the file is read in chunks that are handed
+ *      out to the connections; record boundaries are ignored.
  * -C	when input from a file is read, this file is transmitted -C times
  *      (C like cycle, running out of meaningful option switches ;))
  * -D	randomly drop and re-establish connections. Useful for stress-testing
@@ -92,24 +92,23 @@
  *
  * Part of the testbench for rsyslog.
  *
- * Copyright 2009-2025 Rainer Gerhards and Adiscon GmbH.
+ * Copyright 2009-2026 Rainer Gerhards and Adiscon GmbH.
  *
  * This file is part of rsyslog.
  *
- * Rsyslog is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
  *
- * Rsyslog is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
+ *       http://www.apache.org/licenses/LICENSE-2.0
+ *       -or-
+ *       see COPYING.ASL20 in the source distribution
  *
- * You should have received a copy of the GNU General Public License
- * along with Rsyslog.  If not, see <http://www.gnu.org/licenses/>.
- *
- * A copy of the GPL can be found in the file "COPYING" in this distribution.
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
  */
 #include "config.h"
 #include <stdio.h>
@@ -123,7 +122,6 @@
 #include <assert.h>
 #include <unistd.h>
 #include <string.h>
-#include <strings.h>
 #include <netinet/in.h>
 #include <pthread.h>
 #include <stdbool.h>
@@ -164,50 +162,36 @@ GCRY_THREAD_OPTION_PTHREAD_IMPL;
         #endif
     #endif
 
-    #ifdef ENABLE_WOLFSSL
+    #if defined(ENABLE_WOLFSSL) || OPENSSL_VERSION_NUMBER >= 0x10100000L
         #define RSYSLOG_X509_NAME_oneline(X509CERT) X509_get_subject_name(X509CERT)
     #else
-        /* OpenSSL API differences */
-        #if OPENSSL_VERSION_NUMBER >= 0x10100000L
-            #define RSYSLOG_X509_NAME_oneline(X509CERT) X509_get_subject_name(X509CERT)
-            #define RSYSLOG_BIO_method_name(SSLBIO) BIO_method_name(SSLBIO)
-            #define RSYSLOG_BIO_number_read(SSLBIO) BIO_number_read(SSLBIO)
-            #define RSYSLOG_BIO_number_written(SSLBIO) BIO_number_written(SSLBIO)
-        #else
-            #define RSYSLOG_X509_NAME_oneline(X509CERT) (X509CERT != NULL ? X509CERT->cert_info->subject : NULL)
-            #define RSYSLOG_BIO_method_name(SSLBIO) SSLBIO->method->name
-            #define RSYSLOG_BIO_number_read(SSLBIO) SSLBIO->num
-            #define RSYSLOG_BIO_number_written(SSLBIO) SSLBIO->num
-        #endif
-    #endif /* ENABLE_WOLFSSL */
+        #define RSYSLOG_X509_NAME_oneline(X509CERT) (X509CERT != NULL ? X509CERT->cert_info->subject : NULL)
+    #endif
 
 #endif
 
-char *test_rs_strerror_r(int errnum, char *buf, size_t buflen) {
-#ifndef HAVE_STRERROR_R
-    char *pszErr;
-    pszErr = strerror(errnum);
-    if (buflen > 0) {
-        const size_t err_len = strlen(pszErr);
-        const size_t copy_len = err_len < buflen - 1 ? err_len : buflen - 1;
-        memcpy(buf, pszErr, copy_len);
-        buf[copy_len] = '\0';
+/* Return a human-readable text for errno value err, stored in buf.
+ * strerror() itself is not thread-safe, so the reentrant variant is used
+ * where available. Both the GNU flavour (which may return a pointer to a
+ * static string instead of filling buf) and the XSI flavour (which returns
+ * a status code) are handled; the result always ends up in buf.
+ */
+static const char *errnoText(const int err, char *const buf, const size_t lenBuf) {
+    const char *txt;
+
+    if (lenBuf == 0) {
+        return "";
     }
+#if defined(HAVE_STRERROR_R) && defined(STRERROR_R_CHAR_P)
+    txt = strerror_r(err, buf, lenBuf);
+#elif defined(HAVE_STRERROR_R)
+    txt = (strerror_r(err, buf, lenBuf) == 0) ? buf : "unknown error";
 #else
-    #ifdef STRERROR_R_CHAR_P
-    char *p = strerror_r(errnum, buf, buflen);
-    if (p != buf) {
-        if (buflen > 0) {
-            const size_t err_len = strlen(p);
-            const size_t copy_len = err_len < buflen - 1 ? err_len : buflen - 1;
-            memcpy(buf, p, copy_len);
-            buf[copy_len] = '\0';
-        }
+    txt = strerror(err);
+#endif
+    if (txt != buf) {
+        snprintf(buf, lenBuf, "%s", txt);
     }
-    #else
-    strerror_r(errnum, buf, buflen);
-    #endif
-#endif /* #ifdef __hpux */
     return buf;
 }
 
@@ -282,7 +266,7 @@ static char *relpTlsLib = NULL;
 
 static int tlsLogLevel = 0;
 static char *jsonCookie = NULL; /* if non-NULL, use JSON format with this cookie */
-static int octateCountFramed = 0;
+static int bOctetCountFramed = 0; /* use RFC 6587 octet-counted framing? */
 static char *customConfig = NULL; /* Stores a string with custom configuration passed through the TLS driver */
 static bool handshakeOnly = false;
 
@@ -782,6 +766,34 @@ static void holdOpenConnections(void) {
 }
 
 
+/* Convert the message in buf (current length *pLenBuf) into an RFC 6587
+ * octet-counted frame: "<len> <msg>". The generated messages carry the
+ * octet-stuffing frame delimiter at their end, which is not part of an
+ * octet-counted frame, so it is stripped first. The whole frame must fit
+ * into maxBuf; otherwise tcpflood aborts, as continuing would send a
+ * truncated (and thus misleading) test message.
+ */
+/* room for the "<len> " prefix of an octet-counted frame */
+#define OCTET_PREFIX_MAX 32
+
+static void addOctetCount(char *const buf, const size_t maxBuf, size_t *const pLenBuf) {
+    char prefix[OCTET_PREFIX_MAX];
+    size_t lenMsg = *pLenBuf;
+
+    if (lenMsg > 0 && buf[lenMsg - 1] == frameDelim) {
+        --lenMsg;
+    }
+    const int lenPrefix = snprintf(prefix, sizeof(prefix), "%zu ", lenMsg);
+    if (lenPrefix <= 0 || (size_t)lenPrefix >= sizeof(prefix) || lenMsg + (size_t)lenPrefix > maxBuf) {
+        fprintf(stderr, "tcpflood: octet-counted frame for %zu byte message does not fit buffer - aborting\n", lenMsg);
+        exit(1);
+    }
+    memmove(buf + lenPrefix, buf, lenMsg);
+    memcpy(buf, prefix, (size_t)lenPrefix);
+    *pLenBuf = lenMsg + (size_t)lenPrefix;
+}
+
+
 /* generate the message to be sent according to program command line parameters.
  * this has been moved to its own function as we now have various different ways
  * of constructing test messages. -- rgerhards, 2010-03-31
@@ -792,14 +804,13 @@ static void genMsg(char *buf, size_t maxBuf, size_t *pLenBuf, struct instdata *i
     char extraData[MAX_EXTRADATA_LEN + 1];
     char dynFileIDBuf[128] = "";
     int done;
-    char payloadLen[32];
-    int payloadStringLen;
 
     if (dataFP != NULL) {
         /* get message from file */
         do {
             done = 1;
-            *pLenBuf = fread(buf, 1, MAX_EXTRADATA_LEN + 1024, dataFP);
+            /* with octet-counted framing, leave room for the length prefix */
+            *pLenBuf = fread(buf, 1, bOctetCountFramed ? maxBuf - OCTET_PREFIX_MAX : maxBuf, dataFP);
             if (*pLenBuf == 0) {
                 if (--numFileIterations > 0) {
                     rewind(dataFP);
@@ -840,7 +851,7 @@ static void genMsg(char *buf, size_t maxBuf, size_t *pLenBuf, struct instdata *i
             }
         } else {
             if (bRandomizeExtraData)
-                edLen = ((unsigned long)rand() + extraDataLen) % extraDataLen + 1;
+                edLen = 1 + (int)((unsigned long)rand() % (unsigned long)extraDataLen);
             else
                 edLen = extraDataLen;
             memset(extraData, 'X', edLen);
@@ -862,29 +873,8 @@ static void genMsg(char *buf, size_t maxBuf, size_t *pLenBuf, struct instdata *i
         /* use fixed message format from command line */
         *pLenBuf = snprintf(buf, maxBuf, "%s%c", MsgToSend, frameDelim);
     }
-    if (octateCountFramed == 1) {
-        size_t actual_len;
-
-        /* when using octet-counted framing, omit the delimiter from the
-         * payload itself. the delimiter is included in the default message
-         * format to support traditional plain TCP framing. remove it here
-         * before we prefix the payload length. */
-        actual_len = *pLenBuf;
-        if (actual_len > 0 && buf[actual_len - 1] == frameDelim) {
-            buf[--actual_len] = '\0';
-        }
-
-        payloadStringLen = snprintf(payloadLen, sizeof(payloadLen), "%zu ", actual_len);
-        if (payloadStringLen < 0 || payloadStringLen >= sizeof(payloadLen)) {
-            fprintf(stderr,
-                    "tcpflood: payloadLen buffer too short or error - cannot continue "
-                    "(internal error), snprintf return %d\n",
-                    payloadStringLen);
-            exit(1);
-        }
-        memmove(buf + payloadStringLen, buf, actual_len);
-        memcpy(buf, payloadLen, payloadStringLen);
-        *pLenBuf = actual_len + payloadStringLen;
+    if (bOctetCountFramed) {
+        addOctetCount(buf, maxBuf, pLenBuf);
     }
     ++inst->numSent;
 
@@ -930,16 +920,14 @@ int sendMessages(struct instdata *inst) {
     char sendBuf[MAX_SENDBUF];
     int offsSendBuf = 0;
     char errStr[1024];
-    int error_number = 0;
-    unsigned show_progress_interval = 100;
+    int lastErrno = 0;
+    /* progress is printed about 100 times per run, but not more often than every 100 messages */
+    const unsigned progressEvery = (inst->numMsgs / 100 > 100) ? (unsigned)(inst->numMsgs / 100) : 100;
 
     if (!bSilent) {
         if (dataFile == NULL) {
             printf("Sending %llu messages.\n", inst->numMsgs);
             statusText = "messages";
-            if ((inst->numMsgs / 100) > show_progress_interval) {
-                show_progress_interval = inst->numMsgs / 100;
-            }
         } else {
             printf("Sending file '%s' %d times.\n", dataFile, numFileIterations);
             statusText = "kb";
@@ -969,10 +957,10 @@ int sendMessages(struct instdata *inst) {
                     exit(1);
                 }
             }
-            lenSend = sendPlainTCP(socknum, buf, lenBuf, &error_number);
+            lenSend = sendPlainTCP(socknum, buf, lenBuf, &lastErrno);
         } else if (transport == TP_UDP) {
             lenSend = sendto(udpsockout, buf, lenBuf, 0, &udpRcvr, sizeof(udpRcvr));
-            error_number = errno;
+            lastErrno = errno;
         } else if (transport == TP_TLS) {
             if (sockArray[socknum] == -1) {
                 /* connection was dropped, need to re-establish */
@@ -1021,7 +1009,7 @@ int sendMessages(struct instdata *inst) {
         if (lenSend != lenBuf) {
             printf("\r%5.5u\n", i);
             fflush(stdout);
-            test_rs_strerror_r(error_number, errStr, sizeof(errStr));
+            errnoText(lastErrno, errStr, sizeof(errStr));
             if (lenSend == 0) {
                 printf("tcpflood: socket %d, index %u, msgNum %lld CLOSED REMOTELY (%s)\n", sockArray[socknum], i,
                        inst->numSent, errStr);
@@ -1038,8 +1026,8 @@ int sendMessages(struct instdata *inst) {
                 return (1);
             }
         }
-        if (i % show_progress_interval == 0) {
-            if (bShowProgress) printf("\r%8.8u", i);
+        if (bShowProgress && i % progressEvery == 0) {
+            printf("\r%8.8u", i);
         }
         if (!runMultithreaded && bRandConnDrop) {
             /* if we need to randomly drop connections, see if we
@@ -1270,96 +1258,40 @@ static int runTests(void) {
 }
 
 #if defined(ENABLE_OSSL)
-    /* OpenSSL implementation of TLS funtions.
-     * alorbach, 2018-06-11
-     */
     #ifndef ENABLE_WOLFSSL
         #if OPENSSL_VERSION_NUMBER >= 0x30000000L && !defined(LIBRESSL_VERSION_NUMBER)
-long BIO_debug_callback_ex(BIO *bio,
-                           int cmd,
-                           const char __attribute__((unused)) * argp,
-                           size_t __attribute__((unused)) len,
-                           int argi,
-                           long __attribute__((unused)) argl,
-                           int ret,
-                           size_t __attribute__((unused)) * processed)
+static long traceSocketBio(
+    BIO *bio, int event, const char *data, size_t length, int argument, long control, int result, size_t *processed) {
+    (void)length;
+    (void)processed;
         #else
-long BIO_debug_callback(
-    BIO *bio, int cmd, const char __attribute__((unused)) * argp, int argi, long __attribute__((unused)) argl, long ret)
+static long traceSocketBio(BIO *bio, int event, const char *data, int argument, long control, long result) {
         #endif
-{
-    long r = 1;
-
-    if (BIO_CB_RETURN & cmd) {
-        r = ret;
-    }
-
-    printf("tcpflood: openssl debugmsg: BIO[%p]: ", (void *)bio);
-
-    switch (cmd) {
-        case BIO_CB_FREE:
-            printf("Free - %s\n", RSYSLOG_BIO_method_name(bio));
-            break;
-        /* Disabled due API changes for OpenSSL 1.1.0+ */
-        #if OPENSSL_VERSION_NUMBER < 0x10100000L
-        case BIO_CB_READ:
-            if (bio->method->type & BIO_TYPE_DESCRIPTOR) {
-                printf("read(%d,%lu) - %s fd=%d\n", RSYSLOG_BIO_number_read(bio), (unsigned long)argi,
-                       RSYSLOG_BIO_method_name(bio), RSYSLOG_BIO_number_read(bio));
-            } else {
-                printf("read(%d,%lu) - %s\n", RSYSLOG_BIO_number_read(bio), (unsigned long)argi,
-                       RSYSLOG_BIO_method_name(bio));
-            }
-            break;
-        case BIO_CB_WRITE:
-            if (bio->method->type & BIO_TYPE_DESCRIPTOR) {
-                printf("write(%d,%lu) - %s fd=%d\n", RSYSLOG_BIO_number_written(bio), (unsigned long)argi,
-                       RSYSLOG_BIO_method_name(bio), RSYSLOG_BIO_number_written(bio));
-            } else {
-                printf("write(%d,%lu) - %s\n", RSYSLOG_BIO_number_written(bio), (unsigned long)argi,
-                       RSYSLOG_BIO_method_name(bio));
-            }
-            break;
-        #else
-        case BIO_CB_READ:
-            printf("read %s\n", RSYSLOG_BIO_method_name(bio));
-            break;
-        case BIO_CB_WRITE:
-            printf("write %s\n", RSYSLOG_BIO_method_name(bio));
-            break;
-        #endif
-        case BIO_CB_PUTS:
-            printf("puts() - %s\n", RSYSLOG_BIO_method_name(bio));
-            break;
-        case BIO_CB_GETS:
-            printf("gets(%lu) - %s\n", (unsigned long)argi, RSYSLOG_BIO_method_name(bio));
-            break;
-        case BIO_CB_CTRL:
-            printf("ctrl(%lu) - %s\n", (unsigned long)argi, RSYSLOG_BIO_method_name(bio));
-            break;
-        case BIO_CB_RETURN | BIO_CB_READ:
-            printf("read return %d\n", (int)ret);
-            break;
-        case BIO_CB_RETURN | BIO_CB_WRITE:
-            printf("write return %d\n", (int)ret);
-            break;
-        case BIO_CB_RETURN | BIO_CB_GETS:
-            printf("gets return %d\n", (int)ret);
-            break;
-        case BIO_CB_RETURN | BIO_CB_PUTS:
-            printf("puts return %d\n", (int)ret);
-            break;
-        case BIO_CB_RETURN | BIO_CB_CTRL:
-            printf("ctrl return %d\n", (int)ret);
-            break;
-        default:
-            printf("bio callback - unknown type (%d)\n", cmd);
-            break;
-    }
-
-    return r;
+    (void)data;
+    (void)control;
+    static const char *const operations[] = {
+        [BIO_CB_CTRL] = "control", [BIO_CB_FREE] = "free", [BIO_CB_GETS] = "gets",
+        [BIO_CB_PUTS] = "puts",    [BIO_CB_READ] = "read", [BIO_CB_WRITE] = "write",
+    };
+    const bool completed = (event & BIO_CB_RETURN) != 0;
+    const unsigned operation = event & ~BIO_CB_RETURN;
+    const char *name = operation < sizeof(operations) / sizeof(operations[0]) ? operations[operation] : NULL;
+    const int savedError = errno;
+    printf("tcpflood: BIO %p %s %s (operation %u, argument %d, status %ld)\n", (void *)bio,
+           completed ? "finished" : "starting", name != NULL ? name : "unknown", operation, argument, (long)result);
+    errno = savedError;
+    return completed ? result : 1;
 }
-    #endif /* !ENABLE_WOLFSSL */
+
+static void traceBioWhenRequested(BIO *bio) {
+    if (tlsLogLevel <= 0) return;
+        #if OPENSSL_VERSION_NUMBER >= 0x30000000L && !defined(LIBRESSL_VERSION_NUMBER)
+    BIO_set_callback_ex(bio, traceSocketBio);
+        #else
+    BIO_set_callback(bio, traceSocketBio);
+        #endif
+}
+    #endif
 
 void osslLastSSLErrorMsg(int ret, SSL *ssl, const char *pszCallSource) {
     unsigned long un_error = 0;
@@ -1525,7 +1457,7 @@ static void initTLS(const SSL_METHOD *method) {
         /* Set working pointer */
         pCurrentPos = (char *)customConfig;
         if (strlen(pCurrentPos) > 0) {
-            pNextPos = index(pCurrentPos, '=');
+            pNextPos = strchr(pCurrentPos, '=');
             if (pNextPos != NULL) {
                 pszCmd = strndup(pCurrentPos, pNextPos - pCurrentPos);
                 pszValue = strdup(++pNextPos);
@@ -1635,16 +1567,9 @@ static void initTLSSess(const int i) {
         //	printf("initTLSSess: Init client BIO[%p] done\n", (void *)bio_client);
     }
 
-    if (tlsLogLevel > 0) {
     #ifndef ENABLE_WOLFSSL
-            /* Set debug Callback for client BIO as well! */
-        #if OPENSSL_VERSION_NUMBER >= 0x30000000L && !defined(LIBRESSL_VERSION_NUMBER)
-        BIO_set_callback_ex(bio_client, BIO_debug_callback_ex);
-        #else
-        BIO_set_callback(bio_client, BIO_debug_callback);
-        #endif  // OPENSSL_VERSION_NUMBER >= 0x10100000L
+    traceBioWhenRequested(bio_client);
     #endif
-    }
 
     BIO_set_nbio(bio_client, handshakeOnly ? 1 : 0);
     SSL_set_bio(sslArray[i], bio_client, bio_client);
@@ -1723,11 +1648,6 @@ static int sendTLS(int i, char *buf, size_t lenBuf) {
         } else {
             err = SSL_get_error(sslArray[i], r);
             if (err != SSL_ERROR_ZERO_RETURN && err != SSL_ERROR_WANT_READ && err != SSL_ERROR_WANT_WRITE) {
-                /*SSL_ERROR_ZERO_RETURN: TLS connection has been closed. This
-                 * result code is returned only if a closure alert has occurred
-                 * in the protocol, i.e. if the connection has been closed cleanly.
-                 *SSL_ERROR_WANT_READ/WRITE: The operation did not complete, try
-                 * again later. */
                 printf("Error while sending data: [%d] %s", err, ERR_error_string(err, NULL));
                 printf("Error is: %s", ERR_reason_error_string(err));
             } else {
@@ -1796,16 +1716,7 @@ static void initDTLSSess(void) {
     SSL_set_bio(sslArray[0], bio_client, bio_client);
 
 
-    if (tlsLogLevel > 0) {
-        #ifndef ENABLE_WOLFSSL
-                /* Set debug Callback for client BIO as well! */
-            #if OPENSSL_VERSION_NUMBER >= 0x30000000L && !defined(LIBRESSL_VERSION_NUMBER)
-        BIO_set_callback_ex(bio_client, BIO_debug_callback_ex);
-            #else
-        BIO_set_callback(bio_client, BIO_debug_callback);
-            #endif  // OPENSSL_VERSION_NUMBER >= 0x10100000L
-        #endif
-    }
+    traceBioWhenRequested(bio_client);
 
     /* Blocking socket */
     //	BIO_set_nbio( bio_client, 0 );
@@ -2448,7 +2359,7 @@ int main(int argc, char *argv[]) {
                 nThreadsConnOpen = atoi(optarg);
                 break;
             case 'O':
-                octateCountFramed = 1;
+                bOctetCountFramed = 1;
                 break;
             case 'v':
                 verbose = 1;

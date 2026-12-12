@@ -8,8 +8,8 @@ layout.
 The prototype contract requires:
 
 - libyaml-backed YAML configuration support in the base `rsyslog` package;
-- separately installable OpenSSL, GnuTLS, `omotel`, and `omazuredce` module
-  packages;
+- separately installable OpenSSL, GnuTLS, `omhttp`, `omotel`, and `omazuredce`
+  module packages;
 - an `rsyslog-standard` profile that pulls in the TLS drivers and `omotel`;
 - an `rsyslog-full` profile that extends `standard` with `omazuredce`; and
 - published-package smoke tests that parse YAML and load every profile module.
@@ -21,12 +21,12 @@ a different package.
 
 The module package names follow native conventions:
 
-| Packaging family | OpenSSL | GnuTLS | omotel | omazuredce |
-| --- | --- | --- | --- | --- |
-| Debian, Ubuntu | `rsyslog-openssl` | `rsyslog-gnutls` | `rsyslog-omotel` | `rsyslog-omazuredce` |
-| Fedora, EL, Amazon Linux | `rsyslog-openssl` | `rsyslog-gnutls` | `rsyslog-omotel` | `rsyslog-omazuredce` |
-| openSUSE | `rsyslog-module-ossl` | `rsyslog-module-gtls` | `rsyslog-module-omotel` | `rsyslog-module-omazuredce` |
-| Alpine | `rsyslog-openssl` | `rsyslog-gnutls` | `rsyslog-omotel` | `rsyslog-omazuredce` |
+| Packaging family | OpenSSL | GnuTLS | omhttp | omotel | omazuredce |
+| --- | --- | --- | --- | --- | --- |
+| Debian, Ubuntu | `rsyslog-openssl` | `rsyslog-gnutls` | `rsyslog-omhttp` | `rsyslog-omotel` | `rsyslog-omazuredce` |
+| Fedora, EL, Amazon Linux | `rsyslog-openssl` | `rsyslog-gnutls` | `rsyslog-omhttp` | `rsyslog-omotel` | `rsyslog-omazuredce` |
+| openSUSE | `rsyslog-module-ossl` | `rsyslog-module-gtls` | `rsyslog-module-omhttp` | `rsyslog-module-omotel` | `rsyslog-module-omazuredce` |
+| Alpine | `rsyslog-openssl` | `rsyslog-gnutls` | `rsyslog-omhttp` | `rsyslog-omotel` | `rsyslog-omazuredce` |
 
 Both profiles depend on the exact build version of the base and their selected
 modules. Published verification installs `standard` before `full`, then checks

@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 cd /rsyslog
 set -e
 echo "SCAN_BUILD_CC: $SCAN_BUILD_CC"

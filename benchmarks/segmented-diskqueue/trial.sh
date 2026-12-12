@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # Execute one full-lifecycle benchmark trial with exact-delivery validation.
 : "${BENCH_BUILD_DIR:?}"
 : "${BENCH_SCENARIO:?}"

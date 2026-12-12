@@ -15,6 +15,7 @@ EXTRA_DIST = \
 	platform/redhat/rsyslog.conf \
 	contrib/README \
 	CONTRIBUTING.md \
+	CONTRIBUTORS.md \
 	COPYING \
 	COPYING.LESSER \
 	COPYING.ASL20 \
@@ -22,6 +23,7 @@ EXTRA_DIST = \
 	contrib/gnutls/cert.pem \
 	contrib/gnutls/key.pem \
 	scripts/generate_distro_component_map.py \
+	scripts/generate_distro_exposure_profiles.py \
 	devtools/release/validate-rpm-baseline-patches.py \
 	devtools/release/upstream_patch_detect.py \
 	devtools/release/rpm-disable-optional-modules.py \
@@ -36,7 +38,8 @@ EXTRA_DIST += \
 	devtools/prepare-flake-evidence.py \
 	devtools/collect-flake-evidence.py \
 	devtools/ci-flake-phase.sh \
-	devtools/tests/test_flake_evidence.py
+	devtools/tests/test_flake_evidence.py \
+	devtools/tests/test_distro_exposure_profiles.py
 
 SUBDIRS = doc compat grammar runtime . plugins/immark plugins/imuxsock plugins/imtcp plugins/imudp plugins/omtesting
 # external plugin driver is always enabled (core component)
@@ -494,6 +497,10 @@ endif
 
 if ENABLE_GSSAPI
 DISTCHECK_CONFIGURE_FLAGS+= --enable-gssapi-krb5
+endif
+
+if ENABLE_GSSAPI_STREAM_PROTOTYPE
+DISTCHECK_CONFIGURE_FLAGS+= --enable-gssapi-stream-prototype
 endif
 
 if ENABLE_PMNORMALIZE

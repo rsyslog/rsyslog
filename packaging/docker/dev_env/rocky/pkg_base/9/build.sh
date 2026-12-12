@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # Build and optionally tag the Rocky 9 daily RPM package-build base image.
 # Image: rsyslog/rsyslog_dev_pkg_base_rocky:9
 #

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Verify YAML support and the modules in the package-profile POC.
 set -euo pipefail
 
@@ -23,7 +24,7 @@ EOF
 
 "$rsyslogd_bin" -N1 -f "$tmp_dir/base.yaml" "${module_args[@]}"
 
-for module in lmnsd_ossl lmnsd_gtls omotel omazuredce; do
+for module in lmnsd_ossl lmnsd_gtls omhttp omotel omazuredce; do
 	cat > "$tmp_dir/$module.yaml" <<EOF
 version: 2
 modules:

@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Licensed under the Apache License, Version 2.0. See COPYING.ASL20. */
 /* imbeats.c
  * Input module for Elastic Beats / Lumberjack v2.
  *
@@ -53,7 +55,7 @@ MODULE_TYPE_INPUT;
 MODULE_TYPE_NOKEEP;
 MODULE_CNFNAME("imbeats")
 
-#define IMBEATS_DEFAULT_MAX_WINDOW_SIZE 2048
+#define IMBEATS_DEFAULT_MAX_WINDOW_SIZE 8192
 #define IMBEATS_MAX_WINDOW_SIZE_LIMIT 1000000
 #define IMBEATS_DEFAULT_MAX_FRAME_SIZE (10 * 1024 * 1024)
 #define IMBEATS_DEFAULT_MAX_DECOMPRESSED_SIZE (64 * 1024 * 1024)
@@ -71,6 +73,10 @@ MODULE_CNFNAME("imbeats")
 #define IMBEATS_MAX_WORKER_THREADS 1024
 #define IMBEATS_DEFAULT_STARVATION_MAX_READS 500
 #define IMBEATS_ACCEPT_BATCH_LIMIT 64
+/* Delay before a listener disarmed by an accept(2) error is retried. Errors
+ * such as EMFILE, ENFILE or ENOMEM are usually transient; the delay prevents
+ * an epoll busy loop while the pending connection stays readable. */
+#define IMBEATS_ACCEPT_ERR_REARM_DELAY_MS 1000u
 
 #if defined(HAVE_SYS_EPOLL_H) && defined(HAVE_EPOLL_CREATE)
     #define IMBEATS_HAVE_EPOLL 1
@@ -97,7 +103,7 @@ enum imbeatsLogClass {
 
 /* At most one message per class and instance within this interval. */
 #define IMBEATS_LOG_INTERVAL_MS 10000u
-#define IMBEATS_CLOSE_REASON_LEN 128
+#define IMBEATS_CLOSE_REASON_LEN 192
 
 typedef struct instanceConf_s {
     struct instanceConf_s *next;
@@ -132,6 +138,8 @@ typedef struct instanceConf_s {
     int iKeepAliveTime;
     uint32_t maxWindowSize;
     size_t maxFrameSize;
+    size_t max_message_size; /* per-input raw message cap, 0 = global maxMessageSize */
+    oversize_opts_t oversize; /* per-input oversizemsg.* overrides */
     size_t maxDecompressedSize;
     size_t maxBatchBytes;
     size_t maxInFlightBytes;
@@ -243,6 +251,10 @@ struct imbeats_io_s {
     instanceConf_t *inst;
     session_t *sess;
     size_t listener_idx;
+    /* Listener-thread only: set when an accept(2) error left the listener
+     * disarmed; it is rearmed once rearm_due_ms has passed. */
+    int rearm_pending;
+    uint64_t rearm_due_ms;
 };
 
 static modConfData_t *loadModConf = NULL;
@@ -279,6 +291,10 @@ static struct cnfparamdescr inppdescr[] = {
     {"gnutlsprioritystring", eCmdHdlrString, 0},
     {"maxwindowsize", eCmdHdlrPositiveInt, 0},
     {"maxframesize", eCmdHdlrPositiveInt, 0},
+    {"maxmessagesize", eCmdHdlrSize, 0},
+    {"oversizemsg.errorfile", eCmdHdlrGetWord, 0},
+    {"oversizemsg.report", eCmdHdlrBinary, 0},
+    {"oversizemsg.input.mode", eCmdHdlrGetWord, 0},
     {"maxdecompressedsize", eCmdHdlrPositiveInt, 0},
     {"maxbatchbytes", eCmdHdlrPositiveInt, 0},
     {"maxinflightbytes", eCmdHdlrPositiveInt, 0},
@@ -719,6 +735,25 @@ static rsRetVal submitEvent(session_t *const sess, const struct lj_event_s *cons
     MsgSetFlowControlType(pMsg, eFLOWCTL_LIGHT_DELAY);
     MsgSetInputName(pMsg, (sess->inst->pInputName != NULL) ? sess->inst->pInputName : pInputName);
     MsgSetRawMsg(pMsg, (const char *)event->payload, event->payload_len);
+    {
+        /* A per-input maxMessageSize may only lower the global limit. If the input has its own limit
+         * or oversizemsg.* overrides, the oversize event is handled here: it is reported and logged
+         * as configured for the input and the raw message text is cut (like the core's truncate
+         * mode). The parsed JSON fields below stay complete. Otherwise the core handles it. */
+        const instanceConf_t *const oinst = sess->inst;
+        size_t lim = (size_t)glblGetMaxLine(runConf);
+        if (oinst->max_message_size > 0 && oinst->max_message_size < lim) lim = oinst->max_message_size;
+        if ((oinst->max_message_size > 0 || oversizeOptsActive(&oinst->oversize)) && event->payload_len > lim) {
+            if (oversizeOptsReport(&oinst->oversize, glblReportOversizeMessage(runConf))) {
+                LogMsg(0, RS_RET_OVERSIZE_MSG, LOG_WARNING,
+                       "imbeats: message too long (%zu) with configured size %zu, begin of message is: %.*s",
+                       event->payload_len, lim, (int)(event->payload_len < 80 ? event->payload_len : 80),
+                       (const char *)event->payload);
+            }
+            writeOversizeMessageLogOpts(&oinst->oversize, pMsg);
+            MsgSetRawMsg(pMsg, (const char *)event->payload, lim);
+        }
+    }
     MsgSetMSGoffs(pMsg, 0);
     if (sess->fromHostFQDN != NULL) {
         if (sess->fromHost != NULL) {
@@ -1163,7 +1198,9 @@ static void sessionLogClose(session_t *const sess, const rsRetVal closeRet) {
         logClass = IMBEATS_LOG_TIMEOUT;
         switch (tmoKind) {
             case IMBEATS_TMO_IDLE:
-                snprintf(tmoReason, sizeof(tmoReason), "idle timeout (idleTimeout %u s)", inst->idleTimeout);
+                snprintf(tmoReason, sizeof(tmoReason),
+                         "idle timeout (idleTimeout %u s), raise idleTimeout on this input or set 0 to disable",
+                         inst->idleTimeout);
                 break;
             case IMBEATS_TMO_FRAME:
                 snprintf(tmoReason, sizeof(tmoReason), "frame timeout (frameTimeout %u s)", inst->frameTimeout);
@@ -1247,8 +1284,12 @@ static rsRetVal sessionProcess(session_t *const sess) {
                 CHKiRet(iRet);
                 if (net32 > sess->inst->maxWindowSize) {
                     STATSCOUNTER_INC(statsCounter.ctrWindowsRejected, statsCounter.mutCtrWindowsRejected);
-                    sessionSetCloseReason(sess, IMBEATS_LOG_LIMIT, "window size %u exceeds maxWindowSize %u",
-                                          (unsigned)net32, (unsigned)sess->inst->maxWindowSize);
+                    sessionSetCloseReason(
+                        sess, IMBEATS_LOG_LIMIT,
+                        "window size %u exceeds maxWindowSize %u"
+                        " (raise maxWindowSize to at least %u, up to %u, or lower the sender batch size)",
+                        (unsigned)net32, (unsigned)sess->inst->maxWindowSize, (unsigned)net32,
+                        (unsigned)IMBEATS_MAX_WINDOW_SIZE_LIMIT);
                     ABORT_FINALIZE(RS_RET_INVALID_VALUE);
                 }
                 iRet = lj_batch_alloc(&sess->batch, net32, sess->inst->maxWindowSize, sess->inst->maxBatchBytes,
@@ -1887,6 +1928,28 @@ static rsRetVal rearmListener(instanceConf_t *const inst, const size_t idx) {
 finalize_it:
     RETiRet;
 }
+
+/* Rearm listeners that were left disarmed after an accept(2) error once their
+ * retry delay has passed. Without this, a transient resource shortage would
+ * stop the listener from accepting connections until restart.
+ */
+static void rearmDeferredListeners(instanceConf_t *const inst) {
+    const uint64_t now = monotonicMs();
+    size_t i;
+
+    for (i = 0; i < inst->listener_count && !instanceIsShuttingDown(inst); ++i) {
+        imbeats_io_t *const io = &inst->listener_descs[i];
+        if (io->rearm_pending && now >= io->rearm_due_ms) {
+            if (rearmListener(inst, i) == RS_RET_OK) {
+                io->rearm_pending = 0;
+            } else {
+                /* keep the listener scheduled; a failed rearm must not
+                 * leave it disarmed until restart */
+                io->rearm_due_ms = now + IMBEATS_ACCEPT_ERR_REARM_DELAY_MS;
+            }
+        }
+    }
+}
 #endif
 
 static void report_listener_startup(instanceConf_t *const inst, const rsRetVal result) {
@@ -1947,12 +2010,19 @@ static void *listenerThread(void *arg) {
             }
             if (io->type == IMBEATS_IO_LISTENER) {
                 const rsRetVal acceptRet = acceptReadyListener(inst, io->listener_idx);
-                /* An accept(2) error can leave the pending connection readable.
-                 * Keep the listener disarmed in that case to avoid an epoll busy
-                 * loop; connection-specific errors have already consumed their
-                 * connection and must not disable the listener.
+                /* An accept(2) error can leave the pending connection readable
+                 * (for example EMFILE/ENFILE). Keep the listener disarmed for a
+                 * short delay to avoid an epoll busy loop, then rearm it from
+                 * rearmDeferredListeners(). RS_RET_ACCEPT_ERR does not tell
+                 * which errno occurred, so errors that already consumed their
+                 * connection (e.g. ECONNABORTED, EPROTO) take the same delay;
+                 * this only postpones new connections by up to that delay.
+                 * Other accept results rearm immediately.
                  */
-                if (acceptRet != RS_RET_ACCEPT_ERR && !instanceIsShuttingDown(inst)) {
+                if (acceptRet == RS_RET_ACCEPT_ERR) {
+                    io->rearm_pending = 1;
+                    io->rearm_due_ms = monotonicMs() + IMBEATS_ACCEPT_ERR_REARM_DELAY_MS;
+                } else if (!instanceIsShuttingDown(inst)) {
                     (void)rearmListener(inst, io->listener_idx);
                 }
             } else if (io->type == IMBEATS_IO_SESSION && io->sess != NULL) {
@@ -1965,6 +2035,7 @@ static void *listenerThread(void *arg) {
                 }
             }
         }
+        rearmDeferredListeners(inst);
         shutdownExpiredSessions(inst);
     }
     /* Workers may still process session events queued before shutdown and call
@@ -2053,6 +2124,8 @@ static rsRetVal createInstance(instanceConf_t **const pinst) {
     inst->iStrmDrvrMode = 0;
     inst->maxWindowSize = IMBEATS_DEFAULT_MAX_WINDOW_SIZE;
     inst->maxFrameSize = IMBEATS_DEFAULT_MAX_FRAME_SIZE;
+    inst->max_message_size = 0;
+    oversizeOptsInit(&inst->oversize);
     inst->maxDecompressedSize = IMBEATS_DEFAULT_MAX_DECOMPRESSED_SIZE;
     inst->maxBatchBytes = IMBEATS_DEFAULT_MAX_BATCH_BYTES;
     inst->maxInFlightBytes = IMBEATS_DEFAULT_MAX_IN_FLIGHT_BYTES;
@@ -2152,6 +2225,19 @@ BEGINnewInpInst
         } else if (!strcmp(inppblk.descr[i].name, "maxframesize")) {
             CHKiRet(
                 validateSizeLimit("maxFrameSize", pvals[i].val.d.n, IMBEATS_MAX_BYTE_SIZE_LIMIT, &inst->maxFrameSize));
+        } else if (!strcmp(inppblk.descr[i].name, "maxmessagesize")) {
+            CHKiRet(validateSizeLimit("maxMessageSize", pvals[i].val.d.n, INT_MAX, &inst->max_message_size));
+        } else if (!strcmp(inppblk.descr[i].name, "oversizemsg.errorfile")) {
+            free(inst->oversize.error_file);
+            CHKmalloc(inst->oversize.error_file = (uchar *)es_str2cstr(pvals[i].val.d.estr, NULL));
+        } else if (!strcmp(inppblk.descr[i].name, "oversizemsg.report")) {
+            inst->oversize.report = (int)pvals[i].val.d.n;
+        } else if (!strcmp(inppblk.descr[i].name, "oversizemsg.input.mode")) {
+            char *const modeStr = es_str2cstr(pvals[i].val.d.estr, NULL);
+            CHKmalloc(modeStr);
+            iRet = oversizeOptsSetMode(&inst->oversize, "imbeats", (uchar *)modeStr, 0);
+            free(modeStr);
+            CHKiRet(iRet);
         } else if (!strcmp(inppblk.descr[i].name, "maxdecompressedsize")) {
             CHKiRet(validateSizeLimit("maxDecompressedSize", pvals[i].val.d.n, IMBEATS_MAX_BYTE_SIZE_LIMIT,
                                       &inst->maxDecompressedSize));
@@ -2229,6 +2315,11 @@ BEGINactivateCnf
     instanceConf_t *inst;
     CODESTARTactivateCnf;
     for (inst = pModConf->root; inst != NULL; inst = inst->next) {
+        if (inst->max_message_size > (size_t)glblGetMaxLine(pModConf->pConf)) {
+            LogMsg(0, RS_RET_OK, LOG_WARNING,
+                   "imbeats: input maxMessageSize %zu exceeds global maxMessageSize %d - the global limit is used",
+                   inst->max_message_size, glblGetMaxLine(pModConf->pConf));
+        }
         if (inst->pszBindRuleset != NULL) {
             const rsRetVal localRet = ruleset.GetRuleset(pModConf->pConf, &inst->pBindRuleset, inst->pszBindRuleset);
             if (localRet != RS_RET_OK) {
@@ -2248,6 +2339,7 @@ BEGINfreeCnf
         destroyInstanceRuntime(del);
         free(del->port);
         free(del->address);
+        oversizeOptsDestruct(&del->oversize);
         free(del->pszBindRuleset);
         free(del->pszInputName);
         free(del->pszLstnPortFileName);

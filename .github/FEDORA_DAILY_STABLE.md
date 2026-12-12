@@ -16,9 +16,12 @@ not yet list them. Fedora's feature selection, package split, configuration,
 documentation, and service unit remain unchanged. If Fedora adds a downstream
 patch, the build stops for review instead of silently dropping it.
 
-Package construction does not run for pull requests. Scheduled publishing is
-enabled; manual dispatch remains available for recovery and controlled
-end-to-end verification.
+Package construction does not run for pull requests. The workflow is
+currently disabled in GitHub (status 2026-12-08) and nothing has been
+published to `rpm/daily-stable/fedora/44` yet; once it is enabled again,
+scheduled publishing is gated by `FEDORA44_DAILY_STABLE_ENABLED`, and manual
+dispatch remains available for recovery and controlled end-to-end
+verification.
 
 ## Archive layout and retention
 
@@ -58,7 +61,7 @@ pruned. The EVR contains the UTC date, GitHub run and attempt,
 and source commit. Only repository metadata, the public key, and the consumer
 `.repo` file are mutable.
 
-Fedora 44 is published at `packages.rsyslog.com` and uses the signed pull
+Fedora 44 targets `packages.rsyslog.com` (not yet published) and uses the signed pull
 model of the Debian archive (see DAILY_STABLE_PACKAGE_ARCHIVE.md). The publish
 job no longer writes to the archive. It builds a signed publication, uploads it
 as the artifact `archive-publication-fedora-44` (kept 7 days), and a poller on

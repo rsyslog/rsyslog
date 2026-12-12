@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
 /* Regression test for contrib/impcap ARP/RARP address-length handling.
  *
  * impcap is optional and only exposes this path when configured to process
