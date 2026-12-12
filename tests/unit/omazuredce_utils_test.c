@@ -180,7 +180,23 @@ static int test_oversize_request_retries(void) {
     return 0;
 }
 
+/* A retry must see the exact original buffer, including the first
+ * character of the next record. Also check the full-batch terminator. */
+static int test_prefix(void) {
+    char batch[10] = "[{},{}";
+    char saved[2];
+    omazuredceClosePrefix(batch, 4, 1, saved);
+    if (strcmp(batch, "[{}]")) return 1;
+    omazuredceRestorePrefix(batch, 4, 1, saved);
+    if (strcmp(batch, "[{},{}")) return 1;
+    omazuredceClosePrefix(batch, 7, 0, saved);
+    if (strcmp(batch, "[{},{}]")) return 1;
+    omazuredceRestorePrefix(batch, 7, 0, saved);
+    return strcmp(batch, "[{},{}") != 0;
+}
+
 int main(void) {
+    if (test_prefix()) return 1;
     if (test_timer_stop_cannot_lose_wakeup() != 0) return 1;
     if (test_oversize_request_retries() != 0) return 1;
     return 0;
