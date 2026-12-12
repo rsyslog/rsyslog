@@ -758,6 +758,19 @@ static rsRetVal ParseMsg(smsg_t *pMsg) {
         ABORT_FINALIZE(localRet);
     }
 
+    /* A parser that accepts a message must leave a valid MSG offset. Some
+     * (e.g. pmdb2diag before it was fixed, or out-of-tree parsers) did not,
+     * which left offMSG at its "not set" value. Default the MSG part to the
+     * text after PRI so that all consumers see a consistent message.
+     */
+    if (pMsg->offMSG < 0) {
+        DBGPRINTF(
+            "parser '%s' accepted the message without setting the MSG offset, "
+            "using the offset after PRI\n",
+            pParser->pName);
+        MsgSetMSGoffs(pMsg, pMsg->offAfterPRI);
+    }
+
     /* "finalize" message object */
     pMsg->msgFlags &= ~NEEDS_PARSING; /* this message is now parsed */
 

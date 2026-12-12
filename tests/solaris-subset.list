@@ -90,6 +90,10 @@ skip daily-stable-rpm-metadata-fetch.sh
 skip mmanon_simple_32_ipv4_msgstart.sh
 skip yaml-mmanon-simple-32-msgstart.sh
 
+# pmdb2diag behind imtcp with mmanon: platform-independent MSG offset and
+# anonymization oracle; the sanitizer lane on Linux is the real check.
+skip pmdb2diag-mmanon-msgoffset.sh
+
 # Sender-tracking expiry: needs a one-minute janitor wait; platform-independent
 # hash table walk whose real oracle is the valgrind lane on Linux.
 skip senders-gone-away*
