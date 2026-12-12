@@ -85,6 +85,7 @@
 #include "wti.h"
 #include "queue_local.h"
 #include "rsconf.h"
+#include "reload-describe.h"
 #include "datetime.h"
 #include "unicode-helper.h"
 #include "atomic.h"
@@ -2793,6 +2794,7 @@ rsRetVal addAction(action_t **ppAction,
     if (rsconfTranslateEnabled() && lst != NULL && pAction->pSyntaxLst == NULL) {
         pAction->pSyntaxLst = rsconfTranslateCloneNvlst(lst);
     }
+    reloadDescNoteAction(loadConf, pAction, lst);
     if (actParams == NULL) { /* use legacy systemn */
         pAction->pszName = cs.pszActionName;
         pAction->iResumeInterval = cs.glbliActionResumeInterval;
