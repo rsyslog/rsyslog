@@ -2243,12 +2243,16 @@ TESTS_IMPSTATS = \
 	no-dynstats-json.sh \
 	no-dynstats.sh \
 	stats-json.sh \
+	stats-json-many-counters.sh \
+	yaml-stats-json-many-counters.sh \
 	stats-prometheus.sh \
 	stats-prometheus-escaping.sh \
 	stats-prometheus-help-utf8.sh \
 	dynstats-json.sh \
 	stats-cee.sh \
 	stats-json-es.sh \
+	stats-json-es-dupname.sh \
+	yaml-stats-json-es-dupname.sh \
 	dynstats_reset_without_pstats_reset.sh \
 	dynstats_prevent_premature_eviction.sh \
 	dynstats-persist.sh \

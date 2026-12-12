@@ -233,6 +233,10 @@ collection, and process orchestration).
 - `tests/rscript-function-input-bounds.sh`: `grammar/rainerscript.c`:
   `format_time()` with an unknown format and `parse_json()` with an
   unterminated comment.
+- `tests/stats-json-es-dupname.sh` and its YAML companion: `statsobj.c`:
+  json-elasticsearch reports equal names once.
+- `tests/stats-json-many-counters.sh` and its YAML companion: `statsobj.c`:
+  JSON reports with 50000 counters finish in time (python3).
 ## Coding expectations
 - Follow `COMMENTING_STYLE.md` and add/update "Concurrency & Locking" blocks in
   files that manage shared state (queues, network sessions, statistics).
