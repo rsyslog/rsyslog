@@ -34,7 +34,9 @@ struct cslCmdHdlr_s { /* config file sysline parse entry */
     ecslConfObjType __attribute__((deprecated)) eConfObjType; /* which config object is this for? */
     ecslCmdHdrlType eType; /* which type of handler is this? */
     rsRetVal (*cslCmdHdlr)(); /* function pointer to use with handler (params depending on eType) */
-    void *pData; /* user-supplied data pointer */
+    void *pData; /* user-supplied data pointer (unused if bDataIsConfOffset) */
+    sbool bDataIsConfOffset; /* pData is not used, data lives at confOffset inside loadConf */
+    size_t confOffset; /* offset of the setting inside rsconf_t (if bDataIsConfOffset) */
     int *permitted; /* is this parameter currently permitted? (NULL=don't check) */
 };
 typedef struct cslCmdHdlr_s cslCmdHdlr_t;
@@ -64,6 +66,12 @@ rsRetVal regCfSysLineHdlr2(const uchar *pCmdName,
                            void *pData,
                            void *pOwnerCookie,
                            int *permitted);
+rsRetVal regCfSysLineHdlrConf(const uchar *pCmdName,
+                              int bChainingPermitted,
+                              ecslCmdHdrlType eType,
+                              rsRetVal (*pHdlr)(),
+                              size_t confOffset,
+                              void *pOwnerCookie);
 rsRetVal unregCfSysLineHdlrs(void);
 rsRetVal unregCfSysLineHdlrs4Owner(void *pOwnerCookie);
 rsRetVal processCfSysLineCommand(uchar *pCmd, uchar **p);

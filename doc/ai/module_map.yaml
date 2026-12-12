@@ -179,8 +179,12 @@ runtime_config_lifecycle:
     - "runtime/outchannel.h"
     - "runtime/perctile_stats.c"
     - "runtime/perctile_stats.h"
+    - "runtime/cfsysline.c"
+    - "runtime/cfsysline.h"
   requires_serialization: true
   notes:
+    - Legacy $ directives for settings that live in rsconf_t are registered once per process with regCfSysLineHdlrConf(name, ..., offsetof(rsconf_t, member), owner). The offset is resolved against loadConf each time the directive is processed, so the value lands in the config being loaded; processing such a directive while loadConf is NULL is an internal error. Plain regCfSysLineHdlr() keeps an absolute data pointer and is only for process-wide or module-static state.
+    - During a load, config-owned state is reached through loadConf. ourConf is the running config and is set by load() only when none exists yet (startup).
     - activate() runs once per process; runConf is set exactly once and there is no in-process config replacement on HUP yet.
     - lookupDestroyCnf, ochDeleteAll and perctileBucketsDestruct take the rsconf_t that owns the objects and free only that config's tables, outchannels and buckets; they never read runConf. Callers must ensure no worker can still reach that config.
     - A worker's actWrkrInfo array is sized at worker creation; every scan must stay below wti->n_act_wrkr_info, not the current global action count.

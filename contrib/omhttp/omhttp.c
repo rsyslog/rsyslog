@@ -3094,11 +3094,11 @@ BEGINmodInit()
 
     /* Add custom template for Splunk endpoit RAW */
     pTmp = template_StdSplkRaw;
-    tplAddLine(ourConf, (char *)NAME_TPL_SPLK_RAW, &pTmp);
+    tplAddLine(loadConf, (char *)NAME_TPL_SPLK_RAW, &pTmp);
 
     /* Add custom template for Splunk endpoit EVENT */
     pTmp = template_StdSplkEvent;
-    tplAddLine(ourConf, (char *)NAME_TPL_SPLK_EVENT, &pTmp);
+    tplAddLine(loadConf, (char *)NAME_TPL_SPLK_EVENT, &pTmp);
 
     CHKiRet(prop.Construct(&pInputName));
     CHKiRet(prop.SetString(pInputName, UCHAR_CONSTANT("omhttp"), sizeof("omhttp") - 1));
