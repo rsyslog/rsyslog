@@ -116,3 +116,7 @@ skip yaml-senders-gone-away.sh
 skip mmleefparse-field-limit.sh
 skip mmleefparse-maxfields.sh
 skip yaml-mmleefparse-maxfields.sh
+
+# percentile_stats YAML frontend companion: same backend as perctile-simple.sh,
+# which keeps covering the cardinality limit on Solaris.
+skip yaml-perctile-simple.sh
