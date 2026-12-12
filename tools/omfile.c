@@ -667,6 +667,7 @@ ENDinitConfVars
 BEGINisCompatibleWithFeature
     CODESTARTisCompatibleWithFeature;
     if (eFeat == sFEATURERepeatedMsgReduction) iRet = RS_RET_OK;
+    if (eFeat == sFEATURERepeatableConfigLoad) iRet = RS_RET_OK;
 ENDisCompatibleWithFeature
 
 
@@ -1379,6 +1380,8 @@ finalize_it:
 BEGINbeginCnfLoad
     CODESTARTbeginCnfLoad;
     loadModConf = pModConf;
+    /* legacy $... settings start from the defaults in every config */
+    resetConfigVariables(NULL, NULL);
     pModConf->pConf = pConf;
     pModConf->tplName = NULL;
     pModConf->fCreateMode = 0644;

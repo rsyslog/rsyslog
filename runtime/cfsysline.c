@@ -46,6 +46,7 @@
 #include "unicode-helper.h"
 #include "rsconf.h"
 #include "parserif.h"
+#include "modules.h"
 
 
 /* static data */
@@ -1098,6 +1099,8 @@ rsRetVal processCfSysLineCommand(uchar *pCmdName, uchar **p) {
     linkedListCookie_t llCookieCmdHdlr;
     uchar *pHdlrP; /* the handler's private p (else we could only call one handler) */
     int bWasOnceOK; /* was the result of an handler at least once RS_RET_OK? */
+    int bRefused = 0; /* was a handler not called because its module may not be used? */
+    int bAnyCalled = 0; /* was at least one handler called? */
     uchar *pOKp = NULL; /* returned conf line pointer when it was OK */
 
     iRet = llFind(&llCmdList, (void *)pCmdName, (void *)&pCmd);
@@ -1122,21 +1125,46 @@ rsRetVal processCfSysLineCommand(uchar *pCmdName, uchar **p) {
          * necessary). -- rgerhards, 2007-07-31
          */
         pHdlrP = *p;
+        if (rsconfLoadIsDetached()) {
+            /* A config loaded while another one runs sees the handlers of
+             * every module the process loaded. Only those of modules in this
+             * config may run; the others' modules were refused or are not
+             * loaded by this config. Shared commands (like
+             * $ResetConfigVariables) also have handlers of the core or of
+             * modules in this config; they are only reported below if no
+             * handler at all may run.
+             */
+            void *pOwnerCookie = NULL;
+            llGetKey(llCookieCmdHdlr, &pOwnerCookie);
+            if (!modOwnerIsInLoadConf(pOwnerCookie)) {
+                bRefused = 1;
+                continue;
+            }
+        }
         if (pCmdHdlr->permitted != NULL && !*(pCmdHdlr->permitted)) {
             LogError(0, RS_RET_PARAM_NOT_PERMITTED,
                      "command '%s' is currently not "
                      "permitted - did you already set it via a RainerScript command (v6+ config)?",
                      pCmdName);
             ABORT_FINALIZE(RS_RET_PARAM_NOT_PERMITTED);
-        } else if ((iRet = cslchCallHdlr(pCmdHdlr, &pHdlrP)) == RS_RET_OK) {
-            bWasOnceOK = 1;
-            pOKp = pHdlrP;
+        } else {
+            bAnyCalled = 1;
+            if ((iRet = cslchCallHdlr(pCmdHdlr, &pHdlrP)) == RS_RET_OK) {
+                bWasOnceOK = 1;
+                pOKp = pHdlrP;
+            }
         }
     }
 
     if (bWasOnceOK == 1) {
         *p = pOKp;
         iRet = RS_RET_OK;
+    } else if (bRefused && !bAnyCalled) {
+        LogError(0, RS_RET_MODULE_NOT_RELOAD_CAPABLE,
+                 "config command '%s' belongs to a module that this config cannot use while "
+                 "rsyslog is running (not loaded or not reload-capable) - ignored",
+                 pCmdName);
+        iRet = RS_RET_MODULE_NOT_RELOAD_CAPABLE; /* ignore the rest of the line */
     }
 
     if (iRetLL != RS_RET_END_OF_LINKEDLIST) iRet = iRetLL;

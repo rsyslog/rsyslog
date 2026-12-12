@@ -215,8 +215,11 @@ static void doLogMsg(const int iErrno, const int iErrCode, const int severity, c
     buf[sizeof(buf) - 1] = '\0'; /* just to be on the safe side... */
     errno = 0;
 
+    /* while a detached config is loaded on this thread, its own limit
+     * applies, as it does for the config of the first load */
+    rsconf_t *const limitConf = rsconfLoadIsDetached() ? loadConf : ourConf;
     const int msglen = (int)strlen(buf);
-    if (msglen > glblGetMaxLine(ourConf)) {
+    if (msglen > glblGetMaxLine(limitConf)) {
         /* in extreme cases, our error messages may be longer than the configured
          * max message size. If so, we just truncate without further indication, as
          * anything else would probably lead to a death loop on error messages.
@@ -224,7 +227,7 @@ static void doLogMsg(const int iErrno, const int iErrCode, const int severity, c
          * much value in supporting extremely short max message sizes - we assume
          * it's just a testbench thing. -- rgerhards, 2018-05-11
          */
-        buf[glblGetMaxLine(ourConf)] = '\0'; /* space must be available! */
+        buf[glblGetMaxLine(limitConf)] = '\0'; /* space must be available! */
     }
 
     glblErrLogger(severity, iErrCode, (uchar *)buf);

@@ -309,6 +309,18 @@ struct rsconf_s {
         sbool bDetached;
         char **skippedProcSettings; /* names of process-wide settings not applied */
         int nSkippedProcSettings;
+        /* modules this detached config uses that cannot be loaded again while
+         * rsyslog runs: the config can only be applied by a restart
+         */
+        char **refusedModules;
+        int nRefusedModules;
+        struct queue_filename *queueFilenames; /* load-time only: disk queue names in use */
+        /* main and ruleset main queue file names of this config, for the
+         * duplicate check in createMainQueue()
+         */
+        uchar **mainQFileNames;
+        int nMainQFileNames;
+        int mainQFileRenameNum;
 };
 
 
@@ -333,6 +345,7 @@ rsRetVal rsconfLoadDetached(rsconf_t **ppThis, uchar *confFile);
 rsRetVal rsconfDiscard(rsconf_t **ppThis);
 int rsconfLoadIsDetached(void);
 void rsconfNoteSkippedProcSetting(const char *name);
+void rsconfNoteRefusedModule(const char *name);
 
 
 int rsconfNeedDropPriv(rsconf_t *const cnf);
