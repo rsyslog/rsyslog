@@ -371,6 +371,18 @@ rsRetVal readyModForCnf(modInfo_t *pThis, cfgmodules_etry_t **ppNew, cfgmodules_
         CHKiRet(pThis->beginCnfLoad(&pNew->modCnf, loadConf));
     }
 
+    /* a parser module provides a default parser instance, named after the
+     * module's parser name. It lives in the config, so every config that
+     * uses the module gets its own.
+     */
+    if (pThis->eType == eMOD_PARSER) {
+        rsRetVal (*GetName)(uchar **);
+        uchar *pName;
+        CHKiRet((*pThis->modQueryEtryPt)((uchar *)"GetParserName", &GetName));
+        CHKiRet(GetName(&pName));
+        CHKiRet(parserConstructViaModAndName(pThis, pName, NULL));
+    }
+
     *ppLast = pLast;
     *ppNew = pNew;
 finalize_it:
@@ -732,9 +744,9 @@ static rsRetVal doModInit(pModInit_t modInit, uchar *name, void *pModHdlr, modIn
             } else {
                 ABORT_FINALIZE(localRet);
             }
-            CHKiRet((*pNew->modQueryEtryPt)((uchar *)"GetParserName", &GetName));
-            CHKiRet(GetName(&pName));
-            CHKiRet(parserConstructViaModAndName(pNew, pName, NULL));
+            /* The module's default parser instance belongs to a config. It is
+             * created when the module is added to a config, see readyModForCnf().
+             */
             break;
         case eMOD_STRGEN:
             /* first, we need to obtain the strgen object. We could not do that during
@@ -1088,8 +1100,11 @@ static rsRetVal ATTR_NONNULL(1) Load(uchar *const pModName, const sbool bConfLoa
         DBGPRINTF("Module '%s' already loaded\n", pModName);
         if (bConfLoad) {
             localRet = readyModForCnf(pModInfo, &pNew, &pLast);
-            if (pModInfo->setModCnf != NULL && localRet == RS_RET_OK) {
-                if (!strncmp((char *)pModName, "builtin:", sizeof("builtin:") - 1)) {
+            if (localRet == RS_RET_OK && !strncmp((char *)pModName, "builtin:", sizeof("builtin:") - 1)) {
+                /* built-in modules are already in every config; only their
+                 * parameters can be set, once per config.
+                 */
+                if (pModInfo->setModCnf != NULL) {
                     if (pModInfo->bSetModCnfCalled) {
                         LogError(0, RS_RET_DUP_PARAM, "parameters for built-in module %s already set - ignored\n",
                                  pModName);
@@ -1102,12 +1117,24 @@ static rsRetVal ATTR_NONNULL(1) Load(uchar *const pModName, const sbool bConfLoa
                         if (lst != NULL) pModInfo->setModCnf(lst);
                         pModInfo->bSetModCnfCalled = 1;
                     }
-                } else {
-                    /* regular modules need to be added to conf list (for
-                     * builtins, this happend during initial load).
-                     */
-                    addModToCnfList(&pNew, pLast);
                 }
+            } else if (localRet == RS_RET_OK && pNew != NULL) {
+                /* A regular module that an earlier config (or a non-config
+                 * load) already brought into the process, used by this config
+                 * for the first time. Tie it to this config just like a fresh
+                 * load does.
+                 */
+                if (pModInfo->setModCnf != NULL) {
+                    if (lst != NULL) {
+                        localRet = pModInfo->setModCnf(lst);
+                        if (localRet != RS_RET_OK) {
+                            LogError(0, localRet, "module '%s', failed processing config parameters", pModName);
+                            ABORT_FINALIZE(localRet);
+                        }
+                    }
+                    pModInfo->bSetModCnfCalled = 1;
+                }
+                addModToCnfList(&pNew, pLast);
             }
         }
         FINALIZE;

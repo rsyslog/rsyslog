@@ -1512,6 +1512,30 @@ static void rsyslogdDebugSwitch(void) {
  * of a break-in is very low in the startup phase, we decide it is more important
  * to emit error messages.
  */
+/* Developer-only check for the repeatable config load (config reload work).
+ * With RSYSLOG_DEV_LOAD_TWICE set in a config check run (-N), the same config
+ * is loaded a second time in the same process, right after the first load.
+ * Both loads print a summary line; the testbench compares the summaries and
+ * the messages both loads emitted. The second config is not used further and
+ * is not freed: freeing a never-activated config is a later step.
+ * The first load stays the config of this run.
+ */
+static void devLoadTwice(const rsRetVal firstRet) {
+    rsconf_t *const first = loadConf;
+    rsconf_t *second = NULL;
+    rsRetVal secondRet;
+
+    rsconfDevPrintSummary(first, "first load");
+    fprintf(stderr, "rsyslogd: dev: first load result %d, second load begins\n", firstRet);
+    secondRet = rsconf.Load(&second, ConfFile);
+    /* a check run never hands the config out, but loadConf points to it */
+    second = loadConf;
+    fprintf(stderr, "rsyslogd: dev: second load result %d\n", secondRet);
+    rsconfDevPrintSummary(second, "second load");
+    loadConf = first;
+}
+
+
 static void initAll(int argc, char **argv) {
     rsRetVal localRet;
     int ch;
@@ -1806,6 +1830,9 @@ static void initAll(int argc, char **argv) {
     resetErrMsgsFlag();
     reloadPreflightNoteCwd(); /* relative -f/-M paths are resolved against this */
     localRet = rsconf.Load(&ourConf, ConfFile);
+    if (iConfigVerify && getenv("RSYSLOG_DEV_LOAD_TWICE") != NULL) {
+        devLoadTwice(localRet);
+    }
     cfgfilesSeal(); /* all config files are known now */
     /* Never permit an unaudited local graph, including developer/partial-config
      * modes or AbortOnUncleanConfig=off. Check before any activation side effects. */

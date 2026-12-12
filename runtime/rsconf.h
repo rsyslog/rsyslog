@@ -321,6 +321,7 @@ PROTOTYPEObjFull(rsconf);
 /* globally-visible external data */
 extern rsconf_t *runConf; /* the currently running config */
 extern rsconf_t *loadConf; /* the config currently being loaded (no concurrent config load supported!) */
+void rsconfDevPrintSummary(rsconf_t *cnf, const char *label);
 
 
 int rsconfNeedDropPriv(rsconf_t *const cnf);
