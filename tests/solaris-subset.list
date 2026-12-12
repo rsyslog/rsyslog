@@ -116,3 +116,7 @@ skip yaml-senders-gone-away.sh
 skip mmleefparse-field-limit.sh
 skip mmleefparse-maxfields.sh
 skip yaml-mmleefparse-maxfields.sh
+# preserveFQDN HUP refresh uses an LD_PRELOAD gethostname() override;
+# both frontends stay covered on Linux.
+skip preservefqdn-hup.sh
+skip yaml-preservefqdn-hup.sh

@@ -508,6 +508,7 @@ TESTS_DEFAULT = \
 	codex-pre-push-container-gate.sh \
 	mysql-reconnect-relevance.sh \
 	backtick-cat-procfs.sh \
+	preservefqdn-hup.sh \
 	preservefqdn-localhostname-internal.sh \
 	net-enabledns-off-localhostname.sh \
 	dnscache-ptr-control-chars.sh \
@@ -1191,6 +1192,7 @@ TESTS_LIBYAML = \
 	yaml-imudp-timerequery-negative.sh \
 	yaml-statements-reload-lookup.sh \
 	yaml-lookup-table-duplicate.sh \
+	yaml-preservefqdn-hup.sh \
 	yaml-action-duplicate-name.sh \
 	yaml-action-copymsg.sh \
 	yaml-action-writeallmark-off.sh \

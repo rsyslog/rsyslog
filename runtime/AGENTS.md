@@ -68,6 +68,11 @@ collection, and process orchestration).
   `stream.c` size-limit rotation with `asyncWriting="on"`, i.e. that the async
   writer thread survives a rotation. `tests/omfile-sizelimitcmd-many.sh` covers
   the same rotation path with the default synchronous writer.
+- `tests/preservefqdn-hup.sh` (RainerScript) and
+  `tests/yaml-preservefqdn-hup.sh` (YAML) cover the `glbl.c` local host name
+  refresh on HUP with `preserveFQDN="on"`: each HUP picks up the current
+  `gethostname()` result (LD_PRELOAD override), including a return to a name
+  seen before, and every message is stamped with the name valid at that time.
 - `tests/imtcp-tls-gtls-certinfo-long-names.sh` (and its `-vg` wrapper)
   covers the `nsd_gtls.c` peer certificate-info dump with a long DN and SAN,
   i.e. the name buffer growth path (GnuTLS tests and imtcp required).

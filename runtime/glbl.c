@@ -28,6 +28,17 @@
  * limitations under the License.
  */
 
+/* Concurrency & Locking
+ * - The local host name, FQDN, domain and hostname property are set at
+ *   startup and refreshed on HUP, both on the main thread only.
+ * - Worker and input threads read them through the getters and may keep the
+ *   returned pointers. Each distinct name is therefore interned once in the
+ *   writer-only localNames list and never freed before ObjClassExit; updates
+ *   only swap the published pointer (ATOMIC_STORE_PTR / ATOMIC_LOAD_PTR,
+ *   mutLocalName where atomics are missing).
+ * - Retained memory grows only with the number of distinct names seen.
+ */
+
 #include "config.h"
 #include <stdlib.h>
 #include <sys/socket.h>
@@ -84,12 +95,23 @@ DEFobjCurrIf(prop) DEFobjCurrIf(net)
 static int bPreserveFQDN = 0; /* should FQDNs always be preserved? */
 static prop_t *propLocalIPIF = NULL; /* IP address to report for the local host (default is 127.0.0.1) */
 static int propLocalIPIF_set = 0; /* is propLocalIPIF already set? */
-static prop_t *propLocalHostName = NULL; /* our hostname as FQDN - read-only after startup */
-static prop_t *propLocalHostNameToDelete = NULL; /* see GenerateLocalHostName function hdr comment! */
-static uchar *LocalHostName = NULL; /* our hostname  - read-only after startup, except HUP */
-static uchar *LocalHostNameOverride = NULL; /* user-overridden hostname - read-only after startup */
-static uchar *LocalFQDNName = NULL; /* our hostname as FQDN - read-only after startup, except HUP */
-static uchar *LocalDomain = NULL; /* our local domain name  - read-only after startup, except HUP */
+/* Startup and HUP run on the main thread. Readers borrow these pointers
+ * without releasing them, so keep one immutable property per distinct name
+ * until all workers have stopped. The registry itself is writer-only. */
+typedef struct localName {
+    prop_t *property;
+    uchar *text;
+    struct localName *next;
+} localName;
+static localName *localNames;
+static void *propLocalHostName;
+static void *LocalHostName;
+static void *LocalFQDNName;
+static void *LocalDomain;
+static uchar *LocalHostNameOverride = NULL; /* fixed after config processing */
+#ifndef HAVE_ATOMIC_BUILTINS
+static DEF_ATOMIC_HELPER_MUT(mutLocalName) = PTHREAD_MUTEX_INITIALIZER;
+#endif
 static int iMaxLine = 8096;
 int bTerminateInputs = 0; /* global switch that inputs shall terminate ASAP (1=> terminate) */
 volatile sig_atomic_t bTerminateInputsSigSafe = 0;
@@ -937,47 +959,48 @@ static prop_t *GetLocalHostIP(void) {
 }
 
 
-/* set our local hostname. Free previous hostname, if it was already set.
- * Note that we do now do this in a thread. As such, the method here
- * is NOT 100% clean. If we run into issues, we need to think about
- * refactoring the whole way we handle the local host name processing.
- * Possibly using a PROP might be the right solution then.
- */
+static rsRetVal internLocalName(uchar *name, localName **result) {
+    localName *entry;
+    int len;
+    DEFiRet;
+    for (entry = localNames; entry != NULL; entry = entry->next) {
+        if (!ustrcmp(entry->text, name)) {
+            *result = entry;
+            FINALIZE;
+        }
+    }
+    CHKmalloc(entry = calloc(1, sizeof(*entry)));
+    iRet = prop.CreateStringProp(&entry->property, name, ustrlen(name));
+    if (iRet != RS_RET_OK) {
+        free(entry);
+        FINALIZE;
+    }
+    prop.GetString(entry->property, &entry->text, &len);
+    entry->next = localNames;
+    localNames = entry;
+    *result = entry;
+finalize_it:
+    RETiRet;
+}
+
+static rsRetVal publishLocalName(void **slot, uchar *newname) {
+    localName *entry = NULL;
+    rsRetVal result = internLocalName(newname, &entry);
+    if (result == RS_RET_OK) ATOMIC_STORE_PTR(slot, &mutLocalName, entry->text);
+    free(newname);
+    return result;
+}
+
 static rsRetVal SetLocalHostName(uchar *const newname) {
-    uchar *toFree;
-    if (LocalHostName == NULL || strcmp((const char *)LocalHostName, (const char *)newname)) {
-        toFree = LocalHostName;
-        LocalHostName = newname;
-    } else {
-        toFree = newname;
-    }
-    free(toFree);
-    return RS_RET_OK;
+    return publishLocalName(&LocalHostName, newname);
 }
 
-
-/* return our local hostname. if it is not set, "[localhost]" is returned
- */
 uchar *glblGetLocalHostName(void) {
-    uchar *pszRet;
-
-    if (LocalHostNameOverride != NULL) {
-        pszRet = LocalHostNameOverride;
-        goto done;
-    }
-
-    if (LocalHostName == NULL)
-        pszRet = (uchar *)"[localhost]";
-    else {
-        if (GetPreserveFQDN() == 1)
-            pszRet = LocalFQDNName;
-        else
-            pszRet = LocalHostName;
-    }
-done:
-    return (pszRet);
+    if (LocalHostNameOverride != NULL) return LocalHostNameOverride;
+    uchar *name = ATOMIC_LOAD_PTR(&LocalHostName, &mutLocalName);
+    if (name != NULL && GetPreserveFQDN()) name = ATOMIC_LOAD_PTR(&LocalFQDNName, &mutLocalName);
+    return name != NULL ? name : (uchar *)"[localhost]";
 }
-
 
 /* return the name of the file where oversize messages are written to
  */
@@ -1033,97 +1056,32 @@ void glblReportChildProcessExit(rsconf_t *cnf, const uchar *name, pid_t pid, int
 }
 
 
-/* set our local domain name. Free previous domain, if it was already set.
- */
 static rsRetVal SetLocalDomain(uchar *newname) {
-    free(LocalDomain);
-    LocalDomain = newname;
-    return RS_RET_OK;
+    return publishLocalName(&LocalDomain, newname);
 }
 
-
-/* return our local hostname. if it is not set, "[localhost]" is returned
- */
 static uchar *GetLocalDomain(void) {
-    return LocalDomain;
+    return ATOMIC_LOAD_PTR(&LocalDomain, &mutLocalName);
 }
 
-
-/* generate the local hostname property. This must be done after the hostname info
- * has been set as well as PreserveFQDN.
- * rgerhards, 2009-06-30
- * NOTE: This function tries to avoid locking by not destructing the previous value
- * immediately. This is so that current readers can  continue to use the previous name.
- * Otherwise, we would need to use read/write locks to protect the update process.
- * In order to do so, we save the previous value and delete it when we are called again
- * the next time. Note that this in theory is racy and can lead to a double-free.
- * In practice, however, the window of exposure to trigger this is extremely short
- * and as this functions is very infrequently being called (on HUP), the trigger
- * condition for this bug is so highly unlikely that it never occurs in practice.
- * Probably if you HUP rsyslog every few milliseconds, but who does that...
- * To further reduce risk potential, we do only update the property when there
- * actually is a hostname change, which makes it even less likely.
- * rgerhards, 2013-10-28
- */
 static rsRetVal GenerateLocalHostNameProperty(void) {
-    uchar *pszPrev;
-    int lenPrev;
-    prop_t *hostnameNew;
-    uchar *pszName;
-    DEFiRet;
-
-    if (propLocalHostNameToDelete != NULL) prop.Destruct(&propLocalHostNameToDelete);
-
-    if (LocalHostNameOverride == NULL) {
-        if (LocalHostName == NULL)
-            pszName = (uchar *)"[localhost]";
-        else {
-            if (GetPreserveFQDN() == 1)
-                pszName = LocalFQDNName;
-            else
-                pszName = LocalHostName;
-        }
-    } else { /* local hostname is overriden via config */
-        pszName = LocalHostNameOverride;
-    }
-    DBGPRINTF("GenerateLocalHostName uses '%s'\n", pszName);
-
-    if (propLocalHostName == NULL)
-        pszPrev = (uchar *)""; /* make sure strcmp() below does not match */
-    else
-        prop.GetString(propLocalHostName, &pszPrev, &lenPrev);
-
-    if (ustrcmp(pszPrev, pszName)) {
-        /* we need to update */
-        CHKiRet(prop.Construct(&hostnameNew));
-        CHKiRet(prop.SetString(hostnameNew, pszName, ustrlen(pszName)));
-        CHKiRet(prop.ConstructFinalize(hostnameNew));
-        propLocalHostNameToDelete = propLocalHostName;
-        propLocalHostName = hostnameNew;
-    }
-
-finalize_it:
-    RETiRet;
+    localName *entry = NULL;
+    rsRetVal result = internLocalName(glblGetLocalHostName(), &entry);
+    if (result == RS_RET_OK) ATOMIC_STORE_PTR(&propLocalHostName, &mutLocalName, entry->property);
+    return result;
 }
 
-
-/* return our local hostname as a string property
- */
 static prop_t *GetLocalHostNameProp(void) {
-    return (propLocalHostName);
+    return ATOMIC_LOAD_PTR(&propLocalHostName, &mutLocalName);
 }
-
 
 static rsRetVal SetLocalFQDNName(uchar *newname) {
-    free(LocalFQDNName);
-    LocalFQDNName = newname;
-    return RS_RET_OK;
+    return publishLocalName(&LocalFQDNName, newname);
 }
 
-/* return the current localhost name as FQDN (requires FQDN to be set)
- */
 static uchar *GetLocalFQDNName(void) {
-    return (LocalFQDNName == NULL ? (uchar *)"[localhost]" : LocalFQDNName);
+    uchar *name = ATOMIC_LOAD_PTR(&LocalFQDNName, &mutLocalName);
+    return name != NULL ? name : (uchar *)"[localhost]";
 }
 
 
@@ -1822,11 +1780,13 @@ ENDObjClassInit(glbl)
  * rgerhards, 2008-04-17
  */
 BEGINObjClassExit(glbl, OBJ_IS_CORE_MODULE) /* class, version */
-    free(LocalDomain);
-    free(LocalHostName);
+    while (localNames != NULL) {
+        localName *entry = localNames;
+        localNames = entry->next;
+        prop.Destruct(&entry->property);
+        free(entry);
+    }
     free(LocalHostNameOverride);
-    free(LocalFQDNName);
     objRelease(prop, CORE_COMPONENT);
-    if (propLocalHostNameToDelete != NULL) prop.Destruct(&propLocalHostNameToDelete);
     DESTROY_ATOMIC_HELPER_MUT(mutTerminateInputs);
 ENDObjClassExit(glbl)
