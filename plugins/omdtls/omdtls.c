@@ -426,6 +426,12 @@ BEGINcommitTransaction
 #endif
     do {
         for (i = 0; i < nParams; ++i) {
+            const size_t length = actParam(pParams, 1, i, 0).lenStr;
+            if (length == 0 || length > SSL3_RT_MAX_PLAIN_LENGTH) {
+                LogMsg(0, RS_RET_OK, LOG_WARNING, "omdtls: skipping rendered message of %zu bytes (expected 1 to %d)",
+                       length, SSL3_RT_MAX_PLAIN_LENGTH);
+                continue;
+            }
             CHKiRet(dtls_send(pWrkrData, pParams, i));
         }
         bDone = 1;

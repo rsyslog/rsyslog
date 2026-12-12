@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # This file is part of the rsyslog project, released under ASL 2.0
 # Verify successful omdtls-to-imdtls transfer with certificate validation. The
-# receiver must record the exact injected message sequence.
+# receiver must record the exact numbered sequence even with an empty
+# and an oversized rendering inserted between the two halves. Both skips
+# must be diagnosed by the sender before the receiver finishes.
 . ${srcdir:=.}/diag.sh init
 export RSTB_IMDIAG_INJECT_DELAY_MODE=full
 printf 'using TLS driver: %s\n' ${RS_TLS_DRIVER:=gtls}
@@ -56,9 +58,17 @@ module(load="../plugins/impstats/.libs/impstats"
 # Load modules
 module(	load="../plugins/omdtls/.libs/omdtls" )
 
+template(name="wire" type="string" string="%$.wire%")
 local4.* {
+    set $.wire = $rawmsg;
+    if $msg contains "msgnum:00001000:" then set $.wire = "";
+    if $msg contains "msgnum:00001001:" then {
+        set $.wire = $.wire & $.wire & $.wire & $.wire & $.wire & $.wire & $.wire & $.wire;
+        set $.wire = $.wire & $.wire & $.wire & $.wire & $.wire & $.wire & $.wire & $.wire;
+        set $.wire = $.wire & $.wire & $.wire & $.wire & $.wire & $.wire & $.wire & $.wire;
+    }
 	action(	name="omdtls"
-	type="omdtls"
+	type="omdtls" template="wire"
 	target="127.0.0.1"
 	port="'$PORT_RCVR'"
 	action.resumeInterval="1"
@@ -83,7 +93,9 @@ startup 2
 
 # now inject the messages into instance 2. It will connect to instance 1,
 # and that instance will record the data.
-injectmsg2
+injectmsg2 0 500
+injectmsg2 1000 2
+injectmsg2 500 500
 
 # shut down sender when everything is sent, receiver continues to run concurrently
 shutdown_when_empty 2
@@ -92,5 +104,7 @@ wait_shutdown 2
 shutdown_when_empty
 wait_shutdown
 
+content_check "omdtls: skipping rendered message of 0 bytes" "$RSYSLOG_DYNNAME.othermsg"
+grep -q "omdtls: skipping rendered message of [1-9]" "$RSYSLOG_DYNNAME.othermsg" || error_exit 1
 seq_check
 exit_test
