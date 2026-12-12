@@ -3842,6 +3842,9 @@ runtime_unit_obj_construct_LDADD = $(LIBESTR_LIBS) $(PTHREADS_LIBS) $(SOL_LIBS)
 check_PROGRAMS += runtime_unit_mmexternal_retry
 TESTS += runtime_unit_mmexternal_retry
 runtime_unit_mmexternal_retry_SOURCES = unit/mmexternal_retry_test.c
+check_PROGRAMS += runtime_unit_mmanon_random
+TESTS += runtime_unit_mmanon_random
+runtime_unit_mmanon_random_SOURCES = unit/mmanon_random_test.c
 
 runtime_unit_cfgfiles_SOURCES = unit/cfgfiles_test.c ../runtime/cfgfiles.c
 runtime_unit_cfgfiles_CPPFLAGS = -I$(top_srcdir) -I$(top_srcdir)/runtime
