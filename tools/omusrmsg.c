@@ -199,6 +199,7 @@ ENDcreateWrkrInstance
 BEGINisCompatibleWithFeature
     CODESTARTisCompatibleWithFeature;
     if (eFeat == sFEATURERepeatedMsgReduction) iRet = RS_RET_OK;
+    if (eFeat == sFEATURERepeatableConfigLoad) iRet = RS_RET_OK;
 ENDisCompatibleWithFeature
 
 

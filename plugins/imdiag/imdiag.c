@@ -1560,11 +1560,26 @@ finalize_it:
 
 /* set permitted peer -- rgerhards, 2008-05-19
  */
+/* imdiag is the testbench control channel. Its listener, timeout guard and
+ * settings belong to the process and are set up by the first config. A
+ * config loaded while another one runs (config reload) keeps them as they
+ * are: all imdiag settings of such a config are ignored.
+ */
+static int keepProcessState(void) {
+    return rsconfLoadIsDetached();
+}
+
+
 static rsRetVal setPermittedPeer(void __attribute__((unused)) * pVal, uchar *pszID) {
     DEFiRet;
+    if (keepProcessState()) {
+        free(pszID);
+        FINALIZE;
+    }
     iRet = net.AddPermittedPeer(&pPermPeersRoot, pszID);
     if (permittedPeersResult == RS_RET_OK) permittedPeersResult = iRet;
     free(pszID); /* the handler owns this string, including construction failure */
+finalize_it:
     RETiRet;
 }
 
@@ -1588,10 +1603,15 @@ static rsRetVal setInjectDelayModeFromString(const uchar *const pszMode) {
 static rsRetVal setInjectDelayMode(void __attribute__((unused)) * pVal, uchar *const pszMode) {
     DEFiRet;
 
+    if (keepProcessState()) {
+        free(pszMode);
+        FINALIZE;
+    }
     bLegacyInjectDelayModeSet = 1;
     iRet = setInjectDelayModeFromString(pszMode);
     free(pszMode);
 
+finalize_it:
     RETiRet;
 }
 
@@ -1600,6 +1620,10 @@ static rsRetVal addTCPListener(void __attribute__((unused)) * pVal, uchar *pNewV
     tcpLstnParams_t *cnf_params = NULL;
     DEFiRet;
 
+    if (keepProcessState()) {
+        free(pNewVal);
+        FINALIZE;
+    }
     if (pOurTcpsrv != NULL) {
         LogError(0, NO_ERRCODE,
                  "imdiag: only a single listener is supported, "
@@ -1707,6 +1731,7 @@ static void stopTimeoutGuard(void) {
 static rsRetVal setAbortTimeout(void __attribute__((unused)) * pVal, int timeout) {
     DEFiRet;
 
+    if (keepProcessState()) FINALIZE;
     if (abortTimeout != -1) {
         LogError(0, NO_ERRCODE,
                  "imdiag: abort timeout already set -"
@@ -1751,8 +1776,10 @@ finalize_it:
 static rsRetVal setMaxSessions(void __attribute__((unused)) * pVal, int maxSessions) {
     DEFiRet;
 
-    iTCPSessMax = maxSessions;
-    bLegacyTCPSessMaxSet = 1;
+    if (!keepProcessState()) {
+        iTCPSessMax = maxSessions;
+        bLegacyTCPSessMaxSet = 1;
+    }
 
     RETiRet;
 }
@@ -1761,10 +1788,38 @@ static rsRetVal setMaxSessions(void __attribute__((unused)) * pVal, int maxSessi
 static rsRetVal setStrmDrvrMode(void __attribute__((unused)) * pVal, int mode) {
     DEFiRet;
 
-    iStrmDrvrMode = mode;
-    bLegacyStrmDrvrModeSet = 1;
+    if (!keepProcessState()) {
+        iStrmDrvrMode = mode;
+        bLegacyStrmDrvrModeSet = 1;
+    }
 
     RETiRet;
+}
+
+
+/* legacy string settings: like the plain cfsysline string handling, but
+ * ignored in a config loaded while another one runs
+ */
+static rsRetVal setLegacyString(uchar **const ppDst, uchar *const pNewVal) {
+    if (keepProcessState()) {
+        free(pNewVal);
+    } else {
+        free(*ppDst);
+        *ppDst = pNewVal;
+    }
+    return RS_RET_OK;
+}
+
+static rsRetVal setLstnPortFileName(void __attribute__((unused)) * pVal, uchar *pNewVal) {
+    return setLegacyString(&pszLstnPortFileName, pNewVal);
+}
+
+static rsRetVal setStrmDrvrAuthMode(void __attribute__((unused)) * pVal, uchar *pNewVal) {
+    return setLegacyString(&pszStrmDrvrAuthMode, pNewVal);
+}
+
+static rsRetVal setInputName(void __attribute__((unused)) * pVal, uchar *pNewVal) {
+    return setLegacyString(&pszInputName, pNewVal);
 }
 
 
@@ -1852,6 +1907,8 @@ ENDsetModCnf
 
 BEGINendCnfLoad
     CODESTARTendCnfLoad;
+    /* the module config is freed with its config, freeCnf owns what is left */
+    if (keepProcessState()) FINALIZE;
     /* apply module-level params to globals only if not already set by legacy directives */
     if (loadModConf->pszLstnPortFileName != NULL && pszLstnPortFileName == NULL) {
         pszLstnPortFileName = loadModConf->pszLstnPortFileName;
@@ -1941,6 +1998,7 @@ BEGINnewInpInst
             assert(0); /* should not happen */
         }
     }
+    if (keepProcessState()) FINALIZE;
     /* apply module-level listenportfilename to global before addTCPListener uses it */
     if (loadModConf != NULL && loadModConf->pszLstnPortFileName != NULL && pszLstnPortFileName == NULL) {
         pszLstnPortFileName = loadModConf->pszLstnPortFileName;
@@ -2045,6 +2103,7 @@ ENDmodExit
 
 
 static rsRetVal resetConfigVariables(uchar __attribute__((unused)) * pp, void __attribute__((unused)) * pVal) {
+    if (keepProcessState()) return RS_RET_OK;
     iTCPSessMax = 200;
     iStrmDrvrMode = 0;
     bLegacyInjectDelayModeSet = 0;
@@ -2064,6 +2123,7 @@ static rsRetVal resetConfigVariables(uchar __attribute__((unused)) * pp, void __
 BEGINisCompatibleWithFeature
     CODESTARTisCompatibleWithFeature;
     if (eFeat == sFEATURENonCancelInputTermination) iRet = RS_RET_OK;
+    if (eFeat == sFEATURERepeatableConfigLoad) iRet = RS_RET_OK;
 ENDisCompatibleWithFeature
 
 
@@ -2126,13 +2186,13 @@ BEGINmodInit()
                                STD_LOADABLE_MODULE_ID));
     CHKiRet(omsdRegCFSLineHdlr(UCHAR_CONSTANT("imdiagserverstreamdrivermode"), 0, eCmdHdlrInt, setStrmDrvrMode, NULL,
                                STD_LOADABLE_MODULE_ID));
-    CHKiRet(omsdRegCFSLineHdlr(UCHAR_CONSTANT("imdiaglistenportfilename"), 0, eCmdHdlrGetWord, NULL,
-                               &pszLstnPortFileName, STD_LOADABLE_MODULE_ID));
-    CHKiRet(omsdRegCFSLineHdlr(UCHAR_CONSTANT("imdiagserverstreamdriverauthmode"), 0, eCmdHdlrGetWord, NULL,
-                               &pszStrmDrvrAuthMode, STD_LOADABLE_MODULE_ID));
+    CHKiRet(omsdRegCFSLineHdlr(UCHAR_CONSTANT("imdiaglistenportfilename"), 0, eCmdHdlrGetWord, setLstnPortFileName,
+                               NULL, STD_LOADABLE_MODULE_ID));
+    CHKiRet(omsdRegCFSLineHdlr(UCHAR_CONSTANT("imdiagserverstreamdriverauthmode"), 0, eCmdHdlrGetWord,
+                               setStrmDrvrAuthMode, NULL, STD_LOADABLE_MODULE_ID));
     CHKiRet(omsdRegCFSLineHdlr(UCHAR_CONSTANT("imdiagserverstreamdriverpermittedpeer"), 0, eCmdHdlrGetWord,
                                setPermittedPeer, NULL, STD_LOADABLE_MODULE_ID));
-    CHKiRet(omsdRegCFSLineHdlr(UCHAR_CONSTANT("imdiagserverinputname"), 0, eCmdHdlrGetWord, NULL, &pszInputName,
+    CHKiRet(omsdRegCFSLineHdlr(UCHAR_CONSTANT("imdiagserverinputname"), 0, eCmdHdlrGetWord, setInputName, NULL,
                                STD_LOADABLE_MODULE_ID));
     CHKiRet(omsdRegCFSLineHdlr(UCHAR_CONSTANT("resetconfigvariables"), 1, eCmdHdlrCustomHandler, resetConfigVariables,
                                NULL, STD_LOADABLE_MODULE_ID));

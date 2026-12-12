@@ -210,6 +210,7 @@ rsRetVal modulesProcessCnf(struct cnfobj *o);
 uchar *modGetName(modInfo_t *pThis);
 rsRetVal ATTR_NONNULL(1) addModToCnfList(cfgmodules_etry_t **pNew, cfgmodules_etry_t *pLast);
 rsRetVal readyModForCnf(modInfo_t *pThis, cfgmodules_etry_t **ppNew, cfgmodules_etry_t **ppLast);
+int modOwnerIsInLoadConf(void *pOwnerCookie);
 void modDoHUP(void);
 
 #endif /* #ifndef MODULES_H_INCLUDED */
