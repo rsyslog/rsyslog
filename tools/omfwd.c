@@ -1765,7 +1765,12 @@ static rsRetVal changeToNs(instanceData *const pData __attribute__((unused))) {
 #ifdef HAVE_SETNS
     if (pData->networkNamespace) {
         CHKiRet(net.netns_save(&pData->originalNamespace));
-        CHKiRet(net.netns_switch(pData->networkNamespace));
+        iRet = net.netns_switch(pData->networkNamespace);
+        if (iRet != RS_RET_OK) {
+            /* A failed switch leaves the current namespace unchanged. */
+            close(pData->originalNamespace);
+            pData->originalNamespace = -1;
+        }
     }
 finalize_it:
 #else /* #ifdef HAVE_SETNS */
