@@ -75,6 +75,7 @@
 #include "timezones.h"
 #include "ratelimit.h"
 #include "translate.h"
+#include "reload-describe.h"
 #ifdef HAVE_LIBYAML
     #include "yamlconf.h"
 #endif
@@ -526,6 +527,7 @@ BEGINobjDestruct(rsconf) /* be sure to specify the object type also in END and C
     qqueueDoneLoadCnf(pThis);
     for (int i = 0; i < pThis->nMainQFileNames; ++i) free(pThis->mainQFileNames[i]);
     free(pThis->mainQFileNames);
+    reloadDescDestruct(pThis);
 ENDobjDestruct(rsconf)
 
 
@@ -795,6 +797,7 @@ void ATTR_NONNULL() cnfDoObj(struct cnfobj *const o) {
     if (rsconfTranslateEnabled()) {
         rsconfTranslateCaptureObj(o, cnfcurrfn, yylineno);
     }
+    reloadDescNoteObj(loadConf, o);
 
     switch (o->objType) {
         case CNFOBJ_GLOBAL:
@@ -871,6 +874,7 @@ void cnfDoCfsysline(char *ln) {
         free(ln);
         return;
     }
+    reloadDescNoteLegacy(loadConf, ln);
     /* the legacy system needs the "$" stripped */
     conf.cfsysline((uchar *)ln + 1);
     free(ln);
@@ -1928,6 +1932,12 @@ static rsRetVal load(rsconf_t **cnf, uchar *confFile) {
     CHKiRet(validateConf(loadConf));
     CHKiRet(loadMainQueue());
     CHKiRet(rulesetValidateLocalQueues(loadConf));
+
+    /* A detached config is always compared with the running one; a config
+     * that is run keeps its description only if the reload report needs it.
+     */
+    reloadDescFinishLoad(loadConf, loadConf->bDetached || loadConf->globals.reloadOnHUP != 0 ||
+                                       (iConfigVerify && getenv("RSYSLOG_DEV_DESCRIBE") != NULL));
 
     if (iConfigVerify && !rsconfTranslateEnabled()) {
         if (iRet == RS_RET_OK) iRet = RS_RET_VALIDATION_RUN;

@@ -1064,7 +1064,7 @@ static rsRetVal prepareFile(instanceData *__restrict__ const pData,
     CHKiRet(strm.SetbVeryReliableZip(pData->pStrm, pData->bVeryRobustZip));
     CHKiRet(strm.SetsIOBufSize(pData->pStrm, (size_t)pData->iIOBufSize));
     CHKiRet(strm.SettOperationsMode(pData->pStrm, STREAMMODE_WRITE_APPEND));
-    CHKiRet(strm.SettOpenMode(pData->pStrm, cs.fCreateMode));
+    CHKiRet(strm.SettOpenMode(pData->pStrm, pData->fCreateMode));
     CHKiRet(strm.SetbNoFollowFinal(pData->pStrm, !pData->bFollowSymlinks));
     CHKiRet(strm.SetcompressionDriver(pData->pStrm, runModConf->compressionDriver));
     CHKiRet(strm.SetCompressionWorkers(pData->pStrm, runModConf->compressionDriver_workers));

@@ -321,6 +321,10 @@ struct rsconf_s {
         uchar **mainQFileNames;
         int nMainQFileNames;
         int mainQFileRenameNum;
+        /* canonical per-object description, for the config reload report;
+         * only kept when global(config.reloadOnHUP) uses it
+         */
+        struct reloadDesc_s *reloadDesc;
 };
 
 
