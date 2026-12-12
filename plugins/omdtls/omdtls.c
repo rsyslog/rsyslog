@@ -33,6 +33,7 @@
 #include <errno.h>
 #include <ctype.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <pthread.h>
 #include <sys/uio.h>
 #include "compat_queue.h"
@@ -226,10 +227,18 @@ BEGINinitConfVars /* (re)set config variables to default values */
     CODESTARTinitConfVars;
 ENDinitConfVars
 
+/* Cancellation cleanup: release pnLock if the worker is cancelled while it
+ * holds the lock, e.g. inside the handshake during a shutdown timeout.
+ * Otherwise freeWrkrInstance would block forever on the same lock. */
+static void pnLockCancelCleanup(void *arg) {
+    pthread_rwlock_unlock((pthread_rwlock_t *)arg);
+}
+
 static rsRetVal dtls_create_socket(wrkrInstanceData_t *const __restrict__ pWrkrData, int autoclose) {
     DEFiRet;
     DBGPRINTF("omdtls[%p]: dtls_create_socket ENTER\n", pWrkrData);
     pthread_rwlock_wrlock(&pWrkrData->pnLock);
+    pthread_cleanup_push(pnLockCancelCleanup, &pWrkrData->pnLock);
 
     if (autoclose == SETUP_DTLS_AUTOCLOSE) {
         // Close Existing Connection
@@ -249,7 +258,7 @@ finalize_it:
                      pWrkrData);
         }
     }
-    pthread_rwlock_unlock(&pWrkrData->pnLock);
+    pthread_cleanup_pop(1); /* releases pnLock */
     RETiRet;
 }
 
@@ -669,12 +678,43 @@ finalize_it:
     RETiRet;
 }
 
+/* Keep retransmissions within one ten-second handshake budget. On failure
+ * dtls_close releases the socket without attempting a connected shutdown. */
+static rsRetVal dtlsHandshake(SSL *ssl, int fd) {
+    struct timespec start, now;
+    const int flags = fcntl(fd, F_GETFL);
+    if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0 || clock_gettime(CLOCK_MONOTONIC, &start) != 0)
+        return RS_RET_IO_ERROR;
+    for (;;) {
+        ERR_clear_error();
+        const int rc = SSL_connect(ssl);
+        if (rc == 1) return fcntl(fd, F_SETFL, flags) == 0 ? RS_RET_OK : RS_RET_IO_ERROR;
+        const int err = SSL_get_error(ssl, rc);
+        if (err != SSL_ERROR_WANT_READ && err != SSL_ERROR_WANT_WRITE) return RS_RET_ERR;
+        if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return RS_RET_IO_ERROR;
+        const long left = 10000 - (long)(now.tv_sec - start.tv_sec) * 1000 - (now.tv_nsec - start.tv_nsec) / 1000000;
+        if (left <= 0) return RS_RET_TIMED_OUT;
+        struct timeval timer;
+        long waitms = left;
+        if (DTLSv1_get_timeout(ssl, &timer)) {
+            const long retry = timer.tv_sec * 1000 + (timer.tv_usec + 999) / 1000;
+            if (retry < waitms) waitms = retry;
+        }
+        struct pollfd event = {.fd = fd, .events = err == SSL_ERROR_WANT_READ ? POLLIN : POLLOUT};
+        const int ready = poll(&event, 1, (int)waitms);
+        if (ready < 0 && errno != EINTR) return RS_RET_IO_ERROR;
+        if (ready == 0) {
+            if (waitms == left) return RS_RET_TIMED_OUT;
+            if (DTLSv1_handle_timeout(ssl) < 0) return RS_RET_ERR;
+        }
+    }
+}
+
 /*
  *	Setup socket and establish virtual Connect on a SOCKET Level for DTLS
  */
 static rsRetVal dtls_connect(wrkrInstanceData_t *pWrkrData) {
     DEFiRet;
-    int iErr;
     instanceData *const pData = (instanceData *const)pWrkrData->pData;
     BIO *bio_client;
     const SSL_CIPHER *sslCipher;
@@ -719,11 +759,15 @@ static rsRetVal dtls_connect(wrkrInstanceData_t *pWrkrData) {
 
     dbgprintf("dtls_connect[%p]: Starting DTLS session ...\n", pWrkrData);
     /* Perform handshake */
-    iErr = SSL_connect(pWrkrData->sslClient);
-    if (iErr <= 0) {
-        net_ossl.osslLastOpenSSLErrorMsg(pData->target, iErr, pWrkrData->sslClient, LOG_INFO, "dtls_connect",
-                                         "SSL_connect");
-        ABORT_FINALIZE(RS_RET_ERR);
+    iRet = dtlsHandshake(pWrkrData->sslClient, pWrkrData->sockout);
+    if (iRet != RS_RET_OK) {
+        if (iRet == RS_RET_TIMED_OUT) {
+            LogError(0, iRet, "omdtls: handshake with %s:%s timed out", pData->target, pData->port);
+        } else {
+            net_ossl.osslLastOpenSSLErrorMsg(pData->target, 0, pWrkrData->sslClient, LOG_INFO, "dtls_connect",
+                                             "SSL_connect");
+        }
+        FINALIZE;
     }
 
     if (pData->pNetOssl->authMode != OSSL_AUTH_CERTANON && !verifyServerIdentity(pData, pWrkrData->sslClient)) {

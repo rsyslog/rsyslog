@@ -2717,6 +2717,7 @@ TESTS_IMDTLS_VALGRIND = \
 
 TESTS_IMDTLS_OMDTLS = \
 	omdtls-server-identity.sh \
+	omdtls-handshake-timeout.sh \
 	dtls-authmode-unsupported.sh \
 	sndrcv_dtls_certvalid.sh \
 	sndrcv_dtls_anon_ciphers.sh \
