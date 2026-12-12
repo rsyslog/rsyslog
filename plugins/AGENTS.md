@@ -121,6 +121,9 @@ support expectations change.
 - fmhttp `maxReplySize` is covered by `tests/rscript_http_request-replysize.sh`
   and `tests/yaml-rscript_http_request-replysize.sh` (loopback HTTP fixture);
   the exact output and the logged size diagnostic are the oracle.
+- omazuredce startup with an unreachable endpoint is covered by
+  `tests/omazuredce-offline.sh`; the logged token failure plus the output of
+  the following omfile action are the oracle.
 - mmanon simple IPv4 mode with an address at the start of the message text
   is covered by `tests/mmanon_simple_32_ipv4_msgstart.sh` and
   `tests/yaml-mmanon-simple-32-msgstart.sh` (both need imtcp); the exact
