@@ -1782,6 +1782,7 @@ TESTS_OMAZUREEVENTHUBS_VALGRIND = \
 	omazureeventhubs-interrupt-vg.sh
 
 TESTS_OMAZUREDCE = \
+	omazuredce-offline.sh \
 	omazuredce-no-dcr-id.sh \
 	omazuredce-default-template.sh \
 	omazuredce-bad-template.sh \
