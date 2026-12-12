@@ -43,6 +43,7 @@
 #include "msg.h"
 #include "rsconf.h"
 #include "template.h"
+#include "rsconf.h"
 
 MODULE_TYPE_OUTPUT;
 MODULE_TYPE_NOKEEP;
@@ -657,7 +658,7 @@ static rsRetVal check_settings(instanceData *config) {
     char *const body = config->text[C_BODY_TEMPLATE];
     if (config->text[C_HOST] == NULL) {
         LogError(0, RS_RET_CONFIG_ERROR, "omrabbitmq: parameter host must be specified");
-    } else if (route != NULL && tplFind(ourConf, route, strlen(route)) == NULL) {
+    } else if (route != NULL && tplFind(loadConf, route, strlen(route)) == NULL) {
         LogError(0, RS_RET_CONFIG_ERROR, "omrabbitmq: template '%s' used for routing key does not exist", route);
     } else if (config->text[C_EXCHANGE] == NULL) {
         LogError(0, RS_RET_CONFIG_ERROR, "omrabbitmq: parameter exchange must be specified");
@@ -665,7 +666,7 @@ static rsRetVal check_settings(instanceData *config) {
         LogError(0, RS_RET_CONFIG_ERROR, "omrabbitmq: routing_key or routing_key_template must be specified");
     } else if (config->delivery == 0) {
         LogError(0, RS_RET_CONFIG_ERROR, "omrabbitmq: delivery_mode must be TRANSIENT or PERSISTENT");
-    } else if (body != NULL && *body != '\0' && tplFind(ourConf, body, strlen(body)) == NULL) {
+    } else if (body != NULL && *body != '\0' && tplFind(loadConf, body, strlen(body)) == NULL) {
         LogError(0, RS_RET_CONFIG_ERROR, "omrabbitmq: template '%s' used for body does not exist", body);
     } else {
         return RS_RET_OK;

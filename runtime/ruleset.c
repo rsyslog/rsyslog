@@ -1377,7 +1377,7 @@ finalize_it:
 }
 
 static rsRetVal rulesetCreateQueue(void __attribute__((unused)) * pVal, int *pNewVal) {
-    return doRulesetCreateQueue(ourConf, pNewVal);
+    return doRulesetCreateQueue(loadConf, pNewVal);
 }
 
 /* Add a ruleset specific parser to the ruleset. Note that adding the first

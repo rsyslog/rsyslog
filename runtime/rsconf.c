@@ -25,6 +25,7 @@
 #include "config.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <stddef.h>
 #include <assert.h>
 #include <string.h>
 #include <errno.h>
@@ -1317,7 +1318,7 @@ static rsRetVal setMaxFiles(void *pVal, int iFiles) {
 static rsRetVal setDefaultRuleset(void __attribute__((unused)) * pVal, uchar *pszName) {
     DEFiRet;
 
-    CHKiRet(ruleset.SetDefaultRuleset(ourConf, pszName));
+    CHKiRet(ruleset.SetDefaultRuleset(loadConf, pszName));
 
 finalize_it:
     free(pszName); /* no longer needed */
@@ -1335,13 +1336,13 @@ static rsRetVal setCurrRuleset(void __attribute__((unused)) * pVal, uchar *pszNa
     rsRetVal localRet;
     DEFiRet;
 
-    localRet = ruleset.SetCurrRuleset(ourConf, pszName);
+    localRet = ruleset.SetCurrRuleset(loadConf, pszName);
 
     if (localRet == RS_RET_NOT_FOUND) {
         DBGPRINTF("begin new current rule set '%s'\n", pszName);
         CHKiRet(ruleset.Construct(&pRuleset));
         CHKiRet(ruleset.SetName(pRuleset, pszName));
-        CHKiRet(ruleset.ConstructFinalize(ourConf, pRuleset));
+        CHKiRet(ruleset.ConstructFinalize(loadConf, pRuleset));
         rulesetSetCurrRulesetPtr(pRuleset);
     } else {
         ABORT_FINALIZE(localRet);
@@ -1472,42 +1473,45 @@ finalize_it:
 }
 
 
-/* initialize the legacy config system */
-static rsRetVal initLegacyConf(void) {
+/* Register the legacy ($-directive) handlers that rsconf owns.
+ * This is done only once per process. Handlers for settings that live in
+ * rsconf_t are registered by offset (regCfSysLineHdlrConf), so they always
+ * write into the config that is currently being loaded. All other handlers
+ * either touch process-wide state or resolve loadConf when they are called.
+ */
+static rsRetVal regLegacyConfHdlrs(void) {
+    static sbool bRegistered = 0;
     DEFiRet;
-    uchar *pTmp;
-    ruleset_t *pRuleset;
 
-    DBGPRINTF("doing legacy config system init\n");
-    /* construct the default ruleset */
-    ruleset.Construct(&pRuleset);
-    ruleset.SetName(pRuleset, UCHAR_CONSTANT("RSYSLOG_DefaultRuleset"));
-    ruleset.ConstructFinalize(loadConf, pRuleset);
-    rulesetSetCurrRulesetPtr(pRuleset);
+    if (bRegistered) FINALIZE;
 
-    /* now register config handlers */
     CHKiRet(regCfSysLineHdlr((uchar *)"sleep", 0, eCmdHdlrGoneAway, NULL, NULL, NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"logrsyslogstatusmessages", 0, eCmdHdlrBinary, NULL,
-                             &loadConf->globals.bLogStatusMsgs, NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"errormessagestostderr", 0, eCmdHdlrBinary, NULL,
-                             &loadConf->globals.bErrMsgToStderr, NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"abortonuncleanconfig", 0, eCmdHdlrBinary, NULL,
-                             &loadConf->globals.bAbortOnUncleanConfig, NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"repeatedmsgreduction", 0, eCmdHdlrBinary, NULL,
-                             &loadConf->globals.bReduceRepeatMsgs, NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"debugprinttemplatelist", 0, eCmdHdlrBinary, NULL,
-                             &(loadConf->globals.bDebugPrintTemplateList), NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"debugprintmodulelist", 0, eCmdHdlrBinary, NULL,
-                             &(loadConf->globals.bDebugPrintModuleList), NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"debugprintcfsyslinehandlerlist", 0, eCmdHdlrBinary, NULL,
-                             &(loadConf->globals.bDebugPrintCfSysLineHandlerList), NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"privdroptouser", 0, eCmdHdlrUID, NULL, &loadConf->globals.uidDropPriv, NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"privdroptouserid", 0, eCmdHdlrInt, NULL, &loadConf->globals.uidDropPriv, NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"privdroptogroup", 0, eCmdHdlrGID, NULL, &loadConf->globals.gidDropPriv, NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"privdroptogroupid", 0, eCmdHdlrInt, NULL, &loadConf->globals.gidDropPriv, NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"generateconfiggraph", 0, eCmdHdlrGetWord, NULL,
-                             &loadConf->globals.pszConfDAGFile, NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"umask", 0, eCmdHdlrFileCreateMode, NULL, &loadConf->globals.umask, NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"logrsyslogstatusmessages", 0, eCmdHdlrBinary, NULL,
+                                 offsetof(rsconf_t, globals.bLogStatusMsgs), NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"errormessagestostderr", 0, eCmdHdlrBinary, NULL,
+                                 offsetof(rsconf_t, globals.bErrMsgToStderr), NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"abortonuncleanconfig", 0, eCmdHdlrBinary, NULL,
+                                 offsetof(rsconf_t, globals.bAbortOnUncleanConfig), NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"repeatedmsgreduction", 0, eCmdHdlrBinary, NULL,
+                                 offsetof(rsconf_t, globals.bReduceRepeatMsgs), NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"debugprinttemplatelist", 0, eCmdHdlrBinary, NULL,
+                                 offsetof(rsconf_t, globals.bDebugPrintTemplateList), NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"debugprintmodulelist", 0, eCmdHdlrBinary, NULL,
+                                 offsetof(rsconf_t, globals.bDebugPrintModuleList), NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"debugprintcfsyslinehandlerlist", 0, eCmdHdlrBinary, NULL,
+                                 offsetof(rsconf_t, globals.bDebugPrintCfSysLineHandlerList), NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"privdroptouser", 0, eCmdHdlrUID, NULL,
+                                 offsetof(rsconf_t, globals.uidDropPriv), NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"privdroptouserid", 0, eCmdHdlrInt, NULL,
+                                 offsetof(rsconf_t, globals.uidDropPriv), NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"privdroptogroup", 0, eCmdHdlrGID, NULL,
+                                 offsetof(rsconf_t, globals.gidDropPriv), NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"privdroptogroupid", 0, eCmdHdlrInt, NULL,
+                                 offsetof(rsconf_t, globals.gidDropPriv), NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"generateconfiggraph", 0, eCmdHdlrGetWord, NULL,
+                                 offsetof(rsconf_t, globals.pszConfDAGFile), NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"umask", 0, eCmdHdlrFileCreateMode, NULL, offsetof(rsconf_t, globals.umask),
+                                 NULL));
     CHKiRet(regCfSysLineHdlr((uchar *)"maxopenfiles", 0, eCmdHdlrInt, setMaxFiles, NULL, NULL));
 
     CHKiRet(regCfSysLineHdlr((uchar *)"actionresumeinterval", 0, eCmdHdlrInt, setActionResumeInterval, NULL, NULL));
@@ -1528,49 +1532,49 @@ static rsRetVal initLegacyConf(void) {
      * feeling may be wrong - we'll see how things evolve.
      * rgerhards, 2011-04-21
      */
-    CHKiRet(regCfSysLineHdlr((uchar *)"mainmsgqueuefilename", 0, eCmdHdlrGetWord, NULL,
-                             &loadConf->globals.mainQ.pszMainMsgQFName, NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"mainmsgqueuesize", 0, eCmdHdlrInt, NULL,
-                             &loadConf->globals.mainQ.iMainMsgQueueSize, NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"mainmsgqueuehighwatermark", 0, eCmdHdlrInt, NULL,
-                             &loadConf->globals.mainQ.iMainMsgQHighWtrMark, NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"mainmsgqueuelowwatermark", 0, eCmdHdlrInt, NULL,
-                             &loadConf->globals.mainQ.iMainMsgQLowWtrMark, NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"mainmsgqueuediscardmark", 0, eCmdHdlrInt, NULL,
-                             &loadConf->globals.mainQ.iMainMsgQDiscardMark, NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"mainmsgqueuediscardseverity", 0, eCmdHdlrSeverity, NULL,
-                             &loadConf->globals.mainQ.iMainMsgQDiscardSeverity, NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"mainmsgqueuecheckpointinterval", 0, eCmdHdlrInt, NULL,
-                             &loadConf->globals.mainQ.iMainMsgQPersistUpdCnt, NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"mainmsgqueuesyncqueuefiles", 0, eCmdHdlrBinary, NULL,
-                             &loadConf->globals.mainQ.bMainMsgQSyncQeueFiles, NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"mainmsgqueuefilename", 0, eCmdHdlrGetWord, NULL,
+                                 offsetof(rsconf_t, globals.mainQ.pszMainMsgQFName), NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"mainmsgqueuesize", 0, eCmdHdlrInt, NULL,
+                                 offsetof(rsconf_t, globals.mainQ.iMainMsgQueueSize), NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"mainmsgqueuehighwatermark", 0, eCmdHdlrInt, NULL,
+                                 offsetof(rsconf_t, globals.mainQ.iMainMsgQHighWtrMark), NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"mainmsgqueuelowwatermark", 0, eCmdHdlrInt, NULL,
+                                 offsetof(rsconf_t, globals.mainQ.iMainMsgQLowWtrMark), NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"mainmsgqueuediscardmark", 0, eCmdHdlrInt, NULL,
+                                 offsetof(rsconf_t, globals.mainQ.iMainMsgQDiscardMark), NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"mainmsgqueuediscardseverity", 0, eCmdHdlrSeverity, NULL,
+                                 offsetof(rsconf_t, globals.mainQ.iMainMsgQDiscardSeverity), NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"mainmsgqueuecheckpointinterval", 0, eCmdHdlrInt, NULL,
+                                 offsetof(rsconf_t, globals.mainQ.iMainMsgQPersistUpdCnt), NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"mainmsgqueuesyncqueuefiles", 0, eCmdHdlrBinary, NULL,
+                                 offsetof(rsconf_t, globals.mainQ.bMainMsgQSyncQeueFiles), NULL));
     CHKiRet(regCfSysLineHdlr((uchar *)"mainmsgqueuetype", 0, eCmdHdlrGetWord, setMainMsgQueType, NULL, NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"mainmsgqueueworkerthreads", 0, eCmdHdlrPositiveInt, NULL,
-                             &loadConf->globals.mainQ.iMainMsgQueueNumWorkers, NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"mainmsgqueuetimeoutshutdown", 0, eCmdHdlrInt, NULL,
-                             &loadConf->globals.mainQ.iMainMsgQtoQShutdown, NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"mainmsgqueuetimeoutactioncompletion", 0, eCmdHdlrInt, NULL,
-                             &loadConf->globals.mainQ.iMainMsgQtoActShutdown, NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"mainmsgqueuetimeoutenqueue", 0, eCmdHdlrInt, NULL,
-                             &loadConf->globals.mainQ.iMainMsgQtoEnq, NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"mainmsgqueueworkertimeoutthreadshutdown", 0, eCmdHdlrInt, NULL,
-                             &loadConf->globals.mainQ.iMainMsgQtoWrkShutdown, NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"mainmsgqueuedequeueslowdown", 0, eCmdHdlrInt, NULL,
-                             &loadConf->globals.mainQ.iMainMsgQDeqSlowdown, NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"mainmsgqueueworkerthreadminimummessages", 0, eCmdHdlrInt, NULL,
-                             &loadConf->globals.mainQ.iMainMsgQWrkMinMsgs, NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"mainmsgqueuemaxfilesize", 0, eCmdHdlrSize, NULL,
-                             &loadConf->globals.mainQ.iMainMsgQueMaxFileSize, NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"mainmsgqueuedequeuebatchsize", 0, eCmdHdlrSize, NULL,
-                             &loadConf->globals.mainQ.iMainMsgQueDeqBatchSize, NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"mainmsgqueuemaxdiskspace", 0, eCmdHdlrSize, NULL,
-                             &loadConf->globals.mainQ.iMainMsgQueMaxDiskSpace, NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"mainmsgqueuesaveonshutdown", 0, eCmdHdlrBinary, NULL,
-                             &loadConf->globals.mainQ.bMainMsgQSaveOnShutdown, NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"mainmsgqueuedequeuetimebegin", 0, eCmdHdlrInt, NULL,
-                             &loadConf->globals.mainQ.iMainMsgQueueDeqtWinFromHr, NULL));
-    CHKiRet(regCfSysLineHdlr((uchar *)"mainmsgqueuedequeuetimeend", 0, eCmdHdlrInt, NULL,
-                             &loadConf->globals.mainQ.iMainMsgQueueDeqtWinToHr, NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"mainmsgqueueworkerthreads", 0, eCmdHdlrPositiveInt, NULL,
+                                 offsetof(rsconf_t, globals.mainQ.iMainMsgQueueNumWorkers), NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"mainmsgqueuetimeoutshutdown", 0, eCmdHdlrInt, NULL,
+                                 offsetof(rsconf_t, globals.mainQ.iMainMsgQtoQShutdown), NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"mainmsgqueuetimeoutactioncompletion", 0, eCmdHdlrInt, NULL,
+                                 offsetof(rsconf_t, globals.mainQ.iMainMsgQtoActShutdown), NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"mainmsgqueuetimeoutenqueue", 0, eCmdHdlrInt, NULL,
+                                 offsetof(rsconf_t, globals.mainQ.iMainMsgQtoEnq), NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"mainmsgqueueworkertimeoutthreadshutdown", 0, eCmdHdlrInt, NULL,
+                                 offsetof(rsconf_t, globals.mainQ.iMainMsgQtoWrkShutdown), NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"mainmsgqueuedequeueslowdown", 0, eCmdHdlrInt, NULL,
+                                 offsetof(rsconf_t, globals.mainQ.iMainMsgQDeqSlowdown), NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"mainmsgqueueworkerthreadminimummessages", 0, eCmdHdlrInt, NULL,
+                                 offsetof(rsconf_t, globals.mainQ.iMainMsgQWrkMinMsgs), NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"mainmsgqueuemaxfilesize", 0, eCmdHdlrSize, NULL,
+                                 offsetof(rsconf_t, globals.mainQ.iMainMsgQueMaxFileSize), NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"mainmsgqueuedequeuebatchsize", 0, eCmdHdlrSize, NULL,
+                                 offsetof(rsconf_t, globals.mainQ.iMainMsgQueDeqBatchSize), NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"mainmsgqueuemaxdiskspace", 0, eCmdHdlrSize, NULL,
+                                 offsetof(rsconf_t, globals.mainQ.iMainMsgQueMaxDiskSpace), NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"mainmsgqueuesaveonshutdown", 0, eCmdHdlrBinary, NULL,
+                                 offsetof(rsconf_t, globals.mainQ.bMainMsgQSaveOnShutdown), NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"mainmsgqueuedequeuetimebegin", 0, eCmdHdlrInt, NULL,
+                                 offsetof(rsconf_t, globals.mainQ.iMainMsgQueueDeqtWinFromHr), NULL));
+    CHKiRet(regCfSysLineHdlrConf((uchar *)"mainmsgqueuedequeuetimeend", 0, eCmdHdlrInt, NULL,
+                                 offsetof(rsconf_t, globals.mainQ.iMainMsgQueueDeqtWinToHr), NULL));
     /* moddir is a bit hard problem -- because it actually needs to
      * modify a setting that is specific to module.c. The important point
      * is that this action MUST actually be carried out during config load,
@@ -1583,44 +1587,67 @@ static rsRetVal initLegacyConf(void) {
     /* finally, the reset handler */
     CHKiRet(
         regCfSysLineHdlr((uchar *)"resetconfigvariables", 1, eCmdHdlrCustomHandler, resetConfigVariables, NULL, NULL));
+    bRegistered = 1;
+
+finalize_it:
+    RETiRet;
+}
+
+
+/* Per-load part of the legacy config system init: everything that belongs
+ * to the config being loaded (loadConf), done for every load.
+ */
+static rsRetVal initLegacyConf(void) {
+    DEFiRet;
+    uchar *pTmp;
+    ruleset_t *pRuleset;
+
+    DBGPRINTF("doing legacy config system init\n");
+    /* construct the default ruleset */
+    ruleset.Construct(&pRuleset);
+    ruleset.SetName(pRuleset, UCHAR_CONSTANT("RSYSLOG_DefaultRuleset"));
+    ruleset.ConstructFinalize(loadConf, pRuleset);
+    rulesetSetCurrRulesetPtr(pRuleset);
+
+    CHKiRet(regLegacyConfHdlrs());
 
     /* initialize the build-in templates */
     pTmp = template_DebugFormat;
-    tplAddLine(ourConf, "RSYSLOG_DebugFormat", &pTmp);
+    tplAddLine(loadConf, "RSYSLOG_DebugFormat", &pTmp);
     pTmp = template_SyslogProtocol23Format;
-    tplAddLine(ourConf, "RSYSLOG_SyslogProtocol23Format", &pTmp);
+    tplAddLine(loadConf, "RSYSLOG_SyslogProtocol23Format", &pTmp);
     pTmp = template_SyslogRFC5424Format;
-    tplAddLine(ourConf, "RSYSLOG_SyslogRFC5424Format", &pTmp);
+    tplAddLine(loadConf, "RSYSLOG_SyslogRFC5424Format", &pTmp);
     pTmp = template_FileFormat; /* new format for files with high-precision stamp */
-    tplAddLine(ourConf, "RSYSLOG_FileFormat", &pTmp);
+    tplAddLine(loadConf, "RSYSLOG_FileFormat", &pTmp);
     pTmp = template_TraditionalFileFormat;
-    tplAddLine(ourConf, "RSYSLOG_TraditionalFileFormat", &pTmp);
+    tplAddLine(loadConf, "RSYSLOG_TraditionalFileFormat", &pTmp);
     pTmp = template_WallFmt;
-    tplAddLine(ourConf, " WallFmt", &pTmp);
+    tplAddLine(loadConf, " WallFmt", &pTmp);
     pTmp = template_ForwardFormat;
-    tplAddLine(ourConf, "RSYSLOG_ForwardFormat", &pTmp);
+    tplAddLine(loadConf, "RSYSLOG_ForwardFormat", &pTmp);
     pTmp = template_TraditionalForwardFormat;
-    tplAddLine(ourConf, "RSYSLOG_TraditionalForwardFormat", &pTmp);
+    tplAddLine(loadConf, "RSYSLOG_TraditionalForwardFormat", &pTmp);
     pTmp = template_StdUsrMsgFmt;
-    tplAddLine(ourConf, " StdUsrMsgFmt", &pTmp);
+    tplAddLine(loadConf, " StdUsrMsgFmt", &pTmp);
     pTmp = template_StdDBFmt;
-    tplAddLine(ourConf, " StdDBFmt", &pTmp);
+    tplAddLine(loadConf, " StdDBFmt", &pTmp);
     pTmp = template_SysklogdFileFormat;
-    tplAddLine(ourConf, "RSYSLOG_SysklogdFileFormat", &pTmp);
+    tplAddLine(loadConf, "RSYSLOG_SysklogdFileFormat", &pTmp);
     pTmp = template_StdPgSQLFmt;
-    tplAddLine(ourConf, " StdPgSQLFmt", &pTmp);
+    tplAddLine(loadConf, " StdPgSQLFmt", &pTmp);
     pTmp = template_StdJSONFmt;
-    tplAddLine(ourConf, " StdJSONFmt", &pTmp);
+    tplAddLine(loadConf, " StdJSONFmt", &pTmp);
     pTmp = template_FullJSONFmt;
-    tplAddLine(ourConf, " FullJSONFmt", &pTmp);
+    tplAddLine(loadConf, " FullJSONFmt", &pTmp);
     pTmp = template_StdClickHouseFmt;
-    tplAddLine(ourConf, " StdClickHouseFmt", &pTmp);
+    tplAddLine(loadConf, " StdClickHouseFmt", &pTmp);
     pTmp = template_StdOmSenderTrack_senderid;
-    tplAddLine(ourConf, " StdOmSenderTrack-senderid", &pTmp);
+    tplAddLine(loadConf, " StdOmSenderTrack-senderid", &pTmp);
     pTmp = template_PerSourceKey;
-    tplAddLine(ourConf, "RSYSLOG_PerSourceKey", &pTmp);
+    tplAddLine(loadConf, "RSYSLOG_PerSourceKey", &pTmp);
     pTmp = template_spoofadr;
-    tplLastStaticInit(ourConf, tplAddLine(ourConf, "RSYSLOG_omudpspoofDfltSourceTpl", &pTmp));
+    tplLastStaticInit(loadConf, tplAddLine(loadConf, "RSYSLOG_omudpspoofDfltSourceTpl", &pTmp));
 
 finalize_it:
     RETiRet;
@@ -1685,7 +1712,13 @@ static rsRetVal load(rsconf_t **cnf, uchar *confFile) {
     DEFiRet;
 
     CHKiRet(rsconfConstruct(&loadConf));
-    ourConf = loadConf;  // TODO: remove, once ourConf is gone!
+    /* ourConf is the running config. At startup there is none yet, and code
+     * that runs during the load and needs "the current config" (e.g. error
+     * message settings) has always used the config being loaded. Keep that
+     * for the first load. A later load (config reload) leaves ourConf alone,
+     * so the running daemon keeps using its running config.
+     */
+    if (ourConf == NULL) ourConf = loadConf;
 
     CHKiRet(loadBuildInModules());
     CHKiRet(initLegacyConf());
