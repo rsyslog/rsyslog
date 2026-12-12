@@ -2082,9 +2082,22 @@ static rsRetVal omotel_batch_add_record(wrkrInstanceData_t *pWrkrData,
     body_text = copy_otlp_text(body != NULL ? body : "");
     if (body_text == NULL) ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
     body_len = strlen(body_text);
-    estimated_bytes = OMOTEL_BATCH_RECORD_OVERHEAD + body_len;
+    estimated_bytes = OMOTEL_BATCH_RECORD_OVERHEAD;
+    const char *const fields[] = {record->hostname, record->app_name, record->proc_id,
+                                  record->msg_id,   record->trace_id, record->span_id};
+    if (body_len > SIZE_MAX - estimated_bytes) ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
+    estimated_bytes += body_len;
+    for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); ++i) {
+        if (fields[i] != NULL) {
+            const size_t fieldLen = strlen(fields[i]);
+            if (fieldLen > SIZE_MAX - estimated_bytes) ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
+            estimated_bytes += fieldLen;
+        }
+    }
+    if (estimated_bytes > SIZE_MAX - OMOTEL_BATCH_BASE_OVERHEAD) ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
 
-    if (cfg->batchMaxBytes > 0u && batch->count > 0u && batch->estimated_bytes + estimated_bytes > cfg->batchMaxBytes) {
+    if (cfg->batchMaxBytes > 0u && batch->count > 0u &&
+        (estimated_bytes > cfg->batchMaxBytes || batch->estimated_bytes > cfg->batchMaxBytes - estimated_bytes)) {
         CHKiRet(omotel_flush_batch_locked(pWrkrData, batch));
     }
 
