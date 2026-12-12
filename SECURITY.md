@@ -259,12 +259,15 @@ patch.
 
 **How fixes are made.** We keep our own backlog of security findings. It is
 fed by automated scanning and fuzzing, our own audits, and reports from many
-people. A largely automated fix pipeline works through that backlog, most severe
-issues first, and a maintainer reviews and approves every fix before it is
-merged.
-New reports, including reports of the same issue by other people, go into
-the same queue. We therefore cannot promise exclusivity for a finding or
-hold back our own fix while you work on yours. If your patch arrives and
+people. New reports, including reports of the same issue by other people,
+go into the same backlog. A largely automated fix pipeline, often with
+several agents working in parallel, picks items from it by criteria that
+change over time: sometimes the most severe issues first, sometimes a batch
+of hardening items. There is no fixed order, and we cannot say when a given
+item will be worked on. A maintainer reviews and approves every fix before it
+is merged.
+We therefore cannot promise exclusivity for a finding or hold back our own
+fix while you work on yours. If your patch arrives and
 meets the requirements below before our own fix for the same issue lands, we
 use yours. If ours lands first, we tell you. Either way you are credited as a
 finder (see [Credit](#credit)).
