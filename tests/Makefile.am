@@ -147,7 +147,8 @@ TESTS_JSON_OMITIFZERO = json-omitifzero.sh json-omitifzero-subtree.sh json-white
 EXTRA_DIST += $(TESTS_JSON_OMITIFZERO)
 
 TESTS_JSONF_AUTO = jsonf-auto-leading-zero.sh
-TESTS_JSONF_AUTO_YAML = yaml-jsonf-auto-leading-zero.sh
+TESTS_JSONF_AUTO_YAML = yaml-jsonf-auto-leading-zero.sh \
+	yaml-template-json-control-chars.sh
 TESTS_CONFIG_LOAD_ABORT_YAML = yaml-config-load-abort.sh
 EXTRA_DIST += $(TESTS_CONFIG_LOAD_ABORT_YAML) config-load-abort-common.sh
 EXTRA_DIST += $(TESTS_JSONF_AUTO) $(TESTS_JSONF_AUTO_YAML)
@@ -642,6 +643,7 @@ TESTS_DEFAULT = \
 	json-nonstring.sh \
 	json-onempty-at-end.sh \
 	template-json.sh \
+	template-json-control-chars.sh \
 	$(TESTS_RSCRIPT_OBJECT_STRINGS) \
 	template-property-transformations.sh \
 	template-property-chained-transformations.sh \
