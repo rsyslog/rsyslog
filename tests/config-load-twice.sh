@@ -7,7 +7,7 @@
 # being loaded), built-in module parameters (settable once per config), a
 # dynamically loaded module with parameters, global() parameters, rulesets,
 # templates, a named parser instance, include() and $IncludeConfig, and a
-# lookup table.
+# lookup table. A second, small config covers $ResetConfigVariables.
 # Oracle: see config-load-twice-common.sh. No message is processed.
 . ${srcdir:=.}/diag.sh init
 . $srcdir/config-load-twice-common.sh
@@ -26,6 +26,7 @@ JSON_EOF
 generate_conf
 add_conf '
 module(load="builtin:omfile" template="RSYSLOG_FileFormat")
+global(variables.caseSensitive="on")
 module(load="../plugins/imtcp/.libs/imtcp" maxSessions="100")
 global(maxMessageSize="8k" workDirectory="'${RSYSLOG_DYNNAME}'.spool")
 $RepeatedMsgReduction on
@@ -59,4 +60,14 @@ $RuleSet RSYSLOG_DefaultRuleset
 '
 mkdir -p "${RSYSLOG_DYNNAME}.spool"
 load_twice_check "${TESTCONF_NM}.conf"
+
+# $ResetConfigVariables also resets process-wide settings ($LocalHostName,
+# $PreserveFQDN): a detached load must leave them alone. The config is kept
+# separate because the directive also resets the config's template list.
+cat >"${RSYSLOG_DYNNAME}.reset.conf" <<CONF_EOF
+\$ResetConfigVariables
+\$LocalHostName load-twice-host
+*.* $(pwd)/${RSYSLOG_DYNNAME}.reset.log
+CONF_EOF
+load_twice_check "${RSYSLOG_DYNNAME}.reset.conf"
 exit_test

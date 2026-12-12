@@ -9,7 +9,11 @@
 #  - both loads return the same result code,
 #  - both loads print the same config summary (rulesets, actions,
 #    templates, modules, parsers), and
-#  - both loads emit exactly the same messages.
+#  - both loads emit exactly the same messages,
+#  - the second load, which is detached like a config reload, leaves the
+#    process-wide state unchanged (hostname, debug and limit settings,
+#    published statistics objects), and
+#  - the second config can be discarded again.
 # Any state that a load leaves behind and that changes the next load (stale
 # handlers, module lists, global() parameters, ...) shows up as a difference.
 load_twice_check() {
@@ -31,10 +35,20 @@ load_twice_check() {
 		error_exit 1
 	fi
 	local s1 s2
-	s1=$(sed -n 's/^rsyslogd: dev: first load: //p' "${log}")
-	s2=$(sed -n 's/^rsyslogd: dev: second load: //p' "${log}")
+	s1=$(sed -n 's/^rsyslogd: dev: first load: \(rulesets=.*\)/\1/p' "${log}")
+	s2=$(sed -n 's/^rsyslogd: dev: second load: \(rulesets=.*\)/\1/p' "${log}")
 	if [ -z "$s1" ] || [ "$s1" != "$s2" ]; then
 		echo "FAIL: config summaries differ: first '$s1', second '$s2'"
+		error_exit 1
+	fi
+	# the second load is detached (as a config reload does it): it must not
+	# change process-wide state, and it must be freed again without error
+	if ! grep -q '^rsyslogd: dev: process state unchanged by second load$' "${log}"; then
+		echo "FAIL: the detached second load changed process-wide state"
+		error_exit 1
+	fi
+	if ! grep -q '^rsyslogd: dev: second load discarded: 0$' "${log}"; then
+		echo "FAIL: the detached second load could not be discarded"
 		error_exit 1
 	fi
 	# messages of each load: everything between the markers, without the

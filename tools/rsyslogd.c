@@ -30,6 +30,7 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <sys/resource.h>
 #include <dirent.h>
 #include <unistd.h>
 #include <errno.h>
@@ -1512,27 +1513,59 @@ static void rsyslogdDebugSwitch(void) {
  * of a break-in is very low in the startup phase, we decide it is more important
  * to emit error messages.
  */
+/* Fingerprint of process-wide state that a config load can change. A
+ * detached config load must leave it untouched.
+ */
+static void devProcessFingerprint(char *const buf, const size_t lenBuf) {
+    struct rlimit lim;
+    const uchar *const hn = glblGetLocalHostName();
+    if (getrlimit(RLIMIT_NOFILE, &lim) != 0) lim.rlim_cur = 0;
+    snprintf(buf, lenBuf,
+             "hostname=%s fqdn=%d debug=%d json=%d abortOnErr=%d unload=%d dbgWhitelist=%d dbgFiles=%zu "
+             "nofile=%llu stats=%d",
+             hn == NULL ? "(null)" : (const char *)hn, glbl.GetPreserveFQDN(), (int)Debug, glblJsonFormatOpt,
+             glblAbortOnProgramError, glblUnloadModules, glblDbgWhitelist, glblDbgFilesNum,
+             (unsigned long long)lim.rlim_cur, statsobjDevCountPublished());
+}
+
 /* Developer-only check for the repeatable config load (config reload work).
  * With RSYSLOG_DEV_LOAD_TWICE set in a config check run (-N), the same config
- * is loaded a second time in the same process, right after the first load.
- * Both loads print a summary line; the testbench compares the summaries and
- * the messages both loads emitted. The second config is not used further and
- * is not freed: freeing a never-activated config is a later step.
+ * is loaded a second time in the same process, right after the first load,
+ * as a detached config (as a config reload will do it). Both loads print a
+ * summary line; the testbench compares the summaries and the messages both
+ * loads emitted. The process-wide state must be the same before and after
+ * the detached load. The detached config is then freed again.
  * The first load stays the config of this run.
  */
 static void devLoadTwice(const rsRetVal firstRet) {
     rsconf_t *const first = loadConf;
     rsconf_t *second = NULL;
     rsRetVal secondRet;
+    char fpBefore[1024];
+    char fpAfter[1024];
 
     rsconfDevPrintSummary(first, "first load");
     fprintf(stderr, "rsyslogd: dev: first load result %d, second load begins\n", firstRet);
-    secondRet = rsconf.Load(&second, ConfFile);
+    devProcessFingerprint(fpBefore, sizeof(fpBefore));
+    secondRet = rsconfLoadDetached(&second, ConfFile);
     /* a check run never hands the config out, but loadConf points to it */
     second = loadConf;
+    loadConf = first;
+    devProcessFingerprint(fpAfter, sizeof(fpAfter));
     fprintf(stderr, "rsyslogd: dev: second load result %d\n", secondRet);
     rsconfDevPrintSummary(second, "second load");
-    loadConf = first;
+    if (second != NULL) {
+        for (int i = 0; i < second->nSkippedProcSettings; ++i)
+            fprintf(stderr, "rsyslogd: dev: second load: process-wide setting not applied: %s\n",
+                    second->skippedProcSettings[i]);
+    }
+    if (strcmp(fpBefore, fpAfter)) {
+        fprintf(stderr, "rsyslogd: dev: second load changed process state: before '%s' after '%s'\n", fpBefore,
+                fpAfter);
+    } else {
+        fprintf(stderr, "rsyslogd: dev: process state unchanged by second load\n");
+    }
+    fprintf(stderr, "rsyslogd: dev: second load discarded: %d\n", rsconfDiscard(&second));
 }
 
 
