@@ -561,6 +561,7 @@ static rsRetVal doSubmitMsg(const instanceConf_t *const __restrict__ inst,
     MsgSetMSGoffs(pMsg, 0); /* we do not have a header... */
     if (connWrkr->propRemoteAddr) {
         MsgSetRcvFromIP(pMsg, connWrkr->propRemoteAddr);
+        MsgSetRcvFrom(pMsg, connWrkr->propRemoteAddr);
     }
     if (inst) {
         MsgSetRuleset(pMsg, inst->pBindRuleset);

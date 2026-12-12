@@ -30,6 +30,12 @@ Notable Features
 - :ref:`imhttp-prometheus-metrics`
 
 
+The properties ``fromhost`` and ``fromhost-ip`` both contain the numeric
+address of the client; imhttp does no reverse DNS lookup. Before version
+8.2702.0, ``fromhost`` was not set. Behind a reverse proxy, this is the address
+of the proxy.
+
+
 Configuration Parameters
 ========================
 
