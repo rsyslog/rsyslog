@@ -3386,6 +3386,10 @@ TESTS = $(TESTS_OMJOURNAL_INDEPENDENT) runtime_unit_linkedlist runtime_unit_stri
 	runtime_unit_iminternal_lock runtime_unit_imfile_path runtime_unit_iminternal_contention \
 	runtime_unit_cfgfiles
 
+check_PROGRAMS += runtime_unit_mmexternal_retry
+TESTS += runtime_unit_mmexternal_retry
+runtime_unit_mmexternal_retry_SOURCES = unit/mmexternal_retry_test.c
+
 runtime_unit_cfgfiles_SOURCES = unit/cfgfiles_test.c ../runtime/cfgfiles.c
 runtime_unit_cfgfiles_CPPFLAGS = -I$(top_srcdir) -I$(top_srcdir)/runtime
 

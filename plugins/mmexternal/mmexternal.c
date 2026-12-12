@@ -46,6 +46,7 @@
 #include "cfsysline.h"
 #include "glbl.h"
 #include "rsconf.h"
+#include "write_progress.h"
 
 
 MODULE_TYPE_OUTPUT;
@@ -612,9 +613,9 @@ static rsRetVal tryRestart(instanceData *pData, childProcessCtx_t *pChildCtx) {
 static rsRetVal callExtProg(instanceData *__restrict__ const pData,
                             childProcessCtx_t *__restrict__ const pChildCtx,
                             smsg_t *__restrict__ const pMsg) {
-    int lenWritten;
+    ssize_t lenWritten;
     int lenWrite;
-    int writeOffset;
+    struct writeProgress progress = {0};
     int i_iov;
     struct iovec iov[2];
     int bFreeInputstr = 1; /* we must only free if it does not point to msg-obj mem! */
@@ -633,14 +634,13 @@ static rsRetVal callExtProg(instanceData *__restrict__ const pData,
         lenWrite = strlen((const char *)inputstr);
     }
 
-    writeOffset = 0;
     do {
-        DBGPRINTF("mmexternal: writing to prog (fd %d, offset %d): %s\n", pChildCtx->fdPipeOut, (int)writeOffset,
+        DBGPRINTF("mmexternal: writing to prog (fd %d, offset %d): %s\n", pChildCtx->fdPipeOut, (int)progress.offset,
                   inputstr);
         i_iov = 0;
-        if (writeOffset < lenWrite) {
-            iov[0].iov_base = (char *)inputstr + writeOffset;
-            iov[0].iov_len = lenWrite - writeOffset;
+        if (progress.offset < (size_t)lenWrite) {
+            iov[0].iov_base = (char *)inputstr + progress.offset;
+            iov[0].iov_len = lenWrite - progress.offset;
             ++i_iov;
         }
         iov[i_iov].iov_base = (void *)"\n";
@@ -648,13 +648,17 @@ static rsRetVal callExtProg(instanceData *__restrict__ const pData,
         lenWritten = writev(pChildCtx->fdPipeOut, iov, i_iov + 1);
         if (lenWritten == -1) {
             switch (errno) {
+                case EINTR:
+                    continue;
                 case EPIPE:
-                    LogMsg(0, RS_RET_ERR_WRITE_PIPE, LOG_WARNING,
-                           "mmexternal: program '%s' (pid %ld) terminated; will be restarted", pData->szBinary,
-                           (long)pChildCtx->pid);
                     CHKiRet(cleanupChild(pData, pChildCtx));
+                    if (!restartRequest(&progress)) {
+                        LogMsg(0, RS_RET_ERR_WRITE_PIPE, LOG_WARNING,
+                               "mmexternal: program '%s' stopped twice during one request, skipping current message",
+                               pData->szBinary);
+                        FINALIZE;
+                    }
                     CHKiRet(tryRestart(pData, pChildCtx));
-                    writeOffset = 0;
                     break;
                 default:
                     LogError(errno, RS_RET_ERR_WRITE_PIPE, "mmexternal: error sending message to program");
@@ -662,9 +666,9 @@ static rsRetVal callExtProg(instanceData *__restrict__ const pData,
                     break;
             }
         } else {
-            writeOffset += lenWritten;
+            progress.offset += lenWritten;
         }
-    } while (lenWritten != lenWrite + 1);
+    } while (progress.offset < (size_t)lenWrite + 1);
 
     CHKiRet(processProgramReply(pData, pChildCtx, pMsg));
 
