@@ -158,6 +158,16 @@ runtime_ratelimit:
     - perSourceMaxStates is enforced approximately through shard-local caps; values below the shard count keep one active state per shard, and per_source_evicted reports source-state evictions.
     - HUP snapshots named configs under shard read locks, then reloads policy files without holding registry locks.
 
+runtime_glbl_localname:
+  paths: ["runtime/glbl.c", "runtime/glbl.h"]
+  requires_serialization: false
+  locks:
+    - type: mutex
+      field: mutLocalName (only without atomic builtins)
+  notes:
+    - Local host name, FQDN, domain and hostname property are written only on the main thread (startup, HUP) and published by atomic pointer swap.
+    - Readers may keep the returned pointers; every distinct name is interned in the writer-only localNames list and freed only at ObjClassExit.
+
 runtime_tcpsrv:
   paths:
     - "runtime/tcpsrv.c"
