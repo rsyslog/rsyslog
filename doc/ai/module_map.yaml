@@ -273,6 +273,15 @@ omsnmp:
   notes:
     - Each worker owns its Net-SNMP single-session handle (snmp_sess_open/send/close); snmpsession is borrowed from that handle and cleared with it. Action configuration is immutable after newActInst().
 
+omtcl:
+  paths: ["contrib/omtcl/"]
+  requires_serialization: true
+  locks:
+    - type: mutex
+      field: tclLock (module-wide)
+  notes:
+    - Every Tcl call runs under tclLock because workers share an action's interpreter and Tcl may be built without thread support; doAction stays cancellable and a cleanup handler releases the lock.
+
 omazureeventhubs:
   paths: ["plugins/omazureeventhubs/"]
   requires_serialization: true
