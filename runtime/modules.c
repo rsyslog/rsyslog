@@ -339,6 +339,19 @@ rsRetVal readyModForCnf(modInfo_t *pThis, cfgmodules_etry_t **ppNew, cfgmodules_
         FINALIZE; /* we are in an early init state */
     }
 
+    /* A config loaded while another one runs (config reload) may only use
+     * modules that declare they support that. Strgen modules have no
+     * per-config state. */
+    if (rsconfLoadIsDetached() && pThis->eType != eMOD_STRGEN &&
+        pThis->isCompatibleWithFeature(sFEATURERepeatableConfigLoad) != RS_RET_OK) {
+        rsconfNoteRefusedModule((const char *)modGetName(pThis));
+        LogError(0, RS_RET_MODULE_NOT_RELOAD_CAPABLE,
+                 "module '%s' does not support loading a new config while rsyslog is running; "
+                 "a restart is required to apply this config",
+                 modGetName(pThis));
+        ABORT_FINALIZE(RS_RET_MODULE_NOT_RELOAD_CAPABLE);
+    }
+
     /* check for duplicates and, as a side-activity, identify last node */
     pLast = loadConf->modules.root;
     if (pLast != NULL) {
@@ -401,6 +414,19 @@ static inline void abortCnfUse(cfgmodules_etry_t **pNew) {
         free(*pNew);
         *pNew = NULL;
     }
+}
+
+
+/* Check if the module that registered a legacy config handler with
+ * pOwnerCookie (STD_LOADABLE_MODULE_ID, its modExit entry point) is part of
+ * the config being loaded. Handlers without an owner belong to the core.
+ */
+int modOwnerIsInLoadConf(void *const pOwnerCookie) {
+    if (pOwnerCookie == NULL || loadConf == NULL) return 1;
+    for (cfgmodules_etry_t *m = loadConf->modules.root; m != NULL; m = m->next) {
+        if ((void *)m->pMod->modExit == pOwnerCookie) return 1;
+    }
+    return 0;
 }
 
 
@@ -1251,12 +1277,16 @@ static rsRetVal ATTR_NONNULL(1) Load(uchar *const pModName, const sbool bConfLoa
     }
 
     if (bConfLoad) {
-        readyModForCnf(pModInfo, &pNew, &pLast);
+        /* the module stays loaded if the config refuses it, as with other
+         * config errors after a successful module init */
+        CHKiRet(readyModForCnf(pModInfo, &pNew, &pLast));
         if (pModInfo->setModCnf != NULL) {
             if (lst != NULL) {
                 localRet = pModInfo->setModCnf(lst);
                 if (localRet != RS_RET_OK) {
-                    LogError(0, localRet, "module '%s', failed processing config parameters", pPathBuf);
+                    /* the name as configured: the same text whether or not the
+                     * module was already loaded (config reload) */
+                    LogError(0, localRet, "module '%s', failed processing config parameters", pModName);
                     ABORT_FINALIZE(localRet);
                 }
             }

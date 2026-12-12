@@ -54,20 +54,25 @@ ruleset(name="r2" parser=["custom.rfc3164", "rsyslog.rfc5424"]) {
 
 $ActionQueueType LinkedList
 $RuleSet r3
-*.* :omfile:'${RSYSLOG_DYNNAME}'.c.log
+*.* '"$(pwd)"'/'${RSYSLOG_DYNNAME}'.c.log
 $RuleSet RSYSLOG_DefaultRuleset
-*.* :omfile:'${RSYSLOG_OUT_LOG}'
+*.* '"$(pwd)"'/'${RSYSLOG_OUT_LOG}'
 '
 mkdir -p "${RSYSLOG_DYNNAME}.spool"
 load_twice_check "${TESTCONF_NM}.conf"
 
 # $ResetConfigVariables also resets process-wide settings ($LocalHostName,
-# $PreserveFQDN): a detached load must leave them alone. The config is kept
-# separate because the directive also resets the config's template list.
+# $PreserveFQDN): a detached load must leave them alone. It comes before
+# imtcp is loaded: in a reload, imtcp's handler for it is already
+# registered but not part of the new config yet, which must not be an error. The config is kept
+# separate because the directive also resets the config's template list
+# (so the config defines the template its action uses afterwards).
 cat >"${RSYSLOG_DYNNAME}.reset.conf" <<CONF_EOF
 \$ResetConfigVariables
 \$LocalHostName load-twice-host
-*.* $(pwd)/${RSYSLOG_DYNNAME}.reset.log
+module(load="../plugins/imtcp/.libs/imtcp")
+\$template resetTpl,"%msg%\\n"
+*.* $(pwd)/${RSYSLOG_DYNNAME}.reset.log;resetTpl
 CONF_EOF
 load_twice_check "${RSYSLOG_DYNNAME}.reset.conf"
 exit_test

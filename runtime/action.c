@@ -2951,6 +2951,15 @@ static void initConfigVariables(void) {
 }
 
 
+/* Legacy $Action... settings are defaults for the actions that follow them
+ * in one config. Every config load starts from the built-in defaults, so a
+ * config loaded after another one does not inherit what that one set.
+ */
+void actionResetLegacyCnf(void) {
+    initConfigVariables();
+}
+
+
 rsRetVal actionNewInst(struct nvlst *lst, action_t **ppAction) {
     struct cnfparamvals *paramvals;
     modInfo_t *pMod;

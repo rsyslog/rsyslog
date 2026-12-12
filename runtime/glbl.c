@@ -1378,8 +1378,9 @@ void glblProcessCnf(struct cnfobj *o) {
                          loadConf->globals.operatingStateFile);
             } else {
                 loadConf->globals.operatingStateFile = (uchar *)es_str2cstr(cnfparamvals[i].val.d.estr, NULL);
-                /* the config reload check child must not write to the live daemon's state file */
-                if (!reloadPreflightIsChild()) osf_open();
+                /* the config reload check child must not write to the live daemon's state file;
+                 * the state file is process-wide: a detached load does not open it */
+                if (!reloadPreflightIsChild() && !skipProcSetting("global(operatingStateFile)")) osf_open();
             }
         } else if (!strcmp(paramblk.descr[i].name, "security.abortonidresolutionfail")) {
             loadConf->globals.abortOnIDResolutionFail = (int)cnfparamvals[i].val.d.n;
@@ -1433,8 +1434,9 @@ static int qs_arrcmp_glblDbgFiles(const void *s1, const void *s2) {
     return strcmp(*((char **)s1), *((char **)s2));
 }
 
-/* set an environment variable */
-static rsRetVal do_setenv(const char *const var) {
+/* set an environment variable; with bApply == 0 (detached load) only check
+ * the entry, so that a reload reports the same errors as the first load */
+static rsRetVal do_setenv(const char *const var, const int bApply) {
     char varname[128];
     const char *val = var;
     size_t i;
@@ -1460,6 +1462,7 @@ static rsRetVal do_setenv(const char *const var) {
     varname[i] = '\0';
     ++val;
     DBGPRINTF("do_setenv, var '%s', val '%s'\n", varname, val);
+    if (!bApply) FINALIZE;
 
     if (setenv(varname, val, 1) != 0) {
         char errStr[1024];
@@ -1724,10 +1727,10 @@ rsRetVal glblDoneLoadCnf(void) {
                 loadConf->globals.intMsgsSeverityFilter = DFLT_INT_MSGS_SEV_FILTER;
             }
         } else if (!strcmp(paramblk.descr[i].name, "environment")) {
-            if (skipProcSetting("global(environment)")) continue;
+            const int bApplyEnv = !skipProcSetting("global(environment)");
             for (int j = 0; j < cnfparamvals[i].val.d.ar->nmemb; ++j) {
                 char *const var = es_str2cstr(cnfparamvals[i].val.d.ar->arr[j], NULL);
-                do_setenv(var);
+                do_setenv(var, bApplyEnv);
                 free(var);
             }
         } else if (!strcmp(paramblk.descr[i].name, "errormessagestostderr.maxnumber")) {

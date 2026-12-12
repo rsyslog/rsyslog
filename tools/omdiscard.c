@@ -75,6 +75,7 @@ ENDdbgPrintInstInfo
 BEGINisCompatibleWithFeature
     CODESTARTisCompatibleWithFeature;
     /* we are not compatible with repeated msg reduction feature, so do not allow it */
+    if (eFeat == sFEATURERepeatableConfigLoad) iRet = RS_RET_OK;
 ENDisCompatibleWithFeature
 
 

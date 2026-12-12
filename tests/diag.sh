@@ -1536,6 +1536,10 @@ startup() {
 		return
 	fi
 	startup_common "$1" "$2"
+	if [ "$RSYSLOG_TESTBENCH_LOAD_TWICE" == "1" ]; then
+		. "$srcdir/config-load-twice-common.sh"
+		testbench_load_twice_check "$CONF_FILE"
+	fi
 	if [ "$RSTB_DAEMONIZE" == "YES" ]; then
 		n_option=""
 	else
