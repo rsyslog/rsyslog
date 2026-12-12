@@ -2319,6 +2319,7 @@ TESTS_MMJSONPARSE_PART1 = \
         mmjsonparse-w-o-cookie.sh \
         mmjsonparse-w-o-cookie-multi-spaces.sh \
         mmjsonparse-find-json-basic.sh \
+        mmjsonparse-find-json-budget.sh \
         mmjsonparse-find-json-trailing.sh \
         mmjsonparse-find-json-scan-limit.sh \
         mmjsonparse-find-json-invalid.sh \

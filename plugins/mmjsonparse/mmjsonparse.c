@@ -237,6 +237,11 @@ static int find_first_json_object(wrkrInstanceData_t *pWrkrData,
 
     *parsed_json = NULL;
 
+    /* Allow overlapping candidates, including objects inside malformed
+     * prefixes. Charge failed attempts for bytes the tokener examined.
+     * The configured window fits in a positive int. */
+    size_t budget = 2 * (scan_end - start_off);
+
     /* Find potential JSON start positions ('{' characters) */
     while (i < scan_end) {
         /* Find the next '{' */
@@ -283,6 +288,11 @@ static int find_first_json_object(wrkrInstanceData_t *pWrkrData,
         if (json != NULL) {
             json_object_put(json);
         }
+
+        const size_t examined = pWrkrData->tokener->char_offset;
+        const size_t cost = examined > 0 ? examined : 1;
+        if (cost >= budget) return (i + 1 < scan_end || scan_end < len) ? 2 : 1;
+        budget -= cost;
 
         /* Move to next potential start position */
         i++;
@@ -421,7 +431,7 @@ BEGINdoAction_NoStrings
             /* Handle scan failures */
             if (scan_result == 2) {
                 STATSCOUNTER_INC(pWrkrData->ctrScanTruncated, pWrkrData->mutCtrScanTruncated);
-                DBGPRINTF("mmjsonparse: JSON scan truncated at max_scan_bytes=%d\n", pData->max_scan_bytes);
+                DBGPRINTF("mmjsonparse: JSON scan budget reached with max_scan_bytes=%d\n", pData->max_scan_bytes);
             } else if (scan_result == 3) {
                 STATSCOUNTER_INC(pWrkrData->ctrScanFound,
                                  pWrkrData->mutCtrScanFound); /* JSON was found but trailing data rejected */
