@@ -1122,7 +1122,7 @@ static void ATTR_NONNULL() setInstParamDefaults(instanceData *const pData) {
     pData->user = NULL;
     pData->pwd = NULL;
     pData->healthCheckTimeout = 3500;
-    pData->timeout = 0;
+    pData->timeout = 30000;
     pData->authBuf = NULL;
     pData->tplName = NULL;
     pData->useHttps = 1;
@@ -1646,6 +1646,7 @@ BEGINnewActInst
         CHKiRet(computeBaseUrl("localhost", pData->port, pData->useHttps, pData));
     }
 
+    DBGPRINTF("omclickhouse: insert timeout=%ld\n", pData->timeout);
     /* node created, let's add to list of instance configs for the module */
     if (loadModConf->tail == NULL) {
         loadModConf->tail = loadModConf->root = pData;

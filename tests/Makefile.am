@@ -1477,6 +1477,7 @@ TESTS_CLICKHOUSE_VALGRIND = \
 # HTTP stub tests. They do not need a live ClickHouse server. Run them
 # whenever the module itself is built.
 TESTS_CLICKHOUSE_HTTP = \
+	clickhouse-http-timeout-config.sh \
 	clickhouse-http-status-error.sh \
 	clickhouse-http-status-error-404.sh \
 	clickhouse-http-poison-row.sh \
@@ -1498,7 +1499,8 @@ CLICKHOUSE_HTTP_STUB = clickhouse_http_stub.py
 
 TESTS_CLICKHOUSE_HTTP_LIBYAML = \
 	yaml-omclickhouse-maxconsecutiverejects.sh \
-	yaml-omclickhouse-jsoneachrow.sh
+	yaml-omclickhouse-jsoneachrow.sh \
+	yaml-omclickhouse-timeout-config.sh
 
 TESTS_LIBFAKETIME = \
 	action-retry-clock-jump.sh \
