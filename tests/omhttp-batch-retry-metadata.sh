@@ -4,14 +4,16 @@
 #
 # Verify omhttp batch retry metadata. The helper returns retryable HTTP 207
 # responses at a fixed cadence; success is complete sequence delivery plus
-# metadata output that records the response for retried messages.
+# the expected 4096-byte prefix and truncation flag for each retry. The error
+# file must retain the full 8192-byte response for comparison.
 
 #  Starting actual testbench
 . ${srcdir:=.}/diag.sh init
 
 export NUMMESSAGES=50000
 
-omhttp_start_server 0 --fail-every 100 --fail-with 207
+omhttp_start_server 0 --fail-every 100 --fail-with 207 --large-failure
+: "${omhttp_server_lstnport:?test server did not publish its port}"
 port="$omhttp_server_lstnport"
 
 generate_conf
@@ -90,6 +92,6 @@ wait_shutdown
 omhttp_get_data $port my/endpoint kafkarest
 omhttp_stop_server
 seq_check
-cat -n ${RSYSLOG_DYNNAME}/omhttp.response.log
+test -s "$RSYSLOG_DYNNAME/omhttp.response.log" || error_exit 1
 omhttp_validate_metadata_response
 exit_test
