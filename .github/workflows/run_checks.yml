@@ -1067,15 +1067,34 @@ jobs:
       - name: add extra dependencies
         if: ${{ runner.os == 'macOS' && steps.code_changes.outputs.any_changed == 'true' }}
         run: |
-          brew install pkgconf \
-            gnutls \
-            libestr \
-            libfastjson \
-            docutils \
-            autoconf \
-            autoconf-archive \
-            automake \
-            libtool
+          if [ "$(uname -m)" = "x86_64" ]; then
+            # Homebrew 7 builds no new bottles for Intel macOS. Upgrading
+            # the image's gnutls/pkgconf or installing docutils (Python)
+            # then compiles a dozen formulae from source and runs into the
+            # job timeout. Keep the preinstalled formulae, do not refresh
+            # the formula index, install only the small missing ones and
+            # take docutils (rst2man) from PyPI.
+            export HOMEBREW_NO_AUTO_UPDATE=1
+            export HOMEBREW_NO_INSTALL_UPGRADE=1
+            export HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
+            brew install libestr \
+              libfastjson \
+              autoconf-archive \
+              automake
+            python3 -m venv "$RUNNER_TEMP/docutils-venv"
+            "$RUNNER_TEMP/docutils-venv/bin/python" -m pip install --quiet docutils
+            echo "$RUNNER_TEMP/docutils-venv/bin" >> "$GITHUB_PATH"
+          else
+            brew install pkgconf \
+              gnutls \
+              libestr \
+              libfastjson \
+              docutils \
+              autoconf \
+              autoconf-archive \
+              automake \
+              libtool
+          fi
 
       - name: add extra dependencies (Linux for act)
         if: ${{ runner.os == 'Linux' && steps.code_changes.outputs.any_changed == 'true' }}
