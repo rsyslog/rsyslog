@@ -116,3 +116,7 @@ skip yaml-senders-gone-away.sh
 skip mmleefparse-field-limit.sh
 skip mmleefparse-maxfields.sh
 skip yaml-mmleefparse-maxfields.sh
+
+# lookup regex.maxKeyLength YAML companion: same backend as
+# lookup-regex-limit.sh, which keeps covering the limit on Solaris.
+skip yaml-lookup-regex-limit.sh
