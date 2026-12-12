@@ -314,3 +314,6 @@ skip omfile-dynafile-traversal-normalized.sh
 skip yaml-omfile-dynafile-traversal-normalized.sh
 skip omfile-normalized-parent.sh
 skip yaml-omfile-normalized-parent.sh
+# non-core module, covered on Linux
+skip mmanon-linear-scan.sh
+skip yaml-mmanon-linear-scan.sh

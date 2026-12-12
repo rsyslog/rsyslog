@@ -668,15 +668,10 @@ static int getHexVal(char c) {
 static int isPosByte(const uchar *const __restrict__ buf, const size_t buflen, size_t *const __restrict__ nprocessed) {
     int val = 0;  // Default means no byte found
     size_t i;
-    for (i = 0; i < buflen; i++) {
-        if ('0' <= buf[i] && buf[i] <= '9') {
-            /* Maximum 3 digits for single IPv4 Number, we only copy up to 4 numbers
-             * but process forward to non digits */
-            if (i < 4) {
-                val = val * 10 + buf[i] - '0';
-            }
-        } else
-            break;
+    /* The fourth digit already rules out a decimal octet. */
+    for (i = 0; i < buflen && i < 4; i++) {
+        if (buf[i] < '0' || buf[i] > '9') break;
+        val = val * 10 + buf[i] - '0';
     }
     *nprocessed = i;
     // Return 1 if more than 1 and less than 4 digits and between 0 and 255

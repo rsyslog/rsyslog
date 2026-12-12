@@ -1545,6 +1545,9 @@ TESTS_MAIL_MMJSONPARSE = \
 	ommail-subject-template-header-sendmail.sh \
 	ommail-subject-template-header-smtp.sh
 
+TESTS_MMANON_IMTCP = mmanon-linear-scan.sh yaml-mmanon-linear-scan.sh
+EXTRA_DIST += $(TESTS_MMANON_IMTCP)
+
 TESTS_MMANON = \
 	mmanon_with_debug.sh \
 	mmanon_excludesubnets.sh \
@@ -4680,6 +4683,9 @@ endif # if ENABLE_MAIL
 
 if ENABLE_MMANON
 TESTS += $(TESTS_MMANON)
+if ENABLE_IMTCP_TESTS
+TESTS += $(TESTS_MMANON_IMTCP)
+endif # ENABLE_IMTCP_TESTS
 endif # if ENABLE_MMANON
 
 
