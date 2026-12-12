@@ -267,6 +267,11 @@ private advisory, or paste it into a comment there. We apply it in a private
 repository with you as the commit author, run our CI on it, and publish it
 together with the fix.
 
+If we agree in the advisory that the issue is hardening and not a
+vulnerability, you may instead open a public pull request in your own name.
+Wait for that agreement before you publish anything. The requirements below
+apply to such a pull request as well.
+
 **Requirements.** A patch must:
 
 - apply cleanly to the current `main` branch;
