@@ -601,23 +601,15 @@ finalize_it:
 }
 
 
-/* clean up after a terminated child
+/* clean up after a child pipe closes
  */
 static rsRetVal cleanupChild(instanceData *pData, childProcessCtx_t *pChildCtx) {
-    int status;
-    int ret;
     DEFiRet;
 
     assert(pChildCtx->bIsRunning == 1);
-    ret = waitpid(pChildCtx->pid, &status, 0);
-
-    /* waitpid will fail with errno == ECHILD if the child process has already
-       been reaped by the rsyslogd main loop (see rsyslogd.c) */
-    if (ret == pChildCtx->pid) {
-        glblReportChildProcessExit(runConf, pData->szBinary, pChildCtx->pid, status);
-    }
-
+    /* A helper that has closed stdout may still be waiting for EOF on stdin. */
     closeChildPipes(pChildCtx);
+    waitForChildExit(pData, pChildCtx, 1000);
     pChildCtx->bIsRunning = 0;
     RETiRet;
 }
