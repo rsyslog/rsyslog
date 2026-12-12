@@ -953,7 +953,8 @@ static rsRetVal lookupDoStub(lookup_ref_t *pThis, const uchar *stub_val) {
     int already_stubbed = 0;
     DEFiRet;
     pthread_rwlock_rdlock(&pThis->rwlock);
-    if (pThis->self->type == STUBBED_LOOKUP_TABLE && ustrcmp(pThis->self->nomatch, stub_val) == 0) already_stubbed = 1;
+    if (pThis->self && pThis->self->type == STUBBED_LOOKUP_TABLE && ustrcmp(pThis->self->nomatch, stub_val) == 0)
+        already_stubbed = 1;
     pthread_rwlock_unlock(&pThis->rwlock);
     if (!already_stubbed) {
         LogError(0, RS_RET_OK, "stubbing lookup table '%s' with value '%s'", pThis->name, stub_val);
