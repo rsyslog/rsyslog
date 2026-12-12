@@ -45,6 +45,7 @@
 #include "omsnmp.h"
 #include "errmsg.h"
 #include "parserif.h"
+#include "rsconf.h"
 
 MODULE_TYPE_OUTPUT;
 MODULE_TYPE_NOKEEP;
@@ -700,7 +701,7 @@ BEGINmodInit()
 
     DBGPRINTF("omsnmp: Add SNMP_SOURCETEMPLATE to template system ONCE\n");
     pTmp = (uchar *)SNMP_SOURCETEMPLATE;
-    tplAddLine(ourConf, " SNMP_SOURCETEMPLATE", &pTmp);
+    tplAddLine(loadConf, " SNMP_SOURCETEMPLATE", &pTmp);
 ENDmodInit
 /*
  * vi:set ai:
