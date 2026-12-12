@@ -42,11 +42,12 @@ A report without a working reproducer is still welcome, but we will often
 classify it as hardening or low severity. It is the reporter's task to show
 how an attacker reaches the issue and why it matters.
 
-Hardening is handled in public only. If your finding is hardening (see
-[Trust Model](#trust-model)), do not report it privately: open a public
-issue or pull request. Report privately only if you believe it is a
-vulnerability; if we classify it as hardening, it moves to a public pull
-request (see [Supplying a Fix](#supplying-a-fix)).
+Hardening is handled in public. If your finding is clearly hardening (see
+[Trust Model](#trust-model)), open a public issue or pull request instead
+of a private report. If you think it may be a vulnerability, report it
+privately; we then discuss the classification with you in the advisory.
+Only once it is settled as hardening does it move to a public pull request
+(see [Supplying a Fix](#supplying-a-fix)).
 
 ## AI Use Disclosure (required)
 
@@ -275,12 +276,12 @@ private advisory, or paste it into a comment there. We apply it in a private
 repository with you as the commit author, run our CI on it, and publish it
 together with the fix.
 
-**Hardening is public.** There is no private process for hardening. Fixes
-for hardening issues must be submitted as public pull requests in your own
-name, never as private patches. If a private report turns out to be
-hardening, we say so in the advisory and close it; the fix then goes into a
-public pull request. The requirements below apply to such a pull request as
-well.
+**Hardening is public.** There is no private fix process for hardening.
+Whether an issue is hardening or a vulnerability is discussed in the
+advisory first, and you are welcome to argue your case there. Once the
+classification is settled as hardening, the fix must be submitted as a
+public pull request in your own name, not as a private patch. The
+requirements below apply to such a pull request as well.
 
 **Requirements.** A patch must:
 
