@@ -42,9 +42,11 @@ A report without a working reproducer is still welcome, but we will often
 classify it as hardening or low severity. It is the reporter's task to show
 how an attacker reaches the issue and why it matters.
 
-If your finding is clearly hardening (see [Trust Model](#trust-model)), you
-may open a public pull request in your own name instead of a private report.
-If you are unsure, report privately.
+If your finding is clearly hardening (see [Trust Model](#trust-model)),
+open a public pull request in your own name instead of a private report;
+that is the preferred route for hardening. If you are unsure, report
+privately first; once we agree it is hardening, the fix goes into a public
+pull request (see [Supplying a Fix](#supplying-a-fix)).
 
 ## AI Use Disclosure (required)
 
@@ -273,10 +275,12 @@ private advisory, or paste it into a comment there. We apply it in a private
 repository with you as the commit author, run our CI on it, and publish it
 together with the fix.
 
-If we agree in the advisory that the issue is hardening and not a
-vulnerability, you may instead open a public pull request in your own name.
-Wait for that agreement before you publish anything. The requirements below
-apply to such a pull request as well.
+**Hardening goes public.** If we agree in the advisory that the issue is
+hardening and not a vulnerability, open a public pull request in your own
+name instead of sending a private patch. That is the route we want for
+hardening fixes: the pull request gets our normal public CI and review.
+Wait for that agreement in the advisory before you publish anything. The
+requirements below apply to such a pull request as well.
 
 **Requirements.** A patch must:
 
