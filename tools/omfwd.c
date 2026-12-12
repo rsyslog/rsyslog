@@ -716,6 +716,10 @@ static rsRetVal resolveSrvTargets(instanceData *const pData) {
         ABORT_FINALIZE(RS_RET_PARAM_ERROR);
     }
 
+    if ((size_t)ansLen > sizeof(answer)) {
+        LogError(0, RS_RET_PARAM_ERROR, "omfwd: incomplete SRV response for %s", srvName);
+        ABORT_FINALIZE(RS_RET_PARAM_ERROR);
+    }
     ns_msg handle;
     if (ns_initparse(answer, ansLen, &handle) != 0) {
         LogError(0, RS_RET_INTERNAL_ERROR, "omfwd: failed to parse SRV response for '%s'", srvName);
