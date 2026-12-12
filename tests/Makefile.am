@@ -2054,9 +2054,13 @@ TESTS_OMCZMQ_YAML = \
 	yaml-omczmq-template-teardown.sh
 
 TESTS_CZMQ_BOTH = \
+	imczmq-frame-limit.sh \
+	imczmq-peer-address.sh \
 	czmq-curveclient-setup.sh
 
 TESTS_CZMQ_BOTH_YAML = \
+	yaml-imczmq-frame-limit.sh \
+	yaml-imczmq-peer-address.sh \
 	yaml-czmq-curveclient-setup.sh
 
 TESTS_IMCZMQ = \

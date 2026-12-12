@@ -47,6 +47,7 @@
 #include "module-template.h"
 #include "errmsg.h"
 #include "cfsysline.h"
+#include "glbl.h"
 #include <czmq.h>
 
 MODULE_TYPE_OUTPUT;
@@ -54,6 +55,7 @@ MODULE_TYPE_NOKEEP;
 MODULE_CNFNAME("omczmq")
 
 DEF_OMOD_STATIC_DATA;
+DEFobjCurrIf(glbl);
 
 static pthread_mutex_t mutDoAct = PTHREAD_MUTEX_INITIALIZER;
 
@@ -135,6 +137,9 @@ static rsRetVal initCZMQ(instanceData *pData) {
         ABORT_FINALIZE(RS_RET_SUSPENDED);
     }
 
+    /* Peers can send to bound sockets (subscriptions, CURVE handshakes):
+     * bound the frames we accept like imczmq does. */
+    zsock_set_maxmsgsize(pData->sock, glbl.GetMaxLine(runModConf->pConf) + 1024);
     zsock_set_sndtimeo(pData->sock, pData->sendTimeout);
     if (pData->sendHWM >= 0) zsock_set_sndhwm(pData->sock, pData->sendHWM);
 
@@ -208,6 +213,10 @@ static rsRetVal initCZMQ(instanceData *pData) {
     }
 
 finalize_it:
+    if (iRet != RS_RET_OK && pData->sock != NULL) {
+        /* do not leave a half-initialized socket for the next attempt */
+        zsock_destroy(&pData->sock);
+    }
     RETiRet;
 }
 
@@ -652,6 +661,7 @@ ENDinitConfVars
 NO_LEGACY_CONF_parseSelectorAct
 
     BEGINmodExit CODESTARTmodExit;
+objRelease(glbl, CORE_COMPONENT);
 ENDmodExit
 
 BEGINqueryEtryPt
@@ -670,5 +680,6 @@ BEGINmodInit()
     CODEmodInit_QueryRegCFSLineHdlr INITChkCoreFeature(bCoreSupportsBatching, CORE_FEATURE_BATCHING);
     DBGPRINTF("omczmq: module compiled with rsyslog version %s.\n", VERSION);
 
+    CHKiRet(objUse(glbl, CORE_COMPONENT));
     INITLegCnfVars;
 ENDmodInit

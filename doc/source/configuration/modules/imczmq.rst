@@ -29,6 +29,26 @@ CURVE authentication are supported.
 
 .. summary-end
 
+Sender properties and frame size
+--------------------------------
+
+For TCP and other IP transports, ``fromhost`` and ``fromhost-ip`` hold the
+numeric address of the ZeroMQ peer that sent the frame. For transports
+without a peer address (for example ``inproc`` or ``ipc``) they keep the local
+host name and address.
+
+Frames larger than the global ``maxMessageSize`` plus 1024 bytes are refused
+by the ZeroMQ library, which then closes the connection to that peer. Frames
+up to that size are processed; text above ``maxMessageSize`` is handled like
+any oversized message. If the connections of a peer are closed for this
+reason, raise ``maxMessageSize``. The limit protects the memory of rsyslog.
+
+.. versionchanged:: 8.2702.0
+   Before, ``fromhost`` and ``fromhost-ip`` were always the local host, and the
+   size of a frame was not limited. Check filters and file names that use these
+   properties. ``fromhost-ip`` is only as trustworthy as the network: use CURVE
+   to authenticate peers.
+
 Configuration Parameters
 ========================
 

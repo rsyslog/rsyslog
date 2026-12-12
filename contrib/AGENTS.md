@@ -98,3 +98,10 @@ exact message bytes against ordinary-space and dedup-off controls.
   pmcisconames.
 - `tests/imfifo-nonblocking.sh` and its YAML companion: the pipe descriptors of
   imfifo are non-blocking (Linux /proc).
+
+## Regression tests from the hardening work
+
+- `tests/imczmq-peer-address.sh` and its YAML companion: imczmq records the
+  transport peer as `fromhost` (omczmq required).
+- `tests/imczmq-frame-limit.sh` and its YAML companion: imczmq refuses frames
+  above the message size limit (omczmq required).
