@@ -29,6 +29,7 @@
 #include <string.h>
 #include <assert.h>
 #include <limits.h>
+#include <stdint.h>
 #include <signal.h>
 #include <errno.h>
 #include <unistd.h>
@@ -123,6 +124,7 @@ static rsRetVal tryRestart(instanceData *pData, childProcessCtx_t *pChildCtx);
 static rsRetVal processProgramReply(instanceData *__restrict__ const pData,
                                     childProcessCtx_t *__restrict__ const pChildCtx,
                                     smsg_t *const pMsg,
+                                    const size_t requestLen,
                                     const char **const skipReason);
 
 
@@ -330,6 +332,14 @@ static void terminateChild(instanceData *__restrict__ const pData,
 }
 
 
+static size_t getMaxResponseSize(const size_t requestLen) {
+    const size_t maxLine = (size_t)glblGetMaxLine(runConf);
+    const size_t inputSize = requestLen > maxLine ? requestLen : maxLine;
+    /* Full JSON requests can exceed maxLine. Allow six bytes per escaped
+     * input byte plus space for field names and JSON structure. */
+    return inputSize > (SIZE_MAX - 4096) / 6 ? SIZE_MAX : inputSize * 6 + 4096;
+}
+
 /* Get reply from external program. Note that we *must* receive one
  * reply for each message sent (half-duplex protocol). As such, the last
  * char we read MUST be \n ... we cannot have multiple LF as this is
@@ -341,6 +351,7 @@ static void terminateChild(instanceData *__restrict__ const pData,
 static rsRetVal processProgramReply(instanceData *__restrict__ const pData,
                                     childProcessCtx_t *__restrict__ const pChildCtx,
                                     smsg_t *const pMsg,
+                                    const size_t requestLen,
                                     const char **const skipReason) {
     DEFiRet;
     ssize_t r;
@@ -357,36 +368,25 @@ static rsRetVal processProgramReply(instanceData *__restrict__ const pData,
     }
 
     numCharsRead = 0;
-    maxResponseSize = (size_t)glblGetMaxLine(runConf);
-    if (maxResponseSize < 256) {
-        maxResponseSize = 256;
-    }
+    maxResponseSize = getMaxResponseSize(requestLen);
     fdToPoll[0].fd = pChildCtx->fdPipeIn;
     fdToPoll[0].events = POLLIN;
     if (pData->responseTimeout > 0) {
         timeoutComp(&responseDeadline, pData->responseTimeout);
     }
     do {
-        if (pChildCtx->maxLenRespBuf < numCharsRead + 256) { /* 256 to permit at least a decent read */
-            newSize = pChildCtx->maxLenRespBuf;
-            if (newSize == 0) {
-                newSize = 4096;
-            }
-            while (newSize < numCharsRead + 256 && newSize < maxResponseSize) {
-                newSize += 4096;
-            }
-            if (newSize > maxResponseSize) {
-                newSize = maxResponseSize;
-            }
-            if (newSize < numCharsRead + 256) {
-                LogMsg(0, RS_RET_ERR, LOG_WARNING,
-                       "mmexternal: program '%s' (pid %ld) returned a response longer than maxMessageSize "
-                       "(%zu bytes); will be restarted and current message skipped",
-                       pData->szBinary, (long)pChildCtx->pid, maxResponseSize);
-                terminateChild(pData, pChildCtx, 1000);
-                *skipReason = "response too long";
-                ABORT_FINALIZE(RS_RET_DATAFAIL);
-            }
+        size_t capacity;
+        if (numCharsRead >= maxResponseSize - 1) {
+            LogMsg(0, RS_RET_ERR, LOG_WARNING,
+                   "mmexternal: program '%s' (pid %ld) exceeded the response limit "
+                   "(%zu bytes); will be restarted and current message skipped",
+                   pData->szBinary, (long)pChildCtx->pid, maxResponseSize);
+            terminateChild(pData, pChildCtx, 1000);
+            *skipReason = "response too long";
+            ABORT_FINALIZE(RS_RET_DATAFAIL);
+        }
+        if (pChildCtx->maxLenRespBuf <= numCharsRead + 1) {
+            newSize = maxResponseSize - numCharsRead > 4096 ? numCharsRead + 4096 : maxResponseSize;
             if ((newptr = realloc(pChildCtx->respBuf, newSize)) == NULL) {
                 LogError(errno, RS_RET_OUT_OF_MEMORY,
                          "mmexternal: could not grow response buffer for program '%s'; "
@@ -421,7 +421,9 @@ static rsRetVal processProgramReply(instanceData *__restrict__ const pData,
                 ABORT_FINALIZE(RS_RET_DATAFAIL);
             }
         }
-        r = read(pChildCtx->fdPipeIn, pChildCtx->respBuf + numCharsRead, pChildCtx->maxLenRespBuf - numCharsRead - 1);
+        /* A previous request may have allocated a larger buffer. */
+        capacity = pChildCtx->maxLenRespBuf < maxResponseSize ? pChildCtx->maxLenRespBuf : maxResponseSize;
+        r = read(pChildCtx->fdPipeIn, pChildCtx->respBuf + numCharsRead, capacity - numCharsRead - 1);
         if (r > 0) {
             numCharsRead += r;
             pChildCtx->respBuf[numCharsRead] = '\0'; /* space reserved in read! */
@@ -738,7 +740,7 @@ static rsRetVal callExtProg(instanceData *__restrict__ const pData,
         }
     } while (progress.offset < (size_t)lenWrite + 1);
 
-    CHKiRet(processProgramReply(pData, pChildCtx, pMsg, &skipReason));
+    CHKiRet(processProgramReply(pData, pChildCtx, pMsg, (size_t)lenWrite, &skipReason));
 
 finalize_it:
     /* A skipped message continues unmodified; record it if requested. */

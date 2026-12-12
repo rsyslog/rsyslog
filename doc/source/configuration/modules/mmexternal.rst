@@ -19,6 +19,17 @@ into rsyslog.
 For details on the interface specification, see rsyslog's source in the
 ./plugins/external/INTERFACE.md.
 
+Each reply from the external program must be a single line. Its length is
+limited to six times the larger of the request length and
+``maxMessageSize``, plus 4 KiB, which leaves room for JSON escaping of the
+message content. A program that sends a longer reply is restarted, and the
+current message continues unmodified (see
+:ref:`param-mmexternal-errorfile` to record such messages).
+
+.. versionchanged:: 8.2702.0
+   The reply limit was ``maxMessageSize`` before, so valid replies with
+   escaped characters could be rejected.
+
 Configuration Parameters
 ========================
 

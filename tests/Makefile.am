@@ -577,6 +577,7 @@ TESTS_DEFAULT = \
 	mmexternal-interface-output-none.sh \
 	mmexternal-single-instance.sh \
 	mmexternal-reply-eof.sh \
+	mmexternal-escaped-reply.sh \
 	mmexternal-response-too-long.sh \
 	mmexternal-response-timeout.sh \
 	mmexternal-response-timeout-trickle.sh \
