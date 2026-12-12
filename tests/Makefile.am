@@ -1793,6 +1793,9 @@ TESTS_OMAZUREDCE_VALGRIND = \
 TESTS_OMAZUREDCE_YAML = \
 	yaml-omazuredce-compression.sh
 
+TESTS_OMHTTPFS = omhttpfs-exceptions.sh
+EXTRA_DIST += $(TESTS_OMHTTPFS) omhttpfs-server.py
+
 TESTS_OMAWSLOGSHLC = \
 	omawslogshlc-missing-region.sh \
 	omawslogshlc-basic.sh \
@@ -3647,6 +3650,10 @@ TESTS += $(TESTS_MINITCP_EXCLUSIVE)
 TESTS += $(TESTS_IMFILE_FSTAT_RELEVANCE)
 TESTS += $(TESTS_GATHER_CHECK_LOGS)
 TESTS += $(TESTS_SIDECAR_PROMETHEUS)
+if ENABLE_OMHTTPFS
+TESTS += $(TESTS_OMHTTPFS)
+endif
+
 if ENABLE_OMCZMQ
 check_LTLIBRARIES += libomczmq_socket_options_preload.la
 libomczmq_socket_options_preload_la_SOURCES = omczmq-socket-options-preload.c
