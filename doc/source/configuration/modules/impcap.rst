@@ -265,7 +265,15 @@ fragments, so the fields of application protocols (``HTTP_*``, ``FTP_*``,
   record header at the start of the TCP payload. Only the first record of a
   packet is decoded. ``SMB_version`` is always ``2``.
 
+* IPv4 fragments have ``IP_frag_offset`` (in units of 8 bytes), ``IP_frag_more``
+  and ``IP_frag_id``, like ``IP6_frag_*`` for IPv6. Only the first fragment is
+  decoded beyond the IP header. Later fragments have no ports; their bytes are
+  in ``$!data``.
+
 .. versionchanged:: 8.2702.0
+   IP fragments: before, the start of a later fragment was taken for a TCP or UDP
+   header, so ports and other fields were random.
+
    ``SMB_*``: before, impcap searched the whole payload for the text ``SMB``, so
    other content could get these fields. SMB1 is no longer decoded.
 

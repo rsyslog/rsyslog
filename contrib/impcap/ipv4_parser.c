@@ -105,5 +105,17 @@ data_ret_t *ipv4_parse(const uchar *packet, int pktSize, struct json_object *jpa
     json_object_object_add(jparent, "IP_proto", json_object_new_int(ipv4_header->proto));
 
 
+    /* Mark fragments, as IPv6 does, so that a non-first fragment is not
+     * mistaken for a short unfragmented packet. */
+    const uint16_t frag = ntohs(ipv4_header->frag);
+    if (frag & 0x3fff) {
+        json_object_object_add(jparent, "IP_frag_offset", json_object_new_int(frag & 0x1fff));
+        json_object_object_add(jparent, "IP_frag_more", json_object_new_boolean((frag & 0x2000) != 0));
+        json_object_object_add(jparent, "IP_frag_id", json_object_new_int(ntohs(ipv4_header->id)));
+    }
+    /* Only the first fragment starts with a transport header. */
+    if (frag & 0x1fff) {
+        RETURN_DATA_AFTER(hdrLen)
+    }
     return ip_proto_parse(ipv4_header->proto, (packet + hdrLen), (pktSize - hdrLen), jparent);
 }

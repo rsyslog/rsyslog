@@ -2,7 +2,9 @@
 /* Regression unit test for impcap metadata boundaries, with in-memory
  * capture records:
  * - SMB2 metadata only for a record that starts at the segment start,
- *   including the first segment of a longer record and coalesced records.
+ *   including the first segment of a longer record and coalesced records;
+ * - IPv4 and IPv6 non-first fragments keep their bytes, get no ports and
+ *   carry fragment fields.
  * Oracle: every CHECK must hold; a failed CHECK prints its line and the
  * program exits 1. */
 #include "config.h"
@@ -43,6 +45,20 @@ int main(void) {
         obj = json_object_new_object();
         free(smb_parse(smbCases[i], smbSizes[i], obj));
         CHECK(fjson_object_object_get_ex(obj, "SMB_version", &field) == (i < 2));
+        json_object_put(obj);
+    }
+    /* Both families preserve later fragment bytes without assigning ports. */
+    unsigned char v4[28] = {0x45, 0, 0, 28, 0, 0, 0, 1, 64, 17};
+    unsigned char v6[56] = {0x60, 0, 0, 0, 0, 16, 44, 64, [40] = 17, [43] = 8};
+    for (int i = 0; i < 2; i++) {
+        obj = json_object_new_object();
+        data_ret_t *tail = i ? ipv6_parse(v6, sizeof(v6), obj) : ipv4_parse(v4, sizeof(v4), obj);
+        CHECK(tail && tail->size == 8 && !fjson_object_object_get_ex(obj, "net_src_port", &field));
+        CHECK(fjson_object_object_get_ex(obj, "IP_proto", &field) && json_object_get_int(field) == 17);
+        /* IPv4 marks the fragment like IPv6 (offset 1 in 8-byte units). */
+        CHECK(fjson_object_object_get_ex(obj, i ? "IP6_frag_offset" : "IP_frag_offset", &field) &&
+              json_object_get_int(field) == 1);
+        free(tail);
         json_object_put(obj);
     }
     return 0;
