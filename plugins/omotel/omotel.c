@@ -2851,10 +2851,15 @@ ENDnewActInst
 BEGINdoAction
     char *body = NULL;
     omotel_log_record_t record = {0};
+    int oldCancelState;
     long long now_ms;
     smsg_t **ppMsgParam = (smsg_t **)pMsgData;
     smsg_t *msg = (ppMsgParam != NULL) ? ppMsgParam[OMOTEL_OMSR_IDX_MESSAGE] : NULL;
     CODESTARTdoAction;
+    /* A cancelled transfer would strand the batch mutex and leave the
+     * transport half updated. Restore cancellation after releasing both
+     * the worker lock and the temporary record strings. */
+    pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &oldCancelState);
 
     if (pWrkrData->pData == NULL) {
         ABORT_FINALIZE(RS_RET_INTERNAL_ERROR);
@@ -2896,6 +2901,7 @@ finalize_it:
         free((char *)record.span_id);
         record.span_id = NULL;
     }
+    pthread_setcancelstate(oldCancelState, NULL);
 ENDdoAction
 
 NO_LEGACY_CONF_parseSelectorAct /* clang-format off */
