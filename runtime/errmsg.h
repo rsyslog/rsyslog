@@ -64,6 +64,9 @@ void errmsgDoHUP(void);
  * @note This function is not thread-safe as it accesses a global flag without locks.
  */
 void resetErrMsgsFlag(void);
+/* Divert this thread's error messages to @p func (NULL: back to the log). */
+typedef void (*errmsgDivertFunc_t)(void *ctx, int severity, int iErrCode, const char *msg);
+void errmsgSetDivert(errmsgDivertFunc_t func, void *ctx);
 
 /**
  * @brief Query whether a LOG_ERR message has been logged since the last reset.

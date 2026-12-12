@@ -190,6 +190,18 @@ int hadErrMsgs(void) {
  * - Truncate to the configured max line length.
  * - Set the "had error" flag for LOG_ERR.
  */
+/* Messages of this thread go to a callback instead of the log while set
+ * (config reload report: the detached load must not repeat the config's
+ * warnings in the running daemon's log). Only the main thread uses it.
+ */
+static __thread errmsgDivertFunc_t divertFunc = NULL;
+static __thread void *divertCtx = NULL;
+
+void errmsgSetDivert(errmsgDivertFunc_t func, void *ctx) {
+    divertFunc = func;
+    divertCtx = ctx;
+}
+
 static void doLogMsg(const int iErrno, const int iErrCode, const int severity, const char *msg) {
     char buf[2048];
     char errStr[1024];
@@ -230,7 +242,11 @@ static void doLogMsg(const int iErrno, const int iErrCode, const int severity, c
         buf[glblGetMaxLine(limitConf)] = '\0'; /* space must be available! */
     }
 
-    glblErrLogger(severity, iErrCode, (uchar *)buf);
+    if (divertFunc != NULL) {
+        divertFunc(divertCtx, severity, iErrCode, buf);
+    } else {
+        glblErrLogger(severity, iErrCode, (uchar *)buf);
+    }
 
     if (severity == LOG_ERR) ATOMIC_STORE_32BIT(&bHadErrMsgs, MUT_HAD_ERR_MSGS, 1);
 }
