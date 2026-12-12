@@ -1467,6 +1467,20 @@ finalize_it:
     if (connWrkr->parseState.bzInitDone) {
         inflateEnd(&connWrkr->parseState.zstrm);
     }
+    /* Retain the normal read buffer, not the largest request seen by this worker. */
+    if (connWrkr->readBufSize > MAX_READ_BUFFER_SIZE) {
+        char *smaller = realloc(connWrkr->pReadBuf, MAX_READ_BUFFER_SIZE);
+        if (smaller != NULL) {
+            connWrkr->pReadBuf = smaller;
+            connWrkr->readBufSize = MAX_READ_BUFFER_SIZE;
+        }
+    }
+    if (connWrkr->decompressedReqBufSize > MAX_READ_BUFFER_SIZE) {
+        free(connWrkr->pDecompressedReqBuf);
+        connWrkr->pDecompressedReqBuf = NULL;
+        connWrkr->decompressedReqBufSize = 0;
+    }
+    connWrkr->decompressedReqBufLen = 0;
     /* reset */
     connWrkr->iMsg = 0;
 
