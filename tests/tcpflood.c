@@ -959,7 +959,7 @@ int sendMessages(struct instdata *inst) {
             }
             lenSend = sendPlainTCP(socknum, buf, lenBuf, &lastErrno);
         } else if (transport == TP_UDP) {
-            lenSend = sendto(udpsockout, buf, lenBuf, 0, &udpRcvr, sizeof(udpRcvr));
+            lenSend = sendto(udpsockout, buf, lenBuf, 0, (const struct sockaddr *)&udpRcvr, sizeof(udpRcvr));
             lastErrno = errno;
         } else if (transport == TP_TLS) {
             if (sockArray[socknum] == -1) {
