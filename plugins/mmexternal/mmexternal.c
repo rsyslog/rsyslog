@@ -703,7 +703,20 @@ static rsRetVal callExtProg(instanceData *__restrict__ const pData,
         lenWrite = strlen((const char *)inputstr);
     }
 
+    /* With responseTimeout set, the same deadline also bounds writing the
+     * request, so a helper that stops reading cannot block the action. */
+    struct timespec writeDeadline = {0};
+    const int bTimedWrite = pData->responseTimeout > 0 && pData->outputMode != OUTPUT_NONE;
+    if (bTimedWrite) timeoutComp(&writeDeadline, pData->responseTimeout);
     do {
+        if (bTimedWrite) {
+            /* re-checked each round: a restarted helper has a new pipe */
+            const int flags = fcntl(pChildCtx->fdPipeOut, F_GETFL);
+            if (flags < 0 || fcntl(pChildCtx->fdPipeOut, F_SETFL, flags | O_NONBLOCK) < 0) {
+                LogError(errno, RS_RET_ERR_WRITE_PIPE, "mmexternal: cannot set program pipe to nonblocking mode");
+                ABORT_FINALIZE(RS_RET_ERR_WRITE_PIPE);
+            }
+        }
         DBGPRINTF("mmexternal: writing to prog (fd %d, offset %d): %s\n", pChildCtx->fdPipeOut, (int)progress.offset,
                   inputstr);
         i_iov = 0;
@@ -719,6 +732,27 @@ static rsRetVal callExtProg(instanceData *__restrict__ const pData,
             switch (errno) {
                 case EINTR:
                     continue;
+                case EAGAIN:
+#if EWOULDBLOCK != EAGAIN
+                case EWOULDBLOCK:
+#endif
+                    if (bTimedWrite) {
+                        /* pipe full: wait for room, but only until the deadline */
+                        struct pollfd out = {.fd = pChildCtx->fdPipeOut, .events = POLLOUT};
+                        const long left = timeoutVal(&writeDeadline);
+                        const int rc = left > 0 ? poll(&out, 1, left > INT_MAX ? INT_MAX : (int)left) : 0;
+                        if (rc > 0 || (rc < 0 && errno == EINTR)) continue;
+                        LogMsg(0, RS_RET_TIMED_OUT, LOG_WARNING,
+                               "mmexternal: program '%s' (pid %ld) did not accept the request within timeout (%ld ms); "
+                               "will be restarted and current message skipped",
+                               pData->szBinary, (long)pChildCtx->pid, pData->responseTimeout);
+                        terminateChild(pData, pChildCtx, 1000);
+                        skipReason = "request write timeout";
+                        ABORT_FINALIZE(RS_RET_DATAFAIL);
+                    }
+                    LogError(errno, RS_RET_ERR_WRITE_PIPE, "mmexternal: error sending message to program");
+                    ABORT_FINALIZE(RS_RET_ERR_WRITE_PIPE);
+                    break;
                 case EPIPE:
                     CHKiRet(cleanupChild(pData, pChildCtx));
                     if (!restartRequest(&progress)) {
