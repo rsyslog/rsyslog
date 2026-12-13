@@ -1280,7 +1280,7 @@ static void anonipv4(wrkrInstanceData_t *pWrkrData, uchar **msg, int *pLenMsg, i
             return;
         }
 
-        assert(iplen < sizeof(address));
+        if (iplen >= sizeof(address)) return; /* cannot happen with syntax_ipv4(), checked at runtime */
         getip(*msg + offset, iplen, address);
         offset += iplen;
         rs_cstr_copy(caddress, address, sizeof(caddress));
@@ -2137,7 +2137,7 @@ static int shouldSkipExcludedLiteral(const instanceData *pData,
 
     iplen = 0;
     if (syntax_ipv4(msg, (size_t)remainingLen, &iplen)) {
-        assert(iplen < sizeof(address));
+        if (iplen >= sizeof(address)) return 0;
         getip(msg, iplen, address);
         uint8_t address4Bytes[16] = {0};
         ipv4IntegerToBytes(ipv42num(address), address4Bytes);
