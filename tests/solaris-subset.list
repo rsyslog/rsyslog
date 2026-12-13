@@ -120,3 +120,7 @@ skip yaml-mmleefparse-maxfields.sh
 # privdrop.group.id=0 YAML companion: the RainerScript variant already
 # skips SunOS (privdrop testuser setup does not work there).
 skip yaml-privdropuserid-groupid0.sh
+
+# mmexternal errorFile YAML companion: same backend as mmexternal-errorfile.sh,
+# which keeps covering the record format on Solaris.
+skip yaml-mmexternal-errorfile.sh

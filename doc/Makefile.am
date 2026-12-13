@@ -902,6 +902,7 @@ EXTRA_DIST = \
     source/reference/parameters/mmdblookup-mmdbfile.rst \
     source/reference/parameters/mmdblookup-reloadonhup.rst \
     source/reference/parameters/mmexternal-binary.rst \
+    source/reference/parameters/mmexternal-errorfile.rst \
     source/reference/parameters/mmexternal-forcesingleinstance.rst \
     source/reference/parameters/mmexternal-interface-input.rst \
     source/reference/parameters/mmexternal-interface-output.rst \
