@@ -55,6 +55,10 @@ exact message bytes against ordinary-space and dedup-off controls.
 - `tests/imkubernetes-defaultfacility-unknown.sh` and
   `tests/imkubernetes-defaultfacility-range.sh` verify invalid symbolic or
   numeric facilities retain the default ordinal for queued messages.
+- `tests/omhttpfs-exceptions.sh` runs omhttpfs against a loopback HttpFS
+  fixture (`tests/omhttpfs-server.py`). It verifies that incomplete or
+  wrong-typed CREATE error replies are reported as creation failures and that
+  a FileAlreadyExistsException reply still leads to a successful append.
 - `tests/mmcount-distinct-values.sh` verifies independent counters for distinct
   property values with colliding hashes. Its YAML companion checks action
   parameter parity.
