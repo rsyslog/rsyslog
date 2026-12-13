@@ -1,5 +1,9 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
+# Feed two windows of 1000 values through percentile_stats and check that the
+# stats report for each window shows the expected percentiles, min, max, sum
+# and count. Stats reporting is blocked while a batch is processed so that each
+# report covers exactly one complete window (reading the stats empties it).
 
 . ${srcdir:=.}/diag.sh init
 DELIMITER='|'
@@ -38,8 +42,11 @@ wait_queueempty
 . $srcdir/diag.sh allow-single-stats-flush-after-block-and-wait-for-it
 
 shuf -i 1001-2000 | sed -e 's/^/injectmsg literal <167>Mar  1 01:00:00 192.0.2.8 tag msgnum:/g' | $TESTTOOL_DIR/diagtalker -p$IMDIAG_PORT || error_exit  $?
-. $srcdir/diag.sh await-stats-flush-after-block
+# Reading the stats empties the percentile window. Process the whole second
+# batch before reporting resumes, otherwise a report taken mid-batch splits
+# the window and p95=1950 never appears (seen under valgrind).
 wait_queueempty
+. $srcdir/diag.sh await-stats-flush-after-block
 wait_for_stats_flush ${RSYSLOG_DYNNAME}.out.stats.log
 
 echo doing shutdown
