@@ -1010,7 +1010,11 @@ jobs:
 
   macos_CI:
     needs: [compile, changes]
-    if: ${{ !github.event.repository.private && needs.compile.result == 'success' && needs.changes.outputs.code == 'true' }}
+    # TEMPORARILY DISABLED (2026-12-13): the hosted macOS runners are too
+    # slow and unreliable right now (Homebrew tier 3 on Intel, download
+    # timeouts, queueing) and block PR merges. The weekly macOS workflow
+    # (run_macos_weekly.yml) still runs. Re-enable by removing "false &&".
+    if: ${{ false && !github.event.repository.private && needs.compile.result == 'success' && needs.changes.outputs.code == 'true' }}
     permissions:
       contents: read
       pull-requests: read
