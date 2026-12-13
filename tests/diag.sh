@@ -5958,8 +5958,36 @@ make -j$(getconf _NPROCESSORS_ONLN) check TESTS="" || error_exit 100
 		echo "awaitStatsReport" | $TESTTOOL_DIR/diagtalker -p$IMDIAG_PORT || error_exit  $?
 		;;
    'allow-single-stats-flush-after-block-and-wait-for-it') # let one report through, then suspend again
+		# $2 (optional): stats file written by impstats with bracketing="on".
+		# imdiag answers as soon as its own counters, the first object of the
+		# cycle, are read; the objects after it are still being read. With $2,
+		# also wait until that cycle's END line is in the file, so the caller
+		# cannot inject messages that leak into the counters of this report.
 		printf 'letting exactly one stats report through\n'
+		if [ -n "$2" ]; then
+			stats_begin_before=$(grep -c 'BEGIN$' "$2" 2>/dev/null)
+		fi
 		echo "awaitStatsReport block_again" | $TESTTOOL_DIR/diagtalker -p$IMDIAG_PORT || error_exit  $?
+		if [ -n "$2" ]; then
+			# impstats writes BEGIN before reading the objects and END after the
+			# last one, and the lines reach the file in order. The cycle is complete
+			# once a new BEGIN exists and every BEGIN has its END.
+			stats_wait_end=$(( $(date +%s) + TB_TEST_TIMEOUT ))
+			while true; do
+				stats_begin_now=$(grep -c 'BEGIN$' "$2" 2>/dev/null)
+				stats_end_now=$(grep -c 'END$' "$2" 2>/dev/null)
+				if [ "${stats_begin_now:-0}" -gt "${stats_begin_before:-0}" ] &&
+					[ "${stats_end_now:-0}" -ge "${stats_begin_now:-0}" ]; then
+					break
+				fi
+				if [ "$(date +%s)" -ge "$stats_wait_end" ]; then
+					printf 'ABORT! stats report in %s did not complete (BEGIN %s, END %s)\n' \
+						"$2" "$stats_begin_now" "$stats_end_now"
+					error_exit 1
+				fi
+				$TESTTOOL_DIR/msleep 10
+			done
+		fi
 		;;
    'assert-first-column-sum-greater-than') # $2 sed expr, $3 grep regex, $4 file, $5 lower bound (exclusive)
 		# sum of the first column of all lines of $4 that match $3, after rewriting them with $2
