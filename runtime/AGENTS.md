@@ -221,6 +221,11 @@ collection, and process orchestration).
 
 - `tests/template-jsonr-incomplete-unicode-escape.sh` and its YAML companion: jsonr and jsonfr
   escape an incomplete `\u` sequence (python3).
+- `tests/diskqueue-write-error-rollback-cry.sh`: `stream.c`/`queue.c`: the same
+  for an encrypted queue file, which continues in a new file (gcry).
+- `tests/diskqueue-write-error-rollback.sh` and its YAML companion:
+  `stream.c`/`queue.c`: a record whose write failed part-way is taken back
+  (prlimit).
 ## Coding expectations
 - Follow `COMMENTING_STYLE.md` and add/update "Concurrency & Locking" blocks in
   files that manage shared state (queues, network sessions, statistics).

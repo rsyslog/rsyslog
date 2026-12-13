@@ -1889,11 +1889,13 @@ static rsRetVal strmPhysWrite(strm_t *pThis, uchar *pBuf, size_t lenBuf) {
     /* end crypto */
 
     iWritten = lenBuf;
-    CHKiRet(doWriteCall(pThis, pBuf, &iWritten));
+    iRet = doWriteCall(pThis, pBuf, &iWritten);
 
+    /* a failed write may have written part of the buffer, the offset must follow it */
     pThis->iCurrOffs += iWritten;
     /* update user counter, if provided */
     if (pThis->pUsrWCntr != NULL) *pThis->pUsrWCntr += iWritten;
+    CHKiRet(iRet);
 
     if (pThis->bSync) {
         CHKiRet(syncFile(pThis));
@@ -2070,6 +2072,102 @@ rsRetVal strmMultiFileSeek(strm_t *pThis, unsigned int FNum, off64_t offs, off64
     pThis->strtOffs = pThis->iCurrOffs = offs;
 
 finalize_it:
+    RETiRet;
+}
+
+
+/* Delete the file the stream is currently positioned on, together with the
+ * state files of a crypto provider. The file must be closed.
+ */
+static rsRetVal strmDeleteCurrFile(strm_t *pThis) {
+    uchar *pszFName = NULL;
+    DEFiRet;
+
+    CHKiRet(genFileName(&pszFName, pThis->pszDir, pThis->lenDir, pThis->pszFName, pThis->lenFName, pThis->iCurrFNum,
+                        pThis->iFileNumDigits));
+    DBGOPRINT((obj_t *)pThis, "strmDeleteCurrFile: deleting '%s'\n", pszFName);
+    unlink((char *)pszFName);
+    if (pThis->cryprov != NULL) pThis->cryprov->DeleteStateFiles(pszFName);
+
+finalize_it:
+    free(pszFName);
+    RETiRet;
+}
+
+
+/* Take back a record that could not be written completely. FNum and offs are
+ * the file number and offset the stream had when the record was begun. What
+ * is still buffered is dropped and the file is cut back to offs, so that the
+ * next record starts at a record boundary again. This is a support function
+ * for the queue, in circular mode. DO NOT USE IT FOR OTHER NEEDS.
+ * With a crypto provider the cipher has advanced over the record and cannot
+ * be set back. Writing then continues in a new file, which gets a cipher
+ * state of its own; the file that was cut back ends at the record boundary.
+ */
+rsRetVal strmRollbackRecord(strm_t *pThis, const unsigned int FNum, const off64_t offs) {
+    int crossed = 0;
+    DEFiRet;
+    ISOBJ_TYPE_assert(pThis, strm);
+
+    pThis->iBufPtr = 0;
+    pThis->bInRecord = 0;
+    if (pThis->cryprov == NULL && pThis->iCurrFNum == FNum && pThis->iCurrOffs == offs) {
+        FINALIZE; /* nothing reached the file */
+    }
+
+    if (pThis->iCurrFNum != FNum) {
+        /* The record crossed a file boundary. The files after FNum hold
+         * nothing but its continuation, so they go away as a whole.
+         */
+        crossed = 1;
+        if (pThis->fd != -1) {
+            CHKiRet(strmCloseFile(pThis));
+        }
+        while (pThis->iCurrFNum != FNum) {
+            CHKiRet(strmDeleteCurrFile(pThis));
+            /* undo the modulo step of strmNextFile() */
+            pThis->iCurrFNum = (pThis->iCurrFNum == 0) ? pThis->iMaxFiles - 1 : pThis->iCurrFNum - 1;
+        }
+    }
+
+    if (pThis->cryprov != NULL && offs == 0) {
+        /* the record is all there is in this file, so the file is begun anew */
+        if (pThis->fd != -1) {
+            CHKiRet(strmCloseFile(pThis));
+        }
+        CHKiRet(strmDeleteCurrFile(pThis));
+        FINALIZE;
+    }
+
+    if (pThis->fd == -1) {
+        CHKiRet(strmOpenFile(pThis));
+    }
+    if (ftruncate(pThis->fd, offs) != 0) {
+        LogError(errno, RS_RET_IO_ERROR, "file '%s': cannot truncate at offset %lld to remove a partial record",
+                 pThis->pszCurrFName, (long long)offs);
+        ABORT_FINALIZE(RS_RET_IO_ERROR);
+    }
+    CHKiRet(strmSeek(pThis, offs));
+    if (pThis->cryprov != NULL) {
+        CHKiRet(strmNextFile(pThis));
+    }
+
+finalize_it:
+    if (iRet != RS_RET_OK) {
+        /* A failed rollback must never leave the writer inside data that is
+         * already committed: STREAMMODE_WRITE does not append, and a reopened
+         * file starts at offset 0. Continue after what the file holds, or,
+         * without a usable descriptor after a file switch, in the following
+         * (deleted, so empty) file. The partial record then stays in the
+         * file, as before this rollback existed, and the reader skips it. */
+        if (pThis->fd != -1) {
+            const off64_t end = lseek64(pThis->fd, 0, SEEK_END);
+            if (end >= 0) pThis->iCurrOffs = end;
+        } else if (crossed) {
+            pThis->iCurrFNum = (FNum + 1) % pThis->iMaxFiles;
+            pThis->iCurrOffs = 0;
+        }
+    }
     RETiRet;
 }
 

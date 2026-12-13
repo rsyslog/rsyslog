@@ -809,6 +809,8 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	diskqueue-fsync.sh \
 	diskqueue-full.sh \
 	diskqueue-fail.sh \
+	diskqueue-write-error-rollback.sh \
+	yaml-diskqueue-write-error-rollback.sh \
 	queue-invalid-spooldirectory-empty.sh \
 	queue-invalid-workerthreads-zero.sh \
 	diskqueue-oncorruption-missing-segment.sh \
@@ -1149,7 +1151,8 @@ TESTS_LIBGCRYPT = \
 	queue-encryption-disk_keyfile.sh \
 	queue-encryption-disk_keyprog-invalid-len.sh \
 	queue-encryption-disk_keyprog.sh \
-	queue-encryption-da.sh
+	queue-encryption-da.sh \
+	diskqueue-write-error-rollback-cry.sh
 
 TESTS_GNUTLS_WRONG_OPT = \
 	tcpflood_wrong_option_output.sh

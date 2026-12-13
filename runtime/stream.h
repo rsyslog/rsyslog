@@ -274,6 +274,7 @@ PROTOTYPEpropSetMeth(strm, bSizeLimitCmdPassFileName, int);
 PROTOTYPEpropSetMeth(strm, cryprov, cryprov_if_t *);
 PROTOTYPEpropSetMeth(strm, cryprovData, void *);
 rsRetVal strmMultiFileSeek(strm_t *pThis, unsigned int fileNum, off64_t offs, off64_t *bytesDel);
+rsRetVal strmRollbackRecord(strm_t *pThis, unsigned int fileNum, off64_t offs);
 rsRetVal ATTR_NONNULL(1, 2) strmReadMultiLine(strm_t *pThis,
                                               cstr_t **ppCStr,
                                               regex_t *start_preg,

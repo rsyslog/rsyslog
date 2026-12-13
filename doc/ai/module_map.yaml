@@ -261,6 +261,7 @@ runtime_stream:
     - strmCloseFile() stops the async writer and, as a documented side effect, leaves pThis->mut unlocked on return; callers must either hold no expectation of the lock or use the non-stopping variant.
     - In async mode the writer thread owns fd and iCurrOffs while it writes, so it checks the size limit itself under mut and sets bSizeLimitReached; strmWrite() acts only on that flag and drains the writer before rotating.
     - Size-limit rotation uses the non-stopping close: the writer thread survives, pending buffers are drained with strmWaitAsyncWriterDone() before the fd is closed, and the caller's mutex stays held across the rotation command.
+    - strmRollbackRecord() is only for circular streams of the classic disk queue. The caller must serialize it with every other use of the stream (the queue holds its mutex) and pass the file number and offset from before the record. It drops buffered data, deletes the files the record ran into, and cuts the first file back. With a crypto provider the cipher state cannot be set back, so writing continues in a new file. If it fails, the partial record may stay in the file.
 
 mmnormalize:
   paths: ["plugins/mmnormalize/"]
