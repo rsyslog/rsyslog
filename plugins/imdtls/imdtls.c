@@ -333,8 +333,16 @@ static rsRetVal DTLSCreateSocket(instanceConf_t *inst) {
                  inst->port, inst->pszBindAddr);
         ABORT_FINALIZE(RS_RET_ERR);
     }
-    setsockopt(inst->sockfd, SOL_SOCKET, SO_REUSEADDR, &optval, sizeof(optval));
-    setsockopt(inst->sockfd, SOL_SOCKET, SO_REUSEPORT, &optval, sizeof(optval));
+    /* Per-client sockets later bind to the listener port, so the listener
+     * needs SO_REUSEADDR/SO_REUSEPORT. With port 0, setting them before bind()
+     * lets the kernel pick an ephemeral port that another reuse socket of the
+     * same user already holds, and both listeners then share the traffic.
+     * In that case bind first to get an exclusive port, then set the options.
+     */
+    if (inst->port != 0) {
+        setsockopt(inst->sockfd, SOL_SOCKET, SO_REUSEADDR, &optval, sizeof(optval));
+        setsockopt(inst->sockfd, SOL_SOCKET, SO_REUSEPORT, &optval, sizeof(optval));
+    }
 
     // Set NON Blcoking Flags
     flags = fcntl(inst->sockfd, F_GETFL, 0);
@@ -374,6 +382,10 @@ static rsRetVal DTLSCreateSocket(instanceConf_t *inst) {
                  runConf->globals.bRequireAllInputs ? "failing startup for" : "ignoring", inst->port,
                  inst->pszBindAddr);
         ABORT_FINALIZE(RS_RET_ERR);
+    }
+    if (inst->port == 0) {
+        setsockopt(inst->sockfd, SOL_SOCKET, SO_REUSEADDR, &optval, sizeof(optval));
+        setsockopt(inst->sockfd, SOL_SOCKET, SO_REUSEPORT, &optval, sizeof(optval));
     }
     CHKiRet(writeListenPortFile(inst));
 finalize_it:
