@@ -403,21 +403,23 @@ static rsRetVal sendMessage(instanceData *pData, childProcessCtx_t *pChildCtx, c
         timeoutComp(&deadline, pData->lConfirmTimeout);
     }
     do {
-        if (timed) {
-            struct pollfd out = {.fd = pChildCtx->fdPipeOut, .events = POLLOUT};
-            const long left = timeoutVal(&deadline);
-            const int rc = left > 0 ? poll(&out, 1, left > INT_MAX ? INT_MAX : (int)left) : 0;
-            if (rc < 0 && errno == EINTR) continue;
-            if (rc <= 0) {
-                LogError(0, RS_RET_TIMED_OUT, "omprog: cannot write to program within confirmTimeout");
-                terminateChild(pData, pChildCtx);
-                ABORT_FINALIZE(RS_RET_SUSPENDED);
-            }
-        }
         written = write(pChildCtx->fdPipeOut, ((char *)szMsg) + offset, len - offset);
         if (written == -1) {
-            if (errno == EINTR || (timed && errno == EAGAIN)) {
-                continue; /* retry within deadline */
+            if (errno == EINTR) {
+                continue;
+            }
+            if (timed && errno == EAGAIN) {
+                /* pipe is full: wait for room, but only until the deadline */
+                struct pollfd out = {.fd = pChildCtx->fdPipeOut, .events = POLLOUT};
+                const long left = timeoutVal(&deadline);
+                const int rc = left > 0 ? poll(&out, 1, left > INT_MAX ? INT_MAX : (int)left) : 0;
+                if (rc < 0 && errno == EINTR) continue;
+                if (rc <= 0) {
+                    LogError(0, RS_RET_TIMED_OUT, "omprog: cannot write to program within confirmTimeout");
+                    terminateChild(pData, pChildCtx);
+                    ABORT_FINALIZE(RS_RET_SUSPENDED);
+                }
+                continue;
             }
             if (errno == EPIPE) {
                 LogMsg(0, RS_RET_ERR_WRITE_PIPE, LOG_WARNING,
