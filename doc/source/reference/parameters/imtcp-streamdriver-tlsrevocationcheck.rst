@@ -83,6 +83,10 @@ response. This applies to both the OpenSSL and wolfSSL builds.
   during the TLS handshake. Each responder can still add latency (up to
   ``OCSP_TIMEOUT`` seconds) which may impact throughput and cause connection
   delays.
+  With OpenSSL, connecting to a responder may take five seconds in total. If
+  its name has several addresses, they share this time, so a slow address is
+  given up earlier than a single one. If none answers in time, the check
+  fails and the connection is refused. The timeout cannot be configured.
 
 * **Network requirements**: OCSP checks require outbound network connectivity
   to OCSP responder servers specified in the certificate's Authority

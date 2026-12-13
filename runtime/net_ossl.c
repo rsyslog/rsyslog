@@ -52,6 +52,7 @@
 #include "errmsg.h"
 #include "net.h"
 #include "net_ossl.h"
+#include "ocsp_budget.h"
 #include "net_ossl_store.h"
 #include "nsd_ptcp.h"
 #include "rsconf.h"
@@ -1874,7 +1875,13 @@ static BIO *ocsp_connect(const char *host, const char *port, const char *device)
         goto err;
     }
 
-    for (rp = res; rp != NULL; rp = rp->ai_next) {
+    struct timespec deadline, now;
+    size_t remaining = 0;
+    for (rp = res; rp != NULL; rp = rp->ai_next) ++remaining;
+    if (clock_gettime(CLOCK_MONOTONIC, &deadline) != 0) goto err;
+    deadline.tv_sec += OCSP_TIMEOUT;
+    for (rp = res; rp != NULL; rp = rp->ai_next, --remaining) {
+        if (clock_gettime(CLOCK_MONOTONIC, &now) != 0 || !ocsp_address_us(deadline, now, remaining)) break;
         sock = socket(rp->ai_family, rp->ai_socktype, rp->ai_protocol);
         if (sock == -1) continue;
 
@@ -1894,8 +1901,10 @@ static BIO *ocsp_connect(const char *host, const char *port, const char *device)
 
         /* Set socket to non-blocking for timeout support */
         flags = fcntl(sock, F_GETFL, 0);
-        if (flags != -1) {
-            fcntl(sock, F_SETFL, flags | O_NONBLOCK);
+        if (flags == -1 || fcntl(sock, F_SETFL, flags | O_NONBLOCK) == -1) {
+            close(sock);
+            sock = -1;
+            continue;
         }
 
         if (connect(sock, rp->ai_addr, rp->ai_addrlen) == 0) {
@@ -1907,8 +1916,13 @@ static BIO *ocsp_connect(const char *host, const char *port, const char *device)
             struct timeval tv;
             FD_ZERO(&wfds);
             FD_SET(sock, &wfds);
-            tv.tv_sec = OCSP_TIMEOUT;
-            tv.tv_usec = 0;
+            if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
+                close(sock);
+                goto err;
+            }
+            const int64_t share = ocsp_address_us(deadline, now, remaining);
+            tv.tv_sec = share / 1000000;
+            tv.tv_usec = share % 1000000;
 
             s = select(sock + 1, NULL, &wfds, NULL, &tv);
             if (s > 0) {
