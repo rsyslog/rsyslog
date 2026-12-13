@@ -184,6 +184,41 @@ static void setReceiveBuffer(int socket_fd) {
     }
 }
 
+/* With -a, the listener is closed and recreated to simulate a dead server.
+ * Closing an ephemeral-port listener returns its port to the kernel, and a
+ * concurrently running test could get the same port for its own receiver
+ * while this helper sleeps. Its sender would then deliver into the wrong
+ * receiver, and both tests fail. To keep the port owned while offline, the
+ * listener also sets SO_REUSEPORT, and a non-listening SO_REUSEPORT socket
+ * (without SO_REUSEADDR) holds the port from just before the shutdown until
+ * the new listener is bound. Connects are still refused while offline.
+ * This relies on Linux SO_REUSEPORT semantics; elsewhere -a behaves as
+ * before. */
+static int reserveListenPort(void) {
+#if defined(SO_REUSEPORT) && defined(__linux__)
+    struct sockaddr_in holdAddr;
+    const int one = 1;
+    const int holdFd = socket(AF_INET, SOCK_STREAM, 0);
+
+    if (holdFd < 0) {
+        errout("port reservation socket");
+    }
+    if (setsockopt(holdFd, SOL_SOCKET, SO_REUSEPORT, &one, sizeof(one)) < 0) {
+        errout("setsockopt SO_REUSEPORT for port reservation");
+    }
+    memset(&holdAddr, 0, sizeof(holdAddr));
+    holdAddr.sin_family = AF_INET;
+    holdAddr.sin_addr.s_addr = inet_addr(targetIP);
+    holdAddr.sin_port = htons(targetPort);
+    if (bind(holdFd, (struct sockaddr *)&holdAddr, sizeof(holdAddr)) < 0) {
+        errout("bind port reservation");
+    }
+    return holdFd;
+#else
+    return -1;
+#endif
+}
+
 static void createListenSocket(void) {
     struct sockaddr_in srvAddr;
     unsigned int srvAddrLen;
@@ -355,6 +390,11 @@ int main(int argc, char *argv[]) {
         fprintf(stderr, "-E requires -w and cannot be combined with -R\n");
         usage();
     }
+#if defined(SO_REUSEPORT) && defined(__linux__)
+    /* -a keeps the port reserved while the listener is down, which needs
+     * SO_REUSEPORT on the listener; see reserveListenPort(). */
+    if (abortListener) useReusePort = 1;
+#endif
     if (targetIP == NULL) {
         fprintf(stderr, "-t parameter missing -- terminating\n");
         usage();
@@ -483,8 +523,10 @@ int main(int argc, char *argv[]) {
                     (dropConnection_MaxTimes > 0) && (nConnDrop < dropConnection_MaxTimes)) {
                     nConnDrop++;
                     nRcv = 0;
+                    int holdFd = -1;
                     if (abortListener) {
                         fprintf(stderr, "minitcpsrv: simulating died client\n");
+                        holdFd = reserveListenPort();
                         shutdown(listen_fd, SHUT_RDWR);
                     }
                     close(fd);
@@ -494,11 +536,12 @@ int main(int argc, char *argv[]) {
                         sleep(sleepAfterConnDrop);
                     }
                     if (abortListener) {
-                        /* we hope that when we close and immediately re-open, we will
-                         * can use the some port again.
+                        /* holdFd still owns the port, so the new listener
+                         * gets the same port and no other test can take it.
                          */
                         close(listen_fd);
                         createListenSocket();
+                        if (holdFd != -1) close(holdFd);
                         fprintf(stderr, "minitcpsrv: reactivated\n");
                     }
                     bKeepRunning = 1; /* do not abort if sole connection! */
