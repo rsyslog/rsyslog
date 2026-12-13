@@ -1268,6 +1268,23 @@ static void closeUDPListenSockets(int *pSockArr) {
 }
 
 
+/* Return 1 if r asks for a kernel-assigned (port 0) UDP port. */
+static int udpAddrIsEphemeral(const struct addrinfo *const r) {
+    /* copy into aligned locals: ai_addr is a struct sockaddr *, and a direct
+     * cast trips -Wcast-align on strict-alignment builds */
+    if (r->ai_family == AF_INET && r->ai_addrlen >= sizeof(struct sockaddr_in)) {
+        struct sockaddr_in sin;
+        memcpy(&sin, r->ai_addr, sizeof(sin));
+        return sin.sin_port == 0;
+    }
+    if (r->ai_family == AF_INET6 && r->ai_addrlen >= sizeof(struct sockaddr_in6)) {
+        struct sockaddr_in6 sin6;
+        memcpy(&sin6, r->ai_addr, sizeof(sin6));
+        return sin6.sin6_port == 0;
+    }
+    return 0;
+}
+
 /* create a single UDP socket and bail out if an error occurs.
  * This is called from a loop inside create_udp_socket which
  * iterates through potentially multiple sockets. NOT to be
@@ -1328,7 +1345,12 @@ static rsRetVal ATTR_NONNULL(1, 2) create_single_udp_socket(int *const s, /* soc
         }
     }
 
-    if (setsockopt(*s, SOL_SOCKET, SO_REUSEADDR, (char *)&on, sizeof(on)) < 0) {
+    /* SO_REUSEADDR lets a restarted instance rebind its fixed port. For an
+     * ephemeral port (port 0) it is not needed, and it would let the kernel
+     * hand out a port another reuse socket of the same user already holds, so
+     * two listeners could silently share traffic.
+     */
+    if (!udpAddrIsEphemeral(r) && setsockopt(*s, SOL_SOCKET, SO_REUSEADDR, (char *)&on, sizeof(on)) < 0) {
         LogError(errno, RS_RET_ERR, "create UDP socket failed to set REUSEADDR");
         ABORT_FINALIZE(RS_RET_ERR);
     }
