@@ -2881,6 +2881,11 @@ TESTS_OSSL = \
 	imtcp-tls-ossl-error-cert.sh \
 	imtcp-tls-ossl-error-key.sh
 
+# OpenSSL driver plus imptcp and imtcp
+TESTS_OSSL_IMPTCP = \
+	imtcp-tls-ossl-ocsp-highfd.sh \
+	yaml-imtcp-tls-ossl-ocsp-highfd.sh
+
 TESTS_OSSL_OPENSSL = \
 	imtcp-tls-ossl-crl.sh \
 	imtcp-tls-ossl-basic.sh \
@@ -3684,6 +3689,7 @@ EXTRA_DIST += $(TESTS_MBEDTLS)
 EXTRA_DIST += $(TESTS_MBEDTLS_VALGRIND)
 EXTRA_DIST += $(TESTS_OSSL)
 EXTRA_DIST += $(TESTS_OSSL_IMTCP)
+EXTRA_DIST += $(TESTS_OSSL_IMPTCP)
 EXTRA_DIST += $(TESTS_OSSL_OPENSSL)
 EXTRA_DIST += imtcp-tls-ossl-errqueue-isolation.py
 EXTRA_DIST += override_ossl_shared_curve.c
@@ -5692,6 +5698,14 @@ endif
 
 
 
+
+if ENABLE_OSSL
+if ENABLE_IMPTCP
+if ENABLE_IMTCP_TESTS
+TESTS += $(TESTS_OSSL_IMPTCP)
+endif # if ENABLE_IMTCP_TESTS
+endif # if ENABLE_IMPTCP
+endif # if ENABLE_OSSL
 
 if ENABLE_OSSL
 TESTS += $(TESTS_OSSL)

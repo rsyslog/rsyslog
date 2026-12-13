@@ -121,6 +121,9 @@ collection, and process orchestration).
 - `tests/imtcp-tls-ossl-errqueue-isolation.sh` and its YAML companion
   `tests/yaml-imtcp-tls-ossl-errqueue-isolation.sh` check that a refused TLS client
   leaves no error in the OpenSSL queue that closes another client's session.
+- `tests/imtcp-tls-ossl-ocsp-highfd.sh` and its YAML companion: `net_ossl.c`:
+  the OCSP connect works with descriptors above FD_SETSIZE (openssl CLI,
+  imptcp, python3).
 - `msg.c` property replacer options (MsgGetProp post-processing) are covered
   one at a time by `tests/template-property-transformations.sh` and chained on
   one property, which reaches the in-place paths, by

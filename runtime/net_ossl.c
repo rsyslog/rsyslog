@@ -37,7 +37,8 @@
 #include <pthread.h>
 #include <netdb.h>
 #include <arpa/inet.h>
-#include <sys/select.h>
+#include <poll.h>
+#include <limits.h>
 #include <sys/time.h>
 #if defined(__GLIBC__)
     #include <time.h>
@@ -1912,20 +1913,26 @@ static BIO *ocsp_connect(const char *host, const char *port, const char *device)
         }
 
         if (errno == EINPROGRESS) {
-            fd_set wfds;
-            struct timeval tv;
-            FD_ZERO(&wfds);
-            FD_SET(sock, &wfds);
+            /* poll(), not select(): the socket number can exceed FD_SETSIZE
+             * when many inputs/sessions are open, and FD_SET would then write
+             * outside the fd_set (fortified builds abort). */
+            struct pollfd pfd;
+            pfd.fd = sock;
+            pfd.events = POLLOUT;
+            pfd.revents = 0;
             if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
                 close(sock);
                 goto err;
             }
             const int64_t share = ocsp_address_us(deadline, now, remaining);
-            tv.tv_sec = share / 1000000;
-            tv.tv_usec = share % 1000000;
+            /* round up so a sub-millisecond budget still waits once */
+            const int64_t share_ms = (share + 999) / 1000;
+            const int timeout_ms = share_ms > INT_MAX ? INT_MAX : (int)share_ms;
 
-            s = select(sock + 1, NULL, &wfds, NULL, &tv);
-            if (s > 0) {
+            do {
+                s = poll(&pfd, 1, timeout_ms);
+            } while (s < 0 && errno == EINTR);
+            if (s > 0 && (pfd.revents & (POLLOUT | POLLERR | POLLHUP))) {
                 int error = 0;
                 socklen_t len = sizeof(error);
                 if (getsockopt(sock, SOL_SOCKET, SO_ERROR, &error, &len) == 0 && error == 0) {
