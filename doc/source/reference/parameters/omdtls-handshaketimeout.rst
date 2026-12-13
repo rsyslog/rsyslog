@@ -52,6 +52,17 @@ Action usage
           port="4433"
           handshakeTimeout="5000")
 
+YAML usage
+----------
+
+.. code-block:: yaml
+
+   actions:
+     - type: omdtls
+       target: 192.0.2.1
+       port: "4433"
+       handshakeTimeout: 5000
+
 See also
 --------
 See also :doc:`../../configuration/modules/omdtls`.
