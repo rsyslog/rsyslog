@@ -291,6 +291,10 @@ TESTS_SEGMENTED_DISK_QUEUE = \
 	segmented-diskqueue-corruption.sh \
 	segmented-diskqueue-corruption-framing.sh \
 	segmented-diskqueue-corruption-codec.sh \
+	segmented-diskqueue-torn-tail.sh \
+	yaml-segmented-diskqueue-torn-tail.sh \
+	segmented-diskqueue-append-failure.sh \
+	yaml-segmented-diskqueue-append-failure.sh \
 	segmented-diskqueue-state-slots.sh \
 	segmented-diskqueue-missing-checkpoint.sh \
 	segmented-diskqueue-missing-state.sh \

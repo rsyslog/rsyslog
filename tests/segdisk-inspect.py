@@ -215,6 +215,25 @@ def corrupt_record_codec(directory, message_number):
         stream.write(struct.pack(">I", crc32c(payload)))
 
 
+def append_torn_record(directory, message_number):
+    """Append a record whose header announces more payload than was written.
+
+    The payload that did get written holds a complete copy of the record of
+    the given message, as the text of a queued message may do.
+    """
+    unsealed = [path for path in sorted(directory.glob("segment-*.*")) if path.suffix in (".open", ".recover")]
+    if not unsealed:
+        raise ValueError("a torn record requires an unsealed segment")
+    source, record = find_record(directory, message_number)
+    with source.open("rb") as stream:
+        stream.seek(record["offset"])
+        payload = b"torn:" + stream.read(RECORD_HEADER_LEN + record["payload_length"])
+    header = struct.pack(">8sHHIQ", b"RSRECD02", 2, 0, 2 * len(payload), 1)
+    header += struct.pack(">II", crc32c(header), crc32c(payload))
+    with unsealed[-1].open("ab") as stream:
+        stream.write(header + payload)
+
+
 def segment_by_id(directory, segment_id):
     matches = list(directory.glob(f"segment-{segment_id:020d}.*"))
     matches = [path for path in matches if path.suffix in (".open", ".recover", ".seg")]
@@ -284,6 +303,7 @@ def main():
     selector.add_argument("--corrupt-segment-footer", type=int, metavar="SEGMENT_ID")
     selector.add_argument("--corrupt-segment-framing", type=int, metavar="SEGMENT_ID")
     selector.add_argument("--remove-segment", type=int, metavar="SEGMENT_ID")
+    selector.add_argument("--append-torn-record", type=int, metavar="MESSAGE_NUMBER")
     args = parser.parse_args()
     if args.state_generation:
         print(state_generation(args.directory))
@@ -304,6 +324,8 @@ def main():
         corrupt_segment_framing(args.directory, args.corrupt_segment_framing)
     if args.remove_segment is not None:
         remove_segment(args.directory, args.remove_segment)
+    if args.append_torn_record is not None:
+        append_torn_record(args.directory, args.append_torn_record)
     print(json.dumps(inspect_store(args.directory), sort_keys=True))
 
 
