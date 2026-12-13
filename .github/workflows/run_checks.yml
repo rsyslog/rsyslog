@@ -1067,6 +1067,23 @@ jobs:
       - name: add extra dependencies
         if: ${{ runner.os == 'macOS' && steps.code_changes.outputs.any_changed == 'true' }}
         run: |
+          # Download hosts (GNU mirrors, Homebrew CDN, PyPI) time out now
+          # and then. brew retries only briefly on its own, so repeat the
+          # whole install with a pause; already installed formulae are
+          # skipped on the next attempt.
+          retry() {
+            for attempt in 1 2 3; do
+              if "$@"; then
+                return 0
+              fi
+              if [ "$attempt" -lt 3 ]; then
+                echo "attempt $attempt failed: $*; retrying in $((attempt * 60))s"
+                sleep $((attempt * 60))
+              fi
+            done
+            echo "giving up after 3 attempts: $*"
+            return 1
+          }
           if [ "$(uname -m)" = "x86_64" ]; then
             # Homebrew 7 builds no new bottles for Intel macOS. Upgrading
             # the image's gnutls/pkgconf or installing docutils (Python)
@@ -1077,15 +1094,15 @@ jobs:
             export HOMEBREW_NO_AUTO_UPDATE=1
             export HOMEBREW_NO_INSTALL_UPGRADE=1
             export HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
-            brew install libestr \
+            retry brew install libestr \
               libfastjson \
               autoconf-archive \
               automake
             python3 -m venv "$RUNNER_TEMP/docutils-venv"
-            "$RUNNER_TEMP/docutils-venv/bin/python" -m pip install --quiet docutils
+            retry "$RUNNER_TEMP/docutils-venv/bin/python" -m pip install --quiet docutils
             echo "$RUNNER_TEMP/docutils-venv/bin" >> "$GITHUB_PATH"
           else
-            brew install pkgconf \
+            retry brew install pkgconf \
               gnutls \
               libestr \
               libfastjson \
