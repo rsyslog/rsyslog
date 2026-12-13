@@ -2550,6 +2550,8 @@ TESTS_OSSL = \
 	imtcp-permittedpeer-invalid-input.sh \
 	imtcp-tls-ossl-x509name-wildcard.sh \
 	imtcp-tls-ossl-x509name-wildcard-invld.sh \
+	imtcp-tls-ossl-x509name-wildcard-dn.sh \
+	imtcp-tls-ossl-x509name-wildcard-dn-prioritizesan.sh \
 	imtcp-tls-ossl-x509fingerprint.sh \
 	imtcp-tls-ossl-error-ca.sh \
 	imtcp-tls-ossl-error-cert.sh \
