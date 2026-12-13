@@ -106,6 +106,10 @@ Action Parameters
      - .. include:: ../../reference/parameters/omdtls-statsname.rst
         :start-after: .. summary-start
         :end-before: .. summary-end
+   * - :ref:`param-omdtls-handshaketimeout`
+     - .. include:: ../../reference/parameters/omdtls-handshaketimeout.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
 
 .. toctree::
    :hidden:
@@ -120,6 +124,7 @@ Action Parameters
    ../../reference/parameters/omdtls-tls-myprivkey
    ../../reference/parameters/omdtls-tls-tlscfgcmd
    ../../reference/parameters/omdtls-statsname
+   ../../reference/parameters/omdtls-handshaketimeout
 
 
 .. _statistics-counter_omdtls_label:

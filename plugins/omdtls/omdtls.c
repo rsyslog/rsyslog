@@ -95,6 +95,7 @@ STATSCOUNTER_DEF(ctrDtlsFail, mutCtrDtlsFail);
           *  message fragmentation (Ethernet MTU of ~ 1500 bytes) can occur.*/
 #define SETUP_DTLS_NONE 0
 #define SETUP_DTLS_AUTOCLOSE 1
+#define OMDTLS_DFLT_HANDSHAKE_TIMEOUT_MS 10000 /* default client handshake budget */
 
 enum DTLSState { DTLS_CONNECTED, DTLS_CONNECTING, DTLS_DISCONNECTED };
 
@@ -110,6 +111,7 @@ typedef struct _instanceData {
     uchar *tlscfgcmd; /* OpenSSL Config Command used to override any OpenSSL Settings */
     int bHaveSess; /* True if DTLS session is established */
     int CertVerifyDepth; /* Verify Depth for certificate chains */
+    int handshakeTimeout; /* max ms for the client handshake; 0 = wait without limit */
 
     /* OpenSSL and Config Cert vars inside net_ossl_t now */
     net_ossl_t *pNetOssl; /* OSSL shared Config and object vars are here */
@@ -200,12 +202,17 @@ done:
 
 /* tables for interfacing with the v6 config system */
 /* action (instance) parameters */
-static struct cnfparamdescr actpdescr[] = {
-    {"target", eCmdHdlrGetWord, 0},       {"port", eCmdHdlrGetWord, 0},
-    {"tls.authmode", eCmdHdlrString, 0},  {"tls.cacert", eCmdHdlrString, 0},
-    {"tls.mycert", eCmdHdlrString, 0},    {"tls.myprivkey", eCmdHdlrString, 0},
-    {"tls.tlscfgcmd", eCmdHdlrString, 0}, {"tls.permittedpeer", eCmdHdlrString, 0},
-    {"template", eCmdHdlrGetWord, 0},     {"statsname", eCmdHdlrGetWord, 0}};
+static struct cnfparamdescr actpdescr[] = {{"target", eCmdHdlrGetWord, 0},
+                                           {"port", eCmdHdlrGetWord, 0},
+                                           {"tls.authmode", eCmdHdlrString, 0},
+                                           {"tls.cacert", eCmdHdlrString, 0},
+                                           {"tls.mycert", eCmdHdlrString, 0},
+                                           {"tls.myprivkey", eCmdHdlrString, 0},
+                                           {"tls.tlscfgcmd", eCmdHdlrString, 0},
+                                           {"tls.permittedpeer", eCmdHdlrString, 0},
+                                           {"template", eCmdHdlrGetWord, 0},
+                                           {"statsname", eCmdHdlrGetWord, 0},
+                                           {"handshaketimeout", eCmdHdlrNonNegInt, 0}};
 static struct cnfparamblk actpblk = {CNFPARAMBLK_VERSION, sizeof(actpdescr) / sizeof(struct cnfparamdescr), actpdescr};
 
 /* module-global parameters */
@@ -340,6 +347,7 @@ BEGINcreateInstance
     pData->permittedPeer = NULL;
     pData->tlscfgcmd = NULL;
     pData->statsName = NULL;
+    pData->handshakeTimeout = OMDTLS_DFLT_HANDSHAKE_TIMEOUT_MS;
 
     // Construct pNetOssl helper
     CHKiRet(net_ossl.Construct(&pData->pNetOssl));
@@ -521,6 +529,8 @@ BEGINnewActInst
             CHKmalloc(pData->tlscfgcmd = (uchar *)es_str2cstr(pvals[i].val.d.estr, NULL));
         } else if (!strcmp(actpblk.descr[i].name, "tls.permittedpeer")) {
             CHKmalloc(pData->permittedPeer = (uchar *)es_str2cstr(pvals[i].val.d.estr, NULL));
+        } else if (!strcmp(actpblk.descr[i].name, "handshaketimeout")) {
+            pData->handshakeTimeout = (int)pvals[i].val.d.n;
         } else {
             LogError(0, RS_RET_INTERNAL_ERROR, "omdtls: program error, non-handled param '%s'\n",
                      actpblk.descr[i].name);
@@ -678,10 +688,14 @@ finalize_it:
     RETiRet;
 }
 
-/* Keep retransmissions within one ten-second handshake budget. On failure
- * dtls_close releases the socket without attempting a connected shutdown. */
-static rsRetVal dtlsHandshake(SSL *ssl, int fd) {
+/* Keep retransmissions within one handshake budget of timeoutMs. On failure
+ * dtls_close releases the socket without attempting a connected shutdown.
+ * timeoutMs == 0 keeps the historic blocking SSL_connect(). */
+static rsRetVal dtlsHandshake(SSL *ssl, int fd, const long timeoutMs) {
     struct timespec start, now;
+    if (timeoutMs == 0) {
+        return SSL_connect(ssl) == 1 ? RS_RET_OK : RS_RET_ERR;
+    }
     const int flags = fcntl(fd, F_GETFL);
     if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0 || clock_gettime(CLOCK_MONOTONIC, &start) != 0)
         return RS_RET_IO_ERROR;
@@ -692,7 +706,8 @@ static rsRetVal dtlsHandshake(SSL *ssl, int fd) {
         const int err = SSL_get_error(ssl, rc);
         if (err != SSL_ERROR_WANT_READ && err != SSL_ERROR_WANT_WRITE) return RS_RET_ERR;
         if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return RS_RET_IO_ERROR;
-        const long left = 10000 - (long)(now.tv_sec - start.tv_sec) * 1000 - (now.tv_nsec - start.tv_nsec) / 1000000;
+        const long left =
+            timeoutMs - (long)(now.tv_sec - start.tv_sec) * 1000 - (now.tv_nsec - start.tv_nsec) / 1000000;
         if (left <= 0) return RS_RET_TIMED_OUT;
         struct timeval timer;
         long waitms = left;
@@ -759,10 +774,11 @@ static rsRetVal dtls_connect(wrkrInstanceData_t *pWrkrData) {
 
     dbgprintf("dtls_connect[%p]: Starting DTLS session ...\n", pWrkrData);
     /* Perform handshake */
-    iRet = dtlsHandshake(pWrkrData->sslClient, pWrkrData->sockout);
+    iRet = dtlsHandshake(pWrkrData->sslClient, pWrkrData->sockout, pData->handshakeTimeout);
     if (iRet != RS_RET_OK) {
         if (iRet == RS_RET_TIMED_OUT) {
-            LogError(0, iRet, "omdtls: handshake with %s:%s timed out", pData->target, pData->port);
+            LogError(0, iRet, "omdtls: handshake with %s:%s timed out after %d ms", pData->target, pData->port,
+                     pData->handshakeTimeout);
         } else {
             net_ossl.osslLastOpenSSLErrorMsg(pData->target, 0, pWrkrData->sslClient, LOG_INFO, "dtls_connect",
                                              "SSL_connect");

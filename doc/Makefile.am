@@ -1025,6 +1025,7 @@ EXTRA_DIST = \
     source/reference/parameters/omclickhouse-timeout.rst \
     source/reference/parameters/omclickhouse-usehttps.rst \
     source/reference/parameters/omclickhouse-user.rst \
+    source/reference/parameters/omdtls-handshaketimeout.rst \
     source/reference/parameters/omdtls-port.rst \
     source/reference/parameters/omdtls-statsname.rst \
     source/reference/parameters/omdtls-target.rst \

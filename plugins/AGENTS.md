@@ -247,3 +247,11 @@ coverage requires libyaml.
 `tests/imklog-internalmsgfacility.sh` and its YAML companion
 `tests/yaml-imklog-internalmsgfacility.sh` check that an imklog diagnostic
 uses the configured facility and retains its error severity.
+
+## omdtls handshake timeout coverage
+
+- `tests/omdtls-handshake-timeout.sh` and its YAML companion
+  `tests/yaml-omdtls-handshake-timeout.sh` point omdtls at a loopback UDP
+  port that never answers and expect the handshake timeout error (default
+  10000 ms, 2000 ms via `handshakeTimeout` in the YAML variant). They need
+  only OpenSSL and python3, no external services.
