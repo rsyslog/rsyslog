@@ -41,6 +41,11 @@ would exceed the limit is closed, its charged resources are released, and its
 incomplete batch is not acknowledged. Increase this value only when legitimate
 concurrent batches require more aggregate memory.
 
+A frame payload is charged as its bytes arrive: when the frame length is read,
+at most the first 64 KiB (plus one byte) are reserved, and the buffer then doubles as data
+comes in, up to the announced length. A length field without data therefore
+reserves at most 64 KiB, not the full announced size (since 8.2702.0).
+
 Input usage
 -----------
 .. _param-imbeats-input-maxinflightbytes:

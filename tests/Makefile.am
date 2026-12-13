@@ -2191,7 +2191,11 @@ TESTS_IMBEATS_IMPSTATS = \
 	imbeats-compressed-window-overflow.sh \
 	imbeats-compressed-malformed.sh \
 	imbeats-limits-impstats.sh \
-	imbeats-resource-budget.sh
+	imbeats-resource-budget.sh \
+	imbeats-budget-announced-length.sh
+
+TESTS_IMBEATS_IMPSTATS_YAML = \
+	yaml-imbeats-budget-announced-length.sh
 
 TESTS_IMBEATS_YAML = \
 	yaml-imbeats-basic.sh \
@@ -3620,7 +3624,7 @@ EXTRA_DIST += $(TESTS_IMHTTP)
 EXTRA_DIST += $(TESTS_IMHTTP_VALGRIND)
 EXTRA_DIST += $(TESTS_IMBEATS)
 EXTRA_DIST += $(TESTS_IMBEATS_OPENSSL)
-EXTRA_DIST += $(TESTS_IMBEATS_IMPSTATS)
+EXTRA_DIST += $(TESTS_IMBEATS_IMPSTATS) $(TESTS_IMBEATS_IMPSTATS_YAML)
 EXTRA_DIST += $(TESTS_IMBEATS_YAML)
 EXTRA_DIST += $(TESTS_IMBEATS_ELASTICSEARCH)
 EXTRA_DIST += $(TESTS_OMRABBITMQ)
@@ -5362,6 +5366,9 @@ TESTS += $(TESTS_IMBEATS_OPENSSL)
 endif # ENABLE_OPENSSL
 if ENABLE_IMPSTATS
 TESTS += $(TESTS_IMBEATS_IMPSTATS)
+if HAVE_LIBYAML
+TESTS += $(TESTS_IMBEATS_IMPSTATS_YAML)
+endif # HAVE_LIBYAML
 endif # ENABLE_IMPSTATS
 if HAVE_LIBYAML
 TESTS += $(TESTS_IMBEATS_YAML)

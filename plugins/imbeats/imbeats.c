@@ -64,6 +64,9 @@ MODULE_CNFNAME("imbeats")
 #define IMBEATS_DEFAULT_MAX_IN_FLIGHT_BYTES (256 * 1024 * 1024)
 #define IMBEATS_MAX_IN_FLIGHT_BYTES_LIMIT 2000000000
 #define IMBEATS_DEFAULT_MAX_COMPRESSION_RATIO 256
+/* first payload buffer size; the buffer (and its share of maxInFlightBytes)
+ * then doubles only as bytes actually arrive, up to the announced length */
+#define IMBEATS_PAYLOAD_INITIAL_CHUNK (64 * 1024)
 #define IMBEATS_MAX_COMPRESSION_RATIO_LIMIT 1000000
 #define IMBEATS_DEFAULT_IDLE_TIMEOUT 60
 #define IMBEATS_DEFAULT_FRAME_TIMEOUT 30
@@ -216,7 +219,8 @@ struct session_s {
     unsigned char fixed[8];
     unsigned char *payload;
     size_t payload_len;
-    size_t payload_alloc_len;
+    size_t payload_alloc_len; /* bytes allocated and charged to the budget (incl. NUL) */
+    size_t payload_filled; /* payload bytes received so far */
     unsigned char *io_buf;
     size_t io_need;
     size_t io_off;
@@ -651,13 +655,26 @@ static void sessionResumeTimeouts(session_t *const sess) {
     pthread_mutex_unlock(&sess->inst->mutSessions);
 }
 
+static rsRetVal sessionReadStep(session_t *const sess, unsigned char *const buf, const size_t len);
+static void sessionSetBufferCloseReason(session_t *const sess,
+                                        const rsRetVal bufferRet,
+                                        const char *const what,
+                                        const size_t amount);
+
+/* Allocate the first part of a frame payload. Only a bounded first chunk is
+ * charged to the instance budget here; sessionReadPayload() grows buffer and
+ * charge as data arrives. Charging the full announced length up front let a
+ * peer reserve the whole maxInFlightBytes budget with a few length fields and
+ * no payload, blocking every other sender until frameTimeout.
+ */
 static rsRetVal sessionAllocatePayload(session_t *const sess, const size_t payloadLen) {
-    const size_t allocLen = payloadLen + 1;
     rsRetVal iRet;
 
     if (payloadLen == SIZE_MAX) {
         return RS_RET_INVALID_VALUE;
     }
+    const size_t firstLen = (payloadLen < IMBEATS_PAYLOAD_INITIAL_CHUNK) ? payloadLen : IMBEATS_PAYLOAD_INITIAL_CHUNK;
+    const size_t allocLen = firstLen + 1;
     iRet = reserveInstanceBytes(sess->inst, allocLen);
     if (iRet != RS_RET_OK) {
         return iRet;
@@ -668,7 +685,63 @@ static rsRetVal sessionAllocatePayload(session_t *const sess, const size_t paylo
         return RS_RET_OUT_OF_MEMORY;
     }
     sess->payload_alloc_len = allocLen;
-    sess->payload[payloadLen] = '\0';
+    sess->payload_filled = 0;
+    sess->payload[firstLen] = '\0';
+    return RS_RET_OK;
+}
+
+/* Grow the payload buffer once everything allocated so far has been received:
+ * double it, capped at the announced payload length, and charge only the
+ * increment to the instance budget. Must not be called while a read into the
+ * current buffer is pending (sess->io_buf set), because realloc() may move it.
+ */
+static rsRetVal sessionGrowPayload(session_t *const sess) {
+    const size_t cap = sess->payload_alloc_len - 1;
+    size_t newCap;
+    unsigned char *newBuf;
+    rsRetVal iRet;
+
+    assert(sess->io_buf == NULL);
+    assert(cap < sess->payload_len);
+    newCap = (cap > sess->payload_len / 2) ? sess->payload_len : cap * 2;
+    iRet = reserveInstanceBytes(sess->inst, newCap - cap);
+    if (iRet != RS_RET_OK) {
+        return iRet;
+    }
+    newBuf = realloc(sess->payload, newCap + 1);
+    if (newBuf == NULL) {
+        releaseInstanceBytes(sess->inst, newCap - cap);
+        return RS_RET_OUT_OF_MEMORY;
+    }
+    sess->payload = newBuf;
+    sess->payload_alloc_len = newCap + 1;
+    return RS_RET_OK;
+}
+
+/* Read the whole frame payload (sess->payload_len bytes), growing the buffer as
+ * data arrives. Returns RS_RET_RETRY while more data is needed. */
+static rsRetVal sessionReadPayload(session_t *const sess) {
+    rsRetVal iRet;
+
+    for (;;) {
+        const size_t cap = sess->payload_alloc_len - 1;
+        if (sess->payload_filled < cap) {
+            iRet = sessionReadStep(sess, sess->payload + sess->payload_filled, cap - sess->payload_filled);
+            if (iRet != RS_RET_OK) {
+                return iRet;
+            }
+            sess->payload_filled = cap;
+        }
+        if (sess->payload_filled >= sess->payload_len) {
+            break;
+        }
+        iRet = sessionGrowPayload(sess);
+        if (iRet != RS_RET_OK) {
+            sessionSetBufferCloseReason(sess, iRet, "the frame payload", 0);
+            return iRet;
+        }
+    }
+    sess->payload[sess->payload_len] = '\0';
     return RS_RET_OK;
 }
 
@@ -682,6 +755,7 @@ static void sessionFreePayload(session_t *const sess) {
         sess->payload_alloc_len = 0;
     }
     sess->payload_len = 0;
+    sess->payload_filled = 0;
 }
 
 static rsRetVal parseJsonEvent(const struct lj_event_s *const event, struct fjson_object **const parsed) {
@@ -1240,7 +1314,9 @@ static rsRetVal sessionAllocatePayloadLogged(session_t *const sess) {
     const rsRetVal iRet = sessionAllocatePayload(sess, payloadLen);
 
     if (iRet != RS_RET_OK) {
-        sessionSetBufferCloseReason(sess, iRet, "the frame payload", (payloadLen == SIZE_MAX) ? 0 : payloadLen + 1);
+        const size_t firstLen =
+            (payloadLen < IMBEATS_PAYLOAD_INITIAL_CHUNK) ? payloadLen : IMBEATS_PAYLOAD_INITIAL_CHUNK;
+        sessionSetBufferCloseReason(sess, iRet, "the frame payload", (payloadLen == SIZE_MAX) ? 0 : firstLen + 1);
     }
     return iRet;
 }
@@ -1356,7 +1432,7 @@ static rsRetVal sessionProcess(session_t *const sess) {
                 sess->state = IMBEATS_ST_READ_JSON_PAYLOAD;
                 break;
             case IMBEATS_ST_READ_JSON_PAYLOAD:
-                iRet = sessionReadStep(sess, sess->payload, sess->payload_len);
+                iRet = sessionReadPayload(sess);
                 if (iRet == RS_RET_RETRY) return iRet;
                 CHKiRet(iRet);
                 ++reads;
@@ -1366,6 +1442,7 @@ static rsRetVal sessionProcess(session_t *const sess) {
                     sess->payload = NULL;
                     sess->payload_len = 0;
                     sess->payload_alloc_len = 0;
+                    sess->payload_filled = 0;
                 }
                 if (iRet == RS_RET_INVALID_VALUE) {
                     STATSCOUNTER_INC(statsCounter.ctrFramesRejected, statsCounter.mutCtrFramesRejected);
@@ -1403,7 +1480,7 @@ static rsRetVal sessionProcess(session_t *const sess) {
                 sess->state = IMBEATS_ST_READ_COMP_PAYLOAD;
                 break;
             case IMBEATS_ST_READ_COMP_PAYLOAD:
-                iRet = sessionReadStep(sess, sess->payload, sess->payload_len);
+                iRet = sessionReadPayload(sess);
                 if (iRet == RS_RET_RETRY) return iRet;
                 CHKiRet(iRet);
                 ++reads;
