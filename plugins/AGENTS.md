@@ -204,6 +204,16 @@ arithmetic in the receive path.
   unsuccessful searches. They also assert exact message bytes, parse outcomes,
   and lengths for final-brace, boundary, ordinary-miss, and valid-object cases.
 
+## mmexternal skip-path coverage
+
+- `tests/mmexternal-errorfile.sh` and its YAML companion
+  `tests/yaml-mmexternal-errorfile.sh` check that messages the helper cannot
+  process continue unmodified and get one `errorFile` JSON Lines record each
+  (helper exits without reply; helper answers with non-JSON). Shell helpers
+  only, no external services.
+- `runtime_unit_mmexternal_retry` (`tests/unit/mmexternal_retry_test.c`)
+  checks that a broken pipe allows at most one helper restart per request.
+
 ## imuxsock timestamp rewrite coverage
 
 `tests/imuxsock-timestamp-rewrite.sh`, its `-vg.sh` wrapper, and the YAML
