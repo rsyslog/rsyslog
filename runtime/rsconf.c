@@ -1409,14 +1409,34 @@ static rsRetVal setModDir(void __attribute__((unused)) * pVal, uchar *pszNewVal)
 
 
 /* "load" a build in module and register it for the current load config */
+/* Built-in modules are initialised once per process. Every config that is
+ * loaded gets them added to its own module list, in registration order.
+ */
+#define MAX_BUILTIN_MODS 16
+static modInfo_t *builtinMods[MAX_BUILTIN_MODS];
+static int nBuiltinMods = 0;
+
 static rsRetVal regBuildInModule(rsRetVal (*modInit)(), uchar *name, void *pModHdlr) {
-    cfgmodules_etry_t *pNew;
-    cfgmodules_etry_t *pLast;
     modInfo_t *pMod;
     DEFiRet;
+    assert(nBuiltinMods < MAX_BUILTIN_MODS);
     CHKiRet(module.doModInit(modInit, name, pModHdlr, &pMod));
-    readyModForCnf(pMod, &pNew, &pLast);
-    addModToCnfList(&pNew, pLast);
+    builtinMods[nBuiltinMods++] = pMod;
+finalize_it:
+    RETiRet;
+}
+
+
+/* add all built-in modules to the config being loaded */
+static rsRetVal addBuildInModsToCnf(void) {
+    cfgmodules_etry_t *pNew;
+    cfgmodules_etry_t *pLast;
+    DEFiRet;
+    for (int i = 0; i < nBuiltinMods; ++i) {
+        pNew = NULL;
+        CHKiRet(readyModForCnf(builtinMods[i], &pNew, &pLast));
+        if (pNew != NULL) addModToCnfList(&pNew, pLast);
+    }
 finalize_it:
     RETiRet;
 }
@@ -1424,43 +1444,54 @@ finalize_it:
 
 /* load build-in modules
  * very first version begun on 2007-07-23 by rgerhards
+ * The modules themselves are initialised only on the first call. On every
+ * call, they are added to the config being loaded, and the default parser
+ * set of that config is populated.
  */
 static rsRetVal loadBuildInModules(void) {
+    static sbool bInitDone = 0;
     DEFiRet;
 
-    CHKiRet(regBuildInModule(modInitFile, UCHAR_CONSTANT("builtin:omfile"), NULL));
-    CHKiRet(regBuildInModule(modInitPipe, UCHAR_CONSTANT("builtin:ompipe"), NULL));
-    CHKiRet(regBuildInModule(modInitShell, UCHAR_CONSTANT("builtin-shell"), NULL));
-    CHKiRet(regBuildInModule(modInitDiscard, UCHAR_CONSTANT("builtin:omdiscard"), NULL));
+    if (!bInitDone) {
+        CHKiRet(regBuildInModule(modInitFile, UCHAR_CONSTANT("builtin:omfile"), NULL));
+        CHKiRet(regBuildInModule(modInitPipe, UCHAR_CONSTANT("builtin:ompipe"), NULL));
+        CHKiRet(regBuildInModule(modInitShell, UCHAR_CONSTANT("builtin-shell"), NULL));
+        CHKiRet(regBuildInModule(modInitDiscard, UCHAR_CONSTANT("builtin:omdiscard"), NULL));
 #ifdef SYSLOG_INET
-    CHKiRet(regBuildInModule(modInitFwd, UCHAR_CONSTANT("builtin:omfwd"), NULL));
+        CHKiRet(regBuildInModule(modInitFwd, UCHAR_CONSTANT("builtin:omfwd"), NULL));
 #endif
 
-    /* dirty, but this must be for the time being: the usrmsg module must always be
-     * loaded as last module. This is because it processes any type of action selector.
-     * If we load it before other modules, these others will never have a chance of
-     * working with the config file. We may change that implementation so that a user name
-     * must start with an alnum, that would definitely help (but would it break backwards
-     * compatibility?). * rgerhards, 2007-07-23
-     * User names now must begin with:
-     *   [a-zA-Z0-9_.]
-     */
-    CHKiRet(regBuildInModule(modInitUsrMsg, (uchar *)"builtin:omusrmsg", NULL));
+        /* dirty, but this must be for the time being: the usrmsg module must always be
+         * loaded as last module. This is because it processes any type of action selector.
+         * If we load it before other modules, these others will never have a chance of
+         * working with the config file. We may change that implementation so that a user name
+         * must start with an alnum, that would definitely help (but would it break backwards
+         * compatibility?). * rgerhards, 2007-07-23
+         * User names now must begin with:
+         *   [a-zA-Z0-9_.]
+         */
+        CHKiRet(regBuildInModule(modInitUsrMsg, (uchar *)"builtin:omusrmsg", NULL));
 
-    /* load build-in parser modules */
-    CHKiRet(regBuildInModule(modInitpmrfc5424, UCHAR_CONSTANT("builtin:pmrfc5424"), NULL));
-    CHKiRet(regBuildInModule(modInitpmrfc3164, UCHAR_CONSTANT("builtin:pmrfc3164"), NULL));
+        /* load build-in parser modules */
+        CHKiRet(regBuildInModule(modInitpmrfc5424, UCHAR_CONSTANT("builtin:pmrfc5424"), NULL));
+        CHKiRet(regBuildInModule(modInitpmrfc3164, UCHAR_CONSTANT("builtin:pmrfc3164"), NULL));
+
+        /* load build-in strgen modules */
+        CHKiRet(regBuildInModule(modInitsmfile, UCHAR_CONSTANT("builtin:smfile"), NULL));
+        CHKiRet(regBuildInModule(modInitsmtradfile, UCHAR_CONSTANT("builtin:smtradfile"), NULL));
+        CHKiRet(regBuildInModule(modInitsmfwd, UCHAR_CONSTANT("builtin:smfwd"), NULL));
+        CHKiRet(regBuildInModule(modInitsmtradfwd, UCHAR_CONSTANT("builtin:smtradfwd"), NULL));
+        bInitDone = 1;
+    }
+
+    /* parameters of built-in modules may be set once per config */
+    for (int i = 0; i < nBuiltinMods; ++i) builtinMods[i]->bSetModCnfCalled = 0;
+    CHKiRet(addBuildInModsToCnf());
 
     /* and set default parser modules. Order is *very* important, legacy
      * (3164) parser needs to go last! */
     CHKiRet(parser.AddDfltParser(UCHAR_CONSTANT("rsyslog.rfc5424")));
     CHKiRet(parser.AddDfltParser(UCHAR_CONSTANT("rsyslog.rfc3164")));
-
-    /* load build-in strgen modules */
-    CHKiRet(regBuildInModule(modInitsmfile, UCHAR_CONSTANT("builtin:smfile"), NULL));
-    CHKiRet(regBuildInModule(modInitsmtradfile, UCHAR_CONSTANT("builtin:smtradfile"), NULL));
-    CHKiRet(regBuildInModule(modInitsmfwd, UCHAR_CONSTANT("builtin:smfwd"), NULL));
-    CHKiRet(regBuildInModule(modInitsmtradfwd, UCHAR_CONSTANT("builtin:smtradfwd"), NULL));
 
 finalize_it:
     if (iRet != RS_RET_OK) {
@@ -1698,6 +1729,29 @@ static rsRetVal validateConf(rsconf_t *cnf) {
 }
 
 
+/* Print a one-line summary of a loaded config to stderr. This is a
+ * developer aid for the repeatable-load work (config reload): two loads of
+ * the same config must produce the same summary.
+ */
+void rsconfDevPrintSummary(rsconf_t *const cnf, const char *const label) {
+    int nRulesets = 0;
+    int nTemplates = 0;
+    int nModules = 0;
+    int nParsers = 0;
+
+    if (cnf == NULL) {
+        fprintf(stderr, "rsyslogd: dev: %s: no config\n", label);
+        return;
+    }
+    llGetNumElts(&cnf->rulesets.llRulesets, &nRulesets);
+    for (struct template *t = cnf->templates.root; t != NULL; t = t->pNext) ++nTemplates;
+    for (cfgmodules_etry_t *m = cnf->modules.root; m != NULL; m = m->next) ++nModules;
+    for (parserList_t *p = cnf->parsers.pParsLstRoot; p != NULL; p = p->pNext) ++nParsers;
+    fprintf(stderr, "rsyslogd: dev: %s: rulesets=%d actions=%d templates=%d modules=%d parsers=%d\n", label, nRulesets,
+            cnf->actions.iActionNbr, nTemplates, nModules, nParsers);
+}
+
+
 /* Load a configuration. This will do all necessary steps to create
  * the in-memory representation of the configuration, including support
  * for multiple configuration languages.
@@ -1720,6 +1774,11 @@ static rsRetVal load(rsconf_t **cnf, uchar *confFile) {
      */
     if (ourConf == NULL) ourConf = loadConf;
 
+    glblPrepCnf(); /* drop per-load global() state a previous load left */
+    /* The lexer's line counter is only reset when it opens a RainerScript
+     * file; the YAML loader reports positions through it as well. Start every
+     * load the way the first one starts. */
+    yylineno = 1;
     CHKiRet(loadBuildInModules());
     CHKiRet(initLegacyConf());
 
