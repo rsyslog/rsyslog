@@ -5235,6 +5235,7 @@ EXTRA_DIST += \
 	testsuites/mmexternal-SegFault-mm-python.py \
 	testsuites/mmexternal-hang-no-reply.sh \
 	testsuites/mmexternal-exit-after-read.sh \
+	testsuites/mmexternal-invalid-reply.sh \
 	testsuites/mmexternal-no-output.sh \
 	testsuites/mmexternal-single-instance-bin.sh \
 	testsuites/mmexternal-null-prop-bin.sh \

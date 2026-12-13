@@ -462,7 +462,9 @@ static rsRetVal processProgramReply(instanceData *__restrict__ const pData,
     iRet = MsgSetPropsViaJSON(pMsg, (uchar *)pChildCtx->respBuf);
     if (iRet != RS_RET_OK) {
         LogError(0, iRet, "mmexternal: invalid reply '%s' from program '%s'", pChildCtx->respBuf, pData->szBinary);
-        iRet = RS_RET_OK;
+        /* the message continues unmodified, so treat it like any other skip */
+        *skipReason = "invalid reply";
+        ABORT_FINALIZE(RS_RET_DATAFAIL);
     }
 
 finalize_it:

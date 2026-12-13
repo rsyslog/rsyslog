@@ -42,7 +42,8 @@ to this file. Each line is a JSON object with these fields:
 ``reason``
    Why the message was skipped. One of ``"response too long"``,
    ``"out of memory for response"``, ``"response timeout"``,
-   ``"program terminated while responding"``, ``"error reading response"`` or
+   ``"program terminated while responding"``, ``"error reading response"``,
+   ``"invalid reply"`` (the reply line is not usable JSON) or
    ``"program stopped twice during one request"``.
 
 ``rawmsg``
