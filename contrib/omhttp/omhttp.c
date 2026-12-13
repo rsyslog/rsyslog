@@ -237,7 +237,6 @@ typedef struct serverData_s {
     HEADER *curlCheckHeader; /* health-check request headers */
     uchar *fullUrlPost; /* Keep the full url in cache if dynRestPath is off else last URL used */
     uchar *fullUrlHealth; /* Keep the full url healthCheck in cache */
-    uchar *restPATH; /* Keep restPath last used */
     sbool gzipHeaderEnabled; /* Track whether the cached header includes gzip encoding */
 } serverData_t;
 
@@ -253,6 +252,7 @@ typedef struct wrkrInstanceData {
     sbool bzInitDone;
     z_stream zstrm; /* zip stream to use for gzip http compression */
     struct {
+        uchar *restPath; /* borrowed from transaction templates, like data entries */
         uchar **data; /* array of strings, this will be batched up lazily */
         size_t sizeBytes; /* total length of this batch in bytes */
         size_t nmemb; /* number of messages in batch (for statistics counting) */
@@ -399,7 +399,6 @@ BEGINcreateWrkrInstance
         pWrkrData->listServerDataWkr[i]->curlCheckHeader = NULL;
         pWrkrData->listServerDataWkr[i]->fullUrlPost = NULL;
         pWrkrData->listServerDataWkr[i]->fullUrlHealth = NULL;
-        pWrkrData->listServerDataWkr[i]->restPATH = NULL;
         pWrkrData->listServerDataWkr[i]->gzipHeaderEnabled = 0;
     }
     initCompressCtx(pWrkrData);
@@ -875,8 +874,8 @@ static rsRetVal ATTR_NONNULL(1) setPostURL(wrkrInstanceData_t *const pWrkrData, 
         }
 
         /* Logic: Batch-specific path > Template-generated path > Default config path */
-        if (serverData->restPATH != NULL) {
-            restPath = serverData->restPATH;
+        if (pData->batchMode && pData->dynRestPath) {
+            restPath = pWrkrData->batch.restPath;
         } else if (pData->dynRestPath) {
             getRestPath(pData, tpls, &restPath);
         } else {
@@ -1026,6 +1025,9 @@ finalize_it:
     RETiRet;
 }
 
+/* Retry messages own separate JSON trees and can outlive the batch. */
+#define MAX_RETRY_BODY_BYTES 4096
+
 static rsRetVal msgAddResponseMetadata(smsg_t *const __restrict__ pMsg,
                                        wrkrInstanceData_t *const pWrkrData,
                                        size_t batch_index) {
@@ -1040,8 +1042,14 @@ static rsRetVal msgAddResponseMetadata(smsg_t *const __restrict__ pMsg,
     */
     json_object_object_add(json, "code", json_object_new_int(pWrkrData->httpStatusCode));
     if (pWrkrData->reply) {
-        const size_t cappedLen = pWrkrData->replyLen > INT_MAX ? INT_MAX : pWrkrData->replyLen;
-        json_object_object_add(json, "body", json_object_new_string_len(pWrkrData->reply, (int)cappedLen));
+        size_t len = pWrkrData->replyLen;
+        if (len > MAX_RETRY_BODY_BYTES) {
+            len = MAX_RETRY_BODY_BYTES;
+            /* Keep a UTF-8 character intact at the boundary. */
+            while (len > 0 && (pWrkrData->reply[len] & 0xc0) == 0x80) --len;
+            json_object_object_add(json, "body_truncated", json_object_new_boolean(1));
+        }
+        json_object_object_add(json, "body", json_object_new_string_len(pWrkrData->reply, (int)len));
     }
     json_object_object_add(json, "batch_index", json_object_new_int(batch_index));
     struct json_object *const toAdd = json;
@@ -1649,19 +1657,20 @@ static rsRetVal serializeBatchKafkaRest(wrkrInstanceData_t *pWrkrData, char **ba
     }
 
     for (size_t i = 0; i < numMessages; i++) {
-        valueObj = fjson_object_new_object();
-        if (valueObj == NULL) {
-            fjson_object_put(batchArray);  // cleanup
-            LogError(0, RS_RET_ERR, "omhttp: serializeBatchKafkaRest failed to create value object");
-            ABORT_FINALIZE(RS_RET_ERR);
-        }
-
         msgObj = fjson_tokener_parse((char *)pWrkrData->batch.data[i]);
         if (msgObj == NULL) {
             LogError(0, NO_ERRCODE, "omhttp: serializeBatchKafkaRest failed to parse %s as json ignoring it",
                      pWrkrData->batch.data[i]);
             continue;
         }
+        valueObj = fjson_object_new_object();
+        if (valueObj == NULL) {
+            fjson_object_put(msgObj);
+            fjson_object_put(batchArray);  // cleanup
+            LogError(0, RS_RET_ERR, "omhttp: serializeBatchKafkaRest failed to create value object");
+            ABORT_FINALIZE(RS_RET_ERR);
+        }
+
         fjson_object_object_add(valueObj, "value", msgObj);
         fjson_object_array_add(batchArray, valueObj);
     }
@@ -1872,13 +1881,14 @@ static inline size_t computeDeltaExtraOnAppend(const wrkrInstanceData_t *pWrkrDa
 }
 
 static void ATTR_NONNULL() initializeBatch(wrkrInstanceData_t *pWrkrData) {
+    pWrkrData->batch.restPath = NULL;
     pWrkrData->batch.sizeBytes = 0;
     pWrkrData->batch.nmemb = 0;
 }
 
 /* Adds a message to this worker's batch
  */
-static rsRetVal buildBatch(wrkrInstanceData_t *pWrkrData, uchar *message) {
+static rsRetVal buildBatch(wrkrInstanceData_t *pWrkrData, uchar *message, uchar *restPath) {
     DEFiRet;
 
     if (pWrkrData->batch.nmemb >= pWrkrData->pData->maxBatchSize) {
@@ -1887,6 +1897,7 @@ static rsRetVal buildBatch(wrkrInstanceData_t *pWrkrData, uchar *message) {
                  "number of messages in batch is bigger than the max batch size, bailing");
         ABORT_FINALIZE(RS_RET_ERR);
     }
+    if (pWrkrData->batch.nmemb == 0) pWrkrData->batch.restPath = restPath;
     pWrkrData->batch.data[pWrkrData->batch.nmemb] = message;
     pWrkrData->batch.sizeBytes += strlen((char *)message);
     pWrkrData->batch.nmemb++;
@@ -1964,34 +1975,22 @@ BEGINcommitTransaction
     for (i = 0; i < nParams; ++i) {
         uchar *payload = actParam(pParams, iNumTpls, i, 0).param;
         uchar *tpls[2] = {payload, NULL};
-        serverData_t *serverData = pWrkrData->listServerDataWkr[pWrkrData->serverIndex];
-
         if (iNumTpls == 2) tpls[1] = actParam(pParams, iNumTpls, i, 1).param;
 
         STATSCOUNTER_INC(pWrkrData->pData->listObjStats[indexStats].ctrMessagesSubmitted,
                          pWrkrData->pData->listObjStats[indexStats].mutCtrMessagesSubmitted);
 
         if (pData->batchMode) {
-            if (pData->dynRestPath) {
-                uchar *restPath = actParam(pParams, iNumTpls, i, 1).param;
-                if (serverData->restPATH == NULL) {
-                    CHKmalloc(serverData->restPATH = (uchar *)strdup((char *)restPath));
-                } else if (strcmp((char *)serverData->restPATH, (char *)restPath) != 0) {
-                    /* restPath changed -> flush current batch if it contains data */
-                    if (pWrkrData->batch.nmemb > 0) {
-                        CHKiRet(submitBatchDatafailOk(pWrkrData, NULL));
-                        serverData = pWrkrData->listServerDataWkr[pWrkrData->serverIndex];
-                    }
-                    initializeBatch(pWrkrData);
-                    free(serverData->restPATH);
-                    CHKmalloc(serverData->restPATH = (uchar *)strdup((char *)restPath));
-                }
+            if (pData->dynRestPath && pWrkrData->batch.nmemb > 0 &&
+                strcmp((char *)pWrkrData->batch.restPath, (char *)tpls[1]) != 0) {
+                CHKiRet(submitBatchDatafailOk(pWrkrData, NULL));
+                initializeBatch(pWrkrData);
             }
 
             /* If maxBatchSize is 1, immediately build and post a single-element batch */
             if (pData->maxBatchSize == 1) {
                 initializeBatch(pWrkrData);
-                CHKiRet(buildBatch(pWrkrData, payload));
+                CHKiRet(buildBatch(pWrkrData, payload, tpls[1]));
                 CHKiRet(submitBatchDatafailOk(pWrkrData, tpls));
                 initializeBatch(pWrkrData);
                 continue;
@@ -2014,19 +2013,10 @@ BEGINcommitTransaction
             }
 
             if (submit) {
-                /* flush current batch, then start a new one. keep dyn restPath consistent */
                 CHKiRet(submitBatchDatafailOk(pWrkrData, NULL));
                 initializeBatch(pWrkrData);
-                if (pData->dynRestPath) {
-                    uchar *restPath = actParam(pParams, iNumTpls, i, 1).param;
-                    serverData = pWrkrData->listServerDataWkr[pWrkrData->serverIndex];
-                    if (serverData->restPATH == NULL || strcmp((char *)serverData->restPATH, (char *)restPath) != 0) {
-                        free(serverData->restPATH);
-                        CHKmalloc(serverData->restPATH = (uchar *)strdup((char *)restPath));
-                    }
-                }
             }
-            CHKiRet(buildBatch(pWrkrData, payload));
+            CHKiRet(buildBatch(pWrkrData, payload, tpls[1]));
         } else {
             /* non-batch mode: send immediately */
             const rsRetVal postRet = curlPost(pWrkrData, payload, strlen((char *)payload), tpls, 1);
@@ -2047,6 +2037,7 @@ BEGINcommitTransaction
         }
     }
 finalize_it:
+    pWrkrData->batch.restPath = NULL;
 ENDcommitTransaction
 
 
@@ -2209,8 +2200,6 @@ static void cleanupServerData(serverData_t *serverData) {
     serverData->fullUrlPost = NULL;
     free(serverData->fullUrlHealth);
     serverData->fullUrlHealth = NULL;
-    free(serverData->restPATH);
-    serverData->restPATH = NULL;
     curl_slist_free_all(serverData->curlHeader);
     serverData->curlHeader = NULL;
     curl_slist_free_all(serverData->curlCheckHeader);
