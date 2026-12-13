@@ -5,7 +5,8 @@
 ##
 ## Starts the omhttp test server, emits four messages through omotel with
 ## batching and gzip enabled, and verifies the collector captured two payloads
-## with the expected retry behaviour and record order.
+## with the expected retry behaviour and record order. The second body
+## must replace a Latin-1 byte and preserve a valid UTF-8 character.
 
 . ${srcdir:=.}/diag.sh init
 
@@ -14,6 +15,7 @@ require_plugin omotel
 
 omhttp_start_server 0 --decompress --fail-every 2 --fail-with 503
 
+: "${omhttp_server_lstnport:?missing mock server port}"
 generate_conf
 add_conf '
 module(load="../plugins/omotel/.libs/omotel")
@@ -32,13 +34,13 @@ action(
   retry.initial.ms="10"
   retry.max.ms="100"
   retry.max_retries="3"
-  headers='{ "X-Test-Header": "omotel" }'
+  headers="{\"X-Test-Header\":\"omotel\"}"
 )
 '
 
 startup
-injectmsg_literal 'msg 1
-msg 2
+injectmsg_literal $'msg 1
+msg 2 \xe9 \xc3\xa9
 msg 3
 msg 4'
 
@@ -103,6 +105,7 @@ for payload in payloads:
         sys.exit(1)
 
 expected = [f"msg {i}" for i in range(1, 5)]
+expected[1] = "msg 2 \ufffd \u00e9"
 if batch_sizes != [2, 2]:
     sys.stderr.write(f"unexpected batch sizes {batch_sizes}, expected [2, 2]\n")
     sys.exit(1)
