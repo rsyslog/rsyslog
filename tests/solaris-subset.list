@@ -105,3 +105,9 @@ skip pmdb2diag-mmanon-msgoffset.sh
 # hash table walk whose real oracle is the valgrind lane on Linux.
 skip senders-gone-away*
 skip yaml-senders-gone-away.sh
+
+# mmleefparse field-limit tests: platform-independent parser decisions;
+# both frontends stay covered on Linux.
+skip mmleefparse-field-limit.sh
+skip mmleefparse-maxfields.sh
+skip yaml-mmleefparse-maxfields.sh
