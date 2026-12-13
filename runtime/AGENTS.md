@@ -230,6 +230,9 @@ collection, and process orchestration).
   `segdisk_store.c`: a failed append leaves no partial record (prlimit).
 - `tests/segmented-diskqueue-torn-tail.sh` and its YAML companion:
   `segdisk_store.c`: the payload of a torn record is not searched for records.
+- `tests/rscript-function-input-bounds.sh`: `grammar/rainerscript.c`:
+  `format_time()` with an unknown format and `parse_json()` with an
+  unterminated comment.
 ## Coding expectations
 - Follow `COMMENTING_STYLE.md` and add/update "Concurrency & Locking" blocks in
   files that manage shared state (queues, network sessions, statistics).

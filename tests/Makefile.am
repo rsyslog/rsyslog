@@ -1014,6 +1014,7 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	rscript_substring.sh \
 	rscript_toupper.sh \
 	rscript_format_time.sh \
+	rscript-function-input-bounds.sh \
 	rscript_parse_time.sh \
 	rscript_is_time.sh \
 	rscript_is_in_subnet.sh \
