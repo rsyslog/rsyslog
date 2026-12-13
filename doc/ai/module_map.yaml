@@ -359,10 +359,10 @@ omdtls:
     - type: rwlock
       field: pWrkrData.pnLock
   notes:
-    - Each worker owns its DTLS session; pnLock (write mode) guards session setup and teardown.
-    - The client handshake runs under pnLock and is bounded by handshakeTimeout (0 = unbounded).
-      A cancellation cleanup handler releases pnLock so freeWrkrInstance cannot deadlock after a
-      worker is cancelled during the handshake.
+    - Each worker owns its DTLS session; pnLock (write mode) is taken only by freeWrkrInstance.
+    - Session setup and the client handshake run without pnLock on the owning worker thread, so a
+      worker cancelled during the handshake holds no lock; the handshake is bounded by
+      handshakeTimeout (0 = unbounded) and dtls_close frees a half-built session.
 
 mmexternal:
   paths: ["plugins/mmexternal/"]

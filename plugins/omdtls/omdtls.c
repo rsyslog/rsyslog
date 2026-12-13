@@ -234,18 +234,15 @@ BEGINinitConfVars /* (re)set config variables to default values */
     CODESTARTinitConfVars;
 ENDinitConfVars
 
-/* Cancellation cleanup: release pnLock if the worker is cancelled while it
- * holds the lock, e.g. inside the handshake during a shutdown timeout.
- * Otherwise freeWrkrInstance would block forever on the same lock. */
-static void pnLockCancelCleanup(void *arg) {
-    pthread_rwlock_unlock((pthread_rwlock_t *)arg);
-}
-
+/* Runs only on the worker thread that owns pWrkrData and deliberately does
+ * not take pnLock: the handshake can block in poll() and the worker may be
+ * cancelled there on shutdown. A lock held at that point would either block
+ * freeWrkrInstance or need a cancellation cleanup handler whose unlock is not
+ * reliably visible to sanitizers. freeWrkrInstance runs only after the worker
+ * stopped and dtls_close copes with a half-built (DTLS_CONNECTING) session. */
 static rsRetVal dtls_create_socket(wrkrInstanceData_t *const __restrict__ pWrkrData, int autoclose) {
     DEFiRet;
     DBGPRINTF("omdtls[%p]: dtls_create_socket ENTER\n", pWrkrData);
-    pthread_rwlock_wrlock(&pWrkrData->pnLock);
-    pthread_cleanup_push(pnLockCancelCleanup, &pWrkrData->pnLock);
 
     if (autoclose == SETUP_DTLS_AUTOCLOSE) {
         // Close Existing Connection
@@ -265,7 +262,6 @@ finalize_it:
                      pWrkrData);
         }
     }
-    pthread_cleanup_pop(1); /* releases pnLock */
     RETiRet;
 }
 
