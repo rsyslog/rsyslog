@@ -35,7 +35,13 @@
 
 #define DNS_PORT 53
 
-struct udp_header_s {
+/* Packet bytes have no alignment guarantee: pack the header so member
+ * reads are unaligned-safe. The size assert below proves the layout is
+ * the same as without packing (no padding existed). */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wpacked"
+#pragma GCC diagnostic ignored "-Wattributes"
+struct __attribute__((__packed__)) udp_header_s {
     uint16_t srcPort;
     uint16_t dstPort;
     uint16_t totalLength;
@@ -43,6 +49,8 @@ struct udp_header_s {
 };
 
 typedef struct udp_header_s udp_header_t;
+#pragma GCC diagnostic pop
+RS_STATIC_ASSERT(sizeof(udp_header_t) == 8, "udp_header_t layout changed");
 
 /*
  *  This function parses the bytes in the received packet to extract UDP metadata.

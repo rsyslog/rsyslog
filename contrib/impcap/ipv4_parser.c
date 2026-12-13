@@ -33,7 +33,13 @@
 #include "config.h"
 #include "parsers.h"
 
-struct ipv4_header_s {
+/* Packet bytes have no alignment guarantee: pack the header so member
+ * reads are unaligned-safe. The size assert below proves the layout is
+ * the same as without packing (no padding existed). */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wpacked"
+#pragma GCC diagnostic ignored "-Wattributes"
+struct __attribute__((__packed__)) ipv4_header_s {
     /*#if __BYTE_ORDER == __BIG_ENDIAN
         unsigned char version:4;
         unsigned char ihl:4;
@@ -54,6 +60,8 @@ struct ipv4_header_s {
 };
 
 typedef struct ipv4_header_s ipv4_header_t;
+#pragma GCC diagnostic pop
+RS_STATIC_ASSERT(sizeof(ipv4_header_t) == 20, "ipv4_header_t layout changed");
 
 /*
  *  This function parses the bytes in the received packet to extract IP metadata.

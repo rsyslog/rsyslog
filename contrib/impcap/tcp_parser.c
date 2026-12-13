@@ -39,7 +39,13 @@
 #define FTP_PORT 21
 #define FTP_PORT_DATA 20
 
-struct tcp_header_s {
+/* Packet bytes have no alignment guarantee: pack the header so member
+ * reads are unaligned-safe. The size assert below proves the layout is
+ * the same as without packing (no padding existed). */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wpacked"
+#pragma GCC diagnostic ignored "-Wattributes"
+struct __attribute__((__packed__)) tcp_header_s {
     uint16_t srcPort;
     uint16_t dstPort;
     uint32_t seq;
@@ -53,6 +59,8 @@ struct tcp_header_s {
 };
 
 typedef struct tcp_header_s tcp_header_t;
+#pragma GCC diagnostic pop
+RS_STATIC_ASSERT(sizeof(tcp_header_t) == 20, "tcp_header_t layout changed");
 
 static char flagCodes[10] = "FSRPAUECN";
 
