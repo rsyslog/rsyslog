@@ -1033,17 +1033,19 @@ static rsRetVal gtlsInitSession(nsd_gtls_t *pThis) {
     gnutls_session_set_ptr(pThis->sess, (void *)pThis);
     iRet = gtlsLoadOurCertKey(pThis); /* first load .pem files */
     if (iRet == RS_RET_OK) {
-        dbgprintf("gtlsInitSession: enable certificate checking (VerifyDepth=%d)\n", pThis->DrvrVerifyDepth);
         gnutls_certificate_set_retrieve_function(pThis->xcred, gtlsClientCertCallback);
-        if (pThis->DrvrVerifyDepth != 0) {
-            gnutls_certificate_set_verify_limits(pThis->xcred, 8200, pThis->DrvrVerifyDepth);
-        }
     } else if (iRet == RS_RET_CERTLESS) {
         dbgprintf("gtlsInitSession: certificates not configured, not loaded.\n");
     } else {
         ABORT_FINALIZE(iRet); /* we have an error case! */
     }
 #endif
+
+    /* The depth applies to the peer even without a local certificate. */
+    if (pThis->DrvrVerifyDepth != 0) {
+        dbgprintf("gtlsInitSession: enable certificate checking (VerifyDepth=%d)\n", pThis->DrvrVerifyDepth);
+        gnutls_certificate_set_verify_limits(pThis->xcred, 8200, pThis->DrvrVerifyDepth);
+    }
 
     /* avoid calling all the priority functions, since the defaults are adequate. */
     CHKgnutls(gnutls_credentials_set(pThis->sess, GNUTLS_CRD_CERTIFICATE, pThis->xcred));
@@ -2691,16 +2693,18 @@ static rsRetVal Connect(nsd_t *pNsd, int family, uchar *port, uchar *host, char 
 #else
         gnutls_certificate_client_set_retrieve_function(pThis->xcred, gtlsClientCertCallback);
 #endif
-        dbgprintf("Connect: enable certificate checking (VerifyDepth=%d)\n", pThis->DrvrVerifyDepth);
-        if (pThis->DrvrVerifyDepth != 0) {
-            gnutls_certificate_set_verify_limits(pThis->xcred, 8200, pThis->DrvrVerifyDepth);
-        }
     } else if (iRet == RS_RET_CERTLESS) {
         dbgprintf("Connect: certificates not configured, not loaded.\n");
     } else {
         LogError(0, iRet, "Connect failed to INIT Session %d", gnuRet);
         ABORT_FINALIZE(iRet);
         ; /* we have an error case! */
+    }
+
+    /* The depth applies to the peer even without a local certificate. */
+    if (pThis->DrvrVerifyDepth != 0) {
+        dbgprintf("Connect: enable certificate checking (VerifyDepth=%d)\n", pThis->DrvrVerifyDepth);
+        gnutls_certificate_set_verify_limits(pThis->xcred, 8200, pThis->DrvrVerifyDepth);
     }
 
     /*priority string setzen*/

@@ -36,6 +36,11 @@ https://docs.openssl.org/1.1.1/man3/SSL_CTX_set_verify/
 For GnuTLS, the default is 5 - see the doc for more:
 https://www.gnutls.org/manual/gnutls.html
 
+With the GnuTLS driver, versions before 8.2702.0 ignored the value if no
+certificate of our own was configured, as is common for a sender that has
+only a CA file. The value now always applies. If connections fail after the
+update, compare it with the length of the peer's certificate chain.
+
 The same-named input parameter can override this module setting.
 
 
