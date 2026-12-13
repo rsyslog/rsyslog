@@ -359,9 +359,14 @@ mmexternal:
   locks:
     - type: mutex
       field: pData.mut
+    - type: mutex
+      field: pData.mutErrFile
   notes:
     - Default mode keeps one child process context per worker.
     - forceSingleInstance shares one child context in pData and serializes helper access with pData.mut.
+    - errorFile uses one action-wide fd (pData.fdErrFile) guarded by pData.mutErrFile; workers take it
+      only around open/writev of one skip record, and the HUP callback takes it to close the fd.
+      mutErrFile is a leaf lock; it may be taken while pData.mut is held, never the other way round.
 
 omotel:
   paths: ["plugins/omotel/"]
