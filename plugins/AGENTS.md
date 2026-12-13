@@ -108,6 +108,9 @@ support expectations change.
 - Ensure new tests run cleanly when invoked directly via `./tests/<script>.sh`.
   When reviewers request a CI reproduction, confirm the test also passes under
   `make check`.
+- mmleefparse field limits: `tests/mmleefparse-field-limit.sh` checks the
+  default of 256 distinct extension fields; `tests/mmleefparse-maxfields.sh`
+  and its YAML wrapper check a configured `maxFields` and `maxFields="0"`.
 - mmleefparse delimiter coverage lives in
   `tests/mmleefparse-delimiter-backslash.sh` and
   `tests/yaml-mmleefparse-delimiter-backslash.sh`; these check explicit

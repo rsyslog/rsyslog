@@ -2307,11 +2307,14 @@ TESTS_MMNORMALIZE_IMPTCP = \
 TESTS_MMNORMALIZE_REGEX = \
 	mmnormalize_regex.sh
 
-TESTS_MMLEEFPARSE_DELIMITER = mmleefparse-delimiter-backslash.sh
-TESTS_MMLEEFPARSE_DELIMITER_YAML = yaml-mmleefparse-delimiter-backslash.sh
+TESTS_MMLEEFPARSE_DELIMITER = mmleefparse-delimiter-backslash.sh \
+	mmleefparse-maxfields.sh
+TESTS_MMLEEFPARSE_DELIMITER_YAML = yaml-mmleefparse-delimiter-backslash.sh \
+	yaml-mmleefparse-maxfields.sh
 EXTRA_DIST += $(TESTS_MMLEEFPARSE_DELIMITER) $(TESTS_MMLEEFPARSE_DELIMITER_YAML)
 
 TESTS_MMLEEFPARSE = \
+	mmleefparse-field-limit.sh \
 	mmleefparse_basic.sh
 
 TESTS_MMJSONPARSE_PART1 = \

@@ -924,6 +924,7 @@ EXTRA_DIST = \
     source/reference/parameters/mmjsontransform-policywatchdebounce.rst \
     source/reference/parameters/mmjsontransform-reportfailures.rst \
     source/reference/parameters/mmjsontransform-output.rst \
+    source/reference/parameters/mmleefparse-maxfields.rst \
     source/reference/parameters/mmkubernetes-allowunsignedcerts.rst \
     source/reference/parameters/mmkubernetes-annotation-match.rst \
     source/reference/parameters/mmkubernetes-busyretryinterval.rst \
