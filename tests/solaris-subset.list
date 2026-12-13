@@ -76,10 +76,13 @@ skip yaml-mmcount-*
 # Redis output: needs a redis-server, no portability relevance.
 skip omhiredis-*
 
-# mmjsonparse scan counters are platform-independent; both configuration
+# mmjsonparse scan counters and the find-json scan budget are
+# platform-independent; both configuration
 # frontends remain covered on Linux without growing the reduced Solaris run.
 skip mmjsonparse-find-json-scan-stats.sh
 skip yaml-mmjsonparse-find-json-scan-stats-yamlonly.sh
+skip mmjsonparse-find-json-budget.sh
+skip yaml-mmjsonparse-find-json-budget.sh
 
 # Debian archive publication is covered in the package test lane.
 skip daily-stable-archive-publication.sh
