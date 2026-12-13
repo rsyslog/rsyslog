@@ -1325,6 +1325,7 @@ TESTS_IMTCP_YAML = \
 	yaml-imtcp-stream-always-zlib-basic.sh \
 	yaml-imtcp-spacelf-escape.sh \
 	yaml-imtcp-maxmessagesize.sh \
+	yaml-imtcp-starvation-1-single.sh \
 	yaml-omfile-dynafile-traversal-list-template.sh \
 	yaml-allowed-sender-modern.sh \
 	imtcp-persource-ratelimit.sh \
