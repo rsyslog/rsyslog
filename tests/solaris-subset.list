@@ -76,6 +76,10 @@ skip yaml-mmcount-*
 # Redis output: needs a redis-server, no portability relevance.
 skip omhiredis-*
 
+# omhttpfs exception handling against a local HttpFS fixture: platform-
+# independent JSON reply parsing with no Solaris portability oracle.
+skip omhttpfs-*
+
 # mmjsonparse scan counters and the find-json scan budget are
 # platform-independent; both configuration
 # frontends remain covered on Linux without growing the reduced Solaris run.
