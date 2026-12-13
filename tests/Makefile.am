@@ -580,6 +580,7 @@ TESTS_DEFAULT = \
 	mmexternal-response-too-long.sh \
 	mmexternal-response-timeout.sh \
 	mmexternal-response-timeout-trickle.sh \
+	mmexternal-errorfile.sh \
 	nested-call-shutdown.sh \
 	dnscache-TTL-0.sh \
 	invalid_nested_include.sh \
@@ -1195,6 +1196,7 @@ TESTS_LIBYAML = \
 	yaml-preservefqdn-hup.sh \
 	yaml-action-duplicate-name.sh \
 	yaml-action-copymsg.sh \
+	yaml-mmexternal-errorfile.sh \
 	yaml-action-writeallmark-off.sh \
 	yaml-omfwd-errfile-maxsize.sh
 
@@ -3388,6 +3390,10 @@ TESTS = $(TESTS_OMJOURNAL_INDEPENDENT) runtime_unit_linkedlist runtime_unit_stri
 	runtime_unit_iminternal_lock runtime_unit_imfile_path runtime_unit_iminternal_contention \
 	runtime_unit_cfgfiles
 
+check_PROGRAMS += runtime_unit_mmexternal_retry
+TESTS += runtime_unit_mmexternal_retry
+runtime_unit_mmexternal_retry_SOURCES = unit/mmexternal_retry_test.c
+
 runtime_unit_cfgfiles_SOURCES = unit/cfgfiles_test.c ../runtime/cfgfiles.c
 runtime_unit_cfgfiles_CPPFLAGS = -I$(top_srcdir) -I$(top_srcdir)/runtime
 
@@ -5230,6 +5236,8 @@ EXTRA_DIST += \
 	solaris-subset.list \
 	testsuites/mmexternal-SegFault-mm-python.py \
 	testsuites/mmexternal-hang-no-reply.sh \
+	testsuites/mmexternal-exit-after-read.sh \
+	testsuites/mmexternal-invalid-reply.sh \
 	testsuites/mmexternal-no-output.sh \
 	testsuites/mmexternal-single-instance-bin.sh \
 	testsuites/mmexternal-null-prop-bin.sh \
