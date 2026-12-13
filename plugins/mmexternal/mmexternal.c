@@ -512,6 +512,14 @@ static void __attribute__((noreturn)) execBinary(instanceData *pData, const int 
 #ifndef VALGRIND /* we can not use this with valgrind - too many errors... */
     for (i = 3; i <= 65535; ++i) close(i);
 #endif
+    /* The pipe ends are now available as 0/1/2. Close the original
+     * descriptors explicitly, because the loop above is skipped in VALGRIND
+     * builds: a leftover copy of the reply pipe's write end would keep
+     * rsyslog from ever seeing EOF when the helper closes stdout.
+     */
+    if (fdStdin > STDERR_FILENO) close(fdStdin);
+    if (fdStdOutErr > STDERR_FILENO) close(fdStdOutErr);
+    if (fdDevNull > STDERR_FILENO) close(fdDevNull);
 
     /* reset signal handlers to default */
     memset(&sigAct, 0, sizeof(sigAct));
