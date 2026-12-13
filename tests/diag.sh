@@ -961,16 +961,21 @@ rsyslogd_config_check() {
 }
 
 # wait for appearance of a specific pid file, given as $1
+# The timeout counts from this call, not from test start: steps before the
+# daemon launch (e.g. downloading and unpacking Elasticsearch) must not use
+# up the time the daemon has to write its pid file.
 wait_startup_pid() {
 	local pid
+	local deadline
 
 	if [ "$1" == "" ]; then
 		echo "FAIL: testbench bug: wait_startup_called without \$1"
 		error_exit 100
 	fi
+	deadline=$(( $(date +%s) + TB_STARTUP_MAX_RUNTIME ))
 	while test ! -f "$1"; do
 		$TESTTOOL_DIR/msleep 100 # wait 100 milliseconds
-		if [ "$(date +%s)" -gt $(( TB_STARTTEST + TB_STARTUP_MAX_RUNTIME )) ]; then
+		if [ "$(date +%s)" -gt "$deadline" ]; then
 		   printf '%s ABORT! Timeout waiting on startup (pid file %s) after %d seconds\n' "$(tb_timestamp)" "$1" $TB_STARTUP_MAX_RUNTIME
 		   ls -l "$1"
 		   if [ -f "$1" ]; then
