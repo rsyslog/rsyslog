@@ -2,6 +2,16 @@
 # SPDX-License-Identifier: Apache-2.0
 # added 2015-11-13 by singh.janmejay
 # This file is part of the rsyslog project, released under ASL 2.0
+# Intent: dyn_stats with maxCardinality=3 accepts the first three metric
+# names and rejects further ones (counted as ops_overflow, dyn_inc returns -6);
+# after unusedMetricLife expires, the names are purged (metrics_purged) and
+# new names are accepted again.
+# Oracle: counters are read from impstats reports (resetCounters="on",
+# bracketing="on"). Stats reporting is blocked while a batch is injected and
+# then exactly one report is let through; the helper waits for that report's
+# END line before the test continues, so no later message can be counted in
+# it. The sums over all reports and the per-message dyn_inc results in the
+# output log must match the expected values.
 . ${srcdir:=.}/diag.sh init
 
 wait_for_stats_metric() {

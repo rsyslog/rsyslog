@@ -5965,24 +5965,25 @@ make -j$(getconf _NPROCESSORS_ONLN) check TESTS="" || error_exit 100
 		# cannot inject messages that leak into the counters of this report.
 		printf 'letting exactly one stats report through\n'
 		if [ -n "$2" ]; then
-			stats_begin_before=$(grep -c 'BEGIN$' "$2" 2>/dev/null)
+			# Park the reader first: then every earlier cycle has emitted its END
+			# and the parked cycle has not. Once the queue is drained, those ENDs
+			# are in the file, so the next new END belongs to the released cycle
+			# (its BEGIN may already be in the file, so BEGIN is not counted).
+			echo "awaitStatsReportingBlocked" | $TESTTOOL_DIR/diagtalker -p$IMDIAG_PORT || error_exit  $?
+			wait_queueempty
+			stats_end_before=$(grep -c 'END$' "$2" 2>/dev/null)
 		fi
 		echo "awaitStatsReport block_again" | $TESTTOOL_DIR/diagtalker -p$IMDIAG_PORT || error_exit  $?
 		if [ -n "$2" ]; then
-			# impstats writes BEGIN before reading the objects and END after the
-			# last one, and the lines reach the file in order. The cycle is complete
-			# once a new BEGIN exists and every BEGIN has its END.
 			stats_wait_end=$(( $(date +%s) + TB_TEST_TIMEOUT ))
 			while true; do
-				stats_begin_now=$(grep -c 'BEGIN$' "$2" 2>/dev/null)
 				stats_end_now=$(grep -c 'END$' "$2" 2>/dev/null)
-				if [ "${stats_begin_now:-0}" -gt "${stats_begin_before:-0}" ] &&
-					[ "${stats_end_now:-0}" -ge "${stats_begin_now:-0}" ]; then
+				if [ "${stats_end_now:-0}" -gt "${stats_end_before:-0}" ]; then
 					break
 				fi
 				if [ "$(date +%s)" -ge "$stats_wait_end" ]; then
-					printf 'ABORT! stats report in %s did not complete (BEGIN %s, END %s)\n' \
-						"$2" "$stats_begin_now" "$stats_end_now"
+					printf 'ABORT! stats report in %s did not complete (END lines before %s, now %s)\n' \
+						"$2" "$stats_end_before" "$stats_end_now"
 					error_exit 1
 				fi
 				$TESTTOOL_DIR/msleep 10
