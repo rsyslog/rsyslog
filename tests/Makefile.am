@@ -2319,6 +2319,7 @@ TESTS_MMJSONPARSE_PART1 = \
         mmjsonparse-w-o-cookie.sh \
         mmjsonparse-w-o-cookie-multi-spaces.sh \
         mmjsonparse-find-json-basic.sh \
+        mmjsonparse-find-json-budget.sh \
         mmjsonparse-find-json-trailing.sh \
         mmjsonparse-find-json-scan-limit.sh \
         mmjsonparse-find-json-invalid.sh \
@@ -2326,6 +2327,8 @@ TESTS_MMJSONPARSE_PART1 = \
         mmjsonparse-find-json-conflict.sh \
         mmjsonparse-find-json-parser-validation.sh \
 	json-array-index-forms.sh
+
+TESTS_MMJSONPARSE_PART1_YAML = yaml-mmjsonparse-find-json-budget.sh
 
 TESTS_MMJSONPARSE_IMPSTATS = \
 	mmjsonparse-invalid-containerName.sh \
@@ -3225,6 +3228,7 @@ EXTRA_DIST += $(TESTS_MMNORMALIZE_IMPTCP)
 EXTRA_DIST += $(TESTS_MMNORMALIZE_REGEX)
 EXTRA_DIST += $(TESTS_MMLEEFPARSE)
 EXTRA_DIST += $(TESTS_MMJSONPARSE_PART1)
+EXTRA_DIST += $(TESTS_MMJSONPARSE_PART1_YAML)
 EXTRA_DIST += $(TESTS_MMJSONPARSE_IMPSTATS)
 EXTRA_DIST += $(TESTS_MMJSONPARSE_IMTCP_IMPSTATS)
 EXTRA_DIST += $(TESTS_MMJSONPARSE_IMTCP_IMPSTATS_YAML)
@@ -4843,6 +4847,9 @@ endif
 
 if ENABLE_MMJSONPARSE
 TESTS += $(TESTS_MMJSONPARSE_PART1)
+if HAVE_LIBYAML
+TESTS += $(TESTS_MMJSONPARSE_PART1_YAML)
+endif
 if ENABLE_IMPSTATS
 TESTS += $(TESTS_MMJSONPARSE_IMPSTATS)
 if ENABLE_IMTCP_TESTS
