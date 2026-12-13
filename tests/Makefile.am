@@ -1793,7 +1793,9 @@ TESTS_ROOT = \
 	imuxsock_logger_root.sh \
 	imuxsock_traillf_root.sh \
 	imuxsock_ccmiddle_root.sh \
-	imklog_permitnonkernelfacility_root.sh
+	imklog_permitnonkernelfacility_root.sh \
+	omusrmsg-c1-controls_root.sh \
+	yaml-omusrmsg-c1-controls_root.sh
 
 TESTS_ROOT_IP = \
 	tcp_forwarding_ns_tpl.sh
@@ -6236,6 +6238,8 @@ inputfilegen_LDADD = $(SOL_LIBS)
 
 EXTRA_DIST += imuxsock-timestamp-rewrite.py
 EXTRA_DIST += omusrmsg-wall-non-tty.py
+EXTRA_DIST += omusrmsg-tty-session.py
+
 
 # Keep these custom compile rules unconditional. Automake can otherwise emit
 # a generated recipe under a disabled target and attach it to the preceding rule.

@@ -93,6 +93,30 @@ RateLimit.Name
    :end-before: .. summary-end
 
 
+Control Characters
+==================
+
+Terminals act on control characters, so message content must not be able to
+deliver them. The C0 set, which includes ESC, is escaped when a message is
+received, unless ``parser.escapeControlCharactersOnReceive`` is turned off
+(see :doc:`global configuration </rainerscript/global>`). That escaping does
+not cover the C1 set (U+0080 to U+009F), which terminals treat like ESC
+sequences; U+009B, for example, is CSI. omusrmsg therefore replaces these
+characters by ``?`` in the text it writes to a terminal: every UTF-8 encoded
+C1 character (two question marks), and every byte 0x80 to 0x9F that is not
+part of a well-formed UTF-8 sequence. Other UTF-8 text is written unchanged.
+Messages in other outputs are not affected.
+
+.. note::
+
+   The replacement assumes UTF-8 text. Legacy multi-byte encodings that use
+   the bytes 0x80 to 0x9F for regular characters, for example GBK or
+   Shift_JIS, lose these characters in user messages. A terminal that runs
+   an 8-bit character set still interprets such bytes inside well-formed
+   UTF-8 sequences; turn on ``parser.escape8BitCharactersOnReceive`` if
+   that matters in your environment.
+
+
 Examples
 ========
 

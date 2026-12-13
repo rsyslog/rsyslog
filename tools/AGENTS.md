@@ -33,6 +33,11 @@ core but are compiled directly into the rsyslog binary:
   the message and both files must stay unchanged. Needs root and Linux with
   glibc; skipped on hosts booted with systemd, where omusrmsg asks logind.
 
+- omusrmsg terminal output: `tests/omusrmsg-c1-controls_root.sh` (root test,
+  utmp path only) logs a test user in on a pty with
+  `tests/omusrmsg-tty-session.py` and checks that C1 control characters are
+  masked while other UTF-8 text arrives unchanged.
+
 - Internal diagnostic mutex fallback coverage is registered as
   `runtime_unit_iminternal_lock` from `tests/unit/iminternal_lock_test.c`.
   It checks transient contention and bounded timeout without daemon startup.

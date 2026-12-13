@@ -369,6 +369,67 @@ static int ttyDevIsTerminal(const char *const path, struct stat *const st) {
 }
 
 /**
+ * Get the length of the well-formed UTF-8 sequence a string starts with.
+ *
+ * NUL is not a valid trail byte, so this never reads past the terminator.
+ *
+ * @param p NUL-terminated string
+ * @return sequence length in bytes, 0 if @a p does not start with one
+ */
+static size_t utf8SeqLen(const uchar *const p) {
+    size_t len;
+    uchar trailMin = 0x80; /* permitted range of the first trail byte */
+    uchar trailMax = 0xbf;
+
+    if (p[0] < 0x80) return 1;
+    if (p[0] >= 0xc2 && p[0] <= 0xdf) {
+        len = 2;
+    } else if (p[0] >= 0xe0 && p[0] <= 0xef) {
+        len = 3;
+        if (p[0] == 0xe0) trailMin = 0xa0; /* overlong form */
+        if (p[0] == 0xed) trailMax = 0x9f; /* surrogate */
+    } else if (p[0] >= 0xf0 && p[0] <= 0xf4) {
+        len = 4;
+        if (p[0] == 0xf0) trailMin = 0x90; /* overlong form */
+        if (p[0] == 0xf4) trailMax = 0x8f; /* beyond U+10FFFF */
+    } else {
+        return 0;
+    }
+    if (p[1] < trailMin || p[1] > trailMax) return 0;
+    for (size_t i = 2; i < len; ++i) {
+        if ((p[i] & 0xc0) != 0x80) return 0;
+    }
+    return len;
+}
+
+/**
+ * Replace C1 control characters in text that is to be written to a terminal.
+ *
+ * Terminals act on U+0080..U+009F like on ESC sequences (U+009B is CSI,
+ * U+009D is OSC). Message sanitization on reception escapes C0 controls only,
+ * so the C1 set must be handled here. A UTF-8 terminal receives it as
+ * 0xc2 0x80..0x9f, an 8-bit terminal as the bare bytes 0x80..0x9f. As these
+ * byte values are also regular trail bytes of other UTF-8 characters, bare
+ * bytes are replaced only where they are not part of a well-formed sequence.
+ * This also covers overlong encodings of control characters, which always
+ * end in such a byte.
+ *
+ * @param pMsg NUL-terminated message text, modified in place (same length)
+ */
+static void maskC1Controls(uchar *pMsg) {
+    while (*pMsg != '\0') {
+        const size_t len = utf8SeqLen(pMsg);
+
+        if (len == 2 && pMsg[0] == 0xc2 && pMsg[1] <= 0x9f) {
+            pMsg[0] = pMsg[1] = '?';
+        } else if (len == 0 && pMsg[0] >= 0x80 && pMsg[0] <= 0x9f) {
+            pMsg[0] = '?';
+        }
+        pMsg += (len == 0) ? 1 : len;
+    }
+}
+
+/**
  * Send a message to a specific terminal device.
  *
  * The function builds the full device path from the supplied tty name
@@ -569,6 +630,7 @@ BEGINdoAction
     dbgprintf("\n");
     if (pWrkrData->pData->ratelimiter == NULL ||
         ratelimitMsgCount(pWrkrData->pData->ratelimiter, 0, "omusrmsg") != RS_RET_DISCARDMSG) {
+        maskC1Controls(ppString[0]);
         iRet = wallmsg(ppString[0], pWrkrData->pData);
     }
 ENDdoAction
