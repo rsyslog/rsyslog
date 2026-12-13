@@ -267,6 +267,12 @@ omelasticsearch:
   paths: ["plugins/omelasticsearch/"]
   requires_serialization: false
 
+omsnmp:
+  paths: ["plugins/omsnmp/"]
+  requires_serialization: false
+  notes:
+    - Each worker owns its Net-SNMP single-session handle (snmp_sess_open/send/close); snmpsession is borrowed from that handle and cleared with it. Action configuration is immutable after newActInst().
+
 omazureeventhubs:
   paths: ["plugins/omazureeventhubs/"]
   requires_serialization: true

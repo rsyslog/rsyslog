@@ -4,6 +4,18 @@
  *
  * This module sends an snmp trap.
  *
+ * Concurrency & Locking
+ * - Action configuration (instanceData) is immutable after newActInst() and
+ *   shared read-only by all workers.
+ * - Each worker owns its Net-SNMP session: sessionHandle comes from the
+ *   single-session API (snmp_sess_open()) and is used only by that worker for
+ *   open, send and close. snmpsession is a borrowed pointer into that handle
+ *   (snmp_sess_session()), valid only while sessionHandle is open, and is
+ *   cleared together with it. No session state is global, so independent
+ *   action queues send traps concurrently without a module lock. Do not go
+ *   back to the global-session API (snmp_open/snmp_send/snmp_close), which
+ *   shares one session list between all callers.
+ *
  * Copyright 2007-2018 Adiscon GmbH.
  *
  * This file is part of rsyslog.
@@ -89,6 +101,7 @@ typedef struct _instanceData {
 
 typedef struct wrkrInstanceData {
     instanceData *pData;
+    void *sessionHandle; /* single-session API, owned by this worker */
     netsnmp_session *snmpsession; /* Holds to SNMP Session, NULL if not initialized */
 } wrkrInstanceData_t;
 
@@ -154,6 +167,7 @@ ENDcreateInstance
 
 BEGINcreateWrkrInstance
     CODESTARTcreateWrkrInstance;
+    pWrkrData->sessionHandle = NULL;
     pWrkrData->snmpsession = NULL;
 ENDcreateWrkrInstance
 
@@ -184,10 +198,11 @@ ENDisCompatibleWithFeature
 static rsRetVal omsnmp_exitSession(wrkrInstanceData_t *pWrkrData) {
     DEFiRet;
 
-    if (pWrkrData->snmpsession != NULL) {
+    if (pWrkrData->sessionHandle != NULL) {
         DBGPRINTF("omsnmp_exitSession: Clearing Session to '%s' on Port = '%d'\n", pWrkrData->pData->szTarget,
                   pWrkrData->pData->iPort);
-        snmp_close(pWrkrData->snmpsession);
+        snmp_sess_close(pWrkrData->sessionHandle);
+        pWrkrData->sessionHandle = NULL;
         pWrkrData->snmpsession = NULL;
     }
 
@@ -206,7 +221,7 @@ static rsRetVal omsnmp_initSession(wrkrInstanceData_t *pWrkrData) {
     DEFiRet;
 
     /* should not happen, but if session is not cleared yet - we do it now! */
-    if (pWrkrData->snmpsession != NULL) omsnmp_exitSession(pWrkrData);
+    if (pWrkrData->sessionHandle != NULL) omsnmp_exitSession(pWrkrData);
 
     pData = pWrkrData->pData;
 
@@ -223,7 +238,7 @@ static rsRetVal omsnmp_initSession(wrkrInstanceData_t *pWrkrData) {
     session.callback = NULL; /* NOT NEEDED */
     session.callback_magic = NULL;
     /*
-     * net-snmp's snmp_open() internally copies the session. However, we still
+     * net-snmp's snmp_sess_open() internally copies the session. However, we still
      * must not hand it a pointer to stack memory for peername/community
      * because ownership/copy behavior may vary between versions/builds.
      *
@@ -241,8 +256,10 @@ static rsRetVal omsnmp_initSession(wrkrInstanceData_t *pWrkrData) {
         session.community_len = strlen((char *)community_dup);
     }
 
-    pWrkrData->snmpsession = snmp_open(&session);
+    pWrkrData->sessionHandle = snmp_sess_open(&session);
+    if (pWrkrData->sessionHandle != NULL) pWrkrData->snmpsession = snmp_sess_session(pWrkrData->sessionHandle);
     if (pWrkrData->snmpsession == NULL) {
+        omsnmp_exitSession(pWrkrData);
         LogError(0, RS_RET_SUSPENDED,
                  "omsnmp_initSession: snmp_open to host '%s' on Port '%d' "
                  "failed\n",
@@ -253,8 +270,8 @@ static rsRetVal omsnmp_initSession(wrkrInstanceData_t *pWrkrData) {
 
 finalize_it:
     /*
-     * snmp_open() copies relevant session data; these scratch buffers are
-     * no longer needed afterwards. If snmp_open() did not copy them for some
+     * snmp_sess_open() copies relevant session data; these scratch buffers are
+     * no longer needed afterwards. If snmp_sess_open() did not copy them for some
      * reason, the resulting problems will be detected quickly in tests.
      */
     free(peername);
@@ -387,7 +404,7 @@ static rsRetVal omsnmp_sendsnmp(wrkrInstanceData_t *pWrkrData, uchar *psz, uchar
     }
 
     /* Send the TRAP */
-    status = snmp_send(pWrkrData->snmpsession, pdu) == 0;
+    status = snmp_sess_send(pWrkrData->sessionHandle, pdu) == 0;
     if (status) {
         /* Debug Output! */
         int iErrorCode = pWrkrData->snmpsession->s_snmp_errno;
