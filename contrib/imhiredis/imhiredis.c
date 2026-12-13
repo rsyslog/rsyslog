@@ -235,7 +235,7 @@ static void redisAsyncDisconnectCallback(const redisAsyncContext *c, int status)
 redisReply *getRole(redisContext *c);
 static struct json_object *_redisParseIntegerReply(const redisReply *reply);
 static struct json_object *_redisParseStringReply(const redisReply *reply);
-static struct json_object *_redisParseArrayReply(const redisReply *reply);
+static struct json_object *_redisParseArrayReply(const redisReply *reply, const int depth);
 #ifdef REDIS_REPLY_DOUBLE
 static struct json_object *_redisParseDoubleReply(const redisReply *reply);
 #endif
@@ -1057,43 +1057,62 @@ static struct json_object *_redisParseStringReply(const redisReply *reply) {
     return json_object_new_string_len(reply->str, reply->len);
 }
 
-static struct json_object *_redisParseArrayReply(const redisReply *reply) {
+/* A Redis server or anyone on a plain-text connection controls reply
+ * contents. Only use a reply element as text after checking its type.
+ */
+static int replyIsText(const redisReply *const r) {
+    return r != NULL && (r->type == REDIS_REPLY_STRING || r->type == REDIS_REPLY_STATUS) && r->str != NULL;
+}
+
+/* Stream entry contents are field/value pairs. A pair whose field is not a
+ * string is skipped with a warning; a final field without value is ignored.
+ * Nested arrays are parsed recursively; the server controls the nesting, so
+ * values deeper than REDIS_PARSE_MAX_DEPTH are skipped to bound stack use.
+ * Warnings for skipped fields go through the internal message ratelimiter.
+ */
+#define REDIS_PARSE_MAX_DEPTH 16
+static struct json_object *_redisParseArrayReply(const redisReply *reply, const int depth) {
     struct json_object *result = NULL;
     struct json_object *res = NULL;
-    char *key = NULL;
 
     result = json_object_new_object();  // the redis type name is ARRAY, but represents a dict
 
-    if (result != NULL) {
-        for (size_t i = 0; i < reply->elements; i++) {
-            if (reply->element[i]->type == REDIS_REPLY_STRING && i % 2 == 0) {
-                key = reply->element[i]->str;
-            } else {
-                switch (reply->element[i]->type) {
-                    case REDIS_REPLY_INTEGER:
-                        res = _redisParseIntegerReply(reply->element[i]);
-                        json_object_object_add(result, key, res);
-                        break;
-#ifdef REDIS_REPLY_DOUBLE
-                    case REDIS_REPLY_DOUBLE:
-                        res = _redisParseDoubleReply(reply->element[i]);
-                        json_object_object_add(result, key, res);
-                        break;
-#endif
-                    case REDIS_REPLY_STRING:
-                        res = _redisParseStringReply(reply->element[i]);
-                        json_object_object_add(result, key, res);
-                        break;
-                    case REDIS_REPLY_ARRAY:
-                        res = _redisParseArrayReply(reply->element[i]);
-                        json_object_object_add(result, key, res);
-                        break;
-                    default:
-                        DBGPRINTF("Unhandled case!\n");
-                        LogMsg(0, RS_RET_OK_WARN, LOG_WARNING, "Redis reply object contains an unhandled type!");
-                        break;
-                }
+    if (result != NULL && reply->type == REDIS_REPLY_ARRAY) {
+        for (size_t i = 0; i + 1 < reply->elements; i += 2) {
+            const redisReply *const field = reply->element[i];
+            const redisReply *const value = reply->element[i + 1];
+            if (!replyIsText(field)) {
+                LogMsg(0, RS_RET_OK_WARN, LOG_WARNING, "imhiredis: reply field name is not a string, field ignored");
+                continue;
             }
+            switch (value->type) {
+                case REDIS_REPLY_INTEGER:
+                    res = _redisParseIntegerReply(value);
+                    break;
+#ifdef REDIS_REPLY_DOUBLE
+                case REDIS_REPLY_DOUBLE:
+                    res = _redisParseDoubleReply(value);
+                    break;
+#endif
+                case REDIS_REPLY_STRING:
+                    res = _redisParseStringReply(value);
+                    break;
+                case REDIS_REPLY_ARRAY:
+                    if (depth >= REDIS_PARSE_MAX_DEPTH) {
+                        LogMsg(0, RS_RET_OK_WARN, LOG_WARNING,
+                               "imhiredis: reply nested deeper than %d levels, value ignored", REDIS_PARSE_MAX_DEPTH);
+                        res = NULL;
+                    } else {
+                        res = _redisParseArrayReply(value, depth + 1);
+                    }
+                    break;
+                default:
+                    DBGPRINTF("Unhandled case!\n");
+                    LogMsg(0, RS_RET_OK_WARN, LOG_WARNING, "Redis reply object contains an unhandled type!");
+                    res = NULL;
+                    break;
+            }
+            if (res != NULL) json_object_object_add(result, field->str, res);
         }
     }
 
@@ -1218,8 +1237,14 @@ rsRetVal redisAuthentSynchronous(redisContext *conn, uchar *password) {
     if (reply == NULL) {
         LogError(0, RS_RET_REDIS_ERROR, "imhiredis: Could not authenticate!\n");
         ABORT_FINALIZE(RS_RET_REDIS_ERROR);
-    } else if (strncmp(reply->str, "OK", 2)) {
-        LogError(0, RS_RET_REDIS_AUTH_FAILED, "imhiredis: Authentication failure -> %s\n", reply->str);
+    } else if (!replyIsText(reply) || strncmp(reply->str, "OK", 2)) {
+        /* the server controls the reply type: only an error or status
+         * reply carries text that can be logged
+         */
+        LogError(0, RS_RET_REDIS_AUTH_FAILED, "imhiredis: Authentication failure -> %s\n",
+                 (reply->type == REDIS_REPLY_ERROR || replyIsText(reply)) && reply->str != NULL
+                     ? reply->str
+                     : "(unexpected reply type)");
         ABORT_FINALIZE(RS_RET_REDIS_AUTH_FAILED);
     }
 
@@ -1292,18 +1317,23 @@ rsRetVal redisGetServersList(redisNode *node, instanceConf_t *inst, redisNode **
      * as each role returns a different number of elements,
      * but lets keep it as a security...
      */
-    if (reply->elements == 5 && strncmp(reply->element[0]->str, "slave", 5) == 0) {
+    if (reply->elements == 5 && replyIsText(reply->element[0]) && strncmp(reply->element[0]->str, "slave", 5) == 0) {
+        if (!replyIsText(reply->element[1]) || reply->element[2]->type != REDIS_REPLY_INTEGER) {
+            LogMsg(0, RS_RET_REDIS_ERROR, LOG_WARNING, "imhiredis: malformed ROLE reply from replica, ignored");
+            ABORT_FINALIZE(RS_RET_REDIS_ERROR);
+        }
         CHKiRet(createRedisNode(result));
         (*result)->server = (uchar *)strdup((const char *)reply->element[1]->str);
         (*result)->port = reply->element[2]->integer;
         (*result)->isMaster = 1;
-    } else if (reply->elements == 3 && reply->element[2]->type == REDIS_REPLY_ARRAY &&
+    } else if (reply->elements == 3 && replyIsText(reply->element[0]) && reply->element[2]->type == REDIS_REPLY_ARRAY &&
                strncmp(reply->element[0]->str, "master", 6) == 0) {
         // iterate on all replicas given in the reply (if any)
         for (i = 0; i < reply->element[2]->elements; i++) {
             replica = reply->element[2]->element[i];
 
-            if (replica->type == REDIS_REPLY_ARRAY && replica->elements == 3) {
+            if (replica->type == REDIS_REPLY_ARRAY && replica->elements == 3 && replyIsText(replica->element[0]) &&
+                replyIsText(replica->element[1])) {
                 /* node will be a new node every time
                  * with old ones shifted in the list
                  */
@@ -1901,7 +1931,7 @@ static rsRetVal enqueueRedisStreamReply(instanceConf_t *const inst, redisReply *
     DEFiRet;
     struct json_object *json = NULL, *metadata = NULL, *redis = NULL;
 
-    json = _redisParseArrayReply(reply->element[1]);
+    json = _redisParseArrayReply(reply->element[1], 0);
 
     CHKmalloc(metadata = json_object_new_object());
     CHKmalloc(redis = json_object_new_object());
@@ -2020,7 +2050,7 @@ static rsRetVal handleRedisXREADReply(instanceConf_t *const inst, const redisRep
                     ABORT_FINALIZE(RS_RET_OK_WARN);
                 }
 
-                if (msgObj->type != REDIS_REPLY_ARRAY) {
+                if (msgObj->element[1]->type != REDIS_REPLY_ARRAY) {
                     LogMsg(0, RS_RET_OK_WARN, LOG_WARNING,
                            "handleRedisXREADReply: wrong field "
                            "format, second entry should be an array (index content(s))");
@@ -2120,7 +2150,7 @@ static rsRetVal handleRedisXAUTOCLAIMReply(instanceConf_t *const inst, const red
                 ABORT_FINALIZE(RS_RET_OK_WARN);
             }
 
-            if (msgObj->type != REDIS_REPLY_ARRAY) {
+            if (msgObj->element[1]->type != REDIS_REPLY_ARRAY) {
                 LogMsg(0, RS_RET_OK_WARN, LOG_WARNING,
                        "handleRedisXAUTOCLAIMReply: second message "
                        "element not an array, cannot process");
