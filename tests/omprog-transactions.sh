@@ -5,13 +5,21 @@
 # This test tests omprog with the confirmMessages=on and useTransactions=on
 # parameters, with the external program successfully confirming all messages
 # and transactions.
-# OMPROG_TRANSACTIONS_SINGLE=1 adds forceSingleInstance="on" (used by
-# omprog-transactions-single.sh).
+# OMPROG_TRANSACTIONS_SINGLE=1 (used by omprog-transactions-single.sh) adds
+# forceSingleInstance="on" and runs the action on a LinkedList queue with four
+# workers that start at the first message, so several workers compete for the
+# one shared child. Message order across transactions is then not fixed, so
+# that mode compares the sorted set of committed messages.
 
 . ${srcdir:=.}/diag.sh init
 single_inst=""
+queue_params='queue.type="Direct"  # the default; facilitates sync with the child process'
+num_msgs=10
 if [ "${OMPROG_TRANSACTIONS_SINGLE:-0}" = "1" ]; then
     single_inst='forceSingleInstance="on"'
+    queue_params='queue.type="LinkedList" queue.workerThreads="4"
+        queue.workerThreadMinimumMessages="1"'
+    num_msgs=400
 fi
 generate_conf
 add_conf '
@@ -25,7 +33,7 @@ template(name="outfmt" type="string" string="%msg%\n")
         binary=`echo $srcdir/testsuites/omprog-transactions-bin.sh`
         template="outfmt"
         name="omprog_action"
-        queue.type="Direct"  # the default; facilitates sync with the child process
+        '"$queue_params"'
         queue.dequeueBatchSize="6"
         confirmMessages="on"
         useTransactions="on"
@@ -38,7 +46,7 @@ template(name="outfmt" type="string" string="%msg%\n")
 }
 '
 startup
-injectmsg 0 10
+injectmsg 0 $num_msgs
 shutdown_when_empty
 wait_shutdown
 
@@ -125,18 +133,14 @@ if [[ -n "$error" ]]; then
     error_exit 1
 fi
 
-expected_messages=(
-    "msgnum:00000000:"
-    "msgnum:00000001:"
-    "msgnum:00000002:"
-    "msgnum:00000003:"
-    "msgnum:00000004:"
-    "msgnum:00000005:"
-    "msgnum:00000006:"
-    "msgnum:00000007:"
-    "msgnum:00000008:"
-    "msgnum:00000009:"
-)
+expected_messages=()
+for ((i = 0; i < num_msgs; i++)); do
+    expected_messages+=("$(printf 'msgnum:%08d:' "$i")")
+done
+if [ "${OMPROG_TRANSACTIONS_SINGLE:-0}" = "1" ]; then
+    # competing workers may commit their transactions in any order
+    mapfile -t messages_processed < <(printf '%s\n' "${messages_processed[@]}" | sort)
+fi
 if [[ "${messages_processed[*]}" != "${expected_messages[*]}" ]]; then
     echo "unexpected set of processed messages:"
     printf '%s\n' "${messages_processed[@]}"
