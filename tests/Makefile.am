@@ -722,6 +722,8 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	template-jsonf-nested.sh \
 	template-jsonf-nested-fallback-flat.sh \
 	template-jsonf-trailing-backslash.sh \
+	template-jsonr-incomplete-unicode-escape.sh \
+	yaml-template-jsonr-incomplete-unicode-escape.sh \
 	template-missing-jsonvars-queue.sh \
 	template-pos-from-to.sh \
 	template-pos-from-to-lowercase.sh \

@@ -317,3 +317,6 @@ skip yaml-omfile-normalized-parent.sh
 # non-core module, covered on Linux
 skip mmanon-linear-scan.sh
 skip yaml-mmanon-linear-scan.sh
+
+# YAML companion: same oracle as the base test
+skip yaml-template-jsonr-incomplete-unicode-escape.sh
