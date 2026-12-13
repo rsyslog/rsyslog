@@ -40,6 +40,7 @@
 #include <sys/wait.h>
 #include <pthread.h>
 #include <poll.h>
+#include <limits.h>
 
 #include "rsyslog.h"
 #include "conf.h"
@@ -373,11 +374,7 @@ static void terminateChild(instanceData *pData, childProcessCtx_t *pChildCtx) {
     cleanupChild(pData, pChildCtx);
 }
 
-/* write message to pipe
- * note that we do not try to run block-free. If the user fears something
- * may block (and this is not acceptable), the action should be run on its
- * own action queue.
- */
+/* Bound pipe backpressure when the caller configured a reply deadline. */
 static rsRetVal sendMessage(instanceData *pData, childProcessCtx_t *pChildCtx, const uchar *szMsg) {
     ssize_t written;
     size_t offset = 0;
@@ -385,11 +382,29 @@ static rsRetVal sendMessage(instanceData *pData, childProcessCtx_t *pChildCtx, c
 
     const size_t len = strlen((char *)szMsg);
 
+    const int timed = pData->bConfirmMessages && pData->lConfirmTimeout > 0;
+    struct timespec deadline = {0};
+    if (timed) {
+        const int flags = fcntl(pChildCtx->fdPipeOut, F_GETFL);
+        if (flags < 0 || fcntl(pChildCtx->fdPipeOut, F_SETFL, flags | O_NONBLOCK) < 0) ABORT_FINALIZE(RS_RET_SUSPENDED);
+        timeoutComp(&deadline, pData->lConfirmTimeout);
+    }
     do {
+        if (timed) {
+            struct pollfd out = {.fd = pChildCtx->fdPipeOut, .events = POLLOUT};
+            const long left = timeoutVal(&deadline);
+            const int rc = left > 0 ? poll(&out, 1, left > INT_MAX ? INT_MAX : (int)left) : 0;
+            if (rc < 0 && errno == EINTR) continue;
+            if (rc <= 0) {
+                LogError(0, RS_RET_TIMED_OUT, "omprog: cannot write to program within confirmTimeout");
+                terminateChild(pData, pChildCtx);
+                ABORT_FINALIZE(RS_RET_SUSPENDED);
+            }
+        }
         written = write(pChildCtx->fdPipeOut, ((char *)szMsg) + offset, len - offset);
         if (written == -1) {
-            if (errno == EINTR) {
-                continue; /* call interrupted: retry write */
+            if (errno == EINTR || (timed && errno == EAGAIN)) {
+                continue; /* retry within deadline */
             }
             if (errno == EPIPE) {
                 LogMsg(0, RS_RET_ERR_WRITE_PIPE, LOG_WARNING,
