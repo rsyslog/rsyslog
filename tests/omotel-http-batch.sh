@@ -7,6 +7,9 @@
 ## batching and gzip enabled, and verifies the collector captured two payloads
 ## with the expected retry behaviour and record order. The second body
 ## must replace a Latin-1 byte and preserve a valid UTF-8 character.
+## Bodies come from %rawmsg% and only the injected messages are routed to
+## omotel, so the payload count is exact. The oracle polls the mock collector
+## and fails the test if the payloads never match.
 
 . ${srcdir:=.}/diag.sh init
 
@@ -19,10 +22,11 @@ omhttp_start_server 0 --decompress --fail-every 2 --fail-with 503
 generate_conf
 add_conf '
 module(load="../plugins/omotel/.libs/omotel")
-template(name="otlpBody" type="string" string="%msg%")
+template(name="otlpBody" type="string" string="%rawmsg%")
 
-# Process all messages through omotel
-action(
+# Only the injected test messages go to omotel; the internal rsyslog
+# messages (config warnings, retry notices) would otherwise add payloads.
+if $rawmsg startswith "msg " then action(
   name="omotel-http"
   type="omotel"
   template="otlpBody"
@@ -128,4 +132,9 @@ done
 
 omhttp_stop_server
 
-exit_test $ret
+# exit_test ignores its argument, so a failed payload check must abort here.
+if [ $ret -ne 0 ]; then
+	echo "FAIL: collector payloads did not match the expected batches"
+	error_exit 1
+fi
+exit_test
