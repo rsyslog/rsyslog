@@ -753,7 +753,26 @@ The following parameters can be set:
   error when an input cannot activate, a configured listener cannot open, or
   an input-bound ruleset is missing. Invalid ``module()`` or ``input()``
   declarations also stop startup, as does an imtcp port-0 request without a
-  port file (which would otherwise fall back to port 514). This setting acts
+  port file (which would otherwise fall back to port 514).
+
+  .. warning::
+
+     With ``best-effort``, an imtcp, imptcp, imudp or imbeats input with an
+     invalid parameter does not listen, and rsyslog reports the error at
+     startup. Versions before 8.2702.0 opened its port nevertheless, without
+     the settings that failed or came later, such as ``allowedSender``. Check
+     the configuration with ``rsyslogd -N1`` before an update: senders of such
+     an input can no longer connect.
+
+     This does not cover every mistake. A parameter name that rsyslog does not
+     know, for example a misspelled ``allowdSender``, and some invalid values,
+     for example ``streamDriver.TlsVerifyDepth="1"`` in imtcp, are only
+     reported: the input listens **without this setting**. An access list with
+     a misspelled name therefore protects nothing. Correct every error that
+     ``rsyslogd -N1`` reports, or set ``abortOnUncleanConfig="on"``, so that
+     rsyslog does not start with such an error.
+
+  This setting acts
   independently of ``abortOnUncleanConfig``. A required input worker that
   terminates abnormally after startup also stops rsyslog, since it can no
   longer collect messages. Ordinary connection retries remain recoverable,

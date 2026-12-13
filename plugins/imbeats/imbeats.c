@@ -127,6 +127,7 @@ typedef struct instanceConf_s {
     uchar *gnutlsPriorityString;
     permittedPeers_t *pPermPeersRoot;
     rsRetVal permittedPeersResult;
+    sbool validated; /* calloc leaves partially parsed instances disabled */
     int iStrmDrvrExtendedCertCheck;
     int iStrmDrvrSANPreference;
     int iStrmTlsVerifyDepth;
@@ -2278,6 +2279,9 @@ BEGINnewInpInst
         CHKiRet(prop.SetString(inst->pInputName, inst->pszInputName, ustrlen(inst->pszInputName)));
         CHKiRet(prop.ConstructFinalize(inst->pInputName));
     }
+    /* Set last: createInstance() already linked the instance into the module
+     * config, so a parameter error above must leave it inactive. */
+    inst->validated = 1;
 
 finalize_it:
     CODE_STD_FINALIZERnewInpInst if (pvals != NULL) cnfparamvalsDestruct(pvals, &inppblk);
@@ -2374,7 +2378,7 @@ BEGINrunInput
     instanceConf_t *inst;
     CODESTARTrunInput;
     for (inst = runModConf->root; inst != NULL; inst = inst->next) {
-        if (inst->permittedPeersResult != RS_RET_OK) continue;
+        if (!inst->validated || inst->permittedPeersResult != RS_RET_OK) continue;
         clearInstanceShuttingDown(inst);
         pthread_mutex_lock(&inst->mutWork);
         inst->workShutdown = 0;
@@ -2406,6 +2410,7 @@ BEGINwillRun
     CODESTARTwillRun;
     if (runConf->globals.bRequireAllInputs) {
         for (inst = runModConf->root; inst != NULL; inst = inst->next) {
+            if (!inst->validated) ABORT_FINALIZE(RS_RET_INVALID_PARAMS);
             CHKiRet(inst->permittedPeersResult);
             CHKiRet(buildListeners(inst));
             if (inst->listener_count == 0) ABORT_FINALIZE(RS_RET_NO_LISTNERS);

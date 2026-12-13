@@ -136,6 +136,7 @@ static struct configSettings_s {
 } cs;
 
 struct instanceConf_s {
+    sbool validated; /* calloc leaves partially parsed instances disabled */
     int iTCPSessMax;
     int iTCPLstnMax;
     unsigned numWrkr;
@@ -781,6 +782,7 @@ static rsRetVal addInstance(void __attribute__((unused)) * pVal, uchar *pNewVal)
     warnIfInsecureListenerConfigured(inst->iStrmDrvrMode, getEffectiveInstanceStreamDriver(inst, loadModConf),
                                      getEffectiveInstanceAuthMode(inst, loadModConf));
 
+    inst->validated = 1;
 finalize_it:
     free(pNewVal);
     RETiRet;
@@ -794,6 +796,7 @@ static rsRetVal addListner(modConfData_t *modConf, instanceConf_t *inst) {
     permittedPeers_t *peers;
 
     tcpsrv_t *pOurTcpsrv = NULL;
+    if (!inst->validated) return RS_RET_INVALID_PARAMS;
     CHKiRet(modConf->permittedPeersResult);
     CHKiRet(inst->permittedPeersResult);
     CHKiRet(tcpsrv.Construct(&pOurTcpsrv));
@@ -1134,6 +1137,7 @@ BEGINnewInpInst
     warnIfInsecureListenerConfigured(inst->iStrmDrvrMode, getEffectiveInstanceStreamDriver(inst, loadModConf),
                                      getEffectiveInstanceAuthMode(inst, loadModConf));
 
+    inst->validated = 1;
 finalize_it:
     CODE_STD_FINALIZERnewInpInst cnfparamvalsDestruct(pvals, &inppblk);
 ENDnewInpInst
