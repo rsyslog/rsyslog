@@ -3,12 +3,12 @@
 .. _param-mmaitag-expert-initialprompt:
 .. _mmaitag.parameter.action.expert-initialprompt:
 
-expert.initialPrompt
+expert.initial_prompt
 =====================
 
 .. index::
-   single: mmaitag; expert.initialPrompt
-   single: expert.initialPrompt
+   single: mmaitag; expert.initial_prompt
+   single: expert.initial_prompt
 
 .. summary-start
 
@@ -18,7 +18,7 @@ Provides a custom prompt text used by the AI provider before classifying message
 
 This parameter applies to :doc:`../../configuration/modules/mmaitag`.
 
-:Name: expert.initialPrompt
+:Name: expert.initial_prompt
 :Scope: action
 :Type: string
 :Default:
@@ -39,7 +39,7 @@ Action usage
 
 .. code-block:: rsyslog
 
-   action(type="mmaitag" expert.initialPrompt="Classify precisely")
+   action(type="mmaitag" expert.initial_prompt="Classify precisely")
 
 See also
 --------

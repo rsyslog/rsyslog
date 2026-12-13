@@ -3,12 +3,12 @@
 .. _param-ommail-body-enable:
 .. _ommail.parameter.input.body-enable:
 
-bodyEnable
-==========
+body.enable
+===========
 
 .. index::
-   single: ommail; bodyEnable
-   single: bodyEnable
+   single: ommail; body.enable
+   single: body.enable
 
 .. summary-start
 
@@ -18,7 +18,7 @@ Toggles inclusion of the mail body in messages sent by ommail.
 
 This parameter applies to :doc:`../../configuration/modules/ommail`.
 
-:Name: bodyEnable
+:Name: body.enable
 :Scope: input
 :Type: boolean
 :Default: input=on
@@ -45,7 +45,7 @@ Input usage
        port="25"
        mailFrom="rsyslog@example.net"
        mailTo="operator@example.net"
-       bodyEnable="off"
+       body.enable="off"
    )
 
 Legacy names (for reference)
@@ -54,7 +54,7 @@ Historic names/directives for compatibility. Do not use in new configs.
 
 .. _ommail.parameter.legacy.actionmailenablebody:
 
-- $ActionMailEnableBody — maps to bodyEnable (status: legacy)
+- $ActionMailEnableBody — maps to body.enable (status: legacy)
 
 .. index::
    single: ommail; $ActionMailEnableBody
