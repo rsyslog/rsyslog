@@ -1197,6 +1197,8 @@ TESTS_LIBYAML = \
 	yaml-action-duplicate-name.sh \
 	yaml-action-copymsg.sh \
 	yaml-mmexternal-errorfile.sh \
+	yaml-mmexternal-escaped-reply.sh \
+	yaml-mmexternal-reply-eof.sh \
 	yaml-action-writeallmark-off.sh \
 	yaml-omfwd-errfile-maxsize.sh
 
