@@ -579,6 +579,7 @@ TESTS_DEFAULT = \
 	mmexternal-response-too-long.sh \
 	mmexternal-response-timeout.sh \
 	mmexternal-response-timeout-trickle.sh \
+	mmexternal-errorfile.sh \
 	nested-call-shutdown.sh \
 	dnscache-TTL-0.sh \
 	invalid_nested_include.sh \
@@ -1193,6 +1194,7 @@ TESTS_LIBYAML = \
 	yaml-lookup-table-duplicate.sh \
 	yaml-action-duplicate-name.sh \
 	yaml-action-copymsg.sh \
+	yaml-mmexternal-errorfile.sh \
 	yaml-action-writeallmark-off.sh \
 	yaml-omfwd-errfile-maxsize.sh
 
@@ -5232,6 +5234,7 @@ EXTRA_DIST += \
 	solaris-subset.list \
 	testsuites/mmexternal-SegFault-mm-python.py \
 	testsuites/mmexternal-hang-no-reply.sh \
+	testsuites/mmexternal-exit-after-read.sh \
 	testsuites/mmexternal-no-output.sh \
 	testsuites/mmexternal-single-instance-bin.sh \
 	testsuites/mmexternal-null-prop-bin.sh \

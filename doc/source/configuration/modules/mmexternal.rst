@@ -60,6 +60,10 @@ Action Parameters
      - .. include:: ../../reference/parameters/mmexternal-forcesingleinstance.rst
         :start-after: .. summary-start
         :end-before: .. summary-end
+   * - :ref:`param-mmexternal-errorfile`
+     - .. include:: ../../reference/parameters/mmexternal-errorfile.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
 
 .. toctree::
    :hidden:
@@ -70,6 +74,7 @@ Action Parameters
    ../../reference/parameters/mmexternal-output
    ../../reference/parameters/mmexternal-responsetimeout
    ../../reference/parameters/mmexternal-forcesingleinstance
+   ../../reference/parameters/mmexternal-errorfile
 
 
 Example

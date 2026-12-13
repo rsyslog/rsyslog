@@ -36,6 +36,8 @@
 #include <poll.h>
 #include <sys/wait.h>
 #include <sys/uio.h>
+#include <sys/stat.h>
+#include <json.h>
 #include "rsyslog.h"
 #include "conf.h"
 #include "syslogd-types.h"
@@ -59,6 +61,10 @@ MODULE_CNFNAME("mmexternal")
  * pipes, response buffers, and debug-output fds stay in worker-local state.
  * When forceSingleInstance="on", pData owns one shared helper context and
  * pData->mut serializes startup, request/response exchange, and shutdown.
+ * The optional errorFile is shared by all workers of an action:
+ * pData->mutErrFile serializes the lazy open, each record write, and the
+ * close on HUP. It is never held together with pData->mut's helper I/O
+ * beyond a single record write.
  */
 
 /* internal structures
@@ -90,6 +96,9 @@ typedef struct _instanceData {
     long responseTimeout; /* milliseconds to wait for JSON response, 0 means forever */
     uchar *outputFileName; /* name of file for std[out/err] or NULL if to discard */
     pthread_mutex_t mut; /* make sure only one instance is active */
+    uchar *errorFile; /* file for records of skipped messages, NULL if none */
+    int fdErrFile; /* fd of errorFile or -1 if not (yet) open */
+    pthread_mutex_t mutErrFile; /* serializes errorFile writes and HUP reopen */
     childProcessCtx_t *pSingleChildCtx; /* shared child process state when forceSingleInstance=on */
 } instanceData;
 
@@ -113,15 +122,19 @@ static rsRetVal openPipe(instanceData *pData, childProcessCtx_t *pChildCtx);
 static rsRetVal tryRestart(instanceData *pData, childProcessCtx_t *pChildCtx);
 static rsRetVal processProgramReply(instanceData *__restrict__ const pData,
                                     childProcessCtx_t *__restrict__ const pChildCtx,
-                                    smsg_t *const pMsg);
+                                    smsg_t *const pMsg,
+                                    const char **const skipReason);
 
 
 /* tables for interfacing with the v6 config system */
 /* action (instance) parameters */
-static struct cnfparamdescr actpdescr[] = {
-    {"binary", eCmdHdlrString, CNFPARAM_REQUIRED}, {"interface.input", eCmdHdlrString, 0},
-    {"interface.output", eCmdHdlrString, 0},       {"output", eCmdHdlrString, 0},
-    {"responsetimeout", eCmdHdlrNonNegInt, 0},     {"forcesingleinstance", eCmdHdlrBinary, 0}};
+static struct cnfparamdescr actpdescr[] = {{"binary", eCmdHdlrString, CNFPARAM_REQUIRED},
+                                           {"interface.input", eCmdHdlrString, 0},
+                                           {"interface.output", eCmdHdlrString, 0},
+                                           {"output", eCmdHdlrString, 0},
+                                           {"responsetimeout", eCmdHdlrNonNegInt, 0},
+                                           {"forcesingleinstance", eCmdHdlrBinary, 0},
+                                           {"errorfile", eCmdHdlrString, 0}};
 static struct cnfparamblk actpblk = {CNFPARAMBLK_VERSION, sizeof(actpdescr) / sizeof(struct cnfparamdescr), actpdescr};
 
 BEGINinitConfVars /* (re)set config variables to default values */
@@ -136,7 +149,10 @@ BEGINcreateInstance
     pData->inputProp = INPUT_MSG;
     pData->outputMode = OUTPUT_JSON;
     pData->responseTimeout = 0;
+    pData->errorFile = NULL;
+    pData->fdErrFile = -1;
     pthread_mutex_init(&pData->mut, NULL);
+    pthread_mutex_init(&pData->mutErrFile, NULL);
 ENDcreateInstance
 
 BEGINcreateWrkrInstance
@@ -167,6 +183,9 @@ BEGINfreeInstance
     }
     free(pData->szBinary);
     free(pData->outputFileName);
+    if (pData->fdErrFile != -1) close(pData->fdErrFile);
+    free(pData->errorFile);
+    pthread_mutex_destroy(&pData->mutErrFile);
     if (pData->aParams != NULL) {
         for (i = 0; i < pData->iParams; i++) {
             free(pData->aParams[i]);
@@ -321,7 +340,8 @@ static void terminateChild(instanceData *__restrict__ const pData,
  */
 static rsRetVal processProgramReply(instanceData *__restrict__ const pData,
                                     childProcessCtx_t *__restrict__ const pChildCtx,
-                                    smsg_t *const pMsg) {
+                                    smsg_t *const pMsg,
+                                    const char **const skipReason) {
     DEFiRet;
     ssize_t r;
     size_t numCharsRead;
@@ -364,7 +384,8 @@ static rsRetVal processProgramReply(instanceData *__restrict__ const pData,
                        "(%zu bytes); will be restarted and current message skipped",
                        pData->szBinary, (long)pChildCtx->pid, maxResponseSize);
                 terminateChild(pData, pChildCtx, 1000);
-                FINALIZE;
+                *skipReason = "response too long";
+                ABORT_FINALIZE(RS_RET_DATAFAIL);
             }
             if ((newptr = realloc(pChildCtx->respBuf, newSize)) == NULL) {
                 LogError(errno, RS_RET_OUT_OF_MEMORY,
@@ -372,7 +393,8 @@ static rsRetVal processProgramReply(instanceData *__restrict__ const pData,
                          "will restart helper and skip current message",
                          pData->szBinary);
                 terminateChild(pData, pChildCtx, 1000);
-                FINALIZE;
+                *skipReason = "out of memory for response";
+                ABORT_FINALIZE(RS_RET_DATAFAIL);
             }
             pChildCtx->respBuf = newptr;
             pChildCtx->maxLenRespBuf = newSize;
@@ -395,7 +417,8 @@ static rsRetVal processProgramReply(instanceData *__restrict__ const pData,
                        "will be restarted and current message skipped",
                        pData->szBinary, (long)pChildCtx->pid, pData->responseTimeout);
                 terminateChild(pData, pChildCtx, 1000);
-                FINALIZE;
+                *skipReason = "response timeout";
+                ABORT_FINALIZE(RS_RET_DATAFAIL);
             }
         }
         r = read(pChildCtx->fdPipeIn, pChildCtx->respBuf + numCharsRead, pChildCtx->maxLenRespBuf - numCharsRead - 1);
@@ -409,7 +432,8 @@ static rsRetVal processProgramReply(instanceData *__restrict__ const pData,
                        "will be restarted and current message skipped",
                        pData->szBinary, (long)pChildCtx->pid, pData->responseTimeout);
                 terminateChild(pData, pChildCtx, 1000);
-                FINALIZE;
+                *skipReason = "response timeout";
+                ABORT_FINALIZE(RS_RET_DATAFAIL);
             }
         } else if (r == 0) {
             LogMsg(0, RS_RET_READ_ERR, LOG_WARNING,
@@ -417,7 +441,8 @@ static rsRetVal processProgramReply(instanceData *__restrict__ const pData,
                    "will be restarted and current message skipped",
                    pData->szBinary, (long)pChildCtx->pid);
             cleanupChild(pData, pChildCtx);
-            FINALIZE;
+            *skipReason = "program terminated while responding";
+            ABORT_FINALIZE(RS_RET_DATAFAIL);
         } else if (errno == EINTR) {
             continue;
         } else {
@@ -426,7 +451,8 @@ static rsRetVal processProgramReply(instanceData *__restrict__ const pData,
                      "will restart helper and skip current message",
                      pData->szBinary);
             terminateChild(pData, pChildCtx, 1000);
-            FINALIZE;
+            *skipReason = "error reading response";
+            ABORT_FINALIZE(RS_RET_DATAFAIL);
         }
     } while (numCharsRead == 0 || pChildCtx->respBuf[numCharsRead - 1] != '\n');
 
@@ -605,6 +631,52 @@ static rsRetVal tryRestart(instanceData *pData, childProcessCtx_t *pChildCtx) {
     RETiRet;
 }
 
+/* Append one JSON Lines record for a message that was passed on without
+ * modification because the helper could not process it. Only done if the
+ * errorFile parameter is set. Errors are logged, never propagated: the
+ * record is diagnostic and must not stall message processing.
+ */
+static void writeSkipRecord(instanceData *__restrict__ const pData,
+                            smsg_t *__restrict__ const pMsg,
+                            const char *const reason) {
+    struct json_object *rec = NULL;
+    uchar *raw = NULL;
+    int lenRaw = 0;
+    const char *rendered;
+    size_t len;
+    ssize_t wr;
+
+    if (pData->errorFile == NULL) return;
+    if ((rec = json_object_new_object()) == NULL) goto done;
+    json_object_object_add(rec, "binary", json_object_new_string((char *)pData->szBinary));
+    json_object_object_add(rec, "reason", json_object_new_string(reason == NULL ? "unknown" : reason));
+    getRawMsg(pMsg, &raw, &lenRaw);
+    json_object_object_add(rec, "rawmsg", json_object_new_string_len((char *)raw, lenRaw));
+    rendered = json_object_to_json_string_ext(rec, JSON_C_TO_STRING_PLAIN);
+    if (rendered == NULL) goto done;
+    len = strlen(rendered);
+
+    pthread_mutex_lock(&pData->mutErrFile);
+    if (pData->fdErrFile == -1) {
+        pData->fdErrFile = open((char *)pData->errorFile, O_WRONLY | O_CREAT | O_APPEND | O_LARGEFILE | O_CLOEXEC,
+                                S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP);
+        if (pData->fdErrFile == -1) {
+            LogError(errno, RS_RET_ERR, "mmexternal: error opening error file %s", pData->errorFile);
+        }
+    }
+    if (pData->fdErrFile != -1) {
+        const struct iovec iov[2] = {{(void *)rendered, len}, {(void *)"\n", 1}};
+        wr = writev(pData->fdErrFile, iov, 2);
+        if (wr != (ssize_t)(len + 1)) {
+            LogError(errno, RS_RET_IO_ERROR, "mmexternal: error writing error file %s", pData->errorFile);
+        }
+    }
+    pthread_mutex_unlock(&pData->mutErrFile);
+done:
+    if (rec != NULL) json_object_put(rec);
+}
+
+
 /* write to pipe
  * note that we do not try to run block-free. If the users fears something
  * may block (and this not be acceptable), the action should be run on its
@@ -620,6 +692,7 @@ static rsRetVal callExtProg(instanceData *__restrict__ const pData,
     struct iovec iov[2];
     int bFreeInputstr = 1; /* we must only free if it does not point to msg-obj mem! */
     const uchar *inputstr = NULL; /* string to be processed by external program */
+    const char *skipReason = NULL; /* set when the current message is skipped */
     DEFiRet;
 
     if (pData->inputProp == INPUT_MSG) {
@@ -656,7 +729,8 @@ static rsRetVal callExtProg(instanceData *__restrict__ const pData,
                         LogMsg(0, RS_RET_ERR_WRITE_PIPE, LOG_WARNING,
                                "mmexternal: program '%s' stopped twice during one request, skipping current message",
                                pData->szBinary);
-                        FINALIZE;
+                        skipReason = "program stopped twice during one request";
+                        ABORT_FINALIZE(RS_RET_DATAFAIL);
                     }
                     CHKiRet(tryRestart(pData, pChildCtx));
                     break;
@@ -670,9 +744,14 @@ static rsRetVal callExtProg(instanceData *__restrict__ const pData,
         }
     } while (progress.offset < (size_t)lenWrite + 1);
 
-    CHKiRet(processProgramReply(pData, pChildCtx, pMsg));
+    CHKiRet(processProgramReply(pData, pChildCtx, pMsg, &skipReason));
 
 finalize_it:
+    /* A skipped message continues unmodified; record it if requested. */
+    if (iRet == RS_RET_DATAFAIL) {
+        writeSkipRecord(pData, pMsg, skipReason);
+        iRet = RS_RET_OK;
+    }
     /* we need to free json input strings, only. All others point to memory
      * inside the msg object, which is destroyed when the msg is destroyed.
      */
@@ -739,6 +818,8 @@ BEGINnewActInst
             CHKmalloc(pData->outputFileName = (uchar *)es_str2cstr(pvals[i].val.d.estr, NULL));
         } else if (!strcmp(actpblk.descr[i].name, "responsetimeout")) {
             pData->responseTimeout = pvals[i].val.d.n;
+        } else if (!strcmp(actpblk.descr[i].name, "errorfile")) {
+            CHKmalloc(pData->errorFile = (uchar *)es_str2cstr(pvals[i].val.d.estr, NULL));
         } else if (!strcmp(actpblk.descr[i].name, "forcesingleinstance")) {
             pData->bForceSingleInst = (int)pvals[i].val.d.n;
         } else if (!strcmp(actpblk.descr[i].name, "interface.input")) {
@@ -795,12 +876,25 @@ cs.szBinary = NULL;
 ENDmodExit
 
 
+BEGINdoHUP
+    CODESTARTdoHUP;
+    /* reopen the error file on next use, so it can be rotated */
+    pthread_mutex_lock(&pData->mutErrFile);
+    if (pData->fdErrFile != -1) {
+        close(pData->fdErrFile);
+        pData->fdErrFile = -1;
+    }
+    pthread_mutex_unlock(&pData->mutErrFile);
+ENDdoHUP
+
+
 BEGINqueryEtryPt
     CODESTARTqueryEtryPt;
     CODEqueryEtryPt_STD_OMOD_QUERIES;
     CODEqueryEtryPt_STD_OMOD8_QUERIES;
     CODEqueryEtryPt_STD_CONF2_CNFNAME_QUERIES;
     CODEqueryEtryPt_STD_CONF2_OMOD_QUERIES;
+    CODEqueryEtryPt_doHUP
 ENDqueryEtryPt
 
 BEGINmodInit()
