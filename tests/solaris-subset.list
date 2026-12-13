@@ -116,3 +116,7 @@ skip yaml-senders-gone-away.sh
 skip mmleefparse-field-limit.sh
 skip mmleefparse-maxfields.sh
 skip yaml-mmleefparse-maxfields.sh
+
+# privdrop.group.id=0 YAML companion: the RainerScript variant already
+# skips SunOS (privdrop testuser setup does not work there).
+skip yaml-privdropuserid-groupid0.sh

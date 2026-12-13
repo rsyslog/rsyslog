@@ -932,6 +932,11 @@ This is more reliable than the `privdrop.group.name` parameter, which
 relies on presence of the group name in system tables. The change to
 the ID will always happen if the ID is valid.
 
+The value ``0`` is accepted and means "do not change the group": rsyslog
+keeps the group it was started with, as it does when the parameter is not
+given. Before 8.2702.0, ``0`` was rejected and the whole ``global()``
+statement was discarded, including any ``privdrop.user.*`` setting in it.
+
 Note: See the :doc:`privilege drop documentation<../configuration/droppriv>`
 for more details on dropping privileges on startup.
 
