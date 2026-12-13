@@ -38,7 +38,14 @@ decoder-window sizes retained by active compressed sessions on one ``imtcp``
 listener. It applies only when ``compression.mode="stream:always"`` and
 ``compression.driver="zstd"`` are active. A frame whose reservation would
 exceed the limit is rejected and its session is closed without affecting
-already admitted sessions.
+already admitted sessions. For a finite budget, each session can reserve at
+most half of that budget (32 MiB by default). Set the listener budget to
+at least twice the largest expected window size.
+
+.. versionchanged:: 8.2702.0
+   Before, one session could use the whole budget. If a sender needs a window
+   of more than 32 MiB (for example zstd with ``--long=26`` or more), its
+   session is now closed with an error message until the budget is raised.
 
 The default is ``67108864`` bytes (64 MiB). Set the value to ``0`` only when
 unlimited aggregate decoder-window memory is explicitly required. This setting

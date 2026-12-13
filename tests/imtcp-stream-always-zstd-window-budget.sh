@@ -4,9 +4,9 @@
 # Exercises the listener-wide zstd decoder-window budget with deliberately held
 # frames. Diagnostics prove exact aggregate rejection and oversized-window
 # rejection; delivered messages prove reservations are released after close,
-# completion, and decode failure. A complete 64 MiB-advertised frame proves the
-# default accepts its exact boundary before a held first window rejects a
-# concurrent second window. An explicit-zero listener holds three simultaneous
+# completion, and decode failure. A complete 32 MiB frame verifies the default
+# per-session boundary. A larger window must be rejected. An explicit-zero
+# listener holds three simultaneous
 # windows and later completes them. Polling allows ten seconds for loaded CI,
 # while diagnostics and delivered messages—not elapsed time—are the oracle.
 . ${srcdir:=.}/diag.sh init
@@ -104,6 +104,7 @@ def connect(port):
 # reservation live.
 header_1m = bytes.fromhex("28b52ffd0050")
 header_4m = bytes.fromhex("28b52ffd0060")
+header_32m = bytes.fromhex("28b52ffd0078")
 header_64m = bytes.fromhex("28b52ffd0080")
 
 with open(payload_path, "rb") as stream:
@@ -138,24 +139,18 @@ if not wait_for_count(
     raise SystemExit("listener did not reject a frame larger than its entire budget")
 oversized.close()
 
-# The omitted setting uses the finite 64 MiB default. First complete an exactly
-# 64 MiB-advertised frame: its delivered message proves the boundary is
-# admitted, rather than merely proving a later rejection occurred. Then hold a
-# 64 MiB window and verify that a concurrent second one is rejected.
+# Half of the default 64 MiB listener budget is available to each session.
 with connect(default_port) as default_boundary:
-    default_boundary.sendall(complete_frame(control + b"-default-boundary", header_64m))
+    default_boundary.sendall(complete_frame(control + b"-default-boundary", header_32m))
 if not wait_for(output_path, b"window-budget-control-default-boundary", time.monotonic() + 10):
-    raise SystemExit("default budget rejected a 64 MiB advertised window")
+    raise SystemExit("default budget rejected a 32 MiB advertised window")
 
-default_held = connect(default_port)
-default_held.sendall(header_64m)
 default_denied = connect(default_port)
 default_denied.sendall(header_64m)
 if not wait_for_count(
         diagnostic_path, b"zstd decoder window budget exhausted", 3, time.monotonic() + 10):
-    raise SystemExit("listener admitted a second 64 MiB window with the default budget")
+    raise SystemExit("listener admitted a full-budget window with the default budget")
 default_denied.close()
-default_held.close()
 
 # Closing one held session must make exactly one 1 MiB slot reusable. Split the
 # replacement header across writes to exercise fragmented-header retention.

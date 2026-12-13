@@ -124,8 +124,8 @@ controlled deployments that need to disable the corresponding guard.
 
 For zstd streams, ``compression.maxTotalZstdWindowBytes`` can additionally
 bound aggregate advertised decoder-window memory across concurrent sessions on
-each listener. Its compatibility default is ``0`` (unlimited). The default
-secure-policy mode warns when an active zstd listener omits the setting;
+each listener. The default budget is 64 MiB. Each session may use up to half
+of a finite budget. Explicit ``0`` disables the budget, while
 ``compatibility.defaults.secure="strict"`` requires an explicit positive value.
 This aggregate limit is independent of the per-receive decompressed-output
 limit.
