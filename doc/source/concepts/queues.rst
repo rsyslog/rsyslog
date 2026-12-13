@@ -209,6 +209,12 @@ experimental and may change incompatibly while this queue type remains
 experimental. It is intentionally separate from the classic disk queue and
 does not use ``.qi`` or ``recover_qi.pl``.
 
+A single record is limited to 128 MiB. The encoded record can be larger than
+the message in memory, because message variables are stored as JSON text. A
+message that exceeds the limit cannot be stored: a pure ``segmentedDisk`` queue
+rejects it on enqueue, and a disk-assisted queue logs an error and discards it
+when it would have to be spooled to disk.
+
 Startup reads only the 512-byte state file and probes the named active/recovery
 transition files. It does not enumerate segments or scan record payloads, so a
 valid queue's startup time is independent of backlog size. Segment metadata and

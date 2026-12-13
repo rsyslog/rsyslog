@@ -345,6 +345,7 @@ TESTS_SEGMENTED_DISK_QUEUE = \
 	classic-da-persist.sh \
 	segmented-da-retry-restart.sh \
 	classic-da-retry-restart.sh \
+	segmented-da-oversize-record.sh \
 	segmented-da-multiworker-frontier.sh \
 	segmented-da-recovery-budget.sh \
 	segmented-da-idle-retry.sh \
