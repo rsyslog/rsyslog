@@ -215,7 +215,12 @@ static rsRetVal parse_fields(instanceData *pData, smsg_t *pMsg, uchar *msgtext, 
         snprintf((char *)fieldname, sizeof(fieldname), "f%d", field);
         fieldname[sizeof(fieldname) - 1] = '\0';
         jval = json_object_new_string((char *)buf);
+        /* Numeric suffixes increase strictly within this fresh object. */
+#ifdef FJSON_OBJECT_ADD_KEY_IS_NEW
+        fjson_object_object_add_ex(json, (char *)fieldname, jval, FJSON_OBJECT_ADD_KEY_IS_NEW);
+#else
         json_object_object_add(json, (char *)fieldname, jval);
+#endif
         field++;
     }
     msgAddJSON(pMsg, pData->jsonRoot, json, 0, 0);

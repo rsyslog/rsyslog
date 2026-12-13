@@ -115,6 +115,9 @@ support expectations change.
   `tests/mmleefparse-delimiter-backslash.sh` and
   `tests/yaml-mmleefparse-delimiter-backslash.sh`; these check explicit
   backslash separators, recognised escapes, and ordinary-delimiter controls.
+- mmfields numbered field names (`f1`, `f2`, ...) are covered by
+  `tests/mmfields-numbered.sh` and `tests/yaml-mmfields-numbered.sh`; the
+  exact per-message `$!f2` output is the oracle.
 - mmanon simple IPv4 mode with an address at the start of the message text
   is covered by `tests/mmanon_simple_32_ipv4_msgstart.sh` and
   `tests/yaml-mmanon-simple-32-msgstart.sh` (both need imtcp); the exact

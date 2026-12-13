@@ -4843,6 +4843,14 @@ endif
 endif # ENABLE_MMNORMALIZE
 
 
+if ENABLE_MMFIELDS
+TESTS += mmfields-numbered.sh
+if HAVE_LIBYAML
+TESTS += yaml-mmfields-numbered.sh
+endif
+endif
+EXTRA_DIST += mmfields-numbered.sh yaml-mmfields-numbered.sh
+
 if ENABLE_MMAUDIT
 TESTS += $(TESTS_MMAUDIT)
 if HAVE_LIBYAML

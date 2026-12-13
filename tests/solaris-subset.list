@@ -73,6 +73,11 @@ skip imbeats-timeout-queue-wait.sh
 skip mmcount-*
 skip yaml-mmcount-*
 
+# mmfields numbered-field naming: platform-independent string split, covered
+# on Linux.
+skip mmfields-numbered.sh
+skip yaml-mmfields-numbered.sh
+
 # Redis output: needs a redis-server, no portability relevance.
 skip omhiredis-*
 
