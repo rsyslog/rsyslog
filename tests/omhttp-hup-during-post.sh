@@ -1,10 +1,11 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # With reloadonhup="on", a HUP must not free the curl handles while a worker
-# is posting with them. The stub holds the first POST for 3 seconds and
-# writes a marker file when that request has arrived; the test waits for the
-# marker, so the HUP always lands while the request is in progress. Then a second message is sent, which
-# must use the reloaded handles.
+# is posting with them. The stub writes a marker file when the first POST has
+# arrived and then holds that request until the test writes a release file
+# after issue_HUP returned (bounded at 60 s), so the HUP always lands while
+# the request is in progress. Then a second message is sent, which must use
+# the reloaded handles.
 # Oracle: the request in progress does not fail (the old code freed the
 # handles from the HUP thread during the request; curl then failed it with
 # error 43 and the action was suspended), the stub received both messages,
@@ -16,13 +17,14 @@
 port_file="$RSYSLOG_DYNNAME.http.port"
 record="$RSYSLOG_DYNNAME.http.requests"
 started="$RSYSLOG_DYNNAME.http.started"
-$PYTHON - "$port_file" "$record" "$started" <<'PY' &
+release="$RSYSLOG_DYNNAME.http.release"
+$PYTHON - "$port_file" "$record" "$started" "$release" <<'PY' &
 import http.server
 import os
 import sys
 import time
 
-port_file, record, started = sys.argv[1], sys.argv[2], sys.argv[3]
+port_file, record, started, release = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 first = [True]
 
 
@@ -36,7 +38,9 @@ class H(http.server.BaseHTTPRequestHandler):
             first[0] = False
             with open(started, "w") as f:
                 f.write("started\n")
-            time.sleep(3)
+            deadline = time.time() + 60
+            while not os.path.exists(release) and time.time() < deadline:
+                time.sleep(0.05)
         with open(record, "a") as f:
             f.write(body.decode(errors="replace") + "\n")
         self.send_response(200)
@@ -101,6 +105,7 @@ startup
 injectmsg 0 1
 wait_file_exists "$started"
 issue_HUP
+touch "$release"
 injectmsg 1 1
 shutdown_when_empty
 wait_shutdown
