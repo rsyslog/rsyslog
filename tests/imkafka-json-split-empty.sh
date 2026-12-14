@@ -50,6 +50,11 @@ startup
 # Inject a JSON batch message with empty records array
 printf '%s\n' '{"records":[]}' | kcat -P -b localhost:29092 -t $RANDTOPIC
 
+# The consumer joins the group asynchronously after startup. imkafka starts
+# at the smallest offset, so nothing is lost, but shutting down right after
+# kcat could stop rsyslog before the records arrive. Wait for them first.
+content_check_with_count '{"records":[]}' 1 $TB_TEST_TIMEOUT
+
 shutdown_when_empty
 wait_shutdown
 

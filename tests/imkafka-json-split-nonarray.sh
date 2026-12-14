@@ -50,6 +50,11 @@ startup
 # Inject a JSON message where "records" is an object, not an array
 printf '%s\n' '{"records":{"time":"2025-02-20T03:19:34.655Z","msg":"test"}}' | kcat -P -b localhost:29092 -t $RANDTOPIC
 
+# The consumer joins the group asynchronously after startup. imkafka starts
+# at the smallest offset, so nothing is lost, but shutting down right after
+# kcat could stop rsyslog before the records arrive. Wait for them first.
+content_check_with_count '{"records":{"time":"2025-02-20T03:19:34.655Z","msg":"test"}}' 1 $TB_TEST_TIMEOUT
+
 shutdown_when_empty
 wait_shutdown
 

@@ -53,6 +53,13 @@ startup
 # 3. Record with invalid timestamp format (should use current time)
 printf '%s\n' '{"records":[{"time":"2025-02-20T03:19:34.655Z","msg":"with-timestamp"},{"msg":"no-timestamp"},{"time":"invalid-format","msg":"bad-timestamp"}]}' | kcat -P -b localhost:29092 -t $RANDTOPIC
 
+# The consumer joins the group asynchronously after startup. imkafka starts
+# at the smallest offset, so nothing is lost, but shutting down right after
+# kcat could stop rsyslog before the records arrive. Wait for them first.
+content_check_with_count '"msg":"with-timestamp"' 1 $TB_TEST_TIMEOUT
+content_check_with_count '"msg":"no-timestamp"' 1 $TB_TEST_TIMEOUT
+content_check_with_count '"msg":"bad-timestamp"' 1 $TB_TEST_TIMEOUT
+
 shutdown_when_empty
 wait_shutdown
 
@@ -64,6 +71,6 @@ content_count_check '"msg":"no-timestamp"' 1
 content_count_check '"msg":"bad-timestamp"' 1
 
 # Verify that splitting occurred - the "records" wrapper should NOT be present
-content_check --regex '^[^"]*"records":' --invert
+check_not_present '^[^"]*"records":'
 
 exit_test
