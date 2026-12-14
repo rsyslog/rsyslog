@@ -216,7 +216,7 @@ The following parameters can be set:
 
 .. _global_config_reloadOnHUP:
 
-- **config.reloadOnHUP** [off|report], default "off", available 8.2612.0+,
+- **config.reloadOnHUP** [off|report|on], default "off", available 8.2612.0+,
   **experimental**
 
   Controls what rsyslog does with changed configuration files when it
@@ -274,12 +274,21 @@ The following parameters can be set:
   invalid. Files that are only referenced by module parameters (for example
   certificates or lookup tables) are not tracked as configuration files.
 
-  The value ``on`` (live reload) is reserved for a future release and is
-  rejected with an error. With statistics enabled (:doc:`impstats
+  The value ``on`` is **experimental** and not meant for production. It
+  prepares live reload: a HUP behaves exactly as with ``report`` (a changed
+  configuration is still not applied and needs a restart), but in addition
+  every queue worker enters ruleset processing through a config gate, the
+  point at which a later version will apply changes. rsyslog logs a warning
+  at startup that this mode is experimental. The gate is set up only at
+  startup, so switching to or from ``on`` needs a restart; a HUP does not
+  change it. With ``off`` and ``report`` the gate is not used at all and
+  message processing is the same as without this parameter.
+
+  With statistics enabled (:doc:`impstats
   <../configuration/modules/impstats>`), the counters ``attempted``,
   ``unchanged``, ``coalesced``, ``invalid``, ``valid_changed``, ``timeout``
   and ``failed`` are available in the ``config.reload.check`` statistics
-  object while ``report`` is active.
+  object while ``report`` or ``on`` is active.
 
   .. code-block:: none
 

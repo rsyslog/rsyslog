@@ -104,6 +104,9 @@ struct wti_s {
         actWrkrInfo_t *actWrkrInfo; /* *array* of action wrkr infos for all actions
                           (sized for max nbr of actions in config!) */
         int n_act_wrkr_info; /* number of entries actWrkrInfo was allocated with */
+        /* config gate slot (reload-gate.c); NULL unless this worker ran the
+         * gated consumer used with config.reloadOnHUP="on" */
+        struct reloadGateSlot_s *gateSlot;
         pthread_cond_t pcondBusy; /* condition to wake up the worker, protected by pmutUsr in wtp */
         /* Queue-local deferred batch cleanup is bounded by batch.maxElem. */
         smsg_t **p_deferred_msgs;

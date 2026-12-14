@@ -46,6 +46,11 @@
 #define COMPAT_DEFAULTS_SECURE_BACKWARD_COMPATIBLE 1
 #define COMPAT_DEFAULTS_SECURE_WARN 2
 
+/* global(config.reloadOnHUP=...) */
+#define RELOAD_ON_HUP_OFF 0
+#define RELOAD_ON_HUP_REPORT 1
+#define RELOAD_ON_HUP_ON 2 /* report + config gate in the queue consumers */
+
 #ifndef DFLT_INT_MSGS_SEV_FILTER
     #define DFLT_INT_MSGS_SEV_FILTER 6 /* Warning level and more important */
 #endif
@@ -143,7 +148,7 @@ struct globals_s {
     int bActionReportSuspension;
     int bActionReportSuspensionCont;
     short janitorInterval; /* interval (in minutes) at which the janitor runs */
-    int reloadOnHUP; /* config.reloadOnHUP: 0 = off (default), 1 = report (experimental) */
+    int reloadOnHUP; /* config.reloadOnHUP: RELOAD_ON_HUP_OFF (default), _REPORT or _ON (experimental) */
     int reportNewSenders;
     int reportGoneAwaySenders;
     int senderStatsTimeout;
