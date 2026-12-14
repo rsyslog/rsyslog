@@ -1773,6 +1773,9 @@ TESTS_KAFKA = \
 	sndrcv_kafka.sh \
 	sndrcv_kafka_multi_topics.sh
 
+TESTS_KAFKA_YAML = \
+	yaml-imkafka-json-split-valid.sh
+
 TESTS_KAFKA_VALGRIND = \
 	omkafka-vg.sh \
 	imkafka-vg.sh
@@ -3179,6 +3182,7 @@ EXTRA_DIST += $(TESTS_OMOTEL)
 EXTRA_DIST += $(TESTS_KAFKA_SELFTEST)
 EXTRA_DIST += $(TESTS_OMKAFKA_NO_SERVICE)
 EXTRA_DIST += $(TESTS_KAFKA)
+EXTRA_DIST += $(TESTS_KAFKA_YAML)
 EXTRA_DIST += $(TESTS_KAFKA_VALGRIND)
 EXTRA_DIST += $(TESTS_OMAZUREEVENTHUBS)
 EXTRA_DIST += $(TESTS_OMAZUREEVENTHUBS_VALGRIND)
@@ -4542,6 +4546,9 @@ if HAVE_VALGRIND
 TESTS += $(TESTS_KAFKA_VALGRIND)
 endif
 TESTS += $(TESTS_KAFKA)
+if HAVE_LIBYAML
+TESTS += $(TESTS_KAFKA_YAML)
+endif
 
 if HAVE_VALGRIND
 omkafka-vg.log: kafka-selftest.log
@@ -4568,6 +4575,7 @@ imkafka-json-split-timestamp.log: imkafka-json-split-valid.log
 imkafka-json-split-empty.log: imkafka-json-split-timestamp.log
 imkafka-json-split-invalid.log: imkafka-json-split-empty.log
 imkafka-json-split-nonarray.log: imkafka-json-split-invalid.log
+yaml-imkafka-json-split-valid.log: imkafka-json-split-nonarray.log
 
 endif
 endif

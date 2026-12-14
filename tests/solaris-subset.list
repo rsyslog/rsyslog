@@ -120,3 +120,8 @@ skip yaml-mmleefparse-maxfields.sh
 # mmexternal errorFile YAML companion: same backend as mmexternal-errorfile.sh,
 # which keeps covering the record format on Solaris.
 skip yaml-mmexternal-errorfile.sh
+
+# imkafka JSON record splitting: needs a Kafka broker and covers no
+# Solaris-specific behavior; both frontends stay covered on Linux.
+skip imkafka-json-split-*
+skip yaml-imkafka-json-split-*
