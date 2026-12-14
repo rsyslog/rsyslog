@@ -78,7 +78,23 @@ User-visible setting
 - ``report``: on HUP, if the config files changed, validate them and log one
   outcome line. Nothing is applied.
 - ``on``: apply the supported part of a change; reject the whole change, with
-  the reason, if any part is unsupported.
+  the reason, if any part is unsupported. Until M4 it behaves like
+  ``report`` with the gate active.
+
+Decisions (2026-12-14):
+
+- **The gate is chosen at startup only.** With ``off`` and ``report`` the
+  queues keep the plain ``msgConsumer()``; only ``on`` installs the gated
+  consumer (``msgConsumerGated()``). Switching to or from ``on`` needs a
+  restart. Later registries, growable tables and call-through-ruleset
+  follow the same rule, so users who do not enable ``on`` are unaffected.
+  The consumer is set in ``startMainQueue()``, not at queue construction,
+  because ruleset queues are created while the config is parsed, before
+  ``global()`` values are final.
+- **Throughput budget for** ``on``: at most 2 % loss in the worst-case
+  benchmark (many workers, small batches).
+- **Quiesce:** 2 s timeout, up to 3 retries, then the change is reported
+  as not applied.
 
 The legacy HUP hooks always run first and unchanged, in every mode. A reload
 attempt only happens when the files read at load time changed.
@@ -163,10 +179,12 @@ Steps of one reload attempt (``on`` mode, full form):
 9. **Retire** old bodies and the rest of the donor.
 10. **Report** one log line and update counters and the generation number.
 
-Gate sketch (milestone M3): a global word holds a "reload pending" bit and a
-config epoch, written only by the main thread. Each ``wti_t`` publishes
-whether it is inside ``msgConsumer()``, with a nesting depth so that a nested
-entry (``call`` into a direct-mode ruleset queue) never parks. Entry and the
+Gate (milestone M3a, ``runtime/reload-gate.c``): a global word holds a
+"reload pending" bit and a config epoch, written only by the reloader. Each
+``wti_t`` publishes whether it is inside ``msgConsumer()``. Nesting is
+tracked per thread, so that a nested entry (a worker handing a message to a
+direct-mode ruleset queue, which runs with the thread's dummy ``wti_t``)
+never parks. Entry and the
 reloader's request form a store-then-load pair with full barriers on both
 sides. Per batch this costs a few stores to the worker's own ``wti_t`` and one
 load of a read-mostly word. In direct mode a batch is one message, so the
@@ -273,10 +291,13 @@ M2 - repeatable in-process load and classification
    load runs takes its timeout defaults from the detached config.
 
 M3 - swap primitives, inert when off
-   Per-batch gate, ``wti_t`` registry, ``call`` resolving through the ruleset
+   M3a: per-batch gate, ``wti_t`` registry, gated consumer only with ``on``,
+   and the imdiag command ``reloadGateTest`` that quiesces, replaces every
+   ruleset body with ``stop``, restores it and releases, in a loop (tests
+   ``reload-gate-swap.sh``, ``reload-gate-nested.sh``,
+   ``reload-gate-off.sh``). M3b: ``call`` resolving through the ruleset
    instead of a cached body pointer, growable action tables, stable action
-   identity and numbers, an imdiag command that swaps a body with an
-   identical one in a loop. Benchmark against ``main`` is the exit criterion.
+   identity and numbers. Benchmark against ``main`` is the exit criterion.
 
 M4 - first live reload: ruleset bodies
    M4a: changed bodies of existing rulesets (default ruleset included),

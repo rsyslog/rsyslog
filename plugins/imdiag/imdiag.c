@@ -74,6 +74,7 @@
 #include "lookup.h"
 #include "net.h" /* for permittedPeers, may be removed when this is removed */
 #include "statsobj.h"
+#include "reload-gate.h"
 
 
 MODULE_TYPE_INPUT;
@@ -518,6 +519,44 @@ static rsRetVal get_hup_count(tcps_sess_t *const sess) {
         CHKiRet(sendResponse(sess, "ERROR: a HUP is still pending after 60000 ms\n"));
     } else {
         CHKiRet(sendResponse(sess, "%d\n", get_hup_completed_count()));
+    }
+finalize_it:
+    RETiRet;
+}
+
+/* forward */
+static int parse_long_arg(uchar **cmd, long *val);
+
+/* Exercise the config gate of config.reloadOnHUP="on" (testbench only).
+ * Syntax: reloadGateTest <iterations> [timeout-ms]; default timeout 2000 ms.
+ * Each iteration stops all gated workers at a batch boundary, replaces every
+ * ruleset body by "stop" while they are stopped, restores the bodies and
+ * lets the workers continue. Messages that a worker processed while it
+ * should have been stopped are discarded, so the test's sequence check
+ * detects a broken gate.
+ */
+static rsRetVal reload_gate_test(uchar *pszCmd, tcps_sess_t *const sess) {
+    long iterations;
+    long timeout_ms = 2000;
+    char result[256];
+    rsRetVal localRet;
+    DEFiRet;
+
+    if (parse_long_arg(&pszCmd, &iterations) != 0 || iterations < 1 || iterations > 1000000) {
+        CHKiRet(sendResponse(sess, "ERROR: reloadGateTest needs an iteration count\n"));
+        FINALIZE;
+    }
+    while (*pszCmd == ' ' || *pszCmd == '\t') ++pszCmd;
+    if (*pszCmd != '\0' && *pszCmd != '\n' && *pszCmd != '\r' &&
+        (parse_long_arg(&pszCmd, &timeout_ms) != 0 || timeout_ms < 1 || timeout_ms > 600000)) {
+        CHKiRet(sendResponse(sess, "ERROR: invalid reloadGateTest timeout\n"));
+        FINALIZE;
+    }
+    localRet = reloadGateSelfTest((int)iterations, (int)timeout_ms, result, sizeof(result));
+    if (localRet == RS_RET_OK) {
+        CHKiRet(sendResponse(sess, "%s\n", result));
+    } else {
+        CHKiRet(sendResponse(sess, "ERROR: %s\n", result));
     }
 finalize_it:
     RETiRet;
@@ -1483,6 +1522,8 @@ static rsRetVal ATTR_NONNULL() OnMsgReceived(tcps_sess_t *const pSess, uchar *co
         CHKiRet(get_hup_count(pSess));
     } else if (!ustrcmp(cmdBuf, UCHAR_CONSTANT("awaithupcount"))) {
         CHKiRet(await_hup_count(pszMsg, pSess));
+    } else if (!ustrcmp(cmdBuf, UCHAR_CONSTANT("reloadgatetest"))) {
+        CHKiRet(reload_gate_test(pszMsg, pSess));
     } else if (!ustrcmp(cmdBuf, UCHAR_CONSTANT("enabledebug"))) {
         CHKiRet(enableDebug(pSess));
     } else if (!ustrcmp(cmdBuf, UCHAR_CONSTANT("setsegdiskfault"))) {

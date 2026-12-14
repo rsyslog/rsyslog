@@ -24,8 +24,11 @@ TESTS_RELOAD_REPORT_YAML = reload-report-basic-yaml.sh reload-report-off-yaml.sh
 TESTS_RELOAD_REPORT_IMPSTATS = reload-report-burst.sh
 TESTS_RELOAD_REPORT_IMPSTATS_YAML = reload-report-burst-yaml.sh
 TESTS_RELOAD_REPORT_IMTCP_YAML = reload-report-exitcode.sh
+TESTS_RELOAD_GATE_IMTCP = reload-gate-swap.sh
+TESTS_RELOAD_GATE_OMRULESET_IMTCP = reload-gate-nested.sh
 EXTRA_DIST += $(TESTS_RELOAD_REPORT_YAML) $(TESTS_RELOAD_REPORT_IMPSTATS) \
-	$(TESTS_RELOAD_REPORT_IMPSTATS_YAML) $(TESTS_RELOAD_REPORT_IMTCP_YAML)
+	$(TESTS_RELOAD_REPORT_IMPSTATS_YAML) $(TESTS_RELOAD_REPORT_IMTCP_YAML) \
+	$(TESTS_RELOAD_GATE_IMTCP) $(TESTS_RELOAD_GATE_OMRULESET_IMTCP)
 
 TESTS_CONFIG_LOAD_TWICE = config-load-twice.sh
 TESTS_CONFIG_LOAD_TWICE_YAML = yaml-config-load-twice.sh
@@ -635,6 +638,7 @@ TESTS_DEFAULT = \
 	reload-report-off.sh \
 	reload-report-timeout.sh \
 	reload-report-on-unsupported.sh \
+	reload-gate-off.sh \
 	rscript-parse-error-noleak.sh \
 	config-load-abort.sh \
 	rscript_privdropuser.sh \
@@ -3829,6 +3833,12 @@ endif
 endif
 if ENABLE_IMTCP_TESTS
 TESTS += $(TESTS_CONFIG_LOAD_TWICE)
+if ENABLE_IMDIAG
+TESTS += $(TESTS_RELOAD_GATE_IMTCP)
+if ENABLE_OMRULESET
+TESTS += $(TESTS_RELOAD_GATE_OMRULESET_IMTCP)
+endif
+endif
 if HAVE_LIBYAML
 TESTS += $(TESTS_CONFIG_LOAD_TWICE_YAML)
 endif

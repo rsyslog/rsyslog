@@ -1641,14 +1641,20 @@ rsRetVal glblDoneLoadCnf(void) {
             if (mode == NULL) {
                 ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
             } else if (!strcasecmp(mode, "off")) {
-                loadConf->globals.reloadOnHUP = 0;
+                loadConf->globals.reloadOnHUP = RELOAD_ON_HUP_OFF;
             } else if (!strcasecmp(mode, "report")) {
-                loadConf->globals.reloadOnHUP = 1;
+                loadConf->globals.reloadOnHUP = RELOAD_ON_HUP_REPORT;
             } else if (!strcasecmp(mode, "on")) {
-                LogError(0, RS_RET_CONF_RELOAD_UNSUPPORTED, "config.reloadOnHUP=\"on\" is not yet supported");
+                /* experimental: the queue consumers get the config gate; a
+                 * HUP still only reports, live apply follows in a later
+                 * version */
+                loadConf->globals.reloadOnHUP = RELOAD_ON_HUP_ON;
+                LogMsg(0, NO_ERRCODE, LOG_WARNING,
+                       "config.reloadOnHUP=\"on\" is experimental: the config gate is active, but a "
+                       "HUP still only checks and reports a changed config; applying it needs a restart");
             } else {
                 LogError(0, RS_RET_INVALID_PARAMS,
-                         "invalid config.reloadOnHUP value '%s', must be \"off\" or \"report\"", mode);
+                         "invalid config.reloadOnHUP value '%s', must be \"off\", \"report\" or \"on\"", mode);
             }
             free(mode);
         } else if (!strcmp(paramblk.descr[i].name, "net.ipprotocol")) {
