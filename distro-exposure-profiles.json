@@ -7,7 +7,7 @@
     "Docker profiles evaluate config.enabled with the image's ENV defaults; inputs that depend on unresolved settings are listed under config.conditional."
   ],
   "description": "Per-distribution rsyslog exposure profiles derived from public package metadata.",
-  "generated_at": "2026-12-09T13:22:28Z",
+  "generated_at": "2026-12-14T19:49:00Z",
   "schema_version": 1,
   "targets": {
     "adiscon-daily": {
@@ -135,9 +135,9 @@
       "package": {
         "name": "rsyslog",
         "priority": "optional",
-        "sha256": "a5538563f0e1be47a1602de0a70e3b46f5ab360d55eac78eb76f5e2b30118a17",
-        "url": "https://packages.rsyslog.com/apt/daily-stable/ubuntu/26.04/pool/main/r/rsyslog/rsyslog_8.2702.0+daily20261208.141.1+git478da0ef263a-1adiscon1_amd64.deb",
-        "version": "8.2702.0+daily20261208.141.1+git478da0ef263a-1adiscon1"
+        "sha256": "7576bcfe032df0bdde5b99570d9803e3794250f9bc636593a2e92e63cc418ec6",
+        "url": "https://packages.rsyslog.com/apt/daily-stable/ubuntu/26.04/pool/main/r/rsyslog/rsyslog_8.2612.13-1adiscon1_amd64.deb",
+        "version": "8.2612.13-1adiscon1"
       },
       "privileges": {
         "basis": "rsyslogd drops privileges after start-up (inputs opened as root)",
@@ -293,9 +293,9 @@
       "package": {
         "name": "rsyslog",
         "priority": "optional",
-        "sha256": "66d5690e1b9ccb9c726069bc927791528d7645ed4101f7c665768118ca26f7d5",
-        "url": "https://ppa.launchpadcontent.net/adiscon/v8-stable/ubuntu/pool/main/r/rsyslog/rsyslog_8.2612.0-0adiscon1noble1_amd64.deb",
-        "version": "8.2612.0-0adiscon1noble1"
+        "sha256": "257d4a4c99702a240aac26f74f8e4e244e400986c7b48ab388de750875617816",
+        "url": "https://ppa.launchpadcontent.net/adiscon/v8-stable/ubuntu/pool/main/r/rsyslog/rsyslog_8.2612.1-0adiscon1noble1_amd64.deb",
+        "version": "8.2612.1-0adiscon1noble1"
       },
       "privileges": {
         "basis": "rsyslogd drops privileges after start-up (inputs opened as root)",
@@ -2126,8 +2126,8 @@
       "package": {
         "comps_default_groups": [],
         "name": "rsyslog",
-        "url": "https://download.opensuse.org/tumbleweed/repo/oss/x86_64/rsyslog-8.2608.0-7.1.x86_64.rpm",
-        "version": "8.2608.0-7.1"
+        "url": "https://download.opensuse.org/tumbleweed/repo/oss/x86_64/rsyslog-8.2608.0-8.1.x86_64.rpm",
+        "version": "8.2608.0-8.1"
       },
       "privileges": {
         "basis": "no privilege drop configured",
@@ -2746,9 +2746,9 @@
       "package": {
         "name": "rsyslog",
         "priority": "important",
-        "sha256": "3fedede36400e1ec6b3e981d36d224bee824d86824dfed3f6285bf0a9cab090b",
-        "url": "https://archive.ubuntu.com/ubuntu/pool/main/r/rsyslog/rsyslog_8.2112.0-2ubuntu2.7_amd64.deb",
-        "version": "8.2112.0-2ubuntu2.7"
+        "sha256": "f873de5adffb7250c07f304bafd0fac26be4999030990f2fe4d6fb6bae652088",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/r/rsyslog/rsyslog_8.2112.0-2ubuntu2.8_amd64.deb",
+        "version": "8.2112.0-2ubuntu2.8"
       },
       "privileges": {
         "basis": "rsyslogd drops privileges after start-up (inputs opened as root)",
@@ -2898,9 +2898,9 @@
       "package": {
         "name": "rsyslog",
         "priority": "important",
-        "sha256": "d5ad5e99d3aea0840e2e28f0838ad3778caae6801eef70c92f3b7553b9a32051",
-        "url": "https://archive.ubuntu.com/ubuntu/pool/main/r/rsyslog/rsyslog_8.2312.0-3ubuntu9.6_amd64.deb",
-        "version": "8.2312.0-3ubuntu9.6"
+        "sha256": "473faf148a820eef0a071bd2aea5d58dd5d05ffbfa1136e180dbed8378050a3f",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/r/rsyslog/rsyslog_8.2312.0-3ubuntu9.7_amd64.deb",
+        "version": "8.2312.0-3ubuntu9.7"
       },
       "privileges": {
         "basis": "rsyslogd drops privileges after start-up (inputs opened as root)",
@@ -3058,9 +3058,9 @@
       "package": {
         "name": "rsyslog",
         "priority": "important",
-        "sha256": "5c2e2598175f6672ec65039a0af21e2b4387d5efb6bd54c356e7cd492164e702",
-        "url": "https://archive.ubuntu.com/ubuntu/pool/main/r/rsyslog/rsyslog_8.2512.0-1ubuntu4.4_amd64.deb",
-        "version": "8.2512.0-1ubuntu4.4"
+        "sha256": "7e3d05963aba93447f934378612f3565ae6cb56e9d22895fb54478f66d4c3be6",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/r/rsyslog/rsyslog_8.2512.0-1ubuntu4.5_amd64.deb",
+        "version": "8.2512.0-1ubuntu4.5"
       },
       "privileges": {
         "basis": "rsyslogd drops privileges after start-up (inputs opened as root)",
