@@ -264,6 +264,7 @@ typedef struct wrkrInstanceData {
         size_t len;
     } compressCtx;
     serverData_t **listServerDataWkr;
+    int reloadPending; /* atomic: HUP asked for new curl handles (reloadOnHup) */
 
 } wrkrInstanceData_t;
 
@@ -835,10 +836,30 @@ finalize_it:
     RETiRet;
 }
 
+/* Replace the curl handles if a HUP asked for it. This runs on the worker
+ * thread, between requests: doHUPWrkr runs on another thread and must not
+ * free handles a request may be using. */
+static rsRetVal ATTR_NONNULL() reloadCurlIfRequested(wrkrInstanceData_t *const pWrkrData) {
+    DEFiRet;
+    if (PREFER_LOAD_INT(&pWrkrData->reloadPending) == 0) FINALIZE;
+    PREFER_STORE_INT(&pWrkrData->reloadPending, 0);
+    LogMsg(0, NO_ERRCODE, LOG_INFO, "omhttp: reloading curl handles after HUP");
+    curlCleanup(pWrkrData);
+    iRet = curlSetup(pWrkrData);
+    if (iRet != RS_RET_OK) {
+        PREFER_STORE_INT(&pWrkrData->reloadPending, 1); /* try again next time */
+        ABORT_FINALIZE(RS_RET_SUSPENDED);
+    }
+finalize_it:
+    RETiRet;
+}
+
 BEGINtryResume
     CODESTARTtryResume;
     DBGPRINTF("omhttp: tryResume called\n");
+    CHKiRet(reloadCurlIfRequested(pWrkrData));
     iRet = checkConn(pWrkrData);
+finalize_it:
 ENDtryResume
 
 
@@ -1954,6 +1975,7 @@ finalize_it:
 
 BEGINbeginTransaction
     CODESTARTbeginTransaction;
+    CHKiRet(reloadCurlIfRequested(pWrkrData));
     if (!pWrkrData->pData->batchMode) {
         FINALIZE;
     }
@@ -3042,11 +3064,11 @@ ENDdoHUP
 BEGINdoHUPWrkr
     CODESTARTdoHUPWrkr;
     if (pWrkrData->pData->reloadOnHup) {
-        LogMsg(0, NO_ERRCODE, LOG_INFO, "omhttp: received HUP reloading curl handles");
-        curlCleanup(pWrkrData);
-        CHKiRet(curlSetup(pWrkrData));
+        /* The worker may be inside a request right now: only flag the
+         * reload, the worker does it before its next transaction. */
+        LogMsg(0, NO_ERRCODE, LOG_INFO, "omhttp: received HUP, reloading curl handles before the next request");
+        PREFER_STORE_INT(&pWrkrData->reloadPending, 1);
     }
-finalize_it:
 ENDdoHUPWrkr
 
 

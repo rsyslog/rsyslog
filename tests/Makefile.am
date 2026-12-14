@@ -1716,8 +1716,12 @@ TESTS_OMHTTP = \
 	omhttp-httpheaderkey.sh \
 	omhttp-multiplehttpheaders.sh \
 	omhttp-dynrestpath.sh \
+	omhttp-hup-during-post.sh \
 	omhttp-batch-dynrestpath.sh \
 	omhttp_ratelimit_name.sh
+
+TESTS_OMHTTP_YAML = \
+	yaml-omhttp-hup-during-post.sh
 
 TESTS_OMHTTP_VALGRIND = \
         omhttp-auth-vg.sh \
@@ -3168,6 +3172,7 @@ EXTRA_DIST += $(TESTS_MMDARWIN_VALGRIND)
 EXTRA_DIST += $(TESTS_OMPROG)
 EXTRA_DIST += $(TESTS_OMPROG_VALGRIND)
 EXTRA_DIST += $(TESTS_OMHTTP)
+EXTRA_DIST += $(TESTS_OMHTTP_YAML)
 EXTRA_DIST += $(TESTS_OMHTTP_VALGRIND)
 EXTRA_DIST += $(TESTS_OMHTTP_VICTORIALOGS)
 EXTRA_DIST += $(TESTS_OMOTEL)
@@ -4120,6 +4125,9 @@ endif # ENABLE_DEFAULT_TESTS
 
 if ENABLE_OMHTTP
 TESTS += $(TESTS_OMHTTP)
+if HAVE_LIBYAML
+TESTS += $(TESTS_OMHTTP_YAML)
+endif
 if HAVE_VALGRIND
 TESTS += $(TESTS_OMHTTP_VALGRIND)
 endif

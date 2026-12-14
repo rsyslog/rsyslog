@@ -120,3 +120,7 @@ skip yaml-mmleefparse-maxfields.sh
 # mmexternal errorFile YAML companion: same backend as mmexternal-errorfile.sh,
 # which keeps covering the record format on Solaris.
 skip yaml-mmexternal-errorfile.sh
+
+# omhttp HUP during a POST: YAML companion uses the same backend path as
+# omhttp-hup-during-post.sh, which keeps covering it.
+skip yaml-omhttp-hup-during-post.sh

@@ -29,6 +29,12 @@ Description
 -----------
 If this parameter is ``on``, the plugin will close and reopen any libcurl handles on a HUP signal. This option is primarily intended to enable reloading short-lived certificates without restarting rsyslog.
 
+.. versionchanged:: 8.2702.0
+   The handles are no longer reopened inside the HUP handler. Each worker
+   reopens its handles before its next request after the HUP, so a request
+   that is in progress when the HUP arrives completes normally. An idle
+   worker reloads when it next has data to send.
+
 Input usage
 -----------
 .. _omhttp.parameter.input.reloadonhup-usage:
