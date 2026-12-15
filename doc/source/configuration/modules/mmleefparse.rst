@@ -149,6 +149,24 @@ minimal even on high-volume deployments.  Increase the value if your transport
 adds larger prefixes before the LEEF payload; reduce it or set
 ``searchCookie="off"`` for strict matching.
 
+maxFields
+^^^^^^^^^
+
+.. csv-table::
+   :header: "type", "default", "mandatory", "|FmtObsoleteName| directive"
+   :widths: auto
+   :class: parameter-table
+
+   "non-negative integer", "256", "no", "none"
+
+Maximum number of distinct extension fields accepted in one record. A record
+with more distinct field names is not parsed: ``$parsesuccess`` is ``FAIL`` and
+no partial fields are added. Repeating a field name that was already seen does
+not count again. The first time the limit takes effect, the action logs a
+warning. Set ``0`` to disable the limit.
+
+See :ref:`param-mmleefparse-maxfields` for details and a YAML example.
+
 Examples
 ========
 
@@ -191,3 +209,8 @@ configuration from the previous example:
    cat=TRAFFIC|ReceiveTime=2025/09/17 13:45:34|SerialNumber=010108010025| ...
 
 (The ellipsis stands for the remainder of the key/value pairs.)
+
+.. toctree::
+   :hidden:
+
+   ../../reference/parameters/mmleefparse-maxfields

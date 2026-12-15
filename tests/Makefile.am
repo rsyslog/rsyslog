@@ -26,6 +26,10 @@ TESTS_RELOAD_REPORT_IMTCP_YAML = reload-report-exitcode.sh
 EXTRA_DIST += $(TESTS_RELOAD_REPORT_YAML) $(TESTS_RELOAD_REPORT_IMPSTATS) \
 	$(TESTS_RELOAD_REPORT_IMPSTATS_YAML) $(TESTS_RELOAD_REPORT_IMTCP_YAML)
 
+TESTS_CONFIG_LOAD_TWICE = config-load-twice.sh
+TESTS_CONFIG_LOAD_TWICE_YAML = yaml-config-load-twice.sh
+EXTRA_DIST += config-load-twice-common.sh $(TESTS_CONFIG_LOAD_TWICE) $(TESTS_CONFIG_LOAD_TWICE_YAML)
+
 TESTS_RSCRIPT_PRI_RANGE = rscript-pri-optimizer-range.sh
 EXTRA_DIST += $(TESTS_RSCRIPT_PRI_RANGE)
 TESTS_IMKLOG_INTERNALMSGFACILITY = imklog-internalmsgfacility.sh
@@ -53,6 +57,8 @@ TESTS_STATSLOG_PERCENT = statslog-evicted-percent.sh
 EXTRA_DIST += $(TESTS_STATSLOG_PERCENT) helpers/statslog-evicted-percent.sh
 TESTS_MINITCP_EXCLUSIVE = minitcpsrv-exclusive-port.sh
 EXTRA_DIST += $(TESTS_MINITCP_EXCLUSIVE)
+TESTS_MINITCP_ABORT_RESERVE = minitcpsrv-abort-reserve.sh
+EXTRA_DIST += $(TESTS_MINITCP_ABORT_RESERVE)
 TESTS_IMFILE_FSTAT_RELEVANCE = imfile-fstat-relevance.sh
 EXTRA_DIST += $(TESTS_IMFILE_FSTAT_RELEVANCE)
 TESTS_IMUXSOCK_FIXPID = imuxsock-use-pid-from-system.sh
@@ -574,6 +580,7 @@ TESTS_DEFAULT = \
 	mmexternal-response-too-long.sh \
 	mmexternal-response-timeout.sh \
 	mmexternal-response-timeout-trickle.sh \
+	mmexternal-errorfile.sh \
 	nested-call-shutdown.sh \
 	dnscache-TTL-0.sh \
 	invalid_nested_include.sh \
@@ -1189,6 +1196,7 @@ TESTS_LIBYAML = \
 	yaml-lookup-table-duplicate.sh \
 	yaml-action-duplicate-name.sh \
 	yaml-action-copymsg.sh \
+	yaml-mmexternal-errorfile.sh \
 	yaml-action-writeallmark-off.sh \
 	yaml-omfwd-errfile-maxsize.sh
 
@@ -1795,6 +1803,9 @@ TESTS_OMAZUREDCE_VALGRIND = \
 TESTS_OMAZUREDCE_YAML = \
 	yaml-omazuredce-compression.sh
 
+TESTS_OMHTTPFS = omhttpfs-exceptions.sh
+EXTRA_DIST += $(TESTS_OMHTTPFS) omhttpfs-server.py
+
 TESTS_OMAWSLOGSHLC = \
 	omawslogshlc-missing-region.sh \
 	omawslogshlc-basic.sh \
@@ -1831,7 +1842,17 @@ TESTS_IMDOCKER_VALGRIND = \
 	imdocker-multi-line-vg.sh
 
 TESTS_OMCZMQ = \
-	omczmq-sendhwm.sh
+	omczmq-sendhwm.sh \
+	omczmq-template-teardown.sh
+
+TESTS_OMCZMQ_YAML = \
+	yaml-omczmq-template-teardown.sh
+
+TESTS_CZMQ_BOTH = \
+	czmq-curveclient-setup.sh
+
+TESTS_CZMQ_BOTH_YAML = \
+	yaml-czmq-curveclient-setup.sh
 
 TESTS_IMCZMQ = \
 	imczmq-startup-failure.sh \
@@ -2309,11 +2330,14 @@ TESTS_MMNORMALIZE_IMPTCP = \
 TESTS_MMNORMALIZE_REGEX = \
 	mmnormalize_regex.sh
 
-TESTS_MMLEEFPARSE_DELIMITER = mmleefparse-delimiter-backslash.sh
-TESTS_MMLEEFPARSE_DELIMITER_YAML = yaml-mmleefparse-delimiter-backslash.sh
+TESTS_MMLEEFPARSE_DELIMITER = mmleefparse-delimiter-backslash.sh \
+	mmleefparse-maxfields.sh
+TESTS_MMLEEFPARSE_DELIMITER_YAML = yaml-mmleefparse-delimiter-backslash.sh \
+	yaml-mmleefparse-maxfields.sh
 EXTRA_DIST += $(TESTS_MMLEEFPARSE_DELIMITER) $(TESTS_MMLEEFPARSE_DELIMITER_YAML)
 
 TESTS_MMLEEFPARSE = \
+	mmleefparse-field-limit.sh \
 	mmleefparse_basic.sh
 
 TESTS_MMJSONPARSE_PART1 = \
@@ -2321,6 +2345,7 @@ TESTS_MMJSONPARSE_PART1 = \
         mmjsonparse-w-o-cookie.sh \
         mmjsonparse-w-o-cookie-multi-spaces.sh \
         mmjsonparse-find-json-basic.sh \
+        mmjsonparse-find-json-budget.sh \
         mmjsonparse-find-json-trailing.sh \
         mmjsonparse-find-json-scan-limit.sh \
         mmjsonparse-find-json-invalid.sh \
@@ -2328,6 +2353,8 @@ TESTS_MMJSONPARSE_PART1 = \
         mmjsonparse-find-json-conflict.sh \
         mmjsonparse-find-json-parser-validation.sh \
 	json-array-index-forms.sh
+
+TESTS_MMJSONPARSE_PART1_YAML = yaml-mmjsonparse-find-json-budget.sh
 
 TESTS_MMJSONPARSE_IMPSTATS = \
 	mmjsonparse-invalid-containerName.sh \
@@ -2738,6 +2765,9 @@ TESTS_OMRULESET = \
 TESTS_PMDB2DIAG = \
 	pmdb2diag_parse.sh \
 	pmdb2diag_malformed_tail.sh
+
+TESTS_PMDB2DIAG_MMANON = \
+	pmdb2diag-mmanon-msgoffset.sh
 
 TESTS_PMCISCOIOS = \
 	pmciscoios_truncated_input.sh
@@ -3171,7 +3201,8 @@ EXTRA_DIST += $(TESTS_OMKINESIS) $(TESTS_OMKINESIS_YAML) omkinesis-mock-common.s
 EXTRA_DIST += omawslogshlc-env.sh
 EXTRA_DIST += $(TESTS_IMDOCKER)
 EXTRA_DIST += $(TESTS_IMDOCKER_VALGRIND)
-EXTRA_DIST += $(TESTS_IMCZMQ) $(TESTS_OMCZMQ)
+EXTRA_DIST += $(TESTS_IMCZMQ) $(TESTS_OMCZMQ) $(TESTS_OMCZMQ_YAML)
+EXTRA_DIST += $(TESTS_CZMQ_BOTH) $(TESTS_CZMQ_BOTH_YAML)
 EXTRA_DIST += $(TESTS_IMHTTP)
 EXTRA_DIST += $(TESTS_IMHTTP_VALGRIND)
 EXTRA_DIST += $(TESTS_IMBEATS)
@@ -3224,6 +3255,7 @@ EXTRA_DIST += $(TESTS_MMNORMALIZE_IMPTCP)
 EXTRA_DIST += $(TESTS_MMNORMALIZE_REGEX)
 EXTRA_DIST += $(TESTS_MMLEEFPARSE)
 EXTRA_DIST += $(TESTS_MMJSONPARSE_PART1)
+EXTRA_DIST += $(TESTS_MMJSONPARSE_PART1_YAML)
 EXTRA_DIST += $(TESTS_MMJSONPARSE_IMPSTATS)
 EXTRA_DIST += $(TESTS_MMJSONPARSE_IMTCP_IMPSTATS)
 EXTRA_DIST += $(TESTS_MMJSONPARSE_IMTCP_IMPSTATS_YAML)
@@ -3279,6 +3311,7 @@ EXTRA_DIST += $(TESTS_IMDTLS_OMDTLS_VALGRIND)
 EXTRA_DIST += $(TESTS_OMUDPSPOOF) $(TESTS_OMUDPSPOOF_IMTCP)
 EXTRA_DIST += $(TESTS_OMRULESET)
 EXTRA_DIST += $(TESTS_PMDB2DIAG)
+EXTRA_DIST += $(TESTS_PMDB2DIAG_MMANON)
 EXTRA_DIST += $(TESTS_PMCISCOIOS)
 EXTRA_DIST += $(TESTS_PMSNARE)
 EXTRA_DIST += $(TESTS_PMLASTMSG)
@@ -3367,6 +3400,10 @@ TESTS = $(TESTS_OMJOURNAL_INDEPENDENT) runtime_unit_linkedlist runtime_unit_stri
 	runtime_unit_wtp_wakeup runtime_unit_queue_lease runtime_unit_queue_spsc runtime_unit_perctile_ringbuf runtime_unit_imudp_buffer \
 	runtime_unit_iminternal_lock runtime_unit_imfile_path runtime_unit_iminternal_contention \
 	runtime_unit_cfgfiles
+
+check_PROGRAMS += runtime_unit_mmexternal_retry
+TESTS += runtime_unit_mmexternal_retry
+runtime_unit_mmexternal_retry_SOURCES = unit/mmexternal_retry_test.c
 
 runtime_unit_cfgfiles_SOURCES = unit/cfgfiles_test.c ../runtime/cfgfiles.c
 runtime_unit_cfgfiles_CPPFLAGS = -I$(top_srcdir) -I$(top_srcdir)/runtime
@@ -3638,9 +3675,14 @@ endif
 
 if ENABLE_TESTBENCH
 TESTS += $(TESTS_MINITCP_EXCLUSIVE)
+TESTS += $(TESTS_MINITCP_ABORT_RESERVE)
 TESTS += $(TESTS_IMFILE_FSTAT_RELEVANCE)
 TESTS += $(TESTS_GATHER_CHECK_LOGS)
 TESTS += $(TESTS_SIDECAR_PROMETHEUS)
+if ENABLE_OMHTTPFS
+TESTS += $(TESTS_OMHTTPFS)
+endif
+
 if ENABLE_OMCZMQ
 check_LTLIBRARIES += libomczmq_socket_options_preload.la
 libomczmq_socket_options_preload_la_SOURCES = omczmq-socket-options-preload.c
@@ -3813,6 +3855,12 @@ TESTS += $(TESTS_LOCAL_QUEUE_CONFIG_YAML)
 TESTS += $(TESTS_LOCAL_OMFILE_YAML)
 TESTS += $(TESTS_JSONF_AUTO_YAML)
 TESTS += $(TESTS_CONFIG_LOAD_ABORT_YAML)
+endif
+if ENABLE_IMTCP_TESTS
+TESTS += $(TESTS_CONFIG_LOAD_TWICE)
+if HAVE_LIBYAML
+TESTS += $(TESTS_CONFIG_LOAD_TWICE_YAML)
+endif
 endif
 if ENABLE_IMDIAG
 if HAVE_LIBYAML
@@ -4587,11 +4635,23 @@ endif # ENABLE_IMDOCKER
 
 if ENABLE_OMCZMQ
 TESTS += $(TESTS_OMCZMQ)
+if HAVE_LIBYAML
+TESTS += $(TESTS_OMCZMQ_YAML)
+endif
 endif
 
 if ENABLE_IMCZMQ
 TESTS += $(TESTS_IMCZMQ)
 endif # ENABLE_IMCZMQ
+
+if ENABLE_IMCZMQ
+if ENABLE_OMCZMQ
+TESTS += $(TESTS_CZMQ_BOTH)
+if HAVE_LIBYAML
+TESTS += $(TESTS_CZMQ_BOTH_YAML)
+endif
+endif
+endif
 
 
 if ENABLE_IMHTTP
@@ -4817,6 +4877,14 @@ endif
 endif # ENABLE_MMNORMALIZE
 
 
+if ENABLE_MMFIELDS
+TESTS += mmfields-numbered.sh
+if HAVE_LIBYAML
+TESTS += yaml-mmfields-numbered.sh
+endif
+endif
+EXTRA_DIST += mmfields-numbered.sh yaml-mmfields-numbered.sh
+
 if ENABLE_MMAUDIT
 TESTS += $(TESTS_MMAUDIT)
 if HAVE_LIBYAML
@@ -4841,6 +4909,9 @@ endif
 
 if ENABLE_MMJSONPARSE
 TESTS += $(TESTS_MMJSONPARSE_PART1)
+if HAVE_LIBYAML
+TESTS += $(TESTS_MMJSONPARSE_PART1_YAML)
+endif
 if ENABLE_IMPSTATS
 TESTS += $(TESTS_MMJSONPARSE_IMPSTATS)
 if ENABLE_IMTCP_TESTS
@@ -5044,6 +5115,9 @@ endif
 
 if ENABLE_PMDB2DIAG
 TESTS += $(TESTS_PMDB2DIAG)
+if ENABLE_MMANON
+TESTS += $(TESTS_PMDB2DIAG_MMANON)
+endif
 endif
 
 
@@ -5185,6 +5259,8 @@ EXTRA_DIST += \
 	solaris-subset.list \
 	testsuites/mmexternal-SegFault-mm-python.py \
 	testsuites/mmexternal-hang-no-reply.sh \
+	testsuites/mmexternal-exit-after-read.sh \
+	testsuites/mmexternal-invalid-reply.sh \
 	testsuites/mmexternal-no-output.sh \
 	testsuites/mmexternal-single-instance-bin.sh \
 	testsuites/mmexternal-null-prop-bin.sh \

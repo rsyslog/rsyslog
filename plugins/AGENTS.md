@@ -108,10 +108,16 @@ support expectations change.
 - Ensure new tests run cleanly when invoked directly via `./tests/<script>.sh`.
   When reviewers request a CI reproduction, confirm the test also passes under
   `make check`.
+- mmleefparse field limits: `tests/mmleefparse-field-limit.sh` checks the
+  default of 256 distinct extension fields; `tests/mmleefparse-maxfields.sh`
+  and its YAML wrapper check a configured `maxFields` and `maxFields="0"`.
 - mmleefparse delimiter coverage lives in
   `tests/mmleefparse-delimiter-backslash.sh` and
   `tests/yaml-mmleefparse-delimiter-backslash.sh`; these check explicit
   backslash separators, recognised escapes, and ordinary-delimiter controls.
+- mmfields numbered field names (`f1`, `f2`, ...) are covered by
+  `tests/mmfields-numbered.sh` and `tests/yaml-mmfields-numbered.sh`; the
+  exact per-message `$!f2` output is the oracle.
 - mmanon simple IPv4 mode with an address at the start of the message text
   is covered by `tests/mmanon_simple_32_ipv4_msgstart.sh` and
   `tests/yaml-mmanon-simple-32-msgstart.sh` (both need imtcp); the exact
@@ -197,6 +203,16 @@ arithmetic in the receive path.
   verify that `scan.truncated` counts byte-window cutoffs rather than completed
   unsuccessful searches. They also assert exact message bytes, parse outcomes,
   and lengths for final-brace, boundary, ordinary-miss, and valid-object cases.
+
+## mmexternal skip-path coverage
+
+- `tests/mmexternal-errorfile.sh` and its YAML companion
+  `tests/yaml-mmexternal-errorfile.sh` check that messages the helper cannot
+  process continue unmodified and get one `errorFile` JSON Lines record each
+  (helper exits without reply; helper answers with non-JSON). Shell helpers
+  only, no external services.
+- `runtime_unit_mmexternal_retry` (`tests/unit/mmexternal_retry_test.c`)
+  checks that a broken pipe allows at most one helper restart per request.
 
 ## imuxsock timestamp rewrite coverage
 

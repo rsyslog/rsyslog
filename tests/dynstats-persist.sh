@@ -1,5 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
+# The first flush persists distinct counters. Restart and increment them
+# to verify every key is restored once and new keys can still be added.
 # This file is part of the rsyslog project, released under ASL 2.0
 
 #export RSYSLOG_DEBUG="Debug"

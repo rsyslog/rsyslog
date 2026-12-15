@@ -902,6 +902,7 @@ EXTRA_DIST = \
     source/reference/parameters/mmdblookup-mmdbfile.rst \
     source/reference/parameters/mmdblookup-reloadonhup.rst \
     source/reference/parameters/mmexternal-binary.rst \
+    source/reference/parameters/mmexternal-errorfile.rst \
     source/reference/parameters/mmexternal-forcesingleinstance.rst \
     source/reference/parameters/mmexternal-interface-input.rst \
     source/reference/parameters/mmexternal-interface-output.rst \
@@ -924,6 +925,7 @@ EXTRA_DIST = \
     source/reference/parameters/mmjsontransform-policywatchdebounce.rst \
     source/reference/parameters/mmjsontransform-reportfailures.rst \
     source/reference/parameters/mmjsontransform-output.rst \
+    source/reference/parameters/mmleefparse-maxfields.rst \
     source/reference/parameters/mmkubernetes-allowunsignedcerts.rst \
     source/reference/parameters/mmkubernetes-annotation-match.rst \
     source/reference/parameters/mmkubernetes-busyretryinterval.rst \

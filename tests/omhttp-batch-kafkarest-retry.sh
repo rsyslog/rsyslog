@@ -2,12 +2,15 @@
 # SPDX-License-Identifier: Apache-2.0
 # This file is part of the rsyslog project, released under ASL 2.0
 
-#  Starting actual testbench
+# Feed a non-JSON record before the valid sequence. The Kafka REST serializer
+# must skip it and preserve the sequence across retries. The Valgrind wrapper
+# also checks that skipping this record leaves no allocated wrapper behind.
 . ${srcdir:=.}/diag.sh init
 
 export NUMMESSAGES=50000
 
 omhttp_start_server 0 --fail-every 100
+: "${omhttp_server_lstnport:?test server did not publish its port}"
 
 generate_conf
 add_conf '
@@ -15,8 +18,7 @@ module(load="../contrib/omhttp/.libs/omhttp")
 
 main_queue(queue.dequeueBatchSize="2048")
 
-template(name="tpl" type="string"
-	 string="{\"msgnum\":\"%msg:F,58:2%\"}")
+template(name="tpl" type="string" string="%$.payload%")
 
 # Echo message as-is for retry
 template(name="tpl_echo" type="string" string="%msg%")
@@ -65,10 +67,16 @@ ruleset(name="ruleset_omhttp") {
     ) & stop
 }
 
-if $msg contains "msgnum:" then
+if $msg contains "msgnum:" then {
+    set $.payload = "{\"msgnum\":\"" & field($msg, 58, 2) & "\"}";
     call ruleset_omhttp
+} else if $msg contains "invalid-record" then {
+    set $.payload = "invalid";
+    call ruleset_omhttp
+}
 '
 startup
+injectmsg_literal "<14>Mar  1 01:00:00 host tag: invalid-record"
 injectmsg
 shutdown_when_empty
 wait_shutdown

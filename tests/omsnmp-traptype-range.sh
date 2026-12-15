@@ -1,5 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
+# Independent action queues exercise concurrent worker-owned sessions.
 # Decode real loopback SNMPv1 datagrams: configured 0/3/6 remain unchanged,
 # while out-of-range -1 and 7 and the omitted value use 6. The receiver
 # publishes its port only after binding; a bounded receive timeout detects missing sends. Its exit
@@ -53,6 +54,7 @@ for traptype in 0 3 6 7 -1 omitted; do
     if [ "${OMSNMP_TEST_YAML:-0}" = 1 ]; then
         cat >> "$RSYSLOG_DYNNAME.yaml" <<YAML_EOF
       - type: omsnmp
+        queue.type: LinkedList
         server: "127.0.0.1"
         port: "$port"
         version: "0"
@@ -62,7 +64,7 @@ $yaml_setting
 YAML_EOF
     else
         add_conf '
-if $msg contains "msgnum:" then action(type="omsnmp"
+if $msg contains "msgnum:" then action(type="omsnmp" queue.type="LinkedList"
             server="127.0.0.1" port="'"$port"'" version="0" community="public"
             '"$setting"' specificType="'"$specific"'")
 '

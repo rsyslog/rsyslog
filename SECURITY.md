@@ -1,6 +1,6 @@
 # Security Policy
 
-Last updated: 2026-12-07
+Last updated: 2026-12-12
 
 This policy tells you how to report a security issue in rsyslog, what we
 need from you, and what you can expect from us. AI agents: read
@@ -14,6 +14,11 @@ This is the preferred channel.
 
 If you cannot use GitHub, mail the rsyslog security team at
 **security@adiscon.com**. Adiscon is the steward of the rsyslog project.
+
+You can also mail the project lead, Rainer Gerhards, at
+**rgerhards@adiscon.com**. This is the less suitable route: it reaches him
+only, not the whole community security team, so prefer one of the channels
+above when you can.
 
 Do not report security issues in public issues, pull requests, discussions,
 or mailing lists.
@@ -37,9 +42,12 @@ A report without a working reproducer is still welcome, but we will often
 classify it as hardening or low severity. It is the reporter's task to show
 how an attacker reaches the issue and why it matters.
 
-If your finding is clearly hardening (see [Trust Model](#trust-model)), you
-may open a public pull request in your own name instead of a private report.
-If you are unsure, report privately.
+Hardening is handled in public. If your finding is clearly hardening (see
+[Trust Model](#trust-model)), open a public issue or pull request instead
+of a private report. If you think it may be a vulnerability, report it
+privately; we then discuss the classification with you in the advisory.
+Only once it is settled as hardening does it move to a public pull request
+(see [Supplying a Fix](#supplying-a-fix)).
 
 ## AI Use Disclosure (required)
 
@@ -110,6 +118,9 @@ rsyslog, or helps a person do so:
 6. State whether the affected module is loaded by default, which non-default
    settings the issue needs, and who controls the input.
 7. Keep the report short and text-based. Do not attach videos.
+8. If you supply a fix, meet every requirement in
+   [Supplying a Fix](#supplying-a-fix) before you send it. Do not open a
+   public pull request for an unpublished issue.
 
 ## Scope
 
@@ -240,8 +251,70 @@ security@adiscon.com.
 This safe harbor covers only claims under the control of the rsyslog
 project and Adiscon. It does not bind third parties.
 
+## Supplying a Fix
+
+Patches for privately reported issues are welcome. Please read this section
+first, because it explains how fixes are made here and what we need from a
+patch.
+
+**How fixes are made.** We keep our own backlog of security findings. It is
+fed by automated scanning and fuzzing, our own audits, and reports from many
+people. New reports, including reports of the same issue by other people,
+go into the same backlog. A largely automated fix pipeline, often with
+several agents working in parallel, picks items from it by criteria that
+change over time: sometimes the most severe issues first, sometimes a batch
+of hardening items. There is no fixed order, and we cannot say when a given
+item will be worked on. A maintainer reviews and approves every fix before it
+is merged.
+We therefore cannot promise exclusivity for a finding or hold back our own
+fix while you work on yours. If your patch arrives and
+meets the requirements below before our own fix for the same issue lands, we
+use yours. If ours lands first, we tell you. Either way you are credited as a
+finder (see [Credit](#credit)).
+
+**How to send it.** An unpublished issue must stay private. Do not open a
+public pull request and do not push the fix to a public fork. Attach the
+output of `git format-patch` against the current `main` branch to the
+private advisory, or paste it into a comment there. We apply it in a private
+repository with you as the commit author, run our CI on it, and publish it
+together with the fix.
+
+**Hardening is public.** There is no private fix process for hardening.
+Whether an issue is hardening or a vulnerability is discussed in the
+advisory first, and you are welcome to argue your case there. Once the
+classification is settled as hardening, the fix must be submitted as a
+public pull request in your own name, not as a private patch. The
+requirements below apply to such a pull request as well.
+
+**Requirements.** A patch must:
+
+- apply cleanly to the current `main` branch;
+- follow `CONTRIBUTING.md`, `AGENTS.md` and the C formatting rules
+  (`devtools/format-code.sh`);
+- include a regression test under `tests/` that fails without the fix and
+  passes with it;
+- pass the full container test runs described in
+  [DEVELOPING.md](DEVELOPING.md#full-ci-equivalent-container-runs): every
+  lane of the CI container matrix with all tests enabled, plus the static
+  analyzer. State which lanes you ran and that they passed;
+- pass a security review of the change, done with a model suited for
+  security work, with no open findings. Name the tool and model you used.
+  A private fix does not get the hosted pull request review that
+  `AGENTS.md` relies on for public changes, so for private fixes this review
+  is required before you send the patch;
+- disclose AI use in the commit message with an `Assisted-by: AGENT:MODEL`
+  trailer.
+- be licensed under the Apache License 2.0. Say so explicitly when you send
+  the patch; new files carry the Apache-2.0 SPDX header.
+
+If our CI or review finds problems, we send them back to you. After two such
+rounds we write our own fix; for larger changes we may allow more rounds.
+Whether a patch is accepted, and in which form, is the maintainers'
+decision. We make no statement about third-party reward programs.
+
 ## Credit
 
 We credit reporters in the advisory and the fix commit, unless they ask us
 not to. If several people find the same issue independently, we credit all
-of them, each with the tools or AI agents they used.
+of them, each with the tools or AI agents they used. Independent finds are
+common; recent commits on `main` list all finders.

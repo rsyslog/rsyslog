@@ -16,6 +16,14 @@ AI agents working in `contrib/` MUST follow the standardized skills in `.agent/s
 - Changes SHOULD preserve backward compatibility.
 - Use `MODULE_METADATA.yaml` to document third-party dependencies and manual setup.
 
+## pmdb2diag regression coverage
+
+- `tests/pmdb2diag_parse.sh` covers the documented imfile setup;
+  `tests/pmdb2diag_malformed_tail.sh` covers truncated records behind imtcp.
+- `tests/pmdb2diag-mmanon-msgoffset.sh` (needs imtcp and mmanon) verifies
+  that pmdb2diag leaves a valid MSG offset when fed by a network input: the
+  exact `%msg%` output after mmanon is the oracle.
+
 ## imhiredis regression coverage
 
 - `tests/imhiredis-queue-lpop.sh` and
@@ -47,6 +55,10 @@ exact message bytes against ordinary-space and dedup-off controls.
 - `tests/imkubernetes-defaultfacility-unknown.sh` and
   `tests/imkubernetes-defaultfacility-range.sh` verify invalid symbolic or
   numeric facilities retain the default ordinal for queued messages.
+- `tests/omhttpfs-exceptions.sh` runs omhttpfs against a loopback HttpFS
+  fixture (`tests/omhttpfs-server.py`). It verifies that incomplete or
+  wrong-typed CREATE error replies are reported as creation failures and that
+  a FileAlreadyExistsException reply still leads to a successful append.
 - `tests/mmcount-distinct-values.sh` verifies independent counters for distinct
   property values with colliding hashes. Its YAML companion checks action
   parameter parity.

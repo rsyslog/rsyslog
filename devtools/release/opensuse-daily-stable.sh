@@ -21,53 +21,8 @@ die() {
 	exit 1
 }
 
-base_version() {
-	local configure_file script_dir
-
-	script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-	configure_file="${RSYSLOG_SOURCE_DIR:-$script_dir/../..}/configure.ac"
-	sed -n 's/AC_INIT(\[rsyslog\],\[\([^]]*\)\].*/\1/p' "$configure_file" |
-		sed 's/\.daily$//'
-}
-
-short_commit_sha() {
-	local candidate="${SOURCE_GIT_SHA:-${GITHUB_SHA:-}}"
-
-	if [ -n "$candidate" ] &&
-		printf '%s\n' "$candidate" | grep -Eq '^[0-9a-fA-F]{12,64}$'; then
-		printf '%.12s\n' "$candidate" | tr '[:upper:]' '[:lower:]'
-		return
-	fi
-
-	git rev-parse --verify HEAD >/dev/null 2>&1 ||
-		die "could not determine git commit"
-	git rev-parse --short=12 HEAD
-}
-
 cmd_version() {
-	local version date run attempt short_sha release expected_evr
-
-	version="$(base_version)"
-	[ -n "$version" ] || die "could not determine base version"
-	date="${RSYSLOG_BUILD_DATE:-$(date -u +%Y%m%d)}"
-	printf '%s\n' "$date" | grep -Eq '^[0-9]{8}$' ||
-		die "RSYSLOG_BUILD_DATE must use YYYYMMDD"
-	run="${GITHUB_RUN_NUMBER:-0}"
-	attempt="${GITHUB_RUN_ATTEMPT:-1}"
-	short_sha="$(short_commit_sha)"
-	release="0.daily${date}.${run}.${attempt}.git${short_sha}.adiscon1.lp160"
-	expected_evr="${version}-${release}"
-
-	printf '%s\n' "$expected_evr"
-	if [ -n "${GITHUB_OUTPUT:-}" ]; then
-		{
-			printf 'version=%s\n' "$version"
-			printf 'release=%s\n' "$release"
-			printf 'expected_evr=%s\n' "$expected_evr"
-			printf 'archive_date=%s-%s-%s\n' \
-				"${date:0:4}" "${date:4:2}" "${date:6:2}"
-		} >> "$GITHUB_OUTPUT"
-	fi
+	"$(dirname "${BASH_SOURCE[0]}")/daily-rpm-version.sh" '.lp160' ''
 }
 
 cmd_prepare_sources() {
