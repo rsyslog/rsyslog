@@ -622,17 +622,20 @@ BEGINnewActInst
     }
     CODE_STD_STRING_REQUESTnewActInst(iNumTpls);
 
-    if (pData->tplName == NULL) {
-        CHKiRet(OMSRsetEntry(*ppOMSR, 0, (uchar *)strdup("RSYSLOG_ForwardFormat"), OMSR_NO_RQD_TPL_OPTS));
-    } else {
-        CHKiRet(OMSRsetEntry(*ppOMSR, 0, (uchar *)strdup((char *)pData->tplName), OMSR_NO_RQD_TPL_OPTS));
+    {
+        /* the template request takes ownership of the name, so hand it a copy */
+        uchar *tplCopy;
+        CHKmalloc(tplCopy = (uchar *)strdup(pData->tplName == NULL ? "RSYSLOG_ForwardFormat" : (char *)pData->tplName));
+        CHKiRet(OMSRsetEntry(*ppOMSR, 0, tplCopy, OMSR_NO_RQD_TPL_OPTS));
     }
 
     i = 1;
     if (pData->dynaTopic) {
         char *topic = zlist_first(pData->topics);
         while (topic) {
-            CHKiRet(OMSRsetEntry(*ppOMSR, i, (uchar *)strdup(topic), OMSR_NO_RQD_TPL_OPTS));
+            uchar *topicCopy;
+            CHKmalloc(topicCopy = (uchar *)strdup(topic));
+            CHKiRet(OMSRsetEntry(*ppOMSR, i, topicCopy, OMSR_NO_RQD_TPL_OPTS));
             i++;
             topic = zlist_next(pData->topics);
         }

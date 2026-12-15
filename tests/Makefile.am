@@ -1840,7 +1840,11 @@ TESTS_IMDOCKER_VALGRIND = \
 	imdocker-multi-line-vg.sh
 
 TESTS_OMCZMQ = \
-	omczmq-sendhwm.sh
+	omczmq-sendhwm.sh \
+	omczmq-template-teardown.sh
+
+TESTS_OMCZMQ_YAML = \
+	yaml-omczmq-template-teardown.sh
 
 TESTS_IMCZMQ = \
 	imczmq-startup-failure.sh \
@@ -3189,7 +3193,7 @@ EXTRA_DIST += $(TESTS_OMKINESIS) $(TESTS_OMKINESIS_YAML) omkinesis-mock-common.s
 EXTRA_DIST += omawslogshlc-env.sh
 EXTRA_DIST += $(TESTS_IMDOCKER)
 EXTRA_DIST += $(TESTS_IMDOCKER_VALGRIND)
-EXTRA_DIST += $(TESTS_IMCZMQ) $(TESTS_OMCZMQ)
+EXTRA_DIST += $(TESTS_IMCZMQ) $(TESTS_OMCZMQ) $(TESTS_OMCZMQ_YAML)
 EXTRA_DIST += $(TESTS_IMHTTP)
 EXTRA_DIST += $(TESTS_IMHTTP_VALGRIND)
 EXTRA_DIST += $(TESTS_IMBEATS)
@@ -4622,6 +4626,9 @@ endif # ENABLE_IMDOCKER
 
 if ENABLE_OMCZMQ
 TESTS += $(TESTS_OMCZMQ)
+if HAVE_LIBYAML
+TESTS += $(TESTS_OMCZMQ_YAML)
+endif
 endif
 
 if ENABLE_IMCZMQ
