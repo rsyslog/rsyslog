@@ -8,8 +8,10 @@
 # with fixed test certificates, connect to unused local endpoints (connect is
 # asynchronous, so no peer is needed: the key is applied at socket setup);
 # rsyslog gets a message and shuts down. Oracle: clean startup and shutdown
-# with abortOnUncleanConfig; the sanitizer lanes report the old read of freed
-# memory at socket setup.
+# with abortOnUncleanConfig and inputStartupPolicy="require-all", and no
+# certificate-load error in rsyslogd's own messages (the certificates are
+# loaded at socket setup, after config validation); the sanitizer lanes
+# report the old read of freed memory at socket setup.
 # With CZMQ_CURVE_YAML=1 (yaml-czmq-curveclient-setup.sh) the modules, input
 # and action are configured through the YAML frontend instead.
 . ${srcdir:=.}/diag.sh init
@@ -58,13 +60,13 @@ rulesets:
         sendtimeout: "100"
 YAMLEOF
 	add_conf '
-global(abortOnUncleanConfig="on")
+global(abortOnUncleanConfig="on" inputStartupPolicy="require-all")
 include(file="'${RSYSLOG_DYNNAME}'.yaml")
 if $msg contains "msgnum:" then call czmq
 '
 else
 	add_conf '
-global(abortOnUncleanConfig="on")
+global(abortOnUncleanConfig="on" inputStartupPolicy="require-all")
 module(load="../contrib/imczmq/.libs/imczmq" authtype="CURVECLIENT"
        servercertpath="'$servercert'" clientcertpath="'$clientcert'")
 module(load="../contrib/omczmq/.libs/omczmq" authtype="CURVECLIENT"
@@ -79,4 +81,5 @@ startup
 injectmsg 0 1
 shutdown_when_empty
 wait_shutdown
+check_not_present "could not load cert" "$RSYSLOG_DYNNAME.started"
 exit_test
