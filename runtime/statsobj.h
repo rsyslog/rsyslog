@@ -57,6 +57,7 @@
  * If set to 0, statistics are not gathered, otherwise they are.
  */
 extern int GatherStats;
+int statsobjDevCountPublished(void);
 
 /* our basic counter type -- need 32 bit on 32 bit platform.
  * IMPORTANT: this type *MUST* be supported by atomic instructions!
@@ -156,6 +157,7 @@ struct statsobj_s {
         ctr_t *ctrRoot; /* doubly-linked list of statsobj counters */
         ctr_t *ctrLast;
         int flags;
+        sbool bPublished; /* on the global object list (visible to impstats)? */
         /* used to link ourselves together */
         statsobj_t *prev;
         statsobj_t *next;

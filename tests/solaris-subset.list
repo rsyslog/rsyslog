@@ -123,3 +123,10 @@ skip yaml-mmexternal-errorfile.sh
 # Same for the reply-EOF and escaped-reply YAML companions.
 skip yaml-mmexternal-escaped-reply.sh
 skip yaml-mmexternal-reply-eof.sh
+
+# omczmq template ownership at teardown: needs CZMQ and is a memory-ownership
+# check whose real oracle is the sanitizer lane on Linux.
+skip omczmq-template-teardown.sh
+skip yaml-omczmq-template-teardown.sh
+skip czmq-curveclient-setup.sh
+skip yaml-czmq-curveclient-setup.sh
