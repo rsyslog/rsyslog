@@ -8,7 +8,8 @@
 # and is torn down. Oracle: rsyslogd exits cleanly; a double free aborts in a
 # normal glibc build and is reported by ASan in the sanitizer lanes.
 # With OMCZMQ_TEMPLATE_YAML=1 (yaml-omczmq-template-teardown.sh) the actions
-# are configured through the YAML frontend instead.
+# are configured through the YAML frontend instead. abortOnUncleanConfig makes
+# a rejected omczmq action fail the test instead of being skipped silently.
 . ${srcdir:=.}/diag.sh init
 [ -f ../contrib/omczmq/.libs/omczmq.so ] || skip_test "omczmq not built"
 generate_conf
@@ -42,11 +43,13 @@ rulesets:
         sendtimeout: "100"
 YAMLEOF
 	add_conf '
+global(abortOnUncleanConfig="on")
 include(file="'${RSYSLOG_DYNNAME}'.yaml")
 if $msg contains "msgnum:" then call czmq
 '
 else
 	add_conf '
+global(abortOnUncleanConfig="on")
 module(load="../contrib/omczmq/.libs/omczmq")
 template(name="czmqfmt" type="string" string="%msg%")
 template(name="czmqtopic" type="string" string="topic")
