@@ -94,6 +94,14 @@ Input Parameters
      - .. include:: ../../reference/parameters/imrelp-ruleset-input.rst
         :start-after: .. summary-start
         :end-before: .. summary-end
+   * - :ref:`param-imrelp-notifyonconnectionopen`
+     - .. include:: ../../reference/parameters/imrelp-notifyonconnectionopen.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
+   * - :ref:`param-imrelp-notifyonconnectionclose`
+     - .. include:: ../../reference/parameters/imrelp-notifyonconnectionclose.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
    * - :ref:`param-imrelp-maxdatasize`
      - .. include:: ../../reference/parameters/imrelp-maxdatasize.rst
         :start-after: .. summary-start
@@ -263,6 +271,8 @@ actual deployments. For details, see parameter descriptions.
    ../../reference/parameters/imrelp-name
    ../../reference/parameters/imrelp-ruleset-input
    ../../reference/parameters/imrelp-maxdatasize
+   ../../reference/parameters/imrelp-notifyonconnectionopen
+   ../../reference/parameters/imrelp-notifyonconnectionclose
    ../../reference/parameters/imrelp-tls
    ../../reference/parameters/imrelp-tls-compression
    ../../reference/parameters/imrelp-tls-dhbits

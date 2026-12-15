@@ -727,6 +727,8 @@ EXTRA_DIST = \
     source/reference/parameters/imrelp-keepalive.rst \
     source/reference/parameters/imrelp-maxdatasize.rst \
     source/reference/parameters/imrelp-name.rst \
+    source/reference/parameters/imrelp-notifyonconnectionclose.rst \
+    source/reference/parameters/imrelp-notifyonconnectionopen.rst \
     source/reference/parameters/imrelp-oversizemode.rst \
     source/reference/parameters/imrelp-port.rst \
     source/reference/parameters/imrelp-ratelimit-name.rst \
