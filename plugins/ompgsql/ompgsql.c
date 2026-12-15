@@ -38,7 +38,6 @@
 #include <string.h>
 #include <assert.h>
 #include <signal.h>
-#include <errno.h>
 #include <time.h>
 #include <netdb.h>
 #include <libpq-fe.h>
@@ -75,7 +74,6 @@ typedef struct _instanceData {
 typedef struct wrkrInstanceData {
     instanceData *pData;
     PGconn *f_hpgsql; /* handle to PgSQL */
-    ConnStatusType eLastPgSQLStatus; /* last status from postgres */
 } wrkrInstanceData_t;
 
 /* action (instance) parameters */
@@ -94,8 +92,6 @@ BEGINinitConfVars /* (re)set config variables to default values */
     CODESTARTinitConfVars;
 ENDinitConfVars
 
-
-static rsRetVal writePgSQL(uchar *psz, wrkrInstanceData_t *pData);
 
 BEGINcreateInstance
     CODESTARTcreateInstance;
@@ -142,177 +138,74 @@ BEGINdbgPrintInstInfo
 ENDdbgPrintInstInfo
 
 
-/* log a database error with descriptive message.
- * We check if we have a valid handle. If not, we simply
- * report an error, but can not be specific. RGerhards, 2007-01-30
- */
-static void reportDBError(wrkrInstanceData_t *pWrkrData, int bSilent) {
-    char errMsg[512];
-    ConnStatusType ePgSQLStatus;
+static rsRetVal connectPgSQL(wrkrInstanceData_t *pWrkrData, int quiet) {
+    const instanceData *const pData = pWrkrData->pData;
 
-    assert(pWrkrData != NULL);
-    bSilent = 0;
-
-    /* output log message */
-    errno = 0;
-    if (pWrkrData->f_hpgsql == NULL) {
-        LogError(0, NO_ERRCODE, "unknown DB error occurred - could not obtain PgSQL handle");
-    } else { /* we can ask pgsql for the error description... */
-        ePgSQLStatus = PQstatus(pWrkrData->f_hpgsql);
-        snprintf(errMsg, sizeof(errMsg), "db error (%d): %s\n", ePgSQLStatus, PQerrorMessage(pWrkrData->f_hpgsql));
-        if (bSilent || ePgSQLStatus == pWrkrData->eLastPgSQLStatus)
-            dbgprintf("pgsql, DBError(silent): %s\n", errMsg);
-        else {
-            pWrkrData->eLastPgSQLStatus = ePgSQLStatus;
-            LogError(0, NO_ERRCODE, "%s", errMsg);
-        }
+    if (pWrkrData->f_hpgsql != NULL && PQstatus(pWrkrData->f_hpgsql) == CONNECTION_OK) {
+        return RS_RET_OK;
     }
+    closePgSQL(pWrkrData);
 
-    return;
-}
-
-
-/* The following function is responsible for initializing a
- * PgSQL connection.
- */
-static rsRetVal initPgSQL(wrkrInstanceData_t *pWrkrData, int bSilent) {
-    int sslStatus;
-    instanceData *pData;
-    DEFiRet;
-
-    pData = pWrkrData->pData;
-    assert(pData != NULL);
-    assert(pWrkrData->f_hpgsql == NULL);
-
-    if (strlen(pData->conninfo) > 0) {
-        /* Don't log the whole connection string, because it contains the DB password */
-        dbgprintf("initPgSQL: using connection string provided by conninfo\n");
+    if (pData->conninfo[0] != '\0') {
         pWrkrData->f_hpgsql = PQconnectdb(pData->conninfo);
     } else {
-        dbgprintf("initPgSQL: host=%s port=%d dbname=%s uid=%s\n", pData->srv, pData->port, pData->dbname, pData->user);
-
-        /* Force PostgreSQL to use ANSI-SQL conforming strings, otherwise we may
-         * get all sorts of side effects (e.g.: backslash escapes) and warnings
-         *
-         * Note: PostgreSQL versions since 9.3 have this already on by default.
-         */
-        const char *PgConnectionOptions = "-c standard_conforming_strings=on";
-
-        /* Connect to database */
         char port[6];
         snprintf(port, sizeof(port), "%d", pData->port);
-
-        pWrkrData->f_hpgsql =
-            PQsetdbLogin(pData->srv, port, PgConnectionOptions, NULL, pData->dbname, pData->user, pData->pass);
+        pWrkrData->f_hpgsql = PQsetdbLogin(pData->srv, port, "-c standard_conforming_strings=on", NULL, pData->dbname,
+                                           pData->user, pData->pass);
     }
 
-    if (pWrkrData->f_hpgsql == NULL) {
-        reportDBError(pWrkrData, bSilent);
-        closePgSQL(pWrkrData); /* ignore any error we may get */
-        iRet = RS_RET_SUSPENDED;
+    if (pWrkrData->f_hpgsql == NULL || PQstatus(pWrkrData->f_hpgsql) != CONNECTION_OK) {
+        /* libpq connection diagnostics can quote parts of conninfo. */
+        if (quiet) {
+            dbgprintf("ompgsql: PostgreSQL connection attempt failed\n");
+        } else {
+            LogError(0, NO_ERRCODE, "ompgsql: PostgreSQL connection attempt failed");
+        }
+        closePgSQL(pWrkrData);
+        return RS_RET_SUSPENDED;
     }
 
 #ifdef HAVE_PGSSLINUSE
-    sslStatus = PQsslInUse(pWrkrData->f_hpgsql);
+    const int sslInUse = PQsslInUse(pWrkrData->f_hpgsql);
 #else
-    sslStatus = PQgetssl(pWrkrData->f_hpgsql) == NULL ? 0 : 1;
+    const int sslInUse = PQgetssl(pWrkrData->f_hpgsql) != NULL;
 #endif
-    dbgprintf("initPgSQL: ssl status: %d\n", sslStatus);
-
-    RETiRet;
+    dbgprintf("ompgsql: PostgreSQL connection established (SSL in use: %d)\n", sslInUse);
+    return RS_RET_OK;
 }
 
 
-/* try the insert into postgres and return if that failed or not
- * (1 = had error, 0=ok). We do not use the standard IRET calling convention
- * rgerhards, 2009-04-17
- */
-static int tryExec(uchar *pszCmd, wrkrInstanceData_t *pWrkrData) {
-    PGresult *pgRet;
-    ExecStatusType execState;
-    int bHadError = 0;
+static rsRetVal execPgSQL(wrkrInstanceData_t *pWrkrData, const char *sql, const char *operation) {
+    PGconn *const conn = pWrkrData->f_hpgsql;
+    PGresult *const result = PQexec(conn, sql);
+    const ExecStatusType status = PQresultStatus(result);
 
-    /* try insert */
-    pgRet = PQexec(pWrkrData->f_hpgsql, (char *)pszCmd);
-    execState = PQresultStatus(pgRet);
-    if (execState != PGRES_COMMAND_OK && execState != PGRES_TUPLES_OK) {
-        // complain a lot in case any issues with DB communication
-        LogError(0, execState, "postgres query execution failed: %s: %s", PQresStatus(execState),
-                 PQresultErrorMessage(pgRet));
-        bHadError = 1;
-    }
-    PQclear(pgRet);
-
-    return (bHadError);
-}
-
-
-/* The following function writes the current log entry
- * to an established PgSQL session.
- * Enhanced function to take care of the returned error
- * value (if there is such). Note that this may happen due to
- * a sql format error - connection aborts were properly handled
- * before my patch. -- rgerhards, 2009-04-17
- */
-static rsRetVal writePgSQL(uchar *psz, wrkrInstanceData_t *pWrkrData) {
-    int bHadError = 0;
-    DEFiRet;
-
-    assert(psz != NULL);
-    assert(pWrkrData != NULL);
-
-    dbgprintf("writePgSQL: %s\n", psz);
-
-    bHadError = tryExec(psz, pWrkrData); /* try insert */
-
-    if (bHadError || (PQstatus(pWrkrData->f_hpgsql) != CONNECTION_OK)) {
-#if 0 /* re-enable once we have transaction support */
-		/* error occurred, try to re-init connection and retry */
-		int inTransaction = 0;
-		if(pData->f_hpgsql != NULL) {
-			PGTransactionStatusType xactStatus = PQtransactionStatus(pData->f_hpgsql);
-			if((xactStatus == PQTRANS_INTRANS) || (xactStatus == PQTRANS_ACTIVE)) {
-				inTransaction = 1;
-			}
-		}
-		if ( inTransaction == 0 )
-#endif
-        {
-            closePgSQL(pWrkrData); /* close the current handle */
-            CHKiRet(initPgSQL(pWrkrData, 0)); /* try to re-open */
-            bHadError = tryExec(psz, pWrkrData); /* retry */
-        }
-        if (bHadError || (PQstatus(pWrkrData->f_hpgsql) != CONNECTION_OK)) {
-            /* we failed, giving up for now */
-            reportDBError(pWrkrData, 0);
-            closePgSQL(pWrkrData); /* free ressources */
-            ABORT_FINALIZE(RS_RET_SUSPENDED);
-        }
+    if (status == PGRES_COMMAND_OK || status == PGRES_TUPLES_OK) {
+        PQclear(result);
+        return RS_RET_OK;
     }
 
-finalize_it:
-    if (iRet == RS_RET_OK) {
-        pWrkrData->eLastPgSQLStatus = CONNECTION_OK; /* reset error for error supression */
+    const char *const sqlState = result == NULL ? NULL : PQresultErrorField(result, PG_DIAG_SQLSTATE);
+    if (PQstatus(conn) != CONNECTION_OK) {
+        LogError(0, NO_ERRCODE, "ompgsql: PostgreSQL connection lost during %s; outcome unknown", operation);
+    } else if (sqlState != NULL) {
+        LogError(0, NO_ERRCODE, "ompgsql: PostgreSQL %s failed (SQLSTATE %s)", operation, sqlState);
+    } else {
+        LogError(0, NO_ERRCODE, "ompgsql: PostgreSQL %s failed (%s)", operation, PQresStatus(status));
     }
+    PQclear(result);
 
-    RETiRet;
+    /* Closing the session rolls back any open transaction. The action core decides
+     * which messages to retry. A failed COMMIT may already have taken effect. */
+    closePgSQL(pWrkrData);
+    return RS_RET_SUSPENDED;
 }
 
 
 BEGINtryResume
     CODESTARTtryResume;
-    if (pWrkrData->f_hpgsql == NULL) {
-        iRet = initPgSQL(pWrkrData, 1);
-        if (iRet == RS_RET_OK) {
-            /* the code above seems not to actually connect to the database. As such, we do a
-             * dummy statement (a pointless select...) to verify the connection and return
-             * success only when that statemetn succeeds. Note that I am far from being a
-             * PostgreSQL expert, so any patch that does the desired result in a more
-             * intelligent way is highly welcome. -- rgerhards, 2009-12-16
-             */
-            iRet = writePgSQL((uchar *)"select 'a' as a", pWrkrData);
-        }
-    }
+    iRet = connectPgSQL(pWrkrData, 1);
 ENDtryResume
 
 
@@ -323,37 +216,14 @@ ENDbeginTransaction
 
 BEGINcommitTransaction
     CODESTARTcommitTransaction;
-    dbgprintf("ompgsql: beginTransaction\n");
-    if (pWrkrData->f_hpgsql == NULL) initPgSQL(pWrkrData, 0);
-    CHKiRet(writePgSQL((uchar *)"BEGIN", pWrkrData)); /* TODO: make user-configurable */
-
+    CHKiRet(connectPgSQL(pWrkrData, 0));
+    CHKiRet(execPgSQL(pWrkrData, "BEGIN", "BEGIN"));
     for (unsigned i = 0; i < nParams; ++i) {
-        iRet = writePgSQL(actParam(pParams, 1, i, 0).param, pWrkrData);
-        if (iRet != RS_RET_OK && iRet != RS_RET_DEFER_COMMIT && iRet != RS_RET_PREVIOUS_COMMITTED) {
-            // in case of any error lets retry, writePgSQL should return
-            // iRet = RS_RET_SUSPENDED and we need return it downstream, otherwise
-            // messages gonna be lost
-            LogError(0, iRet, "Failed too execute PG query. Message suspended.");
-
-            // since writePgSQL may close connection in case of errors
-            // no point to issue rollback on new connection
-            // writePgSQL((uchar*) "ROLLBACK", pWrkrData);
-
-            // To be on safe side lets kill connection similar to what
-            // ommysql plugin does.
-            closePgSQL(pWrkrData);
-            // signal mod.om.beginTransaction that we want retry
-            ABORT_FINALIZE(iRet);
-        }
+        CHKiRet(execPgSQL(pWrkrData, (const char *)actParam(pParams, 1, i, 0).param, "write"));
     }
-
-    CHKiRet(writePgSQL((uchar *)"COMMIT", pWrkrData)); /* TODO: make user-configurable */
+    iRet = execPgSQL(pWrkrData, "COMMIT", "COMMIT");
 
 finalize_it:
-    if (iRet == RS_RET_OK) {
-        pWrkrData->eLastPgSQLStatus = CONNECTION_OK; /* reset error for error supression */
-    }
-
 ENDcommitTransaction
 
 
@@ -497,7 +367,6 @@ BEGINparseSelectorAct
      * and verify that the properties are valid.
      */
     if (getSubString(&p, srv, sizeof(srv), ',')) iPgSQLPropErr++;
-    dbgprintf("%p:%s\n", p, p);
     if (srv[0] == '\0')
         iPgSQLPropErr++;
     else

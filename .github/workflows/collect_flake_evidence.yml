@@ -11,6 +11,7 @@ name: collect flake evidence
       - daily full distro CI
       - weekly_cross_arch
       - weekly_run_macos
+      - GSSAPI interoperability
       - imbeats tests
       - imhttp Prometheus scrape
       - impstats push to VictoriaMetrics
@@ -23,6 +24,7 @@ name: collect flake evidence
       - amazon linux 2023 daily stable
       - fedora 44 daily stable
       - opensuse leap 16.0 daily stable
+      - distro security data
     types: [completed]
   workflow_dispatch:
     inputs:

@@ -50,11 +50,39 @@ Please report any issues, false positives, or suggestions about the AI review pr
 
 ## Commit Guidelines for AI Agents
 
-If you use an AI agent (e.g. GitHub Copilot, ChatGPT, Codex), include a commit footer tag:
+If an AI tool (e.g. GitHub Copilot, ChatGPT, Codex, Claude Code) helped write
+code, tests, documentation, or the commit message, disclose it with an
+`Assisted-by:` trailer in the commit message that names the tool and the model:
 
 ```
-AI-Agent: Codex 2025-06
+Assisted-by: AGENT:MODEL [TOOL ...]
 ```
+
+Examples:
+
+```
+Assisted-by: Claude Code:claude-opus-5-5
+Assisted-by: Codex:gpt-6.2-sol
+```
+
+This follows the Linux kernel's `Assisted-by: AGENT_NAME:MODEL_VERSION`
+trailer. Rules:
+
+- `AGENT` is the tool or agent product; `MODEL` is the exact model identifier
+  as the tool reports it. Use `unknown` for the model only if it truly cannot
+  be determined. Use one trailer per tool.
+- Ordinary development tools (git, compilers, editors, formatters) and
+  routine linters are not listed. Specialized analysis tools (for example
+  `clang-tidy` used for a targeted analysis) may be appended after the
+  model.
+- AI tools must not add `Signed-off-by:`. The human submitter is responsible
+  for the contribution, has reviewed it, and must be able to answer for it,
+  including its license status (Apache-2.0 for new and changed files).
+- Disclosure is required for AI help on the change itself. Plain spell
+  checking or autocomplete of single identifiers does not need it.
+
+The older `With the help of AI-Agents: ...` and `AI-Agent: ...` footers are
+no longer used for new commits.
 
 This helps us track and evaluate contributions and agent capabilities.
 
@@ -69,18 +97,24 @@ To speed up reviews and keep history consistent, please follow these rules for c
 - **Base prompt (canonical, in-repo; for agents/offline):**
   `ai/rsyslog_commit_assistant/base_prompt.txt`
 
-**Rules (must):**
+**Rules (must)** (canonical text: `.agent/skills/rsyslog_commit/SKILL.md`):
 - ASCII only.
-- Title ≤ **62** characters; body lines ≤ **72** characters.
-- Title format: `<component>: <concise action>`
+- Title <= **62** characters; body lines <= **72** characters.
+- Title format: `<component>: <imperative action>`
   Examples: `omhttp: migrate to OMODTX`, `docs: clarify imfile wildcards`.
-- Lead with a brief **non-technical “why”** (modernization, maintainability, performance, security, Docker/CI readiness, user value).
-- Include **Impact:** one line when tests or user-visible behavior change.
-- Add a one-line **Before/After** behavior summary.
-- Provide a **technical overview** (conceptual, not line-by-line) in 4–12 lines.
-- Footer with full-URL reference(s):
+- Bugfixes, behavior changes and security fixes: lead with a brief
+  **non-technical "why"**, add **Impact:** (one line), a one-line
+  **Before/After**, a **technical overview** (conceptual, 4-12 lines) and the
+  test that covers the change. Docs, tests, CI and refactors may use a short
+  why plus description.
+- Trailer block at the end: full-URL reference(s), credits, then the AI trailer:
   - `Fixes: https://github.com/rsyslog/rsyslog/issues/<id>` (only if conclusively fixed)
   - otherwise `Refs: https://github.com/rsyslog/rsyslog/issues/<id>`
+  - `Assisted-by: AGENT:MODEL` when AI helped (see above)
+- Do not put private session or chat links into commits.
+- Security and hardening fixes have extra rules (neutral wording for hardening,
+  advisory fields for published fixes, never a public commit for an
+  unpublished vulnerability); see section 2b of the skill and `SECURITY.md`.
 
 Do **not** include secrets/tokens or paste sensitive data from diffs.
 

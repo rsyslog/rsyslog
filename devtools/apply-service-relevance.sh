@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Apply PR-style service relevance gates to local or CI container configure
 # options. Source this file before devtools/run-ci.sh so the exported
 # RSYSLOG_CONFIGURE_OPTIONS_EXTRA value remains visible to the caller.

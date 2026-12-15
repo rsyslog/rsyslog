@@ -62,6 +62,7 @@
 #include "datetime.h"
 #include "net.h"
 #include "net_ossl.h"
+#include "dtls_authmode.h"
 #include "prop.h"
 #include "ruleset.h"
 #include "statsobj.h"
@@ -332,8 +333,16 @@ static rsRetVal DTLSCreateSocket(instanceConf_t *inst) {
                  inst->port, inst->pszBindAddr);
         ABORT_FINALIZE(RS_RET_ERR);
     }
-    setsockopt(inst->sockfd, SOL_SOCKET, SO_REUSEADDR, &optval, sizeof(optval));
-    setsockopt(inst->sockfd, SOL_SOCKET, SO_REUSEPORT, &optval, sizeof(optval));
+    /* Per-client sockets later bind to the listener port, so the listener
+     * needs SO_REUSEADDR/SO_REUSEPORT. With port 0, setting them before bind()
+     * lets the kernel pick an ephemeral port that another reuse socket of the
+     * same user already holds, and both listeners then share the traffic.
+     * In that case bind first to get an exclusive port, then set the options.
+     */
+    if (inst->port != 0) {
+        setsockopt(inst->sockfd, SOL_SOCKET, SO_REUSEADDR, &optval, sizeof(optval));
+        setsockopt(inst->sockfd, SOL_SOCKET, SO_REUSEPORT, &optval, sizeof(optval));
+    }
 
     // Set NON Blcoking Flags
     flags = fcntl(inst->sockfd, F_GETFL, 0);
@@ -373,6 +382,10 @@ static rsRetVal DTLSCreateSocket(instanceConf_t *inst) {
                  runConf->globals.bRequireAllInputs ? "failing startup for" : "ignoring", inst->port,
                  inst->pszBindAddr);
         ABORT_FINALIZE(RS_RET_ERR);
+    }
+    if (inst->port == 0) {
+        setsockopt(inst->sockfd, SOL_SOCKET, SO_REUSEADDR, &optval, sizeof(optval));
+        setsockopt(inst->sockfd, SOL_SOCKET, SO_REUSEPORT, &optval, sizeof(optval));
     }
     CHKiRet(writeListenPortFile(inst));
 finalize_it:
@@ -1051,16 +1064,11 @@ BEGINnewInpInst
         } else if (!strcmp(inppblk.descr[i].name, "name")) {
             CHKmalloc(inst->pszInputName = (uchar *)es_str2cstr(pvals[i].val.d.estr, NULL));
         } else if (!strcmp(inppblk.descr[i].name, "tls.authmode")) {
-            char *pszAuthMode = es_str2cstr(pvals[i].val.d.estr, NULL);
-            if (!strcasecmp(pszAuthMode, "fingerprint"))
-                inst->pNetOssl->authMode = OSSL_AUTH_CERTFINGERPRINT;
-            else if (!strcasecmp(pszAuthMode, "name"))
-                inst->pNetOssl->authMode = OSSL_AUTH_CERTNAME;
-            else if (!strcasecmp(pszAuthMode, "certvalid"))
-                inst->pNetOssl->authMode = OSSL_AUTH_CERTVALID;
-            else
-                inst->pNetOssl->authMode = OSSL_AUTH_CERTANON;
+            char *pszAuthMode;
+            CHKmalloc(pszAuthMode = es_str2cstr(pvals[i].val.d.estr, NULL));
+            const rsRetVal auth_ret = dtls_parse_auth_mode("imdtls", pszAuthMode, &inst->pNetOssl->authMode);
             free(pszAuthMode);
+            CHKiRet(auth_ret);
         } else if (!strcmp(inppblk.descr[i].name, "tls.cacert")) {
             CHKmalloc(inst->pNetOssl->pszCAFile = (uchar *)es_str2cstr(pvals[i].val.d.estr, NULL));
             fp = fopen((const char *)inst->pNetOssl->pszCAFile, "r");
@@ -1158,16 +1166,11 @@ BEGINsetModCnf
     for (i = 0; i < modpblk.nParams; ++i) {
         if (!pvals[i].bUsed) continue;
         if (!strcmp(modpblk.descr[i].name, "tls.authmode")) {
-            char *pszAuthMode = es_str2cstr(pvals[i].val.d.estr, NULL);
-            if (!strcasecmp(pszAuthMode, "fingerprint"))
-                loadModConf->drvrAuthMode = OSSL_AUTH_CERTFINGERPRINT;
-            else if (!strcasecmp(pszAuthMode, "name"))
-                loadModConf->drvrAuthMode = OSSL_AUTH_CERTNAME;
-            else if (!strcasecmp(pszAuthMode, "certvalid"))
-                loadModConf->drvrAuthMode = OSSL_AUTH_CERTVALID;
-            else
-                loadModConf->drvrAuthMode = OSSL_AUTH_CERTANON;
+            char *pszAuthMode;
+            CHKmalloc(pszAuthMode = es_str2cstr(pvals[i].val.d.estr, NULL));
+            const rsRetVal auth_ret = dtls_parse_auth_mode("imdtls", pszAuthMode, &loadModConf->drvrAuthMode);
             free(pszAuthMode);
+            CHKiRet(auth_ret);
         } else if (!strcmp(modpblk.descr[i].name, "ruleset")) {
             loadModConf->pszBindRuleset = (uchar *)es_str2cstr(pvals[i].val.d.estr, NULL);
         } else {

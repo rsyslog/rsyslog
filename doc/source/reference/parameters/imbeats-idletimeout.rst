@@ -36,6 +36,12 @@ without receiving any new bytes. When the timeout expires, ``imbeats`` closes
 the session and does not acknowledge any incomplete batch. The value ``0``
 disables the idle timeout.
 
+Senders with little traffic may keep a connection open between batches. If
+``imbeats`` logs ``idle timeout`` for such a sender and the sender reports
+``EOF`` on its next publish, raise this value or set it to ``0``. See
+:ref:`the troubleshooting notes <imbeats-troubleshooting-idle>` in the module
+documentation.
+
 This progress-based timeout applies even when the session has not started a
 Lumberjack frame. It pauses while a complete, validated batch is submitted to
 rsyslog and resumes when ``imbeats`` prepares the acknowledgement, so slow

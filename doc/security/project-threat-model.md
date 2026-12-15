@@ -1,6 +1,6 @@
 # rsyslog Project Threat Model
 
-Model revision: 2
+Model revision: 3
 Schema version: 1
 Status: reusable repository baseline
 
@@ -102,7 +102,8 @@ Settings an operator configures explicitly take precedence over either mode.
   owned configuration, module directories, queues, or output directories.
 - **Remote destination or helper:** receives data selected by the operator and
   can return malformed responses, withhold acknowledgements, or apply
-  backpressure. The operator, not a log sender, normally selects it.
+  backpressure. The operator, not a log sender, normally selects it. How
+  findings that depend on its replies are rated is set out in section 5.
 - **Pull-request contributor:** controls proposed repository content but does
   not inherently control protected branch settings, repository secrets, or
   release approval.
@@ -384,3 +385,82 @@ Final classification follows `doc/ai/security_triage_rubric.md`: a confirmed
 issue needs a working reproducer or direct code proof of attacker-controlled
 input, reachability, and impact. Potential issues and hardening guidance must
 state the missing proof and must not use confirmed-vulnerability wording.
+
+## 5. Rating Rules for Reviewers and Automated Scanners
+
+These rules come from triaging several hundred reports from automated
+scanners and AI-assisted reviews. They refine sections 2 and 4 and apply to
+every finding, whoever reports it. Where a finding fits none of them, use
+sections 2 to 4 and the triage rubric.
+
+### When a finding is a vulnerability
+
+A finding is a vulnerability only if all of these hold:
+
+1. Someone who should not control the outcome gains something: a network
+   peer, a log sender, a local user who is not the administrator, or a peer
+   the configuration should reject.
+2. Input that this actor controls reaches the defect on a production build
+   (optimized, without sanitizers), shown by a reproducer or direct code
+   proof.
+3. The configuration it needs is documented or used in the testbench. A rare
+   configuration still counts; it lowers the severity, not the class.
+4. Users have to act (update, change configuration, filter traffic) to stay
+   safe.
+
+Otherwise it is hardening or an ordinary bug. When in doubt between
+vulnerability and hardening, rate it as hardening and say what proof is
+missing.
+
+### Administrator authority
+
+- Configuration, templates, RainerScript, lookup tables, module and helper
+  paths, the process environment, and files only root can write are
+  administrator authority (TB-CONFIG). A finding that needs control of them
+  is hardening, unless the report shows how a less-privileged actor gains
+  that control.
+- A message-triggered defect that needs an unusual rule or template
+  construct (for example message-controlled values on both sides of an
+  arithmetic operator) that neither the documentation nor the testbench
+  uses is hardening. Name the construct in the report.
+- Users or groups the administrator names in the configuration (for example
+  as owner of created files or directories) are trusted to the extent the
+  configuration grants them. A finding that turns that grant into more
+  authority must show it step by step.
+
+### Replies from operator-configured destinations
+
+Databases, HTTP endpoints, message brokers, search clusters, and helper
+programs are selected by the administrator (TB-OUTBOUND, TB-EXEC). A defect
+triggered by a malformed reply is a vulnerability only when an attacker can
+supply that reply without controlling the destination itself, for example
+on a plain-text or unauthenticated connection an attacker can intercept, or
+when the destination echoes attacker-chosen message data back into the
+reply. A defect that needs a compromised or malicious configured
+destination is hardening. State which of the two cases the report assumes.
+
+### Evidence
+
+- Count a reproducer as triggered on any sanitizer report (ASan, UBSan,
+  TSan) or crash, not only on the text a script looks for.
+- A race or use-after-free seen only under a sanitizer, with no observable
+  effect on a production build after a documented attempt, is hardening.
+- An `assert()` that depends on input, followed by an unchecked access, is
+  hardening unless the release build shows memory corruption.
+- Code that never shipped in a release (fixed on the main branch before the
+  next tag or daily stable build) is not a vulnerability.
+
+### Exposure and severity
+
+- State whether the affected module is loaded by the default configuration
+  that major distributions ship, and which non-default settings the attack
+  needs. Optional and contrib modules stay in scope; a module that almost
+  nobody uses is an unlikely configuration and caps the rating at Medium.
+- State whether host controls (SELinux, AppArmor, systemd sandboxing, the
+  privilege drop in TB-PRIV) limit the worst case. They lower the severity
+  of a realistic attack; they do not turn a vulnerability into hardening.
+- Rate the worst case that was shown, not the bug class. Name what was
+  checked and ruled out (for example code execution or information
+  disclosure) and what was not checked.
+- Equivalent findings reachable from several modules with one root cause and
+  one fix are one finding; list all affected modules in it.

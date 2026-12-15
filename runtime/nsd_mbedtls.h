@@ -50,7 +50,16 @@ struct nsd_mbedtls_s {
         const uchar *pszKeyFile;
         const uchar *pszCertFile;
         int iMode; /* 0 - plain tcp, 1 - TLS */
-        int bAbortConn; /* if set, abort conncection (fatal error had happened) */
+        enum {
+            MBED_STREAM_NEW,
+            MBED_STREAM_PLAIN,
+            MBED_STREAM_PENDING_SERVER,
+            MBED_STREAM_HANDSHAKE,
+            MBED_STREAM_AUTHORIZED,
+            MBED_STREAM_PEER_CLOSED,
+            MBED_STREAM_CLOSED
+        } state;
+        int nonblockingIo; /* Also keep final close_notify from blocking destruction. */
         enum {
             MBEDTLS_AUTH_CERTNAME = 0,
             MBEDTLS_AUTH_CERTFINGERPRINT = 1,
@@ -63,15 +72,11 @@ struct nsd_mbedtls_s {
             MBEDTLS_EXPIRED_WARN = 2,
         } permitExpiredCerts;
         enum { MBEDTLS_NONE = 0, MBEDTLS_PURPOSE = 1 } dataTypeCheck;
-        int bHaveSess; /* true if a tls session is active */
+        int peerLeafSeen; /* The verification callback received this session's end-entity certificate. */
         int DrvrVerifyDepth; /* Verify Depth for certificate chains */
-        int DrvrTlsRevocationCheck; /**< Enable TLS revocation checking (OCSP/CRL) */
         permittedPeers_t *pPermPeers; /* permitted peers */
         int *anzCipherSuites; /* array of cipher suites (IANA ids) in decreasing priority order (0-terminated) */
         int bSANpriority; /* if true, we do stricter checking (if any SAN present we do not check CN) */
-        int bReportAuthErr; /* only the first auth error is to be reported, this var triggers it. Initially, it is
-                             * set to 1 and changed to 0 after the first report. It is changed back to 1 after
-                             * one successful authentication. */
         int sock;
 
 #if MBEDTLS_VERSION_MAJOR < 4
@@ -80,13 +85,9 @@ struct nsd_mbedtls_s {
 #endif
         mbedtls_ssl_context ssl;
         mbedtls_ssl_config conf;
-        int bHaveCaCert;
         mbedtls_x509_crt cacert;
-        int bHaveCrl;
         mbedtls_x509_crl crl;
-        int bHaveKey;
         mbedtls_pk_context pkey;
-        int bHaveCert;
         mbedtls_x509_crt srvcert;
 };
 

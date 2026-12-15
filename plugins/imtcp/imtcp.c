@@ -149,6 +149,8 @@ struct instanceConf_s {
     int ratelimitBurst;
     int iAddtlFrameDelim; /* addtl frame delimiter, e.g. for netscreen, default none */
     int maxFrameSize;
+    int max_message_size; /* per-input cap, 0 = global maxMessageSize */
+    oversize_opts_t oversize; /* per-input oversizemsg.* overrides */
     int bUseFlowControl;
     int bDisableLFDelim;
     int discardTruncatedMsg;
@@ -297,6 +299,10 @@ static struct cnfparamdescr inppdescr[] = {{"port", eCmdHdlrString, CNFPARAM_REQ
                                            {"notifyonconnectionopen", eCmdHdlrBinary, 0},
                                            {"addtlframedelimiter", eCmdHdlrNonNegInt, 0},
                                            {"maxframesize", eCmdHdlrInt, 0},
+                                           {"maxmessagesize", eCmdHdlrSize, 0},
+                                           {"oversizemsg.errorfile", eCmdHdlrGetWord, 0},
+                                           {"oversizemsg.report", eCmdHdlrBinary, 0},
+                                           {"oversizemsg.input.mode", eCmdHdlrGetWord, 0},
                                            {"preservecase", eCmdHdlrBinary, 0},
                                            {"listenportfilename", eCmdHdlrString, 0},
                                            {"address", eCmdHdlrString, 0},
@@ -344,6 +350,20 @@ static struct cnfparamblk inppblk = {CNFPARAMBLK_VERSION, sizeof(inppdescr) / si
 static int bLegacyCnfModGlobalsPermitted; /* are legacy module-global config parameters permitted? */
 
 #define MAX_FRAME_SIZE_LIMIT 200000000
+
+/* validate the per-input maxMessageSize; the effective limit is min(global, this value) */
+static rsRetVal validate_max_message_size(const long long val, int *const out) {
+    DEFiRet;
+    if (val < 1 || val > INT_MAX) {
+        LogError(0, RS_RET_PARAM_ERROR,
+                 "imtcp: invalid value for 'maxMessageSize' parameter given is %lld, valid range is 1..%d", val,
+                 INT_MAX);
+        ABORT_FINALIZE(RS_RET_PARAM_ERROR);
+    }
+    *out = (int)val;
+finalize_it:
+    RETiRet;
+}
 
 static rsRetVal validateMaxFrameSize(const int maxFrameSize) {
     if (maxFrameSize < 1 || maxFrameSize > MAX_FRAME_SIZE_LIMIT) {
@@ -650,6 +670,8 @@ static rsRetVal createInstance(instanceConf_t **pinst) {
     inst->iKeepAliveTime = loadModConf->iKeepAliveTime;
     inst->iAddtlFrameDelim = loadModConf->iAddtlFrameDelim;
     inst->maxFrameSize = loadModConf->maxFrameSize;
+    inst->max_message_size = 0;
+    oversizeOptsInit(&inst->oversize);
     inst->bUseFlowControl = loadModConf->bUseFlowControl;
     inst->bDisableLFDelim = loadModConf->bDisableLFDelim;
     inst->discardTruncatedMsg = loadModConf->discardTruncatedMsg;
@@ -797,6 +819,12 @@ static rsRetVal addListner(modConfData_t *modConf, instanceConf_t *inst) {
     CHKiRet(tcpsrv.SetUseFlowControl(pOurTcpsrv, inst->bUseFlowControl));
     CHKiRet(tcpsrv.SetAddtlFrameDelim(pOurTcpsrv, inst->iAddtlFrameDelim));
     CHKiRet(tcpsrv.SetMaxFrameSize(pOurTcpsrv, inst->maxFrameSize));
+    if (inst->max_message_size > glblGetMaxLine(runConf)) {
+        LogMsg(0, RS_RET_OK, LOG_WARNING,
+               "imtcp: input maxMessageSize %d exceeds global maxMessageSize %d - the global limit is used",
+               inst->max_message_size, glblGetMaxLine(runConf));
+    }
+    CHKiRet(tcpsrv.set_max_message_size(pOurTcpsrv, inst->max_message_size));
     CHKiRet(tcpsrv.SetCompressionMode(pOurTcpsrv, inst->compressionMode));
     CHKiRet(tcpsrv.SetCompressionDriver(pOurTcpsrv, inst->compressionDriver));
     CHKiRet(tcpsrv.SetCompressionMaxExpansionRatio(pOurTcpsrv, inst->compressionMaxExpansionRatio));
@@ -804,7 +832,11 @@ static rsRetVal addListner(modConfData_t *modConf, instanceConf_t *inst) {
                                                                 inst->compressionMaxDecompressedBytesPerReceive));
     CHKiRet(tcpsrv.SetCompressionMaxTotalZstdWindowBytes(pOurTcpsrv, inst->compressionMaxTotalZstdWindowBytes));
     CHKiRet(tcpsrv.SetbDisableLFDelim(pOurTcpsrv, inst->bDisableLFDelim));
-    CHKiRet(tcpsrv.SetDiscardTruncatedMsg(pOurTcpsrv, inst->discardTruncatedMsg));
+    CHKiRet(tcpsrv.SetDiscardTruncatedMsg(pOurTcpsrv, inst->oversize.mode == glblOversizeMsgInputMode_Truncate ? 1
+                                                      : inst->oversize.mode == glblOversizeMsgInputMode_Split
+                                                          ? 0
+                                                          : inst->discardTruncatedMsg));
+    CHKiRet(tcpsrv.set_oversize_opts(pOurTcpsrv, &inst->oversize));
     CHKiRet(tcpsrv.SetNotificationOnRemoteClose(pOurTcpsrv, inst->bEmitMsgOnClose));
     CHKiRet(tcpsrv.SetNotificationOnRemoteOpen(pOurTcpsrv, inst->bEmitMsgOnOpen));
     CHKiRet(tcpsrv.SetPreserveCase(pOurTcpsrv, inst->bPreserveCase));
@@ -1015,6 +1047,19 @@ BEGINnewInpInst
             const int max = (int)pvals[i].val.d.n;
             CHKiRet(validateMaxFrameSize(max));
             inst->maxFrameSize = max;
+        } else if (!strcmp(inppblk.descr[i].name, "maxmessagesize")) {
+            CHKiRet(validate_max_message_size(pvals[i].val.d.n, &inst->max_message_size));
+        } else if (!strcmp(inppblk.descr[i].name, "oversizemsg.errorfile")) {
+            free(inst->oversize.error_file);
+            CHKmalloc(inst->oversize.error_file = (uchar *)es_str2cstr(pvals[i].val.d.estr, NULL));
+        } else if (!strcmp(inppblk.descr[i].name, "oversizemsg.report")) {
+            inst->oversize.report = (int)pvals[i].val.d.n;
+        } else if (!strcmp(inppblk.descr[i].name, "oversizemsg.input.mode")) {
+            char *const modeStr = es_str2cstr(pvals[i].val.d.estr, NULL);
+            CHKmalloc(modeStr);
+            iRet = oversizeOptsSetMode(&inst->oversize, "imtcp", (uchar *)modeStr, 1);
+            free(modeStr);
+            CHKiRet(iRet);
         } else if (!strcmp(inppblk.descr[i].name, "maxsessions")) {
             inst->iTCPSessMax = (int)pvals[i].val.d.n;
         } else if (!strcmp(inppblk.descr[i].name, "maxlisteners")) {
@@ -1419,6 +1464,7 @@ BEGINfreeCnf
     }
 
     for (inst = pModConf->root; inst != NULL;) {
+        oversizeOptsDestruct(&inst->oversize);
         free((void *)inst->pszBindRuleset);
         free((void *)inst->pszStrmDrvrAuthMode);
         free((void *)inst->pszNetworkNamespace);

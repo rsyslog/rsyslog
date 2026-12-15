@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # The poll backend must stop when shutdown is observed inside workset dispatch.
 # A testbench-only synthetic readiness event pauses after the outer shutdown
 # check. Its marker acknowledges that exact position; SIGTERM then selects the

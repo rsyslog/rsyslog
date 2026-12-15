@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # Verify cooperative interrupted transaction ownership for a BE-origin batch.
 # imdiag injects one message with no trusted input producer, and the final
 # snapshot must prove zero FE registrations. Actual Direct omfile A commits 1;

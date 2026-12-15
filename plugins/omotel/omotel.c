@@ -1211,6 +1211,51 @@ finalize_it:
     RETiRet;
 }
 
+/* Input is NUL terminated. Check each continuation before advancing
+ * so that a truncated final sequence stops at the terminator. */
+static size_t utf8_width(const unsigned char *p) {
+    if (*p < 0x80) return 1;
+    if (*p < 0xc2 || *p > 0xf4 || (p[1] & 0xc0) != 0x80) return 0;
+    if (*p < 0xe0) return 2;
+    if ((*p == 0xe0 && p[1] < 0xa0) || (*p == 0xed && p[1] >= 0xa0) || (p[2] & 0xc0) != 0x80) return 0;
+    if (*p < 0xf0) return 3;
+    if ((*p == 0xf0 && p[1] < 0x90) || (*p == 0xf4 && p[1] >= 0x90) || (p[3] & 0xc0) != 0x80) return 0;
+    return 4;
+}
+
+/* Both OTLP encoders consume the owned batch strings. Substitute U+FFFD
+ * for each invalid byte while making that copy. */
+static char *copy_otlp_text(const char *source) {
+    const unsigned char *start = (const unsigned char *)source;
+    const unsigned char *p = start;
+    size_t invalid = 0;
+    while (*p) {
+        const size_t width = utf8_width(p);
+        if (!width) ++invalid;
+        p += width ? width : 1;
+    }
+    if (!invalid) return strdup(source);
+    const size_t len = p - start;
+    if (invalid > (SIZE_MAX - len - 1) / 2) return NULL;
+    char *result = malloc(len + 2 * invalid + 1);
+    if (!result) return NULL;
+    char *out = result;
+    for (p = start; *p;) {
+        const size_t width = utf8_width(p);
+        if (width) {
+            memcpy(out, p, width);
+            out += width;
+            p += width;
+        } else {
+            memcpy(out, "\xef\xbf\xbd", 3);
+            out += 3;
+            ++p;
+        }
+    }
+    *out = '\0';
+    return result;
+}
+
 static rsRetVal duplicate_optional_string(const char *source, char **dest) {
     char *dup = NULL;
 
@@ -1226,7 +1271,7 @@ static rsRetVal duplicate_optional_string(const char *source, char **dest) {
         goto finalize_it;
     }
 
-    dup = strdup(source);
+    dup = copy_otlp_text(source);
     if (dup == NULL) {
         ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
     }
@@ -2005,7 +2050,7 @@ static rsRetVal omotel_batch_add_record(wrkrInstanceData_t *pWrkrData,
     omotel_batch_state_t *batch;
     instanceData *cfg;
     omotel_batch_entry_t *entry = NULL;
-    const char *body_text;
+    char *body_text = NULL;
     size_t body_len;
     size_t estimated_bytes;
     int mutex_locked = 0;
@@ -2028,7 +2073,8 @@ static rsRetVal omotel_batch_add_record(wrkrInstanceData_t *pWrkrData,
         CHKiRet(omotel_flush_batch_locked(pWrkrData, batch));
     }
 
-    body_text = (body != NULL) ? body : "";
+    body_text = copy_otlp_text(body != NULL ? body : "");
+    if (body_text == NULL) ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
     body_len = strlen(body_text);
     estimated_bytes = OMOTEL_BATCH_RECORD_OVERHEAD + body_len;
 
@@ -2046,10 +2092,8 @@ static rsRetVal omotel_batch_add_record(wrkrInstanceData_t *pWrkrData,
     entry = &batch->entries[batch->count];
     memset(entry, 0, sizeof(*entry));
 
-    entry->body = strdup(body_text);
-    if (entry->body == NULL) {
-        ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
-    }
+    entry->body = body_text;
+    body_text = NULL;
 
     CHKiRet(duplicate_optional_string(record->hostname, &entry->hostname));
     CHKiRet(duplicate_optional_string(record->app_name, &entry->app_name));
@@ -2092,6 +2136,7 @@ static rsRetVal omotel_batch_add_record(wrkrInstanceData_t *pWrkrData,
     }
 
 finalize_it:
+    free(body_text);
     if (iRet != RS_RET_OK) {
         if (mutex_locked) {
             /* Rollback batch count increment if we incremented it */

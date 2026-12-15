@@ -1,5 +1,13 @@
 #!/bin/bash
-# This is part of the rsyslog testbench, licensed under GPLv3
+# SPDX-License-Identifier: Apache-2.0
+# Developed by Adiscon GmbH for the rsyslog testbench.
+# Licensed under the Apache License, Version 2.0. See COPYING.ASL20.
+#
+# imfile (inotify) with wildcard directories (input.dir?/*/*.logfile) plus a
+# second input with a wildcard file name. A plain file whose name matches a
+# directory pattern must be ignored without disturbing the other watches.
+# Oracle: cumulative message count polled after each step (bounded by
+# IMFILECHECKTIMEOUT).
 . ${srcdir:=.}/diag.sh init
 export IMFILEINPUTFILES="8" #"8"
 export IMFILEINPUTFILESSTEPS="5" #"5"
@@ -21,13 +29,8 @@ input(type="imfile" File="./'$RSYSLOG_DYNNAME'.input.dir?/*/*.logfile"
 input(type="imfile" File="./'$RSYSLOG_DYNNAME'.input.alt/alt*file"
 	Tag="file:" Severity="error" Facility="local7" addMetadata="on")
 
-template(name="outfmt" type="list") {
-  constant(value="HEADER ")
-  property(name="msg" format="json")
-  constant(value="'"'"', ")
-  property(name="$!metadata!filename")
-  constant(value="\n")
-}
+template(name="outfmt" type="string"
+	string="REC %msg:::json%, file %$!metadata!filename%\n")
 
 if $msg contains "msgnum:" then
 	action( type="omfile" file=`echo $RSYSLOG_OUT_LOG` template="outfmt")
@@ -63,7 +66,7 @@ do
 	
 	# Check correct amount of input files each time
 	IMFILEINPUTFILESALL=$((IMFILEINPUTFILES * j))
-	content_check_with_count "HEADER msgnum:" $IMFILEINPUTFILESALL $IMFILECHECKTIMEOUT
+	content_check_with_count "REC msgnum:" $IMFILEINPUTFILESALL $IMFILECHECKTIMEOUT
 
 	# Delete all but first!
 	for i in $(seq 1 $IMFILEINPUTFILES);

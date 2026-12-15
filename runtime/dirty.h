@@ -45,7 +45,7 @@ rsRetVal __attribute__((deprecated)) parseAndSubmitMessage(const uchar *hname,
                                                            const time_t ttGenTime,
                                                            ruleset_t *pRuleset);
 rsRetVal createMainQueue(qqueue_t **ppQueue, uchar *pszQueueName, struct nvlst *lst);
-rsRetVal startMainQueue(rsconf_t *cnf, qqueue_t *pQueue);
+rsRetVal startMainQueue(qqueue_t *pQueue);
 int get_bHadHUP(void);
 int get_hup_completed_count(void);
 

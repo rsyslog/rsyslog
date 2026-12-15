@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # Verify whole-batch local routing with one actual imtcp worker.  A file/FIFO
 # barrier holds the first FE callback and a second holds the first BE callback.
 # While both are observable, the test fills a four-slot FE, overflows a five-ID

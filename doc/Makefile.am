@@ -68,7 +68,6 @@ EXTRA_DIST = \
     ai/templates/template-tutorial.rst \
     ai/terminology.md \
     build_rag_db.py \
-    security/distro-component-package-map.json \
     security/distro-component-package-map.md \
     security/ghsa-coordination-review-template.md \
     proposed-toc \
@@ -245,6 +244,10 @@ EXTRA_DIST = \
     source/reference/parameters/imbeats-maxcompressionratio.rst \
     source/reference/parameters/imbeats-maxdecompressedsize.rst \
     source/reference/parameters/imbeats-maxframesize.rst \
+    source/reference/parameters/imbeats-maxmessagesize.rst \
+    source/reference/parameters/imbeats-oversizemsg-errorfile.rst \
+    source/reference/parameters/imbeats-oversizemsg-report.rst \
+    source/reference/parameters/imbeats-oversizemsg-input-mode.rst \
     source/reference/parameters/imbeats-maxinflightbytes.rst \
     source/reference/parameters/imbeats-maxsessions.rst \
     source/reference/parameters/imbeats-maxwindowsize.rst \
@@ -696,6 +699,10 @@ EXTRA_DIST = \
     source/reference/parameters/imptcp-keepalive.rst \
     source/reference/parameters/imptcp-listenportfilename.rst \
     source/reference/parameters/imptcp-maxframesize.rst \
+    source/reference/parameters/imptcp-maxmessagesize.rst \
+    source/reference/parameters/imptcp-oversizemsg-errorfile.rst \
+    source/reference/parameters/imptcp-oversizemsg-report.rst \
+    source/reference/parameters/imptcp-oversizemsg-input-mode.rst \
     source/reference/parameters/imptcp-maxsessions.rst \
     source/reference/parameters/imptcp-multiline.rst \
     source/reference/parameters/imptcp-name.rst \
@@ -755,6 +762,10 @@ EXTRA_DIST = \
     source/reference/parameters/imtcp-keepalive.rst \
     source/reference/parameters/imtcp-listenportfilename.rst \
     source/reference/parameters/imtcp-maxframesize.rst \
+    source/reference/parameters/imtcp-maxmessagesize.rst \
+    source/reference/parameters/imtcp-oversizemsg-errorfile.rst \
+    source/reference/parameters/imtcp-oversizemsg-report.rst \
+    source/reference/parameters/imtcp-oversizemsg-input-mode.rst \
     source/reference/parameters/imtcp-maxlisteners.rst \
     source/reference/parameters/imtcp-maxsessions.rst \
     source/reference/parameters/imtcp-name.rst \
@@ -799,6 +810,10 @@ EXTRA_DIST = \
     source/reference/parameters/imudp-ratelimit-interval.rst \
     source/reference/parameters/imudp-ratelimit-name.rst \
     source/reference/parameters/imudp-rcvbufsize.rst \
+    source/reference/parameters/imudp-maxmessagesize.rst \
+    source/reference/parameters/imudp-oversizemsg-errorfile.rst \
+    source/reference/parameters/imudp-oversizemsg-report.rst \
+    source/reference/parameters/imudp-oversizemsg-input-mode.rst \
     source/reference/parameters/imudp-ruleset.rst \
     source/reference/parameters/imudp-schedulingpolicy.rst \
     source/reference/parameters/imudp-schedulingpriority.rst \
@@ -887,6 +902,7 @@ EXTRA_DIST = \
     source/reference/parameters/mmdblookup-mmdbfile.rst \
     source/reference/parameters/mmdblookup-reloadonhup.rst \
     source/reference/parameters/mmexternal-binary.rst \
+    source/reference/parameters/mmexternal-errorfile.rst \
     source/reference/parameters/mmexternal-forcesingleinstance.rst \
     source/reference/parameters/mmexternal-interface-input.rst \
     source/reference/parameters/mmexternal-interface-output.rst \
@@ -907,7 +923,9 @@ EXTRA_DIST = \
     source/reference/parameters/mmjsontransform-policy.rst \
     source/reference/parameters/mmjsontransform-policywatch.rst \
     source/reference/parameters/mmjsontransform-policywatchdebounce.rst \
+    source/reference/parameters/mmjsontransform-reportfailures.rst \
     source/reference/parameters/mmjsontransform-output.rst \
+    source/reference/parameters/mmleefparse-maxfields.rst \
     source/reference/parameters/mmkubernetes-allowunsignedcerts.rst \
     source/reference/parameters/mmkubernetes-annotation-match.rst \
     source/reference/parameters/mmkubernetes-busyretryinterval.rst \
@@ -1013,6 +1031,7 @@ EXTRA_DIST = \
     source/reference/parameters/omdtls-target.rst \
     source/reference/parameters/omdtls-template.rst \
     source/reference/parameters/omdtls-tls-authmode.rst \
+    source/reference/parameters/omdtls-tls-permittedpeer.rst \
     source/reference/parameters/omdtls-tls-cacert.rst \
     source/reference/parameters/omdtls-tls-mycert.rst \
     source/reference/parameters/omdtls-tls-myprivkey.rst \

@@ -108,10 +108,20 @@ support expectations change.
 - Ensure new tests run cleanly when invoked directly via `./tests/<script>.sh`.
   When reviewers request a CI reproduction, confirm the test also passes under
   `make check`.
+- mmleefparse field limits: `tests/mmleefparse-field-limit.sh` checks the
+  default of 256 distinct extension fields; `tests/mmleefparse-maxfields.sh`
+  and its YAML wrapper check a configured `maxFields` and `maxFields="0"`.
 - mmleefparse delimiter coverage lives in
   `tests/mmleefparse-delimiter-backslash.sh` and
   `tests/yaml-mmleefparse-delimiter-backslash.sh`; these check explicit
   backslash separators, recognised escapes, and ordinary-delimiter controls.
+- mmfields numbered field names (`f1`, `f2`, ...) are covered by
+  `tests/mmfields-numbered.sh` and `tests/yaml-mmfields-numbered.sh`; the
+  exact per-message `$!f2` output is the oracle.
+- mmanon simple IPv4 mode with an address at the start of the message text
+  is covered by `tests/mmanon_simple_32_ipv4_msgstart.sh` and
+  `tests/yaml-mmanon-simple-32-msgstart.sh` (both need imtcp); the exact
+  output is the oracle, and sanitizer lanes catch a read before the buffer.
 - When a module requires external services (databases, message queues, etc.),
   document setup steps in the module metadata and reference any helper scripts
   placed under `tests/`.
@@ -132,6 +142,14 @@ Run the tests on a host with a readable systemd journal:
 ```sh
 make check TESTS="imjournal-statefile-directory.sh imjournal-statefile-fifo.sh yaml-imjournal-statefile-directory.sh"
 ```
+
+### imjournal field and tag security
+
+`tests/imjournal-field-bounds.sh` and `tests/yaml-imjournal-field-bounds.sh`
+check structured-field and tag limits while preserving oversize message policy.
+`tests/imjournal-tag-control.sh` checks escaping of identifier and PID control
+characters. They require imjournal, `journal_print`, and a readable systemd
+journal; the YAML test additionally requires libyaml.
 
 ### mmaudit audit identifiers
 
@@ -186,6 +204,16 @@ arithmetic in the receive path.
   unsuccessful searches. They also assert exact message bytes, parse outcomes,
   and lengths for final-brace, boundary, ordinary-miss, and valid-object cases.
 
+## mmexternal skip-path coverage
+
+- `tests/mmexternal-errorfile.sh` and its YAML companion
+  `tests/yaml-mmexternal-errorfile.sh` check that messages the helper cannot
+  process continue unmodified and get one `errorFile` JSON Lines record each
+  (helper exits without reply; helper answers with non-JSON). Shell helpers
+  only, no external services.
+- `runtime_unit_mmexternal_retry` (`tests/unit/mmexternal_retry_test.c`)
+  checks that a broken pipe allows at most one helper restart per request.
+
 ## imuxsock timestamp rewrite coverage
 
 `tests/imuxsock-timestamp-rewrite.sh`, its `-vg.sh` wrapper, and the YAML
@@ -214,6 +242,15 @@ when Linux `/proc/<pid>/stat` is readable. `tests/imklog-logpath-read-error.sh`
 checks that a non-retryable read error ends the input thread. It requires
 Linux `/proc/self/mem` with a successful open and a failing read.
 The `yaml-imklog-logpath-*.sh` companions run the same checks with YAML.
+
+## imklog message sanitization and priority
+
+`tests/imklog_control_chars.sh` checks control-character escaping;
+`tests/imklog_secondary_pri.sh`, `tests/imklog_secondary_pri_permit_off.sh`,
+`tests/imklog_split_continuation.sh`, and `tests/imklog_short_lines.sh` cover
+priority injection, split messages, and short inputs. The `yaml-imklog-secondary-pri*`
+companions cover YAML configuration. These use a regular file as LogPath; YAML
+coverage requires libyaml.
 
 ## imklog internal message facility
 

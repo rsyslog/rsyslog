@@ -1,5 +1,13 @@
 {
+  "supplemental_gssapi_stream_driver": true,
   "integrated_baseline_patches": [
+    {
+      "name": "omclickhouse-backslash-sql-escaping.patch",
+      "sha256": "61d248267c235add2b4927c729e7098c3dfbe2836f5a74bb760b74c53f62c823",
+      "upstream_commit": "931078d16f978d6888b9d87d120df04475c7e135",
+      "required_upstream_commits": ["762b6b068137dc9265aec6331caf3e9c50273eff"],
+      "reason": "CentOS Stream backports the CVE-2026-93404 fixes already present in upstream commits 762b6b068137dc9265aec6331caf3e9c50273eff and 931078d16f978d6888b9d87d120df04475c7e135; the latter includes the former in its history."
+    },
     {
       "name": "imfile-inotify-fd-release-on-delete.patch",
       "sha256": "9001a56b1f4d660056d4328c35850b8d8f6db10b805d7bb4c29a4f0343a73d13",
@@ -51,7 +59,20 @@
       "reason": "The daily-stable omotel package regenerates its protobuf-c message bindings."
     }
   ],
+  "supplemental_main_file_removals": [
+    {
+      "path": "%{_libdir}/rsyslog/omhttp.so",
+      "require_package": "rsyslog-omhttp",
+      "reason": "The package feature overlay ships this module in rsyslog-omhttp; remove the explicit CentOS Stream base-package entry to prevent dual RPM ownership; the exact dependency preserves the module for base-package users on upgrade."
+    }
+  ],
   "supplemental_main_files": [
+    {
+      "path": "%{_docdir}/rsyslog/COPYING.BSD-3-Clause",
+      "entry": "%license %{_docdir}/rsyslog/COPYING.BSD-3-Clause",
+      "anchor": "%{_sbindir}/rsyslogd",
+      "reason": "Upstream installs a BSD license copy under the rsyslog documentation path; retain it in the base package."
+    },
     {
       "path": "%{_bindir}/rsyslog-segqueue",
       "entry": "%attr(755,root,root) %{_bindir}/rsyslog-segqueue",

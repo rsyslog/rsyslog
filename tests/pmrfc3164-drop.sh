@@ -1,6 +1,11 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # added 2025-07-18 by Codex, released under ASL 2.0
+# Verify that pmrfc3164 headerless.drop="on" discards headerless messages:
+# they must reach the headerless error file but not the ruleset action, while
+# regular messages pass. The parser reports the drop via its return code, so
+# this also checks that the main queue consumer does not execute messages it
+# marked as discarded.
 . ${srcdir:=.}/diag.sh init
 
 generate_conf
@@ -24,8 +29,8 @@ tcpflood -p $TCPFLOOD_PORT -m1 -M "\"<13>Oct 11 22:14:15 host tag: normal\""
 shutdown_when_empty
 wait_shutdown
 
-! grep -q 'this is not syslog' $RSYSLOG_OUT_LOG
-grep -q 'normal' $RSYSLOG_OUT_LOG || { cat $RSYSLOG_OUT_LOG; error_exit 1; }
-grep -q 'this is not syslog' ${RSYSLOG_OUT_LOG}.err || { cat ${RSYSLOG_OUT_LOG}.err; error_exit 1; }
+check_not_present 'this is not syslog'
+content_check 'normal'
+content_check 'this is not syslog' "${RSYSLOG_OUT_LOG}.err"
 
 exit_test

@@ -994,7 +994,13 @@ static rsRetVal ATTR_NONNULL(1) persistBucketState(dynstats_bucket_t *b, sbool u
                 free(itr);
                 ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
             }
+            /* This fresh object receives each unique bucket key exactly once. */
+#ifdef JSON_C_OBJECT_ADD_KEY_IS_NEW
+            json_object_object_add_ex(json_bucket_values, (const char *)pctr->metric, jval,
+                                      JSON_C_OBJECT_ADD_KEY_IS_NEW);
+#else
             json_object_object_add(json_bucket_values, (const char *)pctr->metric, jval);
+#endif
         } while (hashtable_iterator_advance(itr));
         free(itr);
     }

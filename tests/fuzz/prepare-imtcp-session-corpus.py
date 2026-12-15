@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Decode the reviewable hexadecimal imtcp seed corpus for libFuzzer."""
 
 import argparse

@@ -26,6 +26,10 @@ TESTS_RELOAD_REPORT_IMTCP_YAML = reload-report-exitcode.sh
 EXTRA_DIST += $(TESTS_RELOAD_REPORT_YAML) $(TESTS_RELOAD_REPORT_IMPSTATS) \
 	$(TESTS_RELOAD_REPORT_IMPSTATS_YAML) $(TESTS_RELOAD_REPORT_IMTCP_YAML)
 
+TESTS_CONFIG_LOAD_TWICE = config-load-twice.sh
+TESTS_CONFIG_LOAD_TWICE_YAML = yaml-config-load-twice.sh
+EXTRA_DIST += config-load-twice-common.sh $(TESTS_CONFIG_LOAD_TWICE) $(TESTS_CONFIG_LOAD_TWICE_YAML)
+
 TESTS_RSCRIPT_PRI_RANGE = rscript-pri-optimizer-range.sh
 EXTRA_DIST += $(TESTS_RSCRIPT_PRI_RANGE)
 TESTS_IMKLOG_INTERNALMSGFACILITY = imklog-internalmsgfacility.sh
@@ -38,10 +42,23 @@ EXTRA_DIST += $(TESTS_RSCRIPT_NUMERIC_COMPARISON)
 TESTS_LOCAL_QUEUE_STATS_HELPER = local-queue-stats-greater.sh
 EXTRA_DIST += $(TESTS_LOCAL_QUEUE_STATS_HELPER)
 
+TESTS_IMKLOG_KTEXT = \
+	imklog_secondary_pri.sh \
+	imklog_secondary_pri_permit_off.sh \
+	imklog_split_continuation.sh \
+	imklog_short_lines.sh \
+	imklog_control_chars.sh
+TESTS_IMKLOG_KTEXT_YAML = \
+	yaml-imklog-secondary-pri.sh \
+	yaml-imklog-secondary-pri-permit-off.sh
+EXTRA_DIST += $(TESTS_IMKLOG_KTEXT) $(TESTS_IMKLOG_KTEXT_YAML)
+
 TESTS_STATSLOG_PERCENT = statslog-evicted-percent.sh
 EXTRA_DIST += $(TESTS_STATSLOG_PERCENT) helpers/statslog-evicted-percent.sh
 TESTS_MINITCP_EXCLUSIVE = minitcpsrv-exclusive-port.sh
 EXTRA_DIST += $(TESTS_MINITCP_EXCLUSIVE)
+TESTS_MINITCP_ABORT_RESERVE = minitcpsrv-abort-reserve.sh
+EXTRA_DIST += $(TESTS_MINITCP_ABORT_RESERVE)
 TESTS_IMFILE_FSTAT_RELEVANCE = imfile-fstat-relevance.sh
 EXTRA_DIST += $(TESTS_IMFILE_FSTAT_RELEVANCE)
 TESTS_IMUXSOCK_FIXPID = imuxsock-use-pid-from-system.sh
@@ -61,6 +78,8 @@ TESTS_DISK_QUEUE_SERIALIZER = \
 	diskqueue-serializer-abi.sh \
 	diskqueue-qi-reload-abi.sh
 EXTRA_DIST += $(TESTS_DISK_QUEUE_SERIALIZER)
+TESTS_UUID = uuid-property.sh
+EXTRA_DIST += $(TESTS_UUID)
 TESTS_IMKLOG_CONSOLELOGLEVEL = imklog-consoleloglevel-restore.sh
 EXTRA_DIST += $(TESTS_IMKLOG_CONSOLELOGLEVEL)
 TESTS_IMKLOG_KERNEL_TIMESTAMP = imklog-kernel-timestamp-range.sh
@@ -86,6 +105,7 @@ TESTS_RELEASE_PACKAGING = \
 FUZZING_CORPUS = \
 	fuzz/README.md \
 	fuzz/prepare-imtcp-session-corpus.py \
+	fuzz/oss-fuzz-build.sh \
 	fuzz/corpus/imtcp-session/additional-delimiter.hex \
 	fuzz/corpus/imtcp-session/multiline.hex \
 	fuzz/corpus/imtcp-session/octet-counted.hex \
@@ -100,6 +120,7 @@ FUZZING_CORPUS = \
 	fuzz/corpus/imtcp-session/zlib-truncated.hex \
 	fuzz/corpus/imtcp-session/zlib-valid.hex \
 	fuzz/corpus/imtcp-session/zstd-octet.hex \
+	fuzz/corpus/imtcp-session/zstd-rle-expansion.hex \
 	fuzz/corpus/imtcp-session/zstd-trailer.hex \
 	fuzz/corpus/imtcp-session/zstd-truncated.hex \
 	fuzz/corpus/imtcp-session/zstd-valid.hex \
@@ -110,7 +131,8 @@ FUZZING_CORPUS = \
 	fuzz/corpus/syslog-message/rfc3164-short \
 	fuzz/corpus/syslog-message/rfc5424-basic \
 	fuzz/corpus/syslog-message/rfc5424-escaped-sd \
-	fuzz/corpus/syslog-message/rfc5424-nil
+	fuzz/corpus/syslog-message/rfc5424-nil \
+	fuzz/corpus/syslog-message/rfc5424-year-int-max
 EXTRA_DIST += $(TESTS_FUZZING) $(TESTS_RELEASE_PACKAGING) $(FUZZING_CORPUS) unit/qpid_generation_order.py
 
 TESTS_FLAKE_EVIDENCE_STATUSES = flake-evidence-statuses.sh
@@ -132,6 +154,8 @@ EXTRA_DIST += $(TESTS_JSON_OMITIFZERO)
 
 TESTS_JSONF_AUTO = jsonf-auto-leading-zero.sh
 TESTS_JSONF_AUTO_YAML = yaml-jsonf-auto-leading-zero.sh
+TESTS_CONFIG_LOAD_ABORT_YAML = yaml-config-load-abort.sh
+EXTRA_DIST += $(TESTS_CONFIG_LOAD_ABORT_YAML) config-load-abort-common.sh
 EXTRA_DIST += $(TESTS_JSONF_AUTO) $(TESTS_JSONF_AUTO_YAML)
 
 TESTS_TEMPLATE_REGEX_BOUNDS = template-regex-index-bounds.sh
@@ -163,14 +187,26 @@ TESTS_OMFWD_UDP_SOURCE_FAMILY_LIBYAML = yaml-omfwd-udp-source-socket-failure.sh 
 TESTS_OMFWD_UDP_SOURCE_FAMILY_VG = omfwd-udp-source-socket-failure-vg.sh
 EXTRA_DIST += $(TESTS_OMFWD_UDP_SOURCE_FAMILY) $(TESTS_OMFWD_UDP_SOURCE_FAMILY_LIBYAML) $(TESTS_OMFWD_UDP_SOURCE_FAMILY_VG)
 
-TESTS_IMUDP_BUFFER_SIZING = imudp-batchsize-range.sh imudp-batchsize-runtime.sh
-TESTS_IMUDP_BUFFER_SIZING_LIBYAML = yaml-imudp-batchsize-range.sh
+TESTS_IMUDP_BUFFER_SIZING = imudp-batchsize-range.sh imudp-batchsize-runtime.sh imudp-maxmessagesize.sh
+TESTS_IMUDP_BUFFER_SIZING_LIBYAML = yaml-imudp-batchsize-range.sh yaml-imudp-ipfreebind.sh yaml-imudp-maxmessagesize.sh
 EXTRA_DIST += $(TESTS_IMUDP_BUFFER_SIZING) $(TESTS_IMUDP_BUFFER_SIZING_LIBYAML)
 
+TESTS_IMUDP_HOSTNAME_ACL = \
+	imudp-acl-hostname-legacy-deny.sh \
+	imudp-acl-hostname-legacy-ok.sh \
+	imudp-acl-hostname-legacy-ratelimit.sh \
+	imudp-acl-hostname-modern.sh
+EXTRA_DIST += $(TESTS_IMUDP_HOSTNAME_ACL)
+
 TESTS_OMUDPSPOOF_MODULE_TEMPLATE = omudpspoof-module-template-default.sh
-TESTS_OMUDPSPOOF_MODULE_TEMPLATE_YAML = yaml-omudpspoof-module-template-default.sh
+TESTS_OMUDPSPOOF_MODULE_TEMPLATE_YAML = yaml-omudpspoof-module-template-default.sh \
+	yaml-omudpspoof-invalid-source.sh
+TESTS_OMUDPSPOOF_YAML = yaml-omudpspoof-mtu-range.sh
 EXTRA_DIST += $(TESTS_OMUDPSPOOF_MODULE_TEMPLATE) $(TESTS_OMUDPSPOOF_MODULE_TEMPLATE_YAML) \
-	testsuites/yaml-omudpspoof-module-template-default.yaml
+	$(TESTS_OMUDPSPOOF_YAML) \
+	testsuites/yaml-omudpspoof-module-template-default.yaml \
+	testsuites/yaml-omudpspoof-invalid-source.yaml \
+	testsuites/yaml-omudpspoof-mtu-range.yaml
 
 TESTS_RSCRIPT_REPLACE_LIMIT = rscript-replace-result-limit.sh
 EXTRA_DIST += $(TESTS_RSCRIPT_REPLACE_LIMIT)
@@ -388,10 +424,19 @@ EXTRA_DIST += $(TESTS_IMFIFO)
 
 TESTS_GSSAPI = \
 	imgssapi-listen-port-file.sh \
+	imgssapi-plain-acl.sh \
 	imgssapi-maxsessions.sh
 TESTS_GSSAPI_LIBYAML = \
 	imgssapi-yaml-include-listen-port-file.sh
-EXTRA_DIST += $(TESTS_GSSAPI) $(TESTS_GSSAPI_LIBYAML) unit/gss_token_util_test.c
+EXTRA_DIST += $(TESTS_GSSAPI) $(TESTS_GSSAPI_LIBYAML) unit/gss_token_util_test.c \
+	gssapi-interop.sh helpers/gssapi-wire.py helpers/gssapi-legacy-config.sh \
+	testsuites/gssapi-legacy/input-custom.conf \
+	testsuites/gssapi-legacy/input-default.conf \
+	testsuites/gssapi-legacy/input-reset.conf \
+	testsuites/gssapi-legacy/output-default.conf \
+	testsuites/gssapi-legacy/output-reset-default.conf \
+	testsuites/gssapi-legacy/output-reset.conf \
+	testsuites/gssapi-legacy/output-shared.conf
 
 EXTRA_DIST += unit/impcap_arp_parser_test.c
 EXTRA_DIST += unit/imbeats_seq_test.c
@@ -465,6 +510,7 @@ TESTS_DEFAULT = \
 	backtick-cat-procfs.sh \
 	preservefqdn-localhostname-internal.sh \
 	net-enabledns-off-localhostname.sh \
+	dnscache-ptr-control-chars.sh \
 	immark.sh \
 	immark-inputname.sh \
 	immark-ruleset.sh \
@@ -480,6 +526,7 @@ TESTS_DEFAULT = \
 	timestamp-isoweek.sh \
 	template-fixedwidth-empty.sh \
 	timestamp-unixtimestamp-offset.sh \
+	timestamp-dateordinal-offset.sh \
 	timestamp-mysql.sh \
 	timestamp-pgsql.sh \
 	timestamp-subseconds.sh \
@@ -532,6 +579,7 @@ TESTS_DEFAULT = \
 	mmexternal-response-too-long.sh \
 	mmexternal-response-timeout.sh \
 	mmexternal-response-timeout-trickle.sh \
+	mmexternal-errorfile.sh \
 	nested-call-shutdown.sh \
 	dnscache-TTL-0.sh \
 	invalid_nested_include.sh \
@@ -556,6 +604,7 @@ TESTS_DEFAULT = \
 	omfwd-subtree-tpl.sh \
 	omfwd-errfile-maxsize.sh \
 	omfwd-errfile-maxsize-filled.sh \
+	omfwd-errfile-maxsize-full.sh \
 	omfile-subtree-jsonf.sh \
 	omusrmsg-errmsg-no-params.sh \
 	omusrmsg-noabort.sh \
@@ -585,6 +634,7 @@ TESTS_DEFAULT = \
 	reload-report-timeout.sh \
 	reload-report-on-unsupported.sh \
 	rscript-parse-error-noleak.sh \
+	config-load-abort.sh \
 	rscript_privdropuser.sh \
 	rscript_privdropuserid.sh \
 	rscript_privdropgroup.sh \
@@ -601,6 +651,8 @@ TESTS_DEFAULT = \
 	template-json.sh \
 	$(TESTS_RSCRIPT_OBJECT_STRINGS) \
 	template-property-transformations.sh \
+	template-property-chained-transformations.sh \
+	property-name-aliases.sh \
 	$(TESTS_TEMPLATE_PARAMETER_ERRORS) \
         template-pure-json.sh \
 	template-jsonf-nested.sh \
@@ -701,6 +753,7 @@ TESTS_DEFAULT = \
 	sndrcv_udp_nonstdpt.sh \
 	sndrcv_udp_nonstdpt_v6.sh \
 	imudp_thread_hang.sh \
+	imudp-ipfreebind.sh \
 	imudp-listenportfilename-secure.sh \
 	imudp-bind-failure.sh \
 	imudp-timerequery-negative.sh \
@@ -785,10 +838,12 @@ TESTS_DEFAULT = \
 	imuxsock_logger_parserchain.sh \
 	imuxsock_annotate_large.sh \
 	imuxsock_annotate_escape.sh \
+	imuxsock_scm_rights.sh \
 	imuxsock-NUL.sh \
 	imuxsock-pri-digit-limit.sh \
 	imuxsock-timestamp-rewrite.sh \
 	imuxsock_traillf.sh \
+	imuxsock-systemd-socket-activation.sh \
 	imuxsock_ccmiddle.sh \
 	imuxsock_logger_syssock.sh \
 	imuxsock_traillf_syssock.sh \
@@ -857,6 +912,7 @@ TESTS_DEFAULT = \
 	rscript_ne.sh \
 	rscript_ne_var.sh \
 	rscript_number_comparison_LE.sh \
+	rscript_div_overflow.sh \
 	rscript_number_comparison_LT.sh \
 	rscript_compare_str-numstr.sh \
 	rscript_compare_str-num.sh \
@@ -919,6 +975,8 @@ TESTS_DEFAULT = \
 	sparse_array_lookup_table.sh \
 	lookup_table_duplicate.sh \
 	action-duplicate-name.sh \
+	action-copymsg.sh \
+	action-writeallmark-off.sh \
 	lookup_table_bad_configs.sh \
 	lookup_table_rscript_reload.sh \
 	lookup_table_rscript_reload_without_stub.sh \
@@ -1044,6 +1102,7 @@ TESTS_DEFAULT_VALGRIND = \
 	tcp-msgreduc-vg.sh \
 	rscript_field-vg.sh \
 	rscript_number_comparison_LE-vg.sh \
+	rscript_div_overflow-vg.sh \
 	rscript_compare_str-str-vg.sh \
 	rscript_compare_str-num-vg.sh \
 	rscript_compare_str-numstr-vg.sh \
@@ -1124,13 +1183,20 @@ TESTS_LIBYAML = \
 	yaml-template-list.sh \
 	yaml-template-fixedwidth-empty.sh \
 	yaml-timestamp-unixtimestamp-offset.sh \
+	yaml-timestamp-dateordinal-offset.sh \
 	$(TESTS_TEMPLATE_REGEX_BOUNDS_LIBYAML) \
+	yaml-template-property-chained-transformations.sh \
+	yaml-property-name-aliases.sh \
 	yaml-template-subtree.sh \
 	yaml-allowed-sender-modern.sh \
 	yaml-imudp-timerequery-negative.sh \
 	yaml-statements-reload-lookup.sh \
 	yaml-lookup-table-duplicate.sh \
-	yaml-action-duplicate-name.sh
+	yaml-action-duplicate-name.sh \
+	yaml-action-copymsg.sh \
+	yaml-mmexternal-errorfile.sh \
+	yaml-action-writeallmark-off.sh \
+	yaml-omfwd-errfile-maxsize.sh
 
 TESTS_RATELIMIT_WATCH = \
 	ratelimit_policy_watch.sh \
@@ -1144,6 +1210,7 @@ TESTS_LIBYAML_IMPTCP_MMJSONPARSE = \
 	yaml-statements-complex.sh
 
 TESTS_IMTCP = \
+	senders-gone-away.sh \
 	smtradfile-final-lf.sh \
 	omfile-legacy-dynafile-programname.sh \
 	fromhost-port.sh \
@@ -1182,6 +1249,8 @@ TESTS_IMTCP = \
 	omfwd-rebind-tcp.sh \
 	imtcp_incomplete_frame_at_end.sh \
 	imtcp-multiport.sh \
+	imtcp-maxmessagesize.sh \
+	imtcp-maxmessagesize-regex.sh \
 	imtcp-bigmessage-octetcounting.sh \
 	imtcp-bigmessage-octetstuffing.sh \
 	manytcp.sh \
@@ -1248,11 +1317,13 @@ TESTS_IMTCP_STREAM_ALWAYS_OSSL = \
 	imtcp-stream-always-zlib-tls-ossl.sh
 
 TESTS_IMTCP_YAML = \
+	yaml-senders-gone-away.sh \
 	yaml-imtcp-ratelimit-first-drop.sh \
 	yaml-parser-drop-trailing-cr.sh \
 	yaml-imtcp-ruleset-no-queue-warning.sh \
 	yaml-imtcp-stream-always-zlib-basic.sh \
 	yaml-imtcp-spacelf-escape.sh \
+	yaml-imtcp-maxmessagesize.sh \
 	yaml-omfile-dynafile-traversal-list-template.sh \
 	yaml-allowed-sender-modern.sh \
 	imtcp-persource-ratelimit.sh \
@@ -1264,6 +1335,7 @@ TESTS_IMTCP_YAML = \
 	ratelimit-policy-persource-mixed-invalid.sh
 
 TESTS_IMTCP_VALGRIND = \
+	senders-gone-away-vg.sh \
 	smtradfile-final-lf-vg.sh \
 	imtcp-octet-framing-too-long-vg.sh \
 	omfwd-rebind-tcp-vg.sh \
@@ -1358,6 +1430,8 @@ TESTS_MMANON = \
 	mmanon_zero_8_ipv4.sh \
 	mmanon_simple_12_ipv4.sh \
 	mmanon_simple_33_ipv4.sh \
+	mmanon_simple_32_ipv4_msgstart.sh \
+	yaml-mmanon-simple-32-msgstart.sh \
 	mmanon_simple_8_ipv4.sh \
 	mmanon_simple_mallformed_ipv4.sh \
 	mmanon_random_128_ipv6.sh \
@@ -1431,6 +1505,7 @@ TESTS_CLICKHOUSE_HTTP_LIBYAML = \
 TESTS_LIBFAKETIME = \
 	action-retry-clock-jump.sh \
 	now_family_utc.sh \
+	now-family-all-parts.sh \
 	now-utc.sh \
 	now-utc-ymd.sh \
 	now-utc-casecmp.sh \
@@ -1464,7 +1539,8 @@ TESTS_PGSQL = \
 	pgsql-template.sh \
 	pgsql-template-cnf6.sh \
 	pgsql-actq-mt-withpause.sh \
-	pgsql-template-threads-cnf6.sh
+	pgsql-template-threads-cnf6.sh \
+	pgsql-transaction-retry.sh
 
 TESTS_PGSQL_VALGRIND = \
 	pgsql-basic-vg.sh \
@@ -1528,6 +1604,7 @@ TESTS_OMHTTP_FLAKY_VALGRIND = \
 
 TESTS_IMJOURNAL = \
 	imjournal-basic.sh \
+	imjournal-field-bounds.sh \
 	imjournal-namespace-remote-conflict.sh \
 	imjournal-persiststateinterval-zero.sh \
 	imjournal-statefile.sh \
@@ -1536,10 +1613,14 @@ TESTS_IMJOURNAL = \
 	imjournal-statefile-symlink.sh \
 	imjournal_ratelimit_name.sh
 
+TESTS_IMJOURNAL_IMTCP = \
+	imjournal-tag-control.sh
+
 TESTS_IMJOURNAL_YAML = \
 	yaml-imjournal-persiststateinterval-zero.sh
 
 TESTS_IMJOURNAL_LIBYAML = \
+	yaml-imjournal-field-bounds.sh \
 	yaml-imjournal-statefile-directory.sh
 
 TESTS_IMJOURNAL_VALGRIND = \
@@ -1720,6 +1801,9 @@ TESTS_OMAZUREDCE_VALGRIND = \
 TESTS_OMAZUREDCE_YAML = \
 	yaml-omazuredce-compression.sh
 
+TESTS_OMHTTPFS = omhttpfs-exceptions.sh
+EXTRA_DIST += $(TESTS_OMHTTPFS) omhttpfs-server.py
+
 TESTS_OMAWSLOGSHLC = \
 	omawslogshlc-missing-region.sh \
 	omawslogshlc-basic.sh \
@@ -1756,7 +1840,17 @@ TESTS_IMDOCKER_VALGRIND = \
 	imdocker-multi-line-vg.sh
 
 TESTS_OMCZMQ = \
-	omczmq-sendhwm.sh
+	omczmq-sendhwm.sh \
+	omczmq-template-teardown.sh
+
+TESTS_OMCZMQ_YAML = \
+	yaml-omczmq-template-teardown.sh
+
+TESTS_CZMQ_BOTH = \
+	czmq-curveclient-setup.sh
+
+TESTS_CZMQ_BOTH_YAML = \
+	yaml-czmq-curveclient-setup.sh
 
 TESTS_IMCZMQ = \
 	imczmq-startup-failure.sh \
@@ -1798,6 +1892,7 @@ TESTS_IMHTTP_VALGRIND = \
 
 TESTS_IMBEATS = \
 	imbeats-bind-failure.sh \
+	imbeats-accept-error-rearm.sh \
 	imbeats-basic.sh \
 	imbeats-compressed.sh \
 	imbeats-seq-cumulative-two-windows.sh \
@@ -1812,6 +1907,7 @@ TESTS_IMBEATS = \
 	imbeats-maxsessions.sh \
 	imbeats-maxsessions-cap-warning.sh \
 	imbeats-default-window-size.sh \
+	imbeats-maxmessagesize.sh \
 	imbeats-session-close-logging.sh \
 	imbeats-idle-between-windows.sh \
 	imbeats-multiplex-idle-sessions.sh \
@@ -1831,6 +1927,7 @@ TESTS_IMBEATS_IMPSTATS = \
 
 TESTS_IMBEATS_YAML = \
 	yaml-imbeats-basic.sh \
+	yaml-imbeats-maxmessagesize.sh \
 	yaml-imbeats-default-window-size.sh \
 	yaml-imbeats-session-close-logging.sh \
 	yaml-imbeats-session-timeouts.sh
@@ -1990,6 +2087,8 @@ TESTS_IMPTCP = \
 	imptcp_nonProcessingPoller.sh \
 	imptcp_veryLargeOctateCountedMessages.sh \
 	imptcp-basic-hup.sh \
+	imptcp-maxmessagesize.sh \
+	imptcp-maxmessagesize-regex.sh \
 	imptcp-NUL.sh \
 	imptcp-NUL-rawmsg.sh \
 	imptcp-compression-none-pmnull.sh \
@@ -2019,7 +2118,8 @@ TESTS_IMPTCP_STREAM_ALWAYS_IMPSTATS = \
 	imptcp-stream-always-impstats.sh
 
 TESTS_IMPTCP_YAML = \
-	yaml-imptcp-stream-always-zlib-limits.sh
+	yaml-imptcp-stream-always-zlib-limits.sh \
+	yaml-imptcp-maxmessagesize.sh
 
 TESTS_IMPTCP_VALGRIND = \
 	imptcp-octet-framing-too-long-vg.sh \
@@ -2135,6 +2235,14 @@ TESTS_LIBYAML_IMTCP_OSSL = \
 	yaml-tls-permittedpeer-invalid.sh \
 	yaml-imtcp-tls-ossl-prioritize-san-reject-cn.sh
 
+TESTS_LIBYAML_IMTCP_GNUTLS = \
+	yaml-imtcp-tls-gtls-cn-attribute.sh \
+	yaml-imtcp-tls-gtls-prioritize-san-types.sh
+
+TESTS_LIBYAML_IMTCP_MBEDTLS = \
+	yaml-imtcp-tls-mbedtls-depth-expiry.sh \
+	yaml-mbedtls-unsupported-options.sh
+
 TESTS_LIBYAML_OSSL = \
 	yaml-omfwd-tls-ossl-pkcs11-module-defaults.sh
 
@@ -2221,11 +2329,14 @@ TESTS_MMNORMALIZE_IMPTCP = \
 TESTS_MMNORMALIZE_REGEX = \
 	mmnormalize_regex.sh
 
-TESTS_MMLEEFPARSE_DELIMITER = mmleefparse-delimiter-backslash.sh
-TESTS_MMLEEFPARSE_DELIMITER_YAML = yaml-mmleefparse-delimiter-backslash.sh
+TESTS_MMLEEFPARSE_DELIMITER = mmleefparse-delimiter-backslash.sh \
+	mmleefparse-maxfields.sh
+TESTS_MMLEEFPARSE_DELIMITER_YAML = yaml-mmleefparse-delimiter-backslash.sh \
+	yaml-mmleefparse-maxfields.sh
 EXTRA_DIST += $(TESTS_MMLEEFPARSE_DELIMITER) $(TESTS_MMLEEFPARSE_DELIMITER_YAML)
 
 TESTS_MMLEEFPARSE = \
+	mmleefparse-field-limit.sh \
 	mmleefparse_basic.sh
 
 TESTS_MMJSONPARSE_PART1 = \
@@ -2233,12 +2344,16 @@ TESTS_MMJSONPARSE_PART1 = \
         mmjsonparse-w-o-cookie.sh \
         mmjsonparse-w-o-cookie-multi-spaces.sh \
         mmjsonparse-find-json-basic.sh \
+        mmjsonparse-find-json-budget.sh \
         mmjsonparse-find-json-trailing.sh \
         mmjsonparse-find-json-scan-limit.sh \
         mmjsonparse-find-json-invalid.sh \
         mmjsonparse-find-json-invalid-mode.sh \
         mmjsonparse-find-json-conflict.sh \
-        mmjsonparse-find-json-parser-validation.sh
+        mmjsonparse-find-json-parser-validation.sh \
+	json-array-index-forms.sh
+
+TESTS_MMJSONPARSE_PART1_YAML = yaml-mmjsonparse-find-json-budget.sh
 
 TESTS_MMJSONPARSE_IMPSTATS = \
 	mmjsonparse-invalid-containerName.sh \
@@ -2277,6 +2392,14 @@ TESTS_MMJSONPARSE_PART2 = \
 	json_null.sh \
         json_var_cmpr.sh \
         json_var_case.sh
+
+TESTS_MMJSONTRANSFORM = \
+        mmjsontransform-invalid-input.sh \
+        mmjsontransform-parsesuccess.sh \
+        mmjsontransform-reportfailures.sh
+
+TESTS_MMJSONTRANSFORM_YAML = \
+        yaml-mmjsontransform-reportfailures.sh
 
 TESTS_MMJSONTRANSFORM_IMTCP = \
         mmjsontransform-basic.sh
@@ -2337,6 +2460,7 @@ TESTS_GNUTLS = \
 	imtcp-tls-gtls-x509fingerprint.sh \
 	imtcp-tls-gtls-x509name-invld.sh \
 	imtcp-tls-gtls-x509name-nul-san.sh \
+	imtcp-tls-gtls-cn-attribute.sh \
 	imtcp-tls-gtls-x509name.sh \
 	imtcp-tls-gtls-x509name-legacy.sh \
 	omfwd-tls-gtls-no-sni.sh \
@@ -2348,7 +2472,8 @@ TESTS_GNUTLS = \
 	imtcp-multi-drvr-basic-parallel.sh
 
 TESTS_GNUTLS_IMTCP = \
-	imtcp-tls-gtls-certinfo-long-names.sh
+	imtcp-tls-gtls-certinfo-long-names.sh \
+	imtcp-tls-gtls-prioritize-san-types.sh
 
 TESTS_GNUTLS_IMTCP_VALGRIND = \
 	imtcp-tls-gtls-certinfo-long-names-vg.sh
@@ -2362,6 +2487,12 @@ TESTS_GNUTLS_OPENSSL = \
 	omfwd-tls-gtls-module-files-mtls.sh \
 	omfwd-tls-gtls-module-pkcs11-defaults-isolation.sh \
 	imtcp-multi-drvr-basic-ptcp_gtls_ossl.sh
+
+TESTS_IMTCP_MBEDTLS = \
+	imtcp-tls-mbedtls-authorized-peers.sh \
+	imtcp-tls-mbedtls-depth-expiry.sh \
+	mbedtls-unsupported-options.sh \
+	sndrcv_mbedtls_plain_credentials.sh
 
 TESTS_MBEDTLS = \
 	imtcp-multi-drvr-basic-ptcp_gtls_mbedtls.sh \
@@ -2598,6 +2729,8 @@ TESTS_IMDTLS_VALGRIND = \
 	imdtls-sessionbreak-vg.sh
 
 TESTS_IMDTLS_OMDTLS = \
+	omdtls-server-identity.sh \
+	dtls-authmode-unsupported.sh \
 	sndrcv_dtls_certvalid.sh \
 	sndrcv_dtls_anon_ciphers.sh \
 	sndrcv_dtls_certvalid_ciphers.sh \
@@ -2605,17 +2738,24 @@ TESTS_IMDTLS_OMDTLS = \
 	sndrcv_dtls_certvalid_missing.sh \
 	sndrcv_dtls_anon_ciphers.sh
 
+TESTS_IMDTLS_OMDTLS_YAML = omdtls-server-identity.py \
+	yaml-omdtls-server-identity.sh \
+	yaml-dtls-authmode-unsupported.sh \
+	testsuites/yaml-omdtls-server-identity.yaml
+
 TESTS_IMDTLS_OMDTLS_VALGRIND = \
 	sndrcv_dtls_certvalid-vg.sh
 
 TESTS_OMUDPSPOOF = \
 	omudpspoof_errmsg_no_params.sh \
+	omudpspoof-mtu-range.sh \
 	sndrcv_omudpspoof.sh \
 	sndrcv_omudpspoof-bigmsg.sh \
 	sndrcv_omudpspoof_nonstdpt.sh
 
 TESTS_OMUDPSPOOF_IMTCP = \
-	omudpspoof-fragment-send-failure.sh
+	omudpspoof-fragment-send-failure.sh \
+	omudpspoof-invalid-source.sh
 
 TESTS_OMRULESET = \
 	omruleset.sh \
@@ -2624,6 +2764,9 @@ TESTS_OMRULESET = \
 TESTS_PMDB2DIAG = \
 	pmdb2diag_parse.sh \
 	pmdb2diag_malformed_tail.sh
+
+TESTS_PMDB2DIAG_MMANON = \
+	pmdb2diag-mmanon-msgoffset.sh
 
 TESTS_PMCISCOIOS = \
 	pmciscoios_truncated_input.sh
@@ -2653,6 +2796,7 @@ TESTS_IMFILE_EXTENDED = \
 
 TESTS_IMFILE = \
 	imfile-basic.sh \
+	imfile-nul-byte-template-options.sh \
 	imfile-basic-legacy.sh \
 	imfile-delay-message.sh \
 	imfile-discard-truncated-line.sh \
@@ -2681,6 +2825,10 @@ TESTS_IMFILE = \
 	imfile-endmsg.regex.sh \
 	imfile-escapelf.replacement.sh \
 	imfile-escapelf.replacement-empty.sh \
+	imfile-readmode1.sh \
+	imfile-endregex-oversize.sh \
+	imfile-endregex-oversize-persist.sh \
+	imfile-trimlineoverbytes.sh \
 	imfile-statefile-no-file_id.sh \
 	imfile-statefile-no-file_id-TO-file_id.sh \
 	imfile-statefile-directory.sh \
@@ -2709,6 +2857,8 @@ TESTS_IMFILE = \
 	imfile-rename.sh \
 	imfile-symlink.sh \
 	imfile-symlink-multi.sh \
+	imfile-symlink-sibling-file.sh \
+	imfile-symlink-to-dir.sh \
 	imfile-inotify-fd-release-on-delete.sh \
 	imfile-symlink-ext-tmp-dir-tree.sh \
 	imfile-logrotate.sh \
@@ -2750,6 +2900,8 @@ imfile-rename.log: imfile-rename-while-stopped.log
 imfile-symlink.log: imfile-rename.log
 imfile-symlink-multi.log: imfile-symlink.log
 imfile-symlink-ext-tmp-dir-tree.log: imfile-symlink-multi.log
+imfile-symlink-sibling-file.log: imfile-symlink-ext-tmp-dir-tree.log
+imfile-symlink-to-dir.log: imfile-symlink-sibling-file.log
 imfile-logrotate-async.log: imfile-logrotate.log
 imfile-logrotate-multiple.log: imfile-logrotate-async.log
 imfile-logrotate-copytruncate.log: imfile-logrotate-multiple.log
@@ -2823,6 +2975,9 @@ imtcp-stream-always-zstd-impstats.log: imtcp-stream-always-zlib-impstats.log
 
 TESTS_IMFILE_MMNORMALIZE = \
 	imfile-endmsg.regex-with-example.sh
+
+TESTS_IMFILE_YAML = \
+	yaml-imfile-multiline.sh
 
 TESTS_IMFILE_IMPSTATS = \
 	imfile-statistics.sh \
@@ -2950,7 +3105,10 @@ EXTRA_DIST += $(TESTS_LIBYAML)
 EXTRA_DIST += $(TESTS_RATELIMIT_WATCH)
 EXTRA_DIST += $(TESTS_LIBYAML_IMPTCP_MMJSONPARSE)
 EXTRA_DIST += $(TESTS_LIBYAML_IMTCP)
+EXTRA_DIST += $(TESTS_LIBYAML_IMTCP_MBEDTLS)
+EXTRA_DIST += testsuites/yaml-imtcp-tls-mbedtls-depth-expiry.yaml testsuites/yaml-mbedtls-unsupported-options.yaml
 EXTRA_DIST += $(TESTS_LIBYAML_IMTCP_OSSL)
+EXTRA_DIST += $(TESTS_LIBYAML_IMTCP_GNUTLS)
 EXTRA_DIST += $(TESTS_LIBYAML_OSSL)
 EXTRA_DIST += $(TESTS_LIBYAML_IMHIREDIS)
 EXTRA_DIST += $(TESTS_LIBYAML_IMHTTP)
@@ -2968,6 +3126,7 @@ EXTRA_DIST += $(TESTS_IMTCP_STREAM_ALWAYS_MBEDTLS)
 EXTRA_DIST += $(TESTS_IMTCP_STREAM_ALWAYS_OSSL)
 EXTRA_DIST += $(TESTS_IMTCP_YAML)
 EXTRA_DIST += testsuites/imtcp-ratelimit-first-drop.yaml
+EXTRA_DIST += testsuites/yaml-senders-gone-away.yaml
 EXTRA_DIST += $(TESTS_IMTCP_VALGRIND)
 EXTRA_DIST += $(TESTS_IMTCP_IMPSTATS)
 EXTRA_DIST += $(TESTS_RATELIMIT)
@@ -3008,6 +3167,7 @@ EXTRA_DIST += $(TESTS_ROOT_VALGRIND)
 EXTRA_DIST += $(TESTS_OMHTTP_FLAKY)
 EXTRA_DIST += $(TESTS_OMHTTP_FLAKY_VALGRIND)
 EXTRA_DIST += $(TESTS_IMJOURNAL)
+EXTRA_DIST += $(TESTS_IMJOURNAL_IMTCP)
 EXTRA_DIST += $(TESTS_IMJOURNAL_YAML)
 EXTRA_DIST += $(TESTS_IMJOURNAL_LIBYAML)
 EXTRA_DIST += $(TESTS_IMJOURNAL_VALGRIND)
@@ -3040,7 +3200,8 @@ EXTRA_DIST += $(TESTS_OMKINESIS) $(TESTS_OMKINESIS_YAML) omkinesis-mock-common.s
 EXTRA_DIST += omawslogshlc-env.sh
 EXTRA_DIST += $(TESTS_IMDOCKER)
 EXTRA_DIST += $(TESTS_IMDOCKER_VALGRIND)
-EXTRA_DIST += $(TESTS_IMCZMQ) $(TESTS_OMCZMQ)
+EXTRA_DIST += $(TESTS_IMCZMQ) $(TESTS_OMCZMQ) $(TESTS_OMCZMQ_YAML)
+EXTRA_DIST += $(TESTS_CZMQ_BOTH) $(TESTS_CZMQ_BOTH_YAML)
 EXTRA_DIST += $(TESTS_IMHTTP)
 EXTRA_DIST += $(TESTS_IMHTTP_VALGRIND)
 EXTRA_DIST += $(TESTS_IMBEATS)
@@ -3093,12 +3254,15 @@ EXTRA_DIST += $(TESTS_MMNORMALIZE_IMPTCP)
 EXTRA_DIST += $(TESTS_MMNORMALIZE_REGEX)
 EXTRA_DIST += $(TESTS_MMLEEFPARSE)
 EXTRA_DIST += $(TESTS_MMJSONPARSE_PART1)
+EXTRA_DIST += $(TESTS_MMJSONPARSE_PART1_YAML)
 EXTRA_DIST += $(TESTS_MMJSONPARSE_IMPSTATS)
 EXTRA_DIST += $(TESTS_MMJSONPARSE_IMTCP_IMPSTATS)
 EXTRA_DIST += $(TESTS_MMJSONPARSE_IMTCP_IMPSTATS_YAML)
 EXTRA_DIST += $(TESTS_MMJSONPARSE_IMPTCP)
 EXTRA_DIST += $(TESTS_MMJSONPARSE_VALGRIND)
 EXTRA_DIST += $(TESTS_MMJSONPARSE_PART2)
+EXTRA_DIST += $(TESTS_MMJSONTRANSFORM)
+EXTRA_DIST += $(TESTS_MMJSONTRANSFORM_YAML)
 EXTRA_DIST += $(TESTS_MMJSONTRANSFORM_IMTCP)
 EXTRA_DIST += $(TESTS_MMJSONTRANSFORM_MMJSONPARSE)
 EXTRA_DIST += $(TESTS_MMJSONTRANSFORM_LIBYAML)
@@ -3110,6 +3274,7 @@ EXTRA_DIST += $(TESTS_GNUTLS_VALGRIND)
 EXTRA_DIST += $(TESTS_GNUTLS_IMTCP)
 EXTRA_DIST += $(TESTS_GNUTLS_IMTCP_VALGRIND)
 EXTRA_DIST += $(TESTS_GNUTLS_OPENSSL)
+EXTRA_DIST += $(TESTS_IMTCP_MBEDTLS)
 EXTRA_DIST += $(TESTS_MBEDTLS)
 EXTRA_DIST += $(TESTS_MBEDTLS_VALGRIND)
 EXTRA_DIST += $(TESTS_OSSL)
@@ -3124,6 +3289,10 @@ EXTRA_DIST += $(TESTS_GNUTLS_OPENSSL_INTEROP)
 EXTRA_DIST += $(TESTS_OMUXSOCK)
 EXTRA_DIST += $(TESTS_OMUXSOCK_VALGRIND)
 EXTRA_DIST += $(TESTS_RELP)
+# needs the Linux-only liboverride_thread_stack preload fixture
+TESTS_RELP_LINUX = \
+	 omrelp-small-stack.sh
+EXTRA_DIST += $(TESTS_RELP_LINUX)
 EXTRA_DIST += $(TESTS_RELP_YAML)
 EXTRA_DIST += $(TESTS_RELP_OPENSSL)
 EXTRA_DIST += $(TESTS_RELP_GNUTLS)
@@ -3136,10 +3305,12 @@ EXTRA_DIST += imdtls-two-flight-proxy.py
 EXTRA_DIST += imdtls-permittedpeer-pacing-proxy.py
 EXTRA_DIST += $(TESTS_IMDTLS_VALGRIND)
 EXTRA_DIST += $(TESTS_IMDTLS_OMDTLS)
+EXTRA_DIST += $(TESTS_IMDTLS_OMDTLS_YAML)
 EXTRA_DIST += $(TESTS_IMDTLS_OMDTLS_VALGRIND)
 EXTRA_DIST += $(TESTS_OMUDPSPOOF) $(TESTS_OMUDPSPOOF_IMTCP)
 EXTRA_DIST += $(TESTS_OMRULESET)
 EXTRA_DIST += $(TESTS_PMDB2DIAG)
+EXTRA_DIST += $(TESTS_PMDB2DIAG_MMANON)
 EXTRA_DIST += $(TESTS_PMCISCOIOS)
 EXTRA_DIST += $(TESTS_PMSNARE)
 EXTRA_DIST += $(TESTS_PMLASTMSG)
@@ -3147,6 +3318,7 @@ EXTRA_DIST += $(TESTS_IMFILE_EXTENDED)
 EXTRA_DIST += $(TESTS_IMFILE)
 EXTRA_DIST += $(TESTS_IMFILE_MMNORMALIZE)
 EXTRA_DIST += $(TESTS_IMFILE_IMPSTATS)
+EXTRA_DIST += $(TESTS_IMFILE_YAML)
 EXTRA_DIST += $(TESTS_IMFILE_VALGRIND)
 EXTRA_DIST += $(TESTS_IMFILE_HELGRIND)
 EXTRA_DIST += $(TESTS_IMFILE_MMNORMALIZE_VALGRIND)
@@ -3217,7 +3389,6 @@ endif
 endif
 endif
 
-# TODO: reenable TESTRUNS = rt_init rscript
 check_PROGRAMS = runtime_unit_linkedlist runtime_unit_stringbuf runtime_unit_parser_pri runtime_unit_msg_replace \
 	runtime_unit_ommongodb_date runtime_unit_segdisk_state runtime_unit_queue_da runtime_unit_omazuredce_utils \
 	runtime_unit_wtp_wakeup runtime_unit_queue_lease runtime_unit_queue_spsc runtime_unit_perctile_ringbuf runtime_unit_imudp_buffer \
@@ -3228,6 +3399,10 @@ TESTS = $(TESTS_OMJOURNAL_INDEPENDENT) runtime_unit_linkedlist runtime_unit_stri
 	runtime_unit_wtp_wakeup runtime_unit_queue_lease runtime_unit_queue_spsc runtime_unit_perctile_ringbuf runtime_unit_imudp_buffer \
 	runtime_unit_iminternal_lock runtime_unit_imfile_path runtime_unit_iminternal_contention \
 	runtime_unit_cfgfiles
+
+check_PROGRAMS += runtime_unit_mmexternal_retry
+TESTS += runtime_unit_mmexternal_retry
+runtime_unit_mmexternal_retry_SOURCES = unit/mmexternal_retry_test.c
 
 runtime_unit_cfgfiles_SOURCES = unit/cfgfiles_test.c ../runtime/cfgfiles.c
 runtime_unit_cfgfiles_CPPFLAGS = -I$(top_srcdir) -I$(top_srcdir)/runtime
@@ -3240,7 +3415,7 @@ runtime_unit_iminternal_lock_LDADD = $(PTHREADS_LIBS)
 # Caller-level message ownership and cancellation coverage for the macOS lock.
 runtime_unit_iminternal_contention_SOURCES = unit/iminternal_contention_test.c
 runtime_unit_iminternal_contention_CPPFLAGS = $(runtime_unit_linkedlist_CPPFLAGS)
-runtime_unit_iminternal_contention_LDADD = $(RT_LIBS) $(PTHREADS_LIBS) $(SOL_LIBS)
+runtime_unit_iminternal_contention_LDADD = $(LIBESTR_LIBS) $(RT_LIBS) $(PTHREADS_LIBS) $(SOL_LIBS)
 EXTRA_DIST += unit/iminternal_contention_test.c
 
 runtime_unit_perctile_ringbuf_SOURCES = unit/perctile_ringbuf_test.c ../runtime/perctile_ringbuf.c
@@ -3306,6 +3481,14 @@ runtime_unit_impcap_arp_parser_CPPFLAGS = \
 runtime_unit_impcap_arp_parser_LDADD = $(LIBFASTJSON_LIBS) $(PTHREADS_LIBS) $(SOL_LIBS)
 endif
 
+if ENABLE_MBEDTLS
+check_PROGRAMS += runtime_unit_mbedtls_io
+TESTS += runtime_unit_mbedtls_io
+runtime_unit_mbedtls_io_SOURCES = unit/mbedtls_io_test.c
+runtime_unit_mbedtls_io_CPPFLAGS = $(runtime_unit_linkedlist_CPPFLAGS) $(MBEDTLS_CFLAGS)
+runtime_unit_mbedtls_io_LDADD = $(MBEDTLS_LIBS) $(SOL_LIBS)
+endif
+
 if ENABLE_GSSAPI
 check_PROGRAMS += runtime_unit_gss_token_util
 TESTS += runtime_unit_gss_token_util
@@ -3316,6 +3499,14 @@ runtime_unit_gss_token_util_SOURCES = \
 runtime_unit_gss_token_util_CPPFLAGS = \
 	$(runtime_unit_linkedlist_CPPFLAGS)
 runtime_unit_gss_token_util_LDADD = $(PTHREADS_LIBS) $(SOL_LIBS)
+
+if ENABLE_GSSAPI_STREAM_PROTOTYPE
+check_PROGRAMS += runtime_unit_gss_stream
+TESTS += runtime_unit_gss_stream
+runtime_unit_gss_stream_SOURCES = unit/gss_stream_test.c ../runtime/gss_stream.c
+runtime_unit_gss_stream_CPPFLAGS = -I$(top_srcdir)/runtime $(GSS_CFLAGS)
+runtime_unit_gss_stream_LDADD = $(GSS_LIBS) $(RT_LIBS) $(SOL_LIBS)
+endif
 endif
 
 if ENABLE_IMBEATS
@@ -3483,9 +3674,14 @@ endif
 
 if ENABLE_TESTBENCH
 TESTS += $(TESTS_MINITCP_EXCLUSIVE)
+TESTS += $(TESTS_MINITCP_ABORT_RESERVE)
 TESTS += $(TESTS_IMFILE_FSTAT_RELEVANCE)
 TESTS += $(TESTS_GATHER_CHECK_LOGS)
 TESTS += $(TESTS_SIDECAR_PROMETHEUS)
+if ENABLE_OMHTTPFS
+TESTS += $(TESTS_OMHTTPFS)
+endif
+
 if ENABLE_OMCZMQ
 check_LTLIBRARIES += libomczmq_socket_options_preload.la
 libomczmq_socket_options_preload_la_SOURCES = omczmq-socket-options-preload.c
@@ -3523,13 +3719,6 @@ liblocal_queue_omfile_cancel_preload_la_SOURCES = local-queue-omfile-cancel-prel
 # External sanitizer symbolizers inherit LD_PRELOAD but do not link its runtime.
 # Keep the fixture uninstrumented; daemon synchronization remains intercepted.
 liblocal_queue_omfile_cancel_preload_la_CFLAGS =
-# Automake appends global CFLAGS after target CFLAGS, so an earlier disabling
-# flag is ineffective. Filter instrumentation from both compile and link flags
-# for this fixture only; also works with compilers predating -fno-sanitize=all.
-liblocal_queue_omfile_cancel_preload_la-local-queue-omfile-cancel-preload.lo: local-queue-omfile-cancel-preload.c $(top_builddir)/config.h
-	$(AM_V_CC)$(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) --mode=compile \
-		$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) \
-		$(filter-out -fsanitize=%,$(CFLAGS)) -c -o $@ $(srcdir)/local-queue-omfile-cancel-preload.c
 liblocal_queue_omfile_cancel_preload_la_LINK = $(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) \
 	--mode=link $(CCLD) $(filter-out -fsanitize=%,$(CFLAGS)) \
 	$(liblocal_queue_omfile_cancel_preload_la_LDFLAGS) $(filter-out -fsanitize=%,$(LDFLAGS)) -o $@
@@ -3557,6 +3746,12 @@ liboverride_omfwd_udp_family_la_CFLAGS =
 liboverride_omfwd_udp_family_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
 liboverride_omfwd_udp_family_la_LIBADD = $(DL_LIBS)
 
+check_LTLIBRARIES += liboverride_getnameinfo_ctrl.la
+liboverride_getnameinfo_ctrl_la_SOURCES = override_getnameinfo_ctrl.c
+liboverride_getnameinfo_ctrl_la_CFLAGS =
+liboverride_getnameinfo_ctrl_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
+liboverride_getnameinfo_ctrl_la_LIBADD = $(DL_LIBS)
+
 check_LTLIBRARIES += liboverride_getaddrinfo.la
 liboverride_getaddrinfo_la_SOURCES = override_getaddrinfo.c
 liboverride_getaddrinfo_la_CFLAGS =
@@ -3576,6 +3771,16 @@ liboverride_recv_imptcp_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
 liboverride_recv_imptcp_la_LIBADD = $(DL_LIBS)
 endif
 
+if ENABLE_RELP
+if OS_LINUX
+check_LTLIBRARIES += liboverride_thread_stack.la
+liboverride_thread_stack_la_SOURCES = override_thread_stack.c
+liboverride_thread_stack_la_CFLAGS =
+liboverride_thread_stack_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
+liboverride_thread_stack_la_LIBADD = $(DL_LIBS) $(PTHREADS_LIBS)
+endif # if OS_LINUX
+endif # if ENABLE_RELP
+
 if ENABLE_IMFILE_TESTS
 if OS_LINUX
 check_LTLIBRARIES += liboverride_fstat.la
@@ -3592,10 +3797,6 @@ liboverride_ossl_send_retry_la_SOURCES = override_ossl_send_retry.c
 # Same uninstrumented build as liblocal_queue_omfile_cancel_preload.la: the
 # fixture is preloaded into a sanitized rsyslogd and its symbolizers.
 liboverride_ossl_send_retry_la_CFLAGS =
-liboverride_ossl_send_retry_la-override_ossl_send_retry.lo: override_ossl_send_retry.c $(top_builddir)/config.h
-	$(AM_V_CC)$(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) --mode=compile \
-		$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(OPENSSL_CFLAGS) \
-		$(filter-out -fsanitize=%,$(CFLAGS)) -c -o $@ $(srcdir)/override_ossl_send_retry.c
 liboverride_ossl_send_retry_la_LINK = $(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) \
 	--mode=link $(CCLD) $(filter-out -fsanitize=%,$(CFLAGS)) \
 	$(liboverride_ossl_send_retry_la_LDFLAGS) $(filter-out -fsanitize=%,$(LDFLAGS)) -o $@
@@ -3632,7 +3833,7 @@ liboverride_libnet_write_fail_la_CFLAGS =
 liboverride_libnet_write_fail_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
 endif
 
-check_PROGRAMS += $(TESTRUNS) ourtail tcpflood chkseq msleep randomgen \
+check_PROGRAMS += tcpflood chkseq msleep randomgen \
 	diagtalker uxsockrcvr syslog_caller inputfilegen minitcpsrv \
 	omrelp_dflt_port \
 	mangle_qi \
@@ -3646,12 +3847,19 @@ if ENABLE_IMJOURNAL
 check_PROGRAMS += journal_print
 endif
 endif # if ENABLE_JOURNAL_TESTS
-TESTS += $(TESTRUNS) $(TESTS_LOCAL_QUEUE_CONFIG) $(TESTS_STATSLOG_PERCENT) $(TESTS_JSONF_AUTO) $(TESTS_LOCAL_QUEUE_STATS_HELPER)
+TESTS += $(TESTS_LOCAL_QUEUE_CONFIG) $(TESTS_STATSLOG_PERCENT) $(TESTS_JSONF_AUTO) $(TESTS_LOCAL_QUEUE_STATS_HELPER)
 TESTS += $(TESTS_LOCAL_OMFILE_ACTIVATION)
 if HAVE_LIBYAML
 TESTS += $(TESTS_LOCAL_QUEUE_CONFIG_YAML)
 TESTS += $(TESTS_LOCAL_OMFILE_YAML)
 TESTS += $(TESTS_JSONF_AUTO_YAML)
+TESTS += $(TESTS_CONFIG_LOAD_ABORT_YAML)
+endif
+if ENABLE_IMTCP_TESTS
+TESTS += $(TESTS_CONFIG_LOAD_TWICE)
+if HAVE_LIBYAML
+TESTS += $(TESTS_CONFIG_LOAD_TWICE_YAML)
+endif
 endif
 if ENABLE_IMDIAG
 if HAVE_LIBYAML
@@ -3699,6 +3907,11 @@ endif
 
 if ENABLE_GSSAPI
 TESTS += $(TESTS_GSSAPI)
+if ENABLE_GSSAPI_STREAM_PROTOTYPE
+if ENABLE_IMTCP_TESTS
+TESTS += gssapi-interop.sh
+endif
+endif
 if HAVE_LIBYAML
 TESTS += $(TESTS_GSSAPI_LIBYAML)
 endif # HAVE_LIBYAML
@@ -3806,9 +4019,18 @@ endif # if ENABLE_ELASTICSEARCH_TESTS
 if ENABLE_DEFAULT_TESTS
 TESTS += $(TESTS_DEFAULT)
 TESTS += $(TESTS_IMUXSOCK_FIXPID)
+if ENABLE_IMKLOG
+if ENABLE_IMKLOG_LINUX
+TESTS += $(TESTS_IMKLOG_KTEXT)
+if HAVE_LIBYAML
+TESTS += $(TESTS_IMKLOG_KTEXT_YAML)
+endif
+endif
+endif
 TESTS += $(TESTS_MERMAID_OFFLINE)
 TESTS += $(TESTS_QUEUE_BENCHMARK_ORACLE)
 TESTS += $(TESTS_QUEUE_LEASE)
+TESTS += $(TESTS_IMUDP_HOSTNAME_ACL)
 TESTS += $(TESTS_QUEUE_BENCHMARK_THROUGHPUT_CONFIG)
 if ENABLE_IMTCP_TESTS
 TESTS += $(TESTS_QUEUE_BENCHMARK_LATENCY_ORACLE)
@@ -3884,9 +4106,15 @@ endif # ENABLE_MMJSONPARSE
 endif # ENABLE_IMPTCP
 if ENABLE_IMTCP_TESTS
 TESTS += $(TESTS_LIBYAML_IMTCP)
+if ENABLE_MBEDTLS
+TESTS += $(TESTS_LIBYAML_IMTCP_MBEDTLS)
+endif # ENABLE_MBEDTLS
 if ENABLE_OSSL
 TESTS += $(TESTS_LIBYAML_IMTCP_OSSL)
 endif # ENABLE_OSSL
+if ENABLE_GNUTLS_TESTS
+TESTS += $(TESTS_LIBYAML_IMTCP_GNUTLS)
+endif # ENABLE_GNUTLS_TESTS
 endif # ENABLE_IMTCP_TESTS
 if ENABLE_OSSL
 TESTS += $(TESTS_LIBYAML_OSSL)
@@ -3949,6 +4177,9 @@ endif
 if ENABLE_IMPSTATS
 TESTS += $(TESTS_IMFILE_IMPSTATS)
 endif
+if HAVE_LIBYAML
+TESTS += $(TESTS_IMFILE_YAML)
+endif # HAVE_LIBYAML
 
 if HAVE_VALGRIND
 TESTS += $(TESTS_IMFILE_VALGRIND)
@@ -4113,7 +4344,9 @@ endif # VALGRIND
 endif # CLICKHOUSE_TESTS
 
 
-
+if ENABLE_UUID
+TESTS += $(TESTS_UUID)
+endif
 
 if ENABLE_LIBFAKETIME
 TESTS += $(TESTS_LIBFAKETIME)
@@ -4244,6 +4477,9 @@ endif
 if ENABLE_JOURNAL_TESTS
 if ENABLE_IMJOURNAL
 TESTS += $(TESTS_IMJOURNAL)
+if ENABLE_IMTCP_TESTS
+TESTS += $(TESTS_IMJOURNAL_IMTCP)
+endif
 if HAVE_LIBYAML
 TESTS += $(TESTS_IMJOURNAL_YAML)
 TESTS += $(TESTS_IMJOURNAL_LIBYAML)
@@ -4398,11 +4634,23 @@ endif # ENABLE_IMDOCKER
 
 if ENABLE_OMCZMQ
 TESTS += $(TESTS_OMCZMQ)
+if HAVE_LIBYAML
+TESTS += $(TESTS_OMCZMQ_YAML)
+endif
 endif
 
 if ENABLE_IMCZMQ
 TESTS += $(TESTS_IMCZMQ)
 endif # ENABLE_IMCZMQ
+
+if ENABLE_IMCZMQ
+if ENABLE_OMCZMQ
+TESTS += $(TESTS_CZMQ_BOTH)
+if HAVE_LIBYAML
+TESTS += $(TESTS_CZMQ_BOTH_YAML)
+endif
+endif
+endif
 
 
 if ENABLE_IMHTTP
@@ -4628,6 +4876,14 @@ endif
 endif # ENABLE_MMNORMALIZE
 
 
+if ENABLE_MMFIELDS
+TESTS += mmfields-numbered.sh
+if HAVE_LIBYAML
+TESTS += yaml-mmfields-numbered.sh
+endif
+endif
+EXTRA_DIST += mmfields-numbered.sh yaml-mmfields-numbered.sh
+
 if ENABLE_MMAUDIT
 TESTS += $(TESTS_MMAUDIT)
 if HAVE_LIBYAML
@@ -4652,6 +4908,9 @@ endif
 
 if ENABLE_MMJSONPARSE
 TESTS += $(TESTS_MMJSONPARSE_PART1)
+if HAVE_LIBYAML
+TESTS += $(TESTS_MMJSONPARSE_PART1_YAML)
+endif
 if ENABLE_IMPSTATS
 TESTS += $(TESTS_MMJSONPARSE_IMPSTATS)
 if ENABLE_IMTCP_TESTS
@@ -4673,6 +4932,10 @@ endif
 
 
 if ENABLE_MMJSONTRANSFORM
+TESTS += $(TESTS_MMJSONTRANSFORM)
+if HAVE_LIBYAML
+TESTS += $(TESTS_MMJSONTRANSFORM_YAML)
+endif
 if ENABLE_IMTCP_TESTS
 TESTS += $(TESTS_MMJSONTRANSFORM_IMTCP)
 if HAVE_LIBYAML
@@ -4721,6 +4984,7 @@ endif
 if ENABLE_MBEDTLS
 TESTS += $(TESTS_MBEDTLS)
 if ENABLE_IMTCP_TESTS
+TESTS += $(TESTS_IMTCP_MBEDTLS)
 TESTS += $(TESTS_IMTCP_STREAM_ALWAYS_MBEDTLS)
 endif # ENABLE_IMTCP_TESTS
 if HAVE_VALGRIND
@@ -4776,6 +5040,9 @@ endif
 
 if ENABLE_RELP
 TESTS += $(TESTS_RELP)
+if OS_LINUX
+TESTS += $(TESTS_RELP_LINUX)
+endif # OS_LINUX
 if HAVE_LIBYAML
 TESTS += $(TESTS_RELP_YAML)
 endif # HAVE_LIBYAML
@@ -4807,6 +5074,10 @@ TESTS += $(TESTS_IMDTLS_VALGRIND)
 endif # HAVE_VALGRIND
 if ENABLE_OMDTLS
 TESTS += $(TESTS_IMDTLS_OMDTLS)
+if HAVE_LIBYAML
+TESTS += yaml-omdtls-server-identity.sh
+TESTS += yaml-dtls-authmode-unsupported.sh
+endif # HAVE_LIBYAML
 if HAVE_VALGRIND
 TESTS += $(TESTS_IMDTLS_OMDTLS_VALGRIND)
 endif # HAVE_VALGRIND
@@ -4816,6 +5087,9 @@ endif # ENABLE_IMDTLS
 
 if ENABLE_OMUDPSPOOF
 TESTS += $(TESTS_OMUDPSPOOF)
+if HAVE_LIBYAML
+TESTS += $(TESTS_OMUDPSPOOF_YAML)
+endif # HAVE_LIBYAML
 if ENABLE_IMTCP_TESTS
 TESTS += $(TESTS_OMUDPSPOOF_MODULE_TEMPLATE)
 if HAVE_LIBYAML
@@ -4840,6 +5114,9 @@ endif
 
 if ENABLE_PMDB2DIAG
 TESTS += $(TESTS_PMDB2DIAG)
+if ENABLE_MMANON
+TESTS += $(TESTS_PMDB2DIAG_MMANON)
+endif
 endif
 
 
@@ -4948,7 +5225,6 @@ endif
 endif # if ENABLE_TESTBENCH
 
 TESTS_ENVIRONMENT+= TESTTOOL_DIR='$(abs_top_builddir)/tests'
-test_files = testbench.h runtime-dummy.c
 DISTCLEANFILES=rsyslog.pid testbench_test_failed_rsyslog
 
 distclean-local:
@@ -4982,6 +5258,8 @@ EXTRA_DIST += \
 	solaris-subset.list \
 	testsuites/mmexternal-SegFault-mm-python.py \
 	testsuites/mmexternal-hang-no-reply.sh \
+	testsuites/mmexternal-exit-after-read.sh \
+	testsuites/mmexternal-invalid-reply.sh \
 	testsuites/mmexternal-no-output.sh \
 	testsuites/mmexternal-single-instance-bin.sh \
 	testsuites/mmexternal-null-prop-bin.sh \
@@ -4991,7 +5269,6 @@ EXTRA_DIST += \
 	testsuites/mmsnareparse/sample-windows2022-security.data \
 	testsuites/mmsnareparse/sample-windows2025-security.data \
 	testsuites/mmsnareparse/sample-events.data \
-	1.rstest 2.rstest 3.rstest err1.rstest \
 	testsuites/include-std1-omfile-action.conf \
 	testsuites/include-std2-omfile-action.conf \
 	tls-certs/ca-key.pem \
@@ -5032,18 +5309,6 @@ EXTRA_DIST += \
 	test_policy_hup.yaml \
 	ratelimit_duplicate.sh \
 	ratelimit-many-named-configs.sh \
-	cfg.sh \
-	cfg1.cfgtest \
-	cfg1.testin \
-	cfg2.cfgtest \
-	cfg2.testin \
-	cfg3.cfgtest \
-	cfg3.testin \
-	cfg4.cfgtest \
-	cfg4.testin \
-	DevNull.cfgtest \
-	err1.rstest \
-	NoExistFile.cfgtest \
 	killrsyslog.sh \
 	mmdb.rb \
 	test.mmdb \
@@ -5181,7 +5446,6 @@ EXTRA_DIST += \
 	snmptrapreceiver.py \
 	omamqp1-common.sh
 
-ourtail_SOURCES = ourtail.c
 msleep_SOURCES = msleep.c
 omrelp_dflt_port_SOURCES = omrelp_dflt_port.c
 mangle_qi_SOURCES = mangle_qi.c
@@ -5236,17 +5500,18 @@ randomgen_LDADD = $(SOL_LIBS)
 inputfilegen_SOURCES = inputfilegen.c
 inputfilegen_LDADD = $(SOL_LIBS)
 
-# rtinit tests disabled for the moment - also questionable if they
-# really provide value (after all, everything fails if rtinit fails...)
-#rt_init_SOURCES = rt-init.c $(test_files)
-#rt_init_CPPFLAGS =  -I$(top_srcdir) $(PTHREADS_CFLAGS) $(RSRT_CFLAGS)
-#rt_init_LDADD = $(RSRT_LIBS) $(ZLIB_LIBS) $(PTHREADS_LIBS) $(SOL_LIBS)
-#rt_init_LDFLAGS = -export-dynamic
-
-# same for basic rscript tests
-#rscript_SOURCES = rscript.c getline.c $(test_files)
-#rscript_CPPFLAGS =  -I$(top_srcdir) $(PTHREADS_CFLAGS) $(RSRT_CFLAGS)
-#rscript_LDADD = $(RSRT_LIBS) $(ZLIB_LIBS) $(PTHREADS_LIBS) $(SOL_LIBS)
-#rscript_LDFLAGS = -export-dynamic
-
 EXTRA_DIST += imuxsock-timestamp-rewrite.py
+
+# Keep these custom compile rules unconditional. Automake can otherwise emit
+# a generated recipe under a disabled target and attach it to the preceding rule.
+# These fixtures must omit global sanitizer flags, which Automake normally
+# appends after per-target CFLAGS. The libraries remain conditional above.
+liblocal_queue_omfile_cancel_preload_la-local-queue-omfile-cancel-preload.lo: local-queue-omfile-cancel-preload.c $(top_builddir)/config.h
+	$(AM_V_CC)$(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) --mode=compile \
+		$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) \
+		$(filter-out -fsanitize=%,$(CFLAGS)) -c -o $@ $(srcdir)/local-queue-omfile-cancel-preload.c
+
+liboverride_ossl_send_retry_la-override_ossl_send_retry.lo: override_ossl_send_retry.c $(top_builddir)/config.h
+	$(AM_V_CC)$(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) --mode=compile \
+		$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(OPENSSL_CFLAGS) \
+		$(filter-out -fsanitize=%,$(CFLAGS)) -c -o $@ $(srcdir)/override_ossl_send_retry.c

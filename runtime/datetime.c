@@ -262,7 +262,9 @@ static int srSLMGParseInt32(uchar **ppsz, int *pLenStr) {
 
     i = 0;
     while (*pLenStr > 0 && **ppsz >= '0' && **ppsz <= '9' && i < INT_MAX / 10 - 1) {
-        i = i * 10 + **ppsz - '0';
+        /* convert the digit first: i * 10 + '9' can exceed INT_MAX before
+         * '0' is subtracted, even though the final value fits. */
+        i = i * 10 + (**ppsz - '0');
         ++(*ppsz);
         --(*pLenStr);
     }

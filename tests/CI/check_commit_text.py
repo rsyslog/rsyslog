@@ -1,4 +1,5 @@
 #!/usr/bin/env python
+# SPDX-License-Identifier: Apache-2.0
 # Copyright (c) 2019 by Rainer Gerhards, released under ASL 2.0
 import sys
 

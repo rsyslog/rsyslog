@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "model_revision": 2,
+  "model_revision": 3,
   "components": [
     {
       "id": "core-message-pipeline",

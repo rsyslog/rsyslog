@@ -127,6 +127,18 @@ finalize_it:
 }
 
 
+/* number of published stats objects; developer aid for the config reload
+ * tests (a detached config load must not change it)
+ */
+int statsobjDevCountPublished(void) {
+    int n = 0;
+    if (statsobjLock(&mutStats, "stats object list") != RS_RET_OK) return -1;
+    for (statsobj_t *o = objRoot; o != NULL; o = o->next) ++n;
+    statsobjUnlock(&mutStats, "stats object list");
+    return n;
+}
+
+
 static rsRetVal removeFromObjList(statsobj_t *pThis) {
     DEFiRet;
     CHKiRet(statsobjLock(&mutStats, "stats object list"));
@@ -175,7 +187,17 @@ ENDobjConstruct(statsobj)
 static rsRetVal statsobjConstructFinalize(statsobj_t *pThis) {
     DEFiRet;
     ISOBJ_TYPE_assert(pThis, statsobj);
+    /* Objects built by a detached config load (config reload) belong to a
+     * config that is not running. They are not published, so they never
+     * show up next to the running config's counters.
+     */
+    if (rsconfLoadIsDetached()) {
+        DBGPRINTF("statsobj %p '%s' built by detached config load, not published\n", pThis,
+                  pThis->name == NULL ? "(unnamed)" : (char *)pThis->name);
+        FINALIZE;
+    }
     CHKiRet(addToObjList(pThis));
+    pThis->bPublished = 1;
 finalize_it:
     RETiRet;
 }
@@ -1081,6 +1103,7 @@ void checkGoneAwaySenders(const time_t tCurr) {
     struct sender_stats *stat;
     const time_t rqdLast = tCurr - runConf->globals.senderStatsTimeout;
     struct tm tm;
+    int more;
 
     pthread_mutex_lock(&mutSenders);
 
@@ -1101,9 +1124,18 @@ void checkGoneAwaySenders(const time_t tCurr) {
                            stat->sender, tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min,
                            tm.tm_sec);
                 }
-                hashtable_remove(stats_senders, (void *)stat->sender);
+                /* Remove through the iterator: hashtable_remove() would free
+                 * the entry the iterator still points to, so the following
+                 * advance would read freed memory. The iterator remove frees
+                 * the key (stat->sender) and advances; the record itself is
+                 * ours to free.
+                 */
+                more = hashtable_iterator_remove(itr);
+                free(stat);
+            } else {
+                more = hashtable_iterator_advance(itr);
             }
-        } while (hashtable_iterator_advance(itr));
+        } while (more);
     }
 
     pthread_mutex_unlock(&mutSenders);
@@ -1113,7 +1145,7 @@ void checkGoneAwaySenders(const time_t tCurr) {
 /* destructor for the statsobj object */
 BEGINobjDestruct(statsobj) /* be sure to specify the object type also in END and CODESTART macros! */
     CODESTARTobjDestruct(statsobj);
-    iRet = removeFromObjList(pThis);
+    if (pThis->bPublished) iRet = removeFromObjList(pThis);
     /* Do not enter ENDobjDestruct on unlink failure: that macro frees pThis
      * and would leave objRoot/objLast pointing at released memory. There is no
      * safe recovery path once we cannot lock the global list for destruction.

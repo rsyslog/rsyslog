@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Licensed under the Apache License, Version 2.0. See COPYING.ASL20. */
+
 /*
  * Minimal Lumberjack v2 parser helpers for imbeats.
  *

@@ -1,0 +1,344 @@
+# SPDX-License-Identifier: Apache-2.0
+# Provenance ledger entry; see doc/ai/relicensing/README.md for the format.
+file: runtime/msg.c
+spdx: LGPL-3.0-or-later
+status: partially_cleared
+history_reviewed_at: a5f540344 # main after PR 8142
+method: "git blame -w -M -C -C; git log --follow; commit texts of Adiscon-authored commits searched for patch/contribution credits; whitespace-independent token and comment comparison against sysklogd 1.4.1 syslogd.c (commit 8c0a18588)"
+note: >-
+  Work in progress: msg.c is moved to Apache-2.0 in a series of
+  single-commit pull requests, each replacing one group of outside
+  contributions, followed by the header change. The goal (Rainer
+  Gerhards, 2026-12-01) is that everything except Jérémie Jourdin's code
+  is Adiscon code or reimplemented. Jérémie Jourdin agreed on 2026-11-30
+  to relicense all his contributions under Apache-2.0, and Advens legal
+  granted the same for all Advens contributions on 2026-12-01 (this
+  covers his commits made under his advens.fr address). Both are
+  e-mails to Rainer Gerhards (Adiscon), 2026-11-30 and 2026-12-01, kept
+  in Adiscon's licensing records. As agreed with
+  him, the final header change of msg.c/msg.h is to be committed by
+  Jérémie Jourdin himself once only Advens code is left. Of 5,879 lines on
+  4580fa010, about 5,000 were Adiscon (Rainer Gerhards, Michael Meckelein,
+  Andre Lorbach, Pascal Withopf, AI commits for Adiscon) and 404 Jourdin's.
+  The sysklogd comparison found only #include lines and the SYSLOG_NAMES
+  define. Entries below record what has been handled so far.
+  Status after the sixth pull request (main a5f540344 plus that change):
+  every remaining line from outside contributors is either Advens code
+  (covered by the grant above) or listed below as non_protectable with a
+  reason. What is left is the header change by Jérémie Jourdin.
+upstream_comparison:
+  - library: libfastjson
+    ref: master fdc42c0 (2026-12-01, after v1.2609.0)
+    result: >-
+      API use only. Token-run matches were limited to #include lines,
+      the json_object iteration idiom required by the API, and the JSON
+      escape case labels (fixed by RFC 8259). No library code copied.
+  - library: libuuid (util-linux)
+    ref: master 902c296 (2026-12-01)
+    result: >-
+      API use only (uuid_generate, uuid_t). No library code copied.
+contributors:
+  - name: Matthew Gabeler-Lee
+    commits: [daf132d82]
+    lines_before: 1
+    basis: replaced
+    note: >-
+      The clamp of the to-position for non-fixed-width substrings was
+      rewritten together with its comment in the property replacer
+      post-processing rework (propSubstring()).
+  - name: Jonny Törnbom
+    commits: [f3bd7a2f5]
+    lines_before: 6
+    basis: replaced
+    note: >-
+      The fixed-width copy loop (pad with spaces past the end of the value)
+      was replaced by propSubstring(), which copies with memcpy() and pads
+      with memset(). The fixedwidth option itself is a configuration
+      interface.
+  - name: hanjinpeng
+    commits: [a116e3635]
+    lines_before: 12
+    basis: replaced
+    note: >-
+      The guard for a to-position in front of the from-position was
+      rewritten as a single length computation with a new comment; the
+      debug message was dropped. One comment terminator is still
+      attributed.
+  - name: Ciprian Hacman
+    commits: [1eb3fbd8d]
+    lines_before: 4
+    basis: replaced
+    note: >-
+      Control character escaping was reimplemented as
+      propEscapeControlChars() (exact buffer size, digits computed for
+      either base).
+  - name: Zhuang Yuyao
+    commits: [d65470842]
+    lines_before: 5
+    basis: removed
+    note: >-
+      The field_expand loop was only compiled with STRICT_GPLV3, which the
+      build never defines. The dead block was removed from msg.c. The
+      matching declarations in template.c/template.h are outside this
+      file.
+  - name: Mattia Barbon (Booking.com)
+    commits: [a11ad1a45]
+    lines_before: 26
+    basis: replaced_and_non_protectable
+    note: >-
+      formatISOWeekOrYear() was rewritten (early range check, one
+      conditional return, new comment); the range error text is a
+      user-visible interface and kept. Remaining: the case labels and calls
+      for the isoweek/isoweekyear date formats in the three timestamp
+      getters (dictated by the format enum), braces and blank lines.
+  - name: Steven A. Falco
+    commits: [d4c048af3]
+    lines_before: 20
+    basis: replaced_and_non_protectable
+    note: >-
+      $uptime evaluation reimplemented: msgSystemUptime() returns seconds or
+      -1, MsgGetProp() formats them and records the length. Remaining: the
+      sys/sysinfo.h include, the "**SYSCALL FAILED**" error text
+      (user-visible) and a break. The PROP_SYS_UPTIME name lookup is now an
+      entry of the new property name table.
+  - name: Peter Portante (Red Hat), uptime part
+    commits: [2470f0f72]
+    lines_before: 2
+    basis: replaced
+    note: >-
+      The two snprintf() calls that format the uptime (sizeof cleanup)
+      went with the old uptime code. textpri() (the other five lines of
+      this commit) was rewritten: one allocation of the exact size, both
+      parts copied with memcpy() and joined by '.'. The call
+      "pRes = textpri(pMsg);" remains (non_protectable).
+  - name: Tomas Heinrich (Red Hat)
+    commits: [54212d06c]
+    lines_before: 6
+    basis: replaced
+    note: Free/ownership fixes in the old uptime code, replaced with it. One "*pbMustBeFreed = 1;" line is still matched.
+  - name: Martin Carpenter
+    commits: [218b0c033]
+    lines_before: 5
+    basis: replaced
+    note: >-
+      HAVE_SYSINFO_UPTIME guard and comment in the uptime code replaced
+      (Carpenter also consented in 2013). The closing "#endif" of the
+      include guard remains.
+  - name: Guillem Jover
+    commits: [9c62c6b22]
+    lines_before: 1
+    basis: replaced
+    note: The fallback assignment for platforms without uptime source was rewritten; the message text is unchanged (user-visible).
+  - name: RJ Bergeron
+    commits: [6d90af873, 32de3f674]
+    lines_before: 8
+    basis: reworded_and_non_protectable
+    note: >-
+      The comment on the day-of-year table was reworded. The table itself is
+      the list "001".."366". Remaining: case labels and table lookups for the
+      ordinal and week date formats, and a blank line.
+  - name: Philippe Duveau (PMU)
+    commits: [9ad7324df]
+    lines_before: 25
+    basis: partially_replaced
+    note: >-
+      The $WDAY rendering in getNOW() and the two MsgGetProp() cases were
+      replaced by the table-driven getNowProp() (one case group for the
+      whole $NOW family). The $WDAY name lookup is now an entry of the new
+      property name table, and MsgAddToStructuredData() was rewritten
+      (keep length computed once, one realloc(), explicit terminator).
+      Remaining: case labels for $WDAY (dictated by the property ids),
+      "*pbMustBeFreed = 1;", two break statements and the
+      "lenStrucData = 0" initialisation (non_protectable).
+  - name: Jérôme Renard
+    commits: [744d7c426]
+    lines_before: 38
+    basis: replaced_and_non_protectable
+    note: >-
+      msgSetUUID() and getUUID() were replaced by a new getUUID() that
+      creates and reads the value under the message lock (the old code
+      read it unlocked and, if out of memory, stored a string constant that
+      the destructor then freed). The "uuid" name lookup is now an entry of
+      the new property name table. Remaining: the uuid/uuid.h include,
+      field initialisation and
+      serialisation, case labels and calls to getUUID(), and braces.
+  - name: Janmejay Singh
+    commits: [9c28cc995, 2e3266b09, 4ca5e217e, 15afe8245, 9441bbd67]
+    lines_before: 45
+    basis: replaced_and_non_protectable
+    note: >-
+      jsonVarExtract() (array subscripts "name[N]") reimplemented with its
+      own digit parser and a strict decimal index; the member update rules
+      of msgAddJSON() moved into the new jsonStoreMember(); the
+      shared-reference copy for global variables rewritten (now also
+      checks the copy for out of memory). Remaining: prototypes, calls of
+      jsonVarExtract()/msgAddJSON() with the shared-reference argument, a
+      "*pjson = NULL;" initialisation and braces.
+  - name: zhuyan (Weibo)
+    commits: [59235f839]
+    lines_before: 21
+    basis: replaced_and_non_protectable
+    note: >-
+      jsonToString() rewritten as one conditional expression with a new
+      comment; msgSetPropViaJSON() now converts the value once and passes
+      it to the new msgSetTextPropByName() instead of nine separate
+      conversions. Remaining: the function head, its brace and three
+      strdup(jsonToString(...)) calls.
+  - name: Nate Brown / Nathan Brown
+    commits: [31728f339, 1cd1ace0f]
+    lines_before: 21
+    basis: replaced_and_non_protectable
+    note: >-
+      The "do not double escape" rule for the jsonr/jsonfr formats was
+      reimplemented with jsonIsEscapeChar(). Remaining: the escapeAll
+      argument passed through jsonAddVal() and the dispatch of the four
+      json format options (dictated by the option names).
+  - name: Peter Portante (Red Hat)
+    commits: [b7d7fc72e]
+    lines_before: 17
+    basis: replaced
+    note: >-
+      Allocation checks around $!all-json and $jsonmesg replaced by the
+      rewritten all-json case (one copy under the message lock, "{}" for
+      an empty tree). One closing brace remains. Portante's other commits
+      are listed separately.
+  - name: Dustin Koupal
+    commits: [4767f7aed]
+    lines_before: 7
+    basis: replaced_and_non_protectable
+    note: >-
+      Format selection for $!all-json-plain rewritten; its name lookup is
+      now an entry of the new property name table. Nothing remains.
+  - name: Derek DiFilippo (jSonar)
+    commits: [3592dc603]
+    lines_before: 8
+    basis: replaced_and_non_protectable
+    note: >-
+      msgAddMultiMetadata() body rewritten. Remaining: the public function
+      signature (used by imfile) and braces.
+  - name: Julien Thomas (Zenetys)
+    commits: [ce5c3c2d3, c54d3d5e8, 1a1117c73, e5dc93e07]
+    lines_before: 20
+    basis: replaced_and_non_protectable
+    note: >-
+      The JSON-null guard of msgSetPropViaJSON() and the error path of
+      msgAddJSON() were rewritten (one exit for path errors and
+      non-object parents). Remaining: the bCreate argument in
+      jsonPathFindParent() calls, one type test and braces.
+  - name: Peter Portante (Red Hat), property names
+    commits: [d95508d31]
+    lines_before: 43
+    basis: replaced_and_non_protectable
+    note: >-
+      The strcasecmp() chain of propNameToID() was replaced by a static
+      table of canonical names plus historic aliases (timereported, source,
+      syslogpriority, syslogpriority-text, timereceived), searched
+      case-insensitively, and a separate helper for the "$!", "$." and "$/"
+      variable families; propIDToName() reads the same table. The names
+      themselves are the configuration interface. Remaining: the
+      PROP_GLOBAL_VAR case label and its "*GLOBAL_VARIABLE*" pseudo name
+      (non_protectable). New tests property-name-aliases.sh and its YAML
+      twin pin the aliases and case-insensitive matching.
+  - name: Noriko Hosoi (Red Hat)
+    commits: [9ac54f0d7]
+    lines_before: 4
+    basis: replaced
+    note: >-
+      The preservecase branch in resolveDNS() was rewritten as one
+      cvthname() call whose output argument is chosen by the flag.
+  - name: Miloslav Trmač (Red Hat)
+    commits: [3b5e2ec7b]
+    lines_before: 5
+    basis: replaced
+    note: >-
+      The datefmt fallback for entries without a template was moved into
+      the new helpers propDateFormat() and propDateOptionUTC(), used by
+      the TIMESTAMP and TIMEGENERATED cases.
+  - name: purnima (IBM, AIX port)
+    commits: [d45daa2af]
+    lines_before: 13
+    basis: replaced_and_non_protectable
+    note: >-
+      The AIX facility names for 12 and 15 ("aso", "caa") were rewritten as
+      two platform macros; one name table and one length table, whose two
+      platform entries take their length from the macro strings. Remaining: the #if/#else/#endif lines, the msg_t to smsg_t
+      rename in prototypes and declarations (type name only) and one
+      comment line about the message buffer, still Adiscon text with the
+      type name changed.
+  - name: Michael Biebl (Debian)
+    commits: [6569133c7]
+    lines_before: 6
+    basis: reworded_and_non_protectable
+    note: >-
+      Typo-fix commit. The four comments it touched (PROCID from TAG,
+      preparePROCID, TAG change signal, prepareAPPNAME) were reworded.
+      Remaining: the corrected spelling in a user-visible error message
+      and the call acquireProgramName() (renamed from aquire).
+  - name: single-line contributions
+    commits: [791b16ce0, 1dfa5f9d8, 1255a67fd, 321fc76f0, 37ec4dbcb, 1c71b9628, a3b06324a, a42774e87]
+    basis: non_protectable
+    note: >-
+      Kaiwang Chen (a MsgLock() call), Konstantin J. Chernov (two blank
+      lines), Jiri Vymazal (an assert on a cast offset), alakatos (reading
+      the max line size from the running config), Andrew Ruch (serialised
+      field name "pszStrucData", a file format string), hwoarang (#include
+      <json.h>), BurramsettyAkshayaPranathi (typo fix in a comment end),
+      Tomas Heinrich (adding the "$!" member to the jsonmesg object). Each
+      is a single line (statement, include, blank line or comment fix)
+      whose form is fixed by the surrounding API, format or interface.
+credited_in_adiscon_commits:
+  - commit: 172c4a435
+    credit: varmojfekoj (Tomas Heinrich, Red Hat), patch 2007
+    lines_before: 58
+    basis: replaced
+    note: >-
+      drop-cc, space-cc and secure-path drop/replace handling and the "."
+      and ".." mapping. Reimplemented as propMapChars() (one routine for
+      dropping or replacing a character class, no copy when nothing
+      changes, in place when the buffer is already owned) and
+      propFixPathDots(). Three lines remain: two closing braces and a blank
+      line.
+  - commit: 262111689
+    credit: varmojfekoj via Michael Meckelein (Adiscon), "patches" for 1.19.3, 2007
+    lines_before: 17
+    basis: replaced_and_non_protectable
+    note: >-
+      Secure-path code replaced as above. Remaining: the comment terminator
+      and the test of the two secure-path option flags, whose names are
+      dictated by the template entry structure.
+  - commit: a92017cfc
+    credit: varmojfekoj, patch 2007
+    lines_before: 6
+    basis: replaced
+    note: Substring start skipping and case conversion loop replaced by propSubstring() and propConvertCase().
+  - commit: de23e3ef8
+    credit: varmojfekoj, patch 2007
+    lines_before: 1
+    basis: replaced
+    note: Trailing LF test replaced by propDropTrailingLF().
+  - commit: a1b8bbd8a
+    credit: Andres Riancho, regex extension 2005
+    lines_before: 8
+    basis: replaced
+    note: >-
+      The regex evaluation (variables, nesting into the field branch, match
+      iteration, no-match handling) was reimplemented as propApplyRegex()
+      and propRegexNoMatchValue(). The credit line in the MsgGetProp()
+      header comment was removed with the code it described; this entry
+      keeps the credit.
+  - commit: 83b91cb89
+    credit: sur5r (PostgreSQL output module, 2007), date-pgsql format
+    lines_before: 12
+    basis: replaced
+    note: >-
+      The lazily formatted, cached MySQL and PgSQL timestamp texts in
+      getTimeReported() and getTimeGenerated() now share
+      msgCachedTimeText(). The formatting itself lives in datetime.c.
+  - commit: 6cffa83af
+    credit: wsp1991 (GitHub), report and analysis of a PROGRAMNAME race, 2017
+    lines_before: 5
+    basis: replaced
+    note: >-
+      getProgramName() now fills the name in msgEnsureProgramName() and
+      reads the pointer under the message lock (the old code read it after
+      unlocking). One closing brace remains.

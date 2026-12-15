@@ -35,6 +35,19 @@
       }
     },
     {
+      "module": "omhttp",
+      "configure_flag": "--enable-omhttp",
+      "module_file": "omhttp.so",
+      "summary": "HTTP output module for rsyslog",
+      "description": "This package provides the omhttp output module for sending logs to HTTP and HTTPS endpoints.",
+      "package_names": {
+        "deb": "rsyslog-omhttp",
+        "rpm": "rsyslog-omhttp",
+        "opensuse": "rsyslog-module-omhttp",
+        "apk": "rsyslog-omhttp"
+      }
+    },
+    {
       "module": "omotel",
       "configure_flag": "--enable-omotel",
       "module_file": "omotel.so",

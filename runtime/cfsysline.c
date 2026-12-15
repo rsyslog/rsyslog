@@ -305,19 +305,24 @@ finalize_it:
 
 
 static rsRetVal doGetPositiveInt(uchar **pp, rsRetVal (*pSetHdlr)(void *, uid_t), void *pVal) {
-    int val;
+    int64 val;
     DEFiRet;
 
-    CHKiRet(doGetInt(pp, NULL, &val));
+    CHKiRet(doGetSize(pp, NULL, &val));
+    if (loadConf != NULL && (val < INT_MIN || val > INT_MAX)) loadConf->local_legacy_numeric_error = 1;
     if (val < 1) {
-        LogError(0, RS_RET_INVALID_VALUE, "value %d must be greater than zero.", val);
+        LogError(0, RS_RET_INVALID_VALUE, "value %lld must be greater than zero.", val);
+        ABORT_FINALIZE(RS_RET_INVALID_VALUE);
+    }
+    if (val > INT_MAX) {
+        LogError(0, RS_RET_INVALID_VALUE, "value %lld too large for integer argument.", val);
         ABORT_FINALIZE(RS_RET_INVALID_VALUE);
     }
 
     if (pSetHdlr == NULL) {
-        *((int *)pVal) = val;
+        *((int *)pVal) = (int)val;
     } else {
-        CHKiRet(pSetHdlr(pVal, val));
+        CHKiRet(pSetHdlr(pVal, (int)val));
     }
 
 finalize_it:
@@ -431,7 +436,8 @@ static rsRetVal doGetGID(uchar **pp, rsRetVal (*pSetHdlr)(void *, uid_t), void *
     if (getSubString(pp, (char *)szName, sizeof(szName), ' ') != 0) {
         if (loadConf->globals.abortOnIDResolutionFail) {
             fprintf(stderr, "could not extract group name: %s\n", (char *)szName);
-            exit(1); /* good exit */
+            loadConf->load_abort_requested = 1;
+            ABORT_FINALIZE(RS_RET_CONF_LOAD_ABORTED);
         } else {
             LogError(0, RS_RET_NOT_FOUND, "could not extract group name");
             ABORT_FINALIZE(RS_RET_NOT_FOUND);
@@ -457,7 +463,8 @@ static rsRetVal doGetGID(uchar **pp, rsRetVal (*pSetHdlr)(void *, uid_t), void *
         iRet = RS_RET_NOT_FOUND;
         if (loadConf->globals.abortOnIDResolutionFail) {
             fprintf(stderr, "ID for group '%s' could not be found or error\n", szName);
-            exit(1); /* good exit */
+            loadConf->load_abort_requested = 1;
+            ABORT_FINALIZE(RS_RET_CONF_LOAD_ABORTED);
         }
     } else {
         if (pSetHdlr == NULL) {
@@ -494,7 +501,8 @@ static rsRetVal doGetUID(uchar **pp, rsRetVal (*pSetHdlr)(void *, uid_t), void *
     if (getSubString(pp, (char *)szName, sizeof(szName), ' ') != 0) {
         if (loadConf->globals.abortOnIDResolutionFail) {
             fprintf(stderr, "could not extract user name: %s\n", (char *)szName);
-            exit(1); /* good exit */
+            loadConf->load_abort_requested = 1;
+            ABORT_FINALIZE(RS_RET_CONF_LOAD_ABORTED);
         } else {
             LogError(0, RS_RET_NOT_FOUND, "could not extract user name");
             ABORT_FINALIZE(RS_RET_NOT_FOUND);
@@ -506,7 +514,8 @@ static rsRetVal doGetUID(uchar **pp, rsRetVal (*pSetHdlr)(void *, uid_t), void *
     if (ppwBuf == NULL) {
         if (loadConf->globals.abortOnIDResolutionFail) {
             fprintf(stderr, "ID for user '%s' could not be found or error\n", (char *)szName);
-            exit(1); /* good exit */
+            loadConf->load_abort_requested = 1;
+            ABORT_FINALIZE(RS_RET_CONF_LOAD_ABORTED);
         } else {
             LogError(0, RS_RET_NOT_FOUND, "ID for user '%s' could not be found or error", (char *)szName);
             iRet = RS_RET_NOT_FOUND;
@@ -754,14 +763,21 @@ static int cslchKeyCompare(void *pKey1, void *pKey2) {
 
 /* set data members for this object
  */
-static rsRetVal cslchSetEntry(
-    cslCmdHdlr_t *pThis, ecslCmdHdrlType eType, rsRetVal (*pHdlr)(), void *pData, int *permitted) {
+static rsRetVal cslchSetEntry(cslCmdHdlr_t *pThis,
+                              ecslCmdHdrlType eType,
+                              rsRetVal (*pHdlr)(),
+                              void *pData,
+                              const sbool bDataIsConfOffset,
+                              const size_t confOffset,
+                              int *permitted) {
     assert(pThis != NULL);
     assert(eType != eCmdHdlrInvalid);
 
     pThis->eType = eType;
     pThis->cslCmdHdlr = pHdlr;
     pThis->pData = pData;
+    pThis->bDataIsConfOffset = bDataIsConfOffset;
+    pThis->confOffset = confOffset;
     pThis->permitted = permitted;
 
     return RS_RET_OK;
@@ -771,52 +787,67 @@ static rsRetVal cslchSetEntry(
 /* call the specified handler
  */
 static rsRetVal cslchCallHdlr(cslCmdHdlr_t *pThis, uchar **ppConfLine) {
+    void *pData;
     DEFiRet;
     assert(pThis != NULL);
     assert(ppConfLine != NULL);
 
+    /* A setting owned by the config is resolved against the config that is
+     * being loaded right now, not against the one that existed when the
+     * handler was registered. This keeps the handlers valid for every load.
+     */
+    if (pThis->bDataIsConfOffset) {
+        if (loadConf == NULL) {
+            LogError(0, RS_RET_INTERNAL_ERROR, "config directive used while no config is being loaded");
+            ABORT_FINALIZE(RS_RET_INTERNAL_ERROR);
+        }
+        pData = (void *)((char *)loadConf + pThis->confOffset);
+    } else {
+        pData = pThis->pData;
+    }
+
     switch (pThis->eType) {
         case eCmdHdlrCustomHandler:
-            CHKiRet(doCustomHdlr(ppConfLine, pThis->cslCmdHdlr, pThis->pData));
+            CHKiRet(doCustomHdlr(ppConfLine, pThis->cslCmdHdlr, pData));
             break;
         case eCmdHdlrUID:
-            CHKiRet(doGetUID(ppConfLine, pThis->cslCmdHdlr, pThis->pData));
+            CHKiRet(doGetUID(ppConfLine, pThis->cslCmdHdlr, pData));
             break;
         case eCmdHdlrGID:
-            CHKiRet(doGetGID(ppConfLine, pThis->cslCmdHdlr, pThis->pData));
+            CHKiRet(doGetGID(ppConfLine, pThis->cslCmdHdlr, pData));
             break;
         case eCmdHdlrBinary:
-            CHKiRet(doBinaryOptionLine(ppConfLine, pThis->cslCmdHdlr, pThis->pData));
+            CHKiRet(doBinaryOptionLine(ppConfLine, pThis->cslCmdHdlr, pData));
             break;
         case eCmdHdlrFileCreateMode:
-            CHKiRet(doFileCreateMode(ppConfLine, pThis->cslCmdHdlr, pThis->pData));
+            CHKiRet(doFileCreateMode(ppConfLine, pThis->cslCmdHdlr, pData));
             break;
         case eCmdHdlrInt:
-            CHKiRet(doGetInt(ppConfLine, pThis->cslCmdHdlr, pThis->pData));
+            CHKiRet(doGetInt(ppConfLine, pThis->cslCmdHdlr, pData));
             break;
         case eCmdHdlrNonNegInt:
-            CHKiRet(doGetNonNegInt(ppConfLine, pThis->cslCmdHdlr, pThis->pData));
+            CHKiRet(doGetNonNegInt(ppConfLine, pThis->cslCmdHdlr, pData));
             break;
         case eCmdHdlrPositiveInt:
-            CHKiRet(doGetPositiveInt(ppConfLine, pThis->cslCmdHdlr, pThis->pData));
+            CHKiRet(doGetPositiveInt(ppConfLine, pThis->cslCmdHdlr, pData));
             break;
         case eCmdHdlrSize:
-            CHKiRet(doGetSize(ppConfLine, pThis->cslCmdHdlr, pThis->pData));
+            CHKiRet(doGetSize(ppConfLine, pThis->cslCmdHdlr, pData));
             break;
         case eCmdHdlrGetChar:
-            CHKiRet(doGetChar(ppConfLine, pThis->cslCmdHdlr, pThis->pData));
+            CHKiRet(doGetChar(ppConfLine, pThis->cslCmdHdlr, pData));
             break;
         case eCmdHdlrFacility:
-            CHKiRet(doFacility(ppConfLine, pThis->cslCmdHdlr, pThis->pData));
+            CHKiRet(doFacility(ppConfLine, pThis->cslCmdHdlr, pData));
             break;
         case eCmdHdlrSeverity:
-            CHKiRet(doSeverity(ppConfLine, pThis->cslCmdHdlr, pThis->pData));
+            CHKiRet(doSeverity(ppConfLine, pThis->cslCmdHdlr, pData));
             break;
         case eCmdHdlrGetWord:
-            CHKiRet(doGetWord(ppConfLine, pThis->cslCmdHdlr, pThis->pData));
+            CHKiRet(doGetWord(ppConfLine, pThis->cslCmdHdlr, pData));
             break;
         case eCmdHdlrGoneAway:
-            CHKiRet(doGoneAway(ppConfLine, pThis->cslCmdHdlr, pThis->pData));
+            CHKiRet(doGoneAway(ppConfLine, pThis->cslCmdHdlr, pData));
             break;
         /* some non-legacy handler (used in v6+ solely) */
         case eCmdHdlrInvalid:
@@ -882,15 +913,21 @@ finalize_it:
 
 /* add a handler entry to a known command
  */
-static rsRetVal cslcAddHdlr(
-    cslCmd_t *pThis, ecslCmdHdrlType eType, rsRetVal (*pHdlr)(), void *pData, void *pOwnerCookie, int *permitted) {
+static rsRetVal cslcAddHdlr(cslCmd_t *pThis,
+                            ecslCmdHdrlType eType,
+                            rsRetVal (*pHdlr)(),
+                            void *pData,
+                            const sbool bDataIsConfOffset,
+                            const size_t confOffset,
+                            void *pOwnerCookie,
+                            int *permitted) {
     DEFiRet;
     cslCmdHdlr_t *pCmdHdlr = NULL;
 
     assert(pThis != NULL);
 
     CHKiRet(cslchConstruct(&pCmdHdlr));
-    CHKiRet(cslchSetEntry(pCmdHdlr, eType, pHdlr, pData, permitted));
+    CHKiRet(cslchSetEntry(pCmdHdlr, eType, pHdlr, pData, bDataIsConfOffset, confOffset, permitted));
     CHKiRet(llAppend(&pThis->llCmdHdlrs, pOwnerCookie, pCmdHdlr));
 
 finalize_it:
@@ -916,13 +953,15 @@ finalize_it:
  * v2 function and supplies a "don't care (NULL)" pointer as this argument.
  * rgerhards, 2012-06-26
  */
-rsRetVal regCfSysLineHdlr2(const uchar *pCmdName,
-                           int bChainingPermitted,
-                           ecslCmdHdrlType eType,
-                           rsRetVal (*pHdlr)(),
-                           void *pData,
-                           void *pOwnerCookie,
-                           int *permitted) {
+static rsRetVal doRegCfSysLineHdlr(const uchar *pCmdName,
+                                   int bChainingPermitted,
+                                   ecslCmdHdrlType eType,
+                                   rsRetVal (*pHdlr)(),
+                                   void *pData,
+                                   const sbool bDataIsConfOffset,
+                                   const size_t confOffset,
+                                   void *pOwnerCookie,
+                                   int *permitted) {
     DEFiRet;
     cslCmd_t *pThis;
     uchar *pMyCmdName;
@@ -931,7 +970,7 @@ rsRetVal regCfSysLineHdlr2(const uchar *pCmdName,
     if (iRet == RS_RET_NOT_FOUND) {
         /* new command */
         CHKiRet(cslcConstruct(&pThis, bChainingPermitted));
-        CHKiRet_Hdlr(cslcAddHdlr(pThis, eType, pHdlr, pData, pOwnerCookie, permitted)) {
+        CHKiRet_Hdlr(cslcAddHdlr(pThis, eType, pHdlr, pData, bDataIsConfOffset, confOffset, pOwnerCookie, permitted)) {
             cslcDestruct(pThis);
             FINALIZE;
         }
@@ -951,7 +990,7 @@ rsRetVal regCfSysLineHdlr2(const uchar *pCmdName,
         if (pThis->bChainingPermitted == 0 || bChainingPermitted == 0) {
             ABORT_FINALIZE(RS_RET_CHAIN_NOT_PERMITTED);
         }
-        CHKiRet_Hdlr(cslcAddHdlr(pThis, eType, pHdlr, pData, pOwnerCookie, permitted)) {
+        CHKiRet_Hdlr(cslcAddHdlr(pThis, eType, pHdlr, pData, bDataIsConfOffset, confOffset, pOwnerCookie, permitted)) {
             cslcDestruct(pThis);
             FINALIZE;
         }
@@ -959,6 +998,32 @@ rsRetVal regCfSysLineHdlr2(const uchar *pCmdName,
 
 finalize_it:
     RETiRet;
+}
+
+rsRetVal regCfSysLineHdlr2(const uchar *pCmdName,
+                           int bChainingPermitted,
+                           ecslCmdHdrlType eType,
+                           rsRetVal (*pHdlr)(),
+                           void *pData,
+                           void *pOwnerCookie,
+                           int *permitted) {
+    return doRegCfSysLineHdlr(pCmdName, bChainingPermitted, eType, pHdlr, pData, 0, 0, pOwnerCookie, permitted);
+}
+
+/* Register a handler for a setting that lives inside rsconf_t. confOffset is
+ * offsetof(rsconf_t, <member>). When the directive is processed, the value is
+ * written to that member of the config currently being loaded (loadConf).
+ * Unlike a plain data pointer, this stays correct when more than one config is
+ * loaded during the lifetime of the process, so such handlers need to be
+ * registered only once.
+ */
+rsRetVal regCfSysLineHdlrConf(const uchar *pCmdName,
+                              int bChainingPermitted,
+                              ecslCmdHdrlType eType,
+                              rsRetVal (*pHdlr)(),
+                              size_t confOffset,
+                              void *pOwnerCookie) {
+    return doRegCfSysLineHdlr(pCmdName, bChainingPermitted, eType, pHdlr, NULL, 1, confOffset, pOwnerCookie, NULL);
 }
 
 rsRetVal regCfSysLineHdlr(const uchar *pCmdName,
@@ -1102,7 +1167,11 @@ void dbgPrintCfSysLineHandlers(void) {
         llCookieCmdHdlr = NULL;
         while (llGetNextElt(&pCmd->llCmdHdlrs, &llCookieCmdHdlr, (void *)&pCmdHdlr) == RS_RET_OK) {
             dbgprintf("\t\ttype : %d\n", pCmdHdlr->eType);
-            dbgprintf("\t\tpData: 0x%lx\n", (unsigned long)pCmdHdlr->pData);
+            if (pCmdHdlr->bDataIsConfOffset) {
+                dbgprintf("\t\tconfig offset: %zu\n", pCmdHdlr->confOffset);
+            } else {
+                dbgprintf("\t\tpData: 0x%lx\n", (unsigned long)pCmdHdlr->pData);
+            }
             dbgprintf("\t\tHdlr : 0x%lx\n", (unsigned long)pCmdHdlr->cslCmdHdlr);
             dbgprintf("\t\tOwner: 0x%lx\n", (unsigned long)llCookieCmdHdlr->pKey);
             dbgprintf("\n");

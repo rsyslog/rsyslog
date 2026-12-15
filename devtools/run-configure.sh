@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 printf "running configure with\nCC:\t$CC\nCFLAGS:\t$CFLAGS\n"
 if [ "$RSYSLOG_CONFIGURE_OPTIONS_OVERRIDE" != "" ]; then
 	RSYSLOG_CONFIGURE_OPTIONS="$RSYSLOG_CONFIGURE_OPTIONS_OVERRIDE"

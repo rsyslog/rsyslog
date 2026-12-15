@@ -1,10 +1,12 @@
-# call this via "python[3] script name"
+# Provide deterministic retry bodies and a reserved, unavailable primary port
+# so the batch tests can distinguish response truncation and failover routing.
 import argparse
 import json
 import os
 import zlib
 import base64
 import random
+import socket
 import time
 
 try:
@@ -102,7 +104,7 @@ class MyHandler(BaseHTTPRequestHandler):
             code = metadata['fail_with'] if metadata['fail_with'] else 500
             self.send_response(code)
             self.end_headers()
-            self.wfile.write(b'INTERNAL ERROR')
+            self.wfile.write(metadata['fail_body'])
             return
 
         content_length = int(self.headers['Content-Length'] or 0)
@@ -185,7 +187,15 @@ if __name__ == '__main__':
                         default=-1, help='stop failing after n seconds from the first POST')
     parser.add_argument('--decompress', action='store_true', default=False, help='decompress posted data')
     parser.add_argument('--userpwd', action='store', default='', help='only accept this user:password combination')
+    parser.add_argument('--large-failure', action='store_true', help='return a long retry response')
+    parser.add_argument('--offline-port-file', default='', help='reserve an unavailable primary server port')
     args = parser.parse_args()
+    metadata['fail_body'] = b'X' * 8192 if args.large_failure else b'INTERNAL ERROR'
+    if args.offline_port_file:
+        offline = socket.socket()
+        offline.bind(('127.0.0.1', 0))
+        with open(args.offline_port_file, 'w') as port_file:
+            port_file.write(str(offline.getsockname()[1]))
     metadata['echo_get'] = args.echo_get
     metadata['fail_after'] = args.fail_after
     metadata['fail_every'] = args.fail_every

@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+global:
+  senders.keeptrack: "on"
+  senders.timeoutAfter: 1
+  senders.reportGoneAway: "on"
+  janitor.interval: 1
+
+modules:
+  - load: "../plugins/imtcp/.libs/imtcp"
+
+templates:
+  - name: msgonly
+    type: string
+    string: "%msg%\n"
+
+inputs:
+  - type: imtcp
+    address: "127.0.0.1"
+    port: "0"
+    listenPortFileName: "@DYNNAME@.tcpflood_port"
+    ruleset: tcp
+
+rulesets:
+  - name: tcp
+    script: |
+      if $msg contains "msgnum:" then
+        action(type="omfile" file="@OUT_LOG@" template="msgonly")

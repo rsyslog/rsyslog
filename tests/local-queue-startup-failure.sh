@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # Inject family allocation and partially finalized worker-pool failures in
 # actual local graph startup. Main, ruleset and action nodes (including global
 # boundaries) must fail despite abortOnFailedQueueStartup=off, unwind constructed

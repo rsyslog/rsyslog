@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # This file is part of rsyslog.
 # Released under ASL 2.0.
 # Verify a local family requests cancellation for every blocked FE before it

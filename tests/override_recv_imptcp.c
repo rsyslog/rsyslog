@@ -1,3 +1,10 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* LD_PRELOAD test shim for imptcp: when RSYSLOG_TEST_IMPTCP_RECV_TAIL is set,
+ * a 2-byte "X\n" recv() into a 128 KiB buffer gets a sentinel string written
+ * past the returned length. imptcp must honor the returned length and never
+ * parse the stale tail; the sentinel showing up in output is the failure
+ * oracle. */
+
 #define _GNU_SOURCE
 #include "config.h"
 

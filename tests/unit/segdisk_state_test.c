@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
 /*
  * Unit coverage for the segmentedDisk two-slot state selector. The oracle is
  * exact slot selection or rejection for CRC, version, UUID, and wraparound

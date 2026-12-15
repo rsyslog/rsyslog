@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 ## diag.sh stub for rsyslog test harness forwarding
 ##
 ## This stub lives at the repo root so that every test’s

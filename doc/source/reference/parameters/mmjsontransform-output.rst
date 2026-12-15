@@ -34,8 +34,8 @@ configuration uses a leading ``$`` symbol, it is stripped automatically before
 validation. The module rejects other prefixes during configuration.
 
 At runtime ``mmjsontransform`` verifies that the destination property does not
-already exist. Attempting to overwrite an existing value raises an error and
-the action aborts without modifying the message.
+already exist. Attempting to overwrite an existing value leaves the message
+unchanged.
 
 Input usage
 -----------

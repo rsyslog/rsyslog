@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Sync Docker Hub repository descriptions for the rsyslog image family.
 
 By default the script runs in dry-run mode and prints the intended updates.

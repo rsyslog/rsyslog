@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: Apache-2.0
+# Regression for OSS-Fuzz issue 593373220 (timeout): 300 zstd RLE blocks of
+# 131,071 bytes each (1,206 bytes), unlimited expansion ratio, bytewise
+# receives. The same stream with 2,500 blocks (10 KB) decompressed to 327 MB
+# and ran over 60 s under UBSan; the harness now skips unlimited-ratio
+# compressed inputs above 1 KiB, so this seed must finish at once.
+
+02 00 40 18 28 b5 2f fd 00 58 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff
+0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fa ff 0f 41 fb ff 0f 41

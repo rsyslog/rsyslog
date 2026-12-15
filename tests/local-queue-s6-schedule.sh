@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # A closed dequeue window must hold a real imtcp FE's accepted ID without a
 # callback. The main queue remains unscheduled for harness control traffic.
 # Observe the scheduled worker's wait plus queued ownership before shutdown;

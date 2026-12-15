@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # A one-record FixedArray queue reaches its discard watermark before the worker
 # consumes it. The record is therefore a discard-only batch (nElem == 0,
 # nElemDeq == 1). Empty shutdown must complete that batch and exit within ten

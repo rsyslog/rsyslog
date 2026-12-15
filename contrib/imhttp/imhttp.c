@@ -1047,6 +1047,29 @@ static sbool read_auth_file(FILE *filep, struct auth_s *auth) {
 }
 
 /**
+ * Compare a presented API key with a stored token in time that does not
+ * depend on where the first differing byte is.
+ *
+ * @param presented key from the request, NUL-terminated
+ * @param stored token from the file
+ * @param storedLen length of stored
+ * @return 1 if equal, else 0
+ *
+ * @note The loop always runs over the stored token; only the stored length
+ *       (not secret per request) and the presented length affect timing.
+ */
+static int apiKeyEquals(const char *presented, const char *stored, size_t storedLen) {
+    const size_t presentedLen = strlen(presented);
+    unsigned char diff = (unsigned char)(presentedLen != storedLen);
+    size_t i;
+    for (i = 0; i < storedLen; ++i) {
+        const unsigned char p = (i < presentedLen) ? (unsigned char)presented[i] : 0;
+        diff |= (unsigned char)(p ^ (unsigned char)stored[i]);
+    }
+    return diff == 0;
+}
+
+/**
  * Validate an API key against a token file.
  *
  * @param filep open token file
@@ -1078,7 +1101,7 @@ static sbool read_api_key_file(FILE *filep, const char *presentedApiKey) {
             continue;
         }
 
-        if (strcmp(presentedApiKey, workbuf) == 0) {
+        if (apiKeyEquals(presentedApiKey, workbuf, l)) {
             return 1;
         }
     }

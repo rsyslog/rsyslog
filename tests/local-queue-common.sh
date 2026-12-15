@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # Shared deterministic helpers for the bounded local-queue scenarios.  All
 # waits poll an observable impstats snapshot or a test-owned file, never a
 # guessed scheduling delay.

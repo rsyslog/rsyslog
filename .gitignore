@@ -87,7 +87,6 @@ tests/inputfilegen
 tests/minitcpsrv
 tests/msleep
 tests/nettester
-tests/ourtail
 tests/randomgen
 tests/set-envvars
 tests/syslog_caller

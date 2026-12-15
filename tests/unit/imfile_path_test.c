@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
 /* Unit test for imfile parent-path extraction. In particular, this verifies
  * that a top-level absolute path such as "/LN" has parent "/" without
  * creating or modifying any path in the host root filesystem.

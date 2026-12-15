@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
 /* rsyslog testbench tool to mangle .qi files
  *
  * Copyright (C) 2016 by Rainer Gerhards

@@ -30,6 +30,7 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <sys/resource.h>
 #include <dirent.h>
 #include <unistd.h>
 #include <errno.h>
@@ -263,14 +264,6 @@ static __attribute__((noreturn)) void rsyslogd_usage(void) {
             "For further information see https://www.rsyslog.com/doc/\n");
     exit(1); /* "good" exit - done to terminate usage() */
 }
-
-#ifndef HAVE_SETSID
-extern void untty(void); /* in syslogd.c, GPLv3 */
-static int setsid(void) {
-    untty();
-    return 0;
-}
-#endif
 
 /* helper for imdiag. Returns if HUP processing has been requested or is not
  * yet finished. We know this is racy, but imdiag handles this part by
@@ -847,18 +840,37 @@ static rsRetVal preprocessBatch(batch_t *pBatch, wti_t *pWti) {
         pMsg = pBatch->pElem[i].pMsg;
         if ((pMsg->msgFlags & NEEDS_ACLCHK_U) != 0) {
             DBGPRINTF("msgConsumer: UDP ACL must be checked for message (hostname-based)\n");
-            if (net.cvthname(pMsg->rcvFrom.pfrominet, &localName, &fqdn, &ip) != RS_RET_OK) continue;
-            bIsPermitted = net.isAllowedSender2((uchar *)"UDP", (struct sockaddr *)pMsg->rcvFrom.pfrominet,
-                                                (char *)propGetSzStr(fqdn), 1);
-            if (!bIsPermitted) {
-                DBGPRINTF("Message from '%s' discarded, not a permitted sender host\n", propGetSzStr(fqdn));
-                pBatch->eltState[i] = BATCH_STATE_DISC;
+            bIsPermitted = 0; /* fail closed if we cannot check */
+            ip = fqdn = localName = NULL;
+            if ((pMsg->msgFlags & NEEDS_DNSRESOL) == 0) {
+                /* the sender address was already replaced by its resolved
+                 * name (e.g. by early ratelimiter processing), so the
+                 * address is no longer available for the check.
+                 */
+                DBGPRINTF("msgConsumer: sender address no longer available, cannot check ACL\n");
+            } else if (net.cvthname(pMsg->rcvFrom.pfrominet, &localName, &fqdn, &ip) == RS_RET_OK) {
+                bIsPermitted = net.isAllowedSender2((uchar *)"UDP", (struct sockaddr *)pMsg->rcvFrom.pfrominet,
+                                                    (char *)propGetSzStr(fqdn), 1);
+                if (!bIsPermitted) {
+                    DBGPRINTF("Message from '%s' discarded, not a permitted sender host\n", propGetSzStr(fqdn));
+                }
             } else {
-                /* save some of the info we obtained */
-                MsgSetRcvFrom(pMsg, localName);
-                CHKiRet(MsgSetRcvFromIP(pMsg, ip));
-                pMsg->msgFlags &= ~NEEDS_ACLCHK_U;
+                DBGPRINTF("msgConsumer: could not resolve sender, cannot check ACL\n");
             }
+            /* cvthname() hands out references even on failure */
+            if (localName != NULL) prop.Destruct(&localName);
+            if (fqdn != NULL) prop.Destruct(&fqdn);
+            if (ip != NULL) prop.Destruct(&ip);
+            if (!bIsPermitted) {
+                pBatch->eltState[i] = BATCH_STATE_DISC;
+                continue;
+            }
+            /* fromhost and friends are set later by the regular DNS
+             * resolution path (resolveDNS), which honors PRESERVE_CASE
+             * and also sets fromhost-port. The result comes from the
+             * DNS cache entry we just used.
+             */
+            pMsg->msgFlags &= ~NEEDS_ACLCHK_U;
         }
         if ((pMsg->msgFlags & NEEDS_PARSING) != 0) {
             if ((localRet = parser.ParseMsg(pMsg)) != RS_RET_OK) {
@@ -868,7 +880,6 @@ static rsRetVal preprocessBatch(batch_t *pBatch, wti_t *pWti) {
         }
     }
 
-finalize_it:
     RETiRet;
 }
 
@@ -1032,9 +1043,9 @@ finalize_it:
     RETiRet;
 }
 
-rsRetVal startMainQueue(rsconf_t *cnf, qqueue_t *const pQueue) {
+rsRetVal startMainQueue(qqueue_t *const pQueue) {
     DEFiRet;
-    CHKiRet_Hdlr(qqueueStart(cnf, pQueue)) {
+    CHKiRet_Hdlr(qqueueStart(pQueue)) {
         /* no queue is fatal, we need to give up in that case... */
         LogError(0, iRet, "could not start (ruleset) main message queue");
         if (pQueue->local_graph_conf != NULL) {
@@ -1058,7 +1069,7 @@ rsRetVal startMainQueue(rsconf_t *cnf, qqueue_t *const pQueue) {
             exit(1); /* "good" exit, this is intended here */
         }
         pQueue->qType = QUEUETYPE_DIRECT;
-        CHKiRet_Hdlr(qqueueStart(cnf, pQueue)) {
+        CHKiRet_Hdlr(qqueueStart(pQueue)) {
             /* no queue is fatal, we need to give up in that case... */
             LogError(0, iRet, "fatal error: could not even start queue in direct mode");
         }
@@ -1502,6 +1513,62 @@ static void rsyslogdDebugSwitch(void) {
  * of a break-in is very low in the startup phase, we decide it is more important
  * to emit error messages.
  */
+/* Fingerprint of process-wide state that a config load can change. A
+ * detached config load must leave it untouched.
+ */
+static void devProcessFingerprint(char *const buf, const size_t lenBuf) {
+    struct rlimit lim;
+    const uchar *const hn = glblGetLocalHostName();
+    if (getrlimit(RLIMIT_NOFILE, &lim) != 0) lim.rlim_cur = 0;
+    snprintf(buf, lenBuf,
+             "hostname=%s fqdn=%d debug=%d json=%d abortOnErr=%d unload=%d dbgWhitelist=%d dbgFiles=%zu "
+             "nofile=%llu stats=%d",
+             hn == NULL ? "(null)" : (const char *)hn, glbl.GetPreserveFQDN(), (int)Debug, glblJsonFormatOpt,
+             glblAbortOnProgramError, glblUnloadModules, glblDbgWhitelist, glblDbgFilesNum,
+             (unsigned long long)lim.rlim_cur, statsobjDevCountPublished());
+}
+
+/* Developer-only check for the repeatable config load (config reload work).
+ * With RSYSLOG_DEV_LOAD_TWICE set in a config check run (-N), the same config
+ * is loaded a second time in the same process, right after the first load,
+ * as a detached config (as a config reload will do it). Both loads print a
+ * summary line; the testbench compares the summaries and the messages both
+ * loads emitted. The process-wide state must be the same before and after
+ * the detached load. The detached config is then freed again.
+ * The first load stays the config of this run.
+ */
+static void devLoadTwice(const rsRetVal firstRet) {
+    rsconf_t *const first = loadConf;
+    rsconf_t *second = NULL;
+    rsRetVal secondRet;
+    char fpBefore[1024];
+    char fpAfter[1024];
+
+    rsconfDevPrintSummary(first, "first load");
+    fprintf(stderr, "rsyslogd: dev: first load result %d, second load begins\n", firstRet);
+    devProcessFingerprint(fpBefore, sizeof(fpBefore));
+    secondRet = rsconfLoadDetached(&second, ConfFile);
+    /* a check run never hands the config out, but loadConf points to it */
+    second = loadConf;
+    loadConf = first;
+    devProcessFingerprint(fpAfter, sizeof(fpAfter));
+    fprintf(stderr, "rsyslogd: dev: second load result %d\n", secondRet);
+    rsconfDevPrintSummary(second, "second load");
+    if (second != NULL) {
+        for (int i = 0; i < second->nSkippedProcSettings; ++i)
+            fprintf(stderr, "rsyslogd: dev: second load: process-wide setting not applied: %s\n",
+                    second->skippedProcSettings[i]);
+    }
+    if (strcmp(fpBefore, fpAfter)) {
+        fprintf(stderr, "rsyslogd: dev: second load changed process state: before '%s' after '%s'\n", fpBefore,
+                fpAfter);
+    } else {
+        fprintf(stderr, "rsyslogd: dev: process state unchanged by second load\n");
+    }
+    fprintf(stderr, "rsyslogd: dev: second load discarded: %d\n", rsconfDiscard(&second));
+}
+
+
 static void initAll(int argc, char **argv) {
     rsRetVal localRet;
     int ch;
@@ -1796,6 +1863,14 @@ static void initAll(int argc, char **argv) {
     resetErrMsgsFlag();
     reloadPreflightNoteCwd(); /* relative -f/-M paths are resolved against this */
     localRet = rsconf.Load(&ourConf, ConfFile);
+    if (localRet == RS_RET_CONF_LOAD_ABORTED) {
+        /* the config requested the abort; the reason is already on stderr.
+         * Same exit code as when the load paths called exit(1) themselves. */
+        exit(1);
+    }
+    if (iConfigVerify && getenv("RSYSLOG_DEV_LOAD_TWICE") != NULL) {
+        devLoadTwice(localRet);
+    }
     cfgfilesSeal(); /* all config files are known now */
     /* Never permit an unaudited local graph, including developer/partial-config
      * modes or AbortOnUncleanConfig=off. Check before any activation side effects. */
