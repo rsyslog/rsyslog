@@ -125,3 +125,10 @@ skip yaml-mmexternal-errorfile.sh
 # Solaris-specific behavior; both frontends stay covered on Linux.
 skip imkafka-json-split-*
 skip yaml-imkafka-json-split-*
+
+# omczmq template ownership at teardown: needs CZMQ and is a memory-ownership
+# check whose real oracle is the sanitizer lane on Linux.
+skip omczmq-template-teardown.sh
+skip yaml-omczmq-template-teardown.sh
+skip czmq-curveclient-setup.sh
+skip yaml-czmq-curveclient-setup.sh
