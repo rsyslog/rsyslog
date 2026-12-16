@@ -1,355 +1,266 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Very simple program to listen for a mutual-TLS connection, require a valid
- * client certificate, and capture application data to a file.
- * Used for the rsyslog testbench.
- *
- * Copyright 2026 Cisco Systems, Inc., and/or its affiliates.
- * Copyright 2026 Adiscon GmbH.
- *
- * This file is part of rsyslog.
- *
- * Rsyslog is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- *
- * Rsyslog is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with Rsyslog.  If not, see <http://www.gnu.org/licenses/>.
- *
- * A copy of the GPL can be found in the file "COPYING" in this distribution.
+/* SPDX-FileCopyrightText: 2026 Adiscon GmbH
+ * SPDX-License-Identifier: Apache-2.0
  */
 
-#include <arpa/inet.h>
-#include <netdb.h>
-#include <openssl/conf.h>
-#include <openssl/err.h>
-#include <openssl/ssl.h>
+/* Accept one mutually authenticated TLS stream and capture its application bytes
+ * for the forwarding tests. Publish readiness only after loading credentials
+ * and applying the optional OPENSSL_MTLS_CFG commands.
+ */
+
+#include "minitcp_listener.h"
+
+#include <ctype.h>
+#include <errno.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
-static void write_listen_port_file(const int sock, const char *const port_file) {
-    if (port_file == NULL) {
-        return;
-    }
+#include <openssl/err.h>
+#include <openssl/ssl.h>
 
-    struct sockaddr_storage addr;
-    socklen_t addrlen = sizeof(addr);
-    char port[NI_MAXSERV];
-    FILE *fp;
-
-    if (getsockname(sock, (struct sockaddr *)&addr, &addrlen) != 0) {
-        perror("OPENSSL-MTLS: getsockname failed");
-        exit(EXIT_FAILURE);
-    }
-    if (getnameinfo((struct sockaddr *)&addr, addrlen, NULL, 0, port, sizeof(port), NI_NUMERICSERV) != 0) {
-        perror("OPENSSL-MTLS: getnameinfo failed");
-        exit(EXIT_FAILURE);
-    }
-
-    fp = fopen(port_file, "w");
-    if (fp == NULL) {
-        perror("OPENSSL-MTLS: unable to open port file");
-        exit(EXIT_FAILURE);
-    }
-    fprintf(fp, "%s\n", port);
-    fclose(fp);
+static void tls_error(const char *message) {
+    fprintf(stderr, "OPENSSL-MTLS: %s\n", message);
+    ERR_print_errors_fp(stderr);
 }
 
-static int create_socket(const char *const port, const char *const port_file) {
-    struct addrinfo hints;
-    struct addrinfo *res = NULL;
-    struct addrinfo *rp;
-    int s = -1;
-    int optval = 1;
-    int v6only = 0;
-
-    memset(&hints, 0, sizeof(hints));
-    hints.ai_family = AF_UNSPEC;
-    hints.ai_socktype = SOCK_STREAM;
-    hints.ai_flags = AI_PASSIVE;
-
-    if (getaddrinfo(NULL, port, &hints, &res) != 0) {
-        perror("OPENSSL-MTLS: getaddrinfo failed");
-        exit(EXIT_FAILURE);
+#if OPENSSL_VERSION_NUMBER >= 0x10002000L
+static char *trim(char *value) {
+    while (isspace((unsigned char)*value)) {
+        ++value;
     }
+    char *end = value + strlen(value);
+    while (end > value && isspace((unsigned char)end[-1])) {
+        *--end = '\0';
+    }
+    return value;
+}
 
-    for (rp = res; rp != NULL; rp = rp->ai_next) {
-        s = socket(rp->ai_family, rp->ai_socktype, rp->ai_protocol);
-        if (s < 0) {
+static int configure_tls(SSL_CTX *ctx, const char *settings) {
+    if (settings == NULL || *settings == '\0') {
+        return 1;
+    }
+    SSL_CONF_CTX *conf = SSL_CONF_CTX_new();
+    if (conf == NULL) {
+        tls_error("SSL_CONF_CTX_new failed");
+        return 0;
+    }
+    char *commands = strdup(settings);
+    if (commands == NULL) {
+        perror("OPENSSL-MTLS: strdup");
+        SSL_CONF_CTX_free(conf);
+        return 0;
+    }
+    SSL_CONF_CTX_set_ssl_ctx(conf, ctx);
+    SSL_CONF_CTX_set_flags(
+        conf, SSL_CONF_FLAG_FILE | SSL_CONF_FLAG_SERVER | SSL_CONF_FLAG_SHOW_ERRORS | SSL_CONF_FLAG_CERTIFICATE);
+    int ok = 0;
+    for (char *line = commands; line != NULL;) {
+        char *next = strpbrk(line, "\n;");
+        if (next != NULL) {
+            *next++ = '\0';
+        }
+        char *command = trim(line);
+        line = next;
+        if (*command == '\0') {
             continue;
         }
-
-        setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &optval, sizeof(optval));
-        if (rp->ai_family == AF_INET6) {
-            setsockopt(s, IPPROTO_IPV6, IPV6_V6ONLY, &v6only, sizeof(v6only));
+        char *value = strchr(command, '=');
+        if (value == NULL) {
+            fprintf(stderr, "OPENSSL-MTLS: expected name=value in OPENSSL_MTLS_CFG: %s\n", command);
+            goto done;
         }
-
-        if (bind(s, rp->ai_addr, rp->ai_addrlen) == 0) {
-            if (listen(s, 1) == 0) {
-                write_listen_port_file(s, port_file);
-                break;
-            }
-        }
-        close(s);
-        s = -1;
-    }
-
-    freeaddrinfo(res);
-
-    if (s < 0) {
-        perror("OPENSSL-MTLS: unable to bind or listen");
-        exit(EXIT_FAILURE);
-    }
-
-    return s;
-}
-
-static SSL_CTX *create_context(void) {
-    const SSL_METHOD *method;
-    SSL_CTX *ctx;
-
-#if OPENSSL_VERSION_NUMBER < 0x10100000L
-    method = SSLv23_server_method();
-#else
-    method = TLS_server_method();
-#endif
-
-    ctx = SSL_CTX_new(method);
-    if (ctx == NULL) {
-        fprintf(stderr, "OPENSSL-MTLS: unable to create SSL context\n");
-        ERR_print_errors_fp(stderr);
-        exit(EXIT_FAILURE);
-    }
-
-    return ctx;
-}
-
-static void apply_ssl_cfg(SSL_CTX *const ctx, const char *const cfg) {
-    SSL_CONF_CTX *cctx = NULL;
-    char *cfg_copy = NULL;
-    char *cursor;
-
-    if (cfg == NULL || *cfg == '\0') {
-        return;
-    }
-
-    cctx = SSL_CONF_CTX_new();
-    if (cctx == NULL) {
-        fprintf(stderr, "OPENSSL-MTLS: unable to allocate SSL_CONF_CTX\n");
-        ERR_print_errors_fp(stderr);
-        exit(EXIT_FAILURE);
-    }
-
-    SSL_CONF_CTX_set_flags(cctx, SSL_CONF_FLAG_FILE | SSL_CONF_FLAG_SERVER | SSL_CONF_FLAG_CERTIFICATE);
-    SSL_CONF_CTX_set_ssl_ctx(cctx, ctx);
-
-    cfg_copy = strdup(cfg);
-    if (cfg_copy == NULL) {
-        perror("OPENSSL-MTLS: strdup failed");
-        SSL_CONF_CTX_free(cctx);
-        exit(EXIT_FAILURE);
-    }
-
-    cursor = cfg_copy;
-    while (cursor != NULL && *cursor != '\0') {
-        char *line = cursor;
-        char *sep;
-        char *eq;
-        int conf_ret;
-
-        sep = strpbrk(cursor, "\n;");
-        if (sep != NULL) {
-            *sep = '\0';
-            cursor = sep + 1;
-        } else {
-            cursor = NULL;
-        }
-
-        while (*line == ' ' || *line == '\t' || *line == '\r') {
-            ++line;
-        }
-        if (*line == '\0') {
-            continue;
-        }
-
-        eq = strchr(line, '=');
-        if (eq == NULL) {
-            fprintf(stderr, "OPENSSL-MTLS: invalid SSL config command '%s'\n", line);
-            free(cfg_copy);
-            SSL_CONF_CTX_free(cctx);
-            exit(EXIT_FAILURE);
-        }
-        *eq = '\0';
-        ++eq;
-
-        conf_ret = SSL_CONF_cmd(cctx, line, eq);
-        if (conf_ret <= 0) {
-            fprintf(stderr, "OPENSSL-MTLS: SSL_CONF_cmd failed for '%s=%s'\n", line, eq);
+        *value++ = '\0';
+        if (SSL_CONF_cmd(conf, trim(command), trim(value)) <= 0) {
+            fprintf(stderr, "OPENSSL-MTLS: invalid SSL_CONF command: %s\n", command);
             ERR_print_errors_fp(stderr);
-            free(cfg_copy);
-            SSL_CONF_CTX_free(cctx);
-            exit(EXIT_FAILURE);
+            goto done;
         }
     }
-
-    if (SSL_CONF_CTX_finish(cctx) != 1) {
-        fprintf(stderr, "OPENSSL-MTLS: SSL_CONF_CTX_finish failed\n");
-        ERR_print_errors_fp(stderr);
-        free(cfg_copy);
-        SSL_CONF_CTX_free(cctx);
-        exit(EXIT_FAILURE);
-    }
-
-    free(cfg_copy);
-    SSL_CONF_CTX_free(cctx);
-}
-
-static void configure_context(SSL_CTX *const ctx,
-                              const char *const cert_file_path,
-                              const char *const key_file_path,
-                              const char *const ca_file_path) {
-    if (SSL_CTX_use_certificate_file(ctx, cert_file_path, SSL_FILETYPE_PEM) <= 0) {
-        fprintf(stderr, "OPENSSL-MTLS: unable to load server certificate\n");
-        ERR_print_errors_fp(stderr);
-        exit(EXIT_FAILURE);
-    }
-
-    if (SSL_CTX_use_PrivateKey_file(ctx, key_file_path, SSL_FILETYPE_PEM) <= 0) {
-        fprintf(stderr, "OPENSSL-MTLS: unable to load server private key\n");
-        ERR_print_errors_fp(stderr);
-        exit(EXIT_FAILURE);
-    }
-
-    if (SSL_CTX_check_private_key(ctx) != 1) {
-        fprintf(stderr, "OPENSSL-MTLS: server certificate/key mismatch\n");
-        ERR_print_errors_fp(stderr);
-        exit(EXIT_FAILURE);
-    }
-
-    if (SSL_CTX_load_verify_locations(ctx, ca_file_path, NULL) != 1) {
-        fprintf(stderr, "OPENSSL-MTLS: unable to load CA certificate\n");
-        ERR_print_errors_fp(stderr);
-        exit(EXIT_FAILURE);
-    }
-
-    SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
-    SSL_CTX_set_mode(ctx, SSL_MODE_AUTO_RETRY);
-    apply_ssl_cfg(ctx, getenv("OPENSSL_MTLS_CFG"));
-}
-
-static FILE *open_output_file(const char *const output_file) {
-    FILE *fp = fopen(output_file, "wb");
-    if (fp == NULL) {
-        perror("OPENSSL-MTLS: unable to open output file");
-        exit(EXIT_FAILURE);
-    }
-    return fp;
-}
-
-int main(int argc, char **argv) {
-    int sock = -1;
-    int client = -1;
-    int exit_status = EXIT_FAILURE;
-    struct sockaddr_storage addr;
-    socklen_t addrlen = sizeof(addr);
-    SSL_CTX *ctx = NULL;
-    SSL *ssl = NULL;
-    FILE *output = NULL;
-    X509 *peer_cert = NULL;
-    unsigned char buf[4096];
-
-    if (argc < 7) {
-        fprintf(stderr, "Usage: %s PORT CERT_FILE KEY_FILE CA_FILE PORT_FILE OUTPUT_FILE\n", argv[0]);
-        return EXIT_FAILURE;
-    }
-
-    SSL_load_error_strings();
-    OpenSSL_add_ssl_algorithms();
-
-    ctx = create_context();
-    configure_context(ctx, argv[2], argv[3], argv[4]);
-    sock = create_socket(argv[1], argv[5]);
-    output = open_output_file(argv[6]);
-
-    client = accept(sock, (struct sockaddr *)&addr, &addrlen);
-    if (client < 0) {
-        perror("OPENSSL-MTLS: accept failed");
-        goto done;
-    }
-
-    ssl = SSL_new(ctx);
-    if (ssl == NULL) {
-        fprintf(stderr, "OPENSSL-MTLS: SSL_new failed\n");
-        ERR_print_errors_fp(stderr);
-        goto done;
-    }
-
-    SSL_set_fd(ssl, client);
-    if (SSL_accept(ssl) <= 0) {
-        fprintf(stderr, "OPENSSL-MTLS: SSL_accept failed\n");
-        ERR_print_errors_fp(stderr);
-        goto done;
-    }
-
-    if (SSL_get_verify_result(ssl) != X509_V_OK) {
-        fprintf(stderr, "OPENSSL-MTLS: client certificate verification failed: %ld\n", SSL_get_verify_result(ssl));
-        goto done;
-    }
-
-    peer_cert = SSL_get_peer_certificate(ssl);
-    if (peer_cert == NULL) {
-        fprintf(stderr, "OPENSSL-MTLS: no client certificate presented\n");
-        goto done;
-    }
-
-    for (;;) {
-        const int nread = SSL_read(ssl, buf, sizeof(buf));
-        if (nread > 0) {
-            if (fwrite(buf, 1, (size_t)nread, output) != (size_t)nread) {
-                perror("OPENSSL-MTLS: fwrite failed");
-                goto done;
-            }
-            fflush(output);
-            continue;
-        }
-        if (nread == 0) {
-            exit_status = EXIT_SUCCESS;
-            break;
-        }
-
-        fprintf(stderr, "OPENSSL-MTLS: SSL_read failed\n");
-        ERR_print_errors_fp(stderr);
-        goto done;
+    ok = SSL_CONF_CTX_finish(conf) == 1;
+    if (!ok) {
+        tls_error("SSL_CONF_CTX_finish failed");
     }
 
 done:
-    if (ssl != NULL) {
-        SSL_shutdown(ssl);
-        SSL_free(ssl);
+    free(commands);
+    SSL_CONF_CTX_free(conf);
+    return ok;
+}
+#else
+static int configure_tls(SSL_CTX *ctx, const char *settings) {
+    (void)ctx;
+    if (settings == NULL || *settings == '\0') {
+        return 1;
     }
-    if (peer_cert != NULL) {
-        X509_free(peer_cert);
+    fprintf(stderr, "OPENSSL-MTLS: OPENSSL_MTLS_CFG requires OpenSSL 1.0.2 or later\n");
+    return 0;
+}
+#endif
+
+static SSL_CTX *make_context(const char *cert_file, const char *key_file, const char *ca_file) {
+#if OPENSSL_VERSION_NUMBER < 0x10100000L
+    SSL_library_init();
+    SSL_load_error_strings();
+    SSL_CTX *ctx = SSL_CTX_new(SSLv23_server_method());
+#else
+    SSL_CTX *ctx = SSL_CTX_new(TLS_server_method());
+#endif
+    if (ctx == NULL) {
+        tls_error("SSL_CTX_new failed");
+        return NULL;
     }
+    if (SSL_CTX_use_certificate_chain_file(ctx, cert_file) != 1 ||
+        SSL_CTX_use_PrivateKey_file(ctx, key_file, SSL_FILETYPE_PEM) != 1) {
+        tls_error("could not load server certificate and key");
+        goto failed;
+    }
+    if (SSL_CTX_load_verify_locations(ctx, ca_file, NULL) != 1) {
+        tls_error("could not load trusted client CA");
+        goto failed;
+    }
+    STACK_OF(X509_NAME) *ca_names = SSL_load_client_CA_file(ca_file);
+    if (ca_names == NULL) {
+        tls_error("could not load client CA names");
+        goto failed;
+    }
+    SSL_CTX_set_client_CA_list(ctx, ca_names);
+    if (!configure_tls(ctx, getenv("OPENSSL_MTLS_CFG"))) {
+        goto failed;
+    }
+    if (SSL_CTX_check_private_key(ctx) != 1) {
+        tls_error("server certificate and key do not match");
+        goto failed;
+    }
+#if OPENSSL_VERSION_NUMBER >= 0x10101000L
+    const int minimum = SSL_CTX_get_min_proto_version(ctx);
+    const int maximum = SSL_CTX_get_max_proto_version(ctx);
+    if (minimum != 0 && maximum != 0 && minimum > maximum) {
+        tls_error("minimum TLS version exceeds maximum");
+        goto failed;
+    }
+#endif
+    SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+#ifdef SSL_OP_IGNORE_UNEXPECTED_EOF
+    /* Some forwarding clients close TCP without sending a TLS close_notify. */
+    SSL_CTX_set_options(ctx, SSL_OP_IGNORE_UNEXPECTED_EOF);
+#endif
+    return ctx;
+
+failed:
+    SSL_CTX_free(ctx);
+    return NULL;
+}
+
+static int capture_stream(SSL *session, FILE *output) {
+    unsigned char buffer[8192];
+    for (;;) {
+        ERR_clear_error();
+        errno = 0;
+        const int received = SSL_read(session, buffer, sizeof(buffer));
+        if (received <= 0) {
+            const int error = SSL_get_error(session, received);
+            if (error == SSL_ERROR_ZERO_RETURN ||
+                (error == SSL_ERROR_SYSCALL && received == 0 && errno == 0 && ERR_peek_error() == 0)) {
+                return 1;
+            }
+            if (error == SSL_ERROR_SYSCALL && errno == EINTR) {
+                continue;
+            }
+            if (error == SSL_ERROR_SYSCALL && errno != 0) {
+                perror("OPENSSL-MTLS: SSL_read");
+            }
+            tls_error("SSL_read failed");
+            return 0;
+        }
+        if (fwrite(buffer, 1, (size_t)received, output) != (size_t)received || fflush(output) != 0) {
+            perror("OPENSSL-MTLS: capture write");
+            return 0;
+        }
+    }
+}
+
+int main(int argc, char **argv) {
+    if (argc != 7) {
+        fprintf(stderr, "Usage: %s PORT CERT_FILE KEY_FILE CA_FILE PORT_FILE OUTPUT_FILE\n", argv[0]);
+        return EXIT_FAILURE;
+    }
+    char *end;
+    errno = 0;
+    const long requested_port = strtol(argv[1], &end, 10);
+    if (end == argv[1] || *end != '\0' || errno == ERANGE || requested_port < 0 || requested_port > 65535) {
+        fprintf(stderr, "OPENSSL-MTLS: invalid port: %s\n", argv[1]);
+        return EXIT_FAILURE;
+    }
+    if (signal(SIGPIPE, SIG_IGN) == SIG_ERR) {
+        perror("OPENSSL-MTLS: signal");
+        return EXIT_FAILURE;
+    }
+    SSL_CTX *ctx = make_context(argv[2], argv[3], argv[4]);
+    if (ctx == NULL) {
+        return EXIT_FAILURE;
+    }
+
+    int status = EXIT_FAILURE;
+    int port = (int)requested_port;
+    int listener = -1;
+    int client = -1;
+    FILE *output = NULL;
+    SSL *session = NULL;
+
+    listener = minitcp_listener_open(NULL, &port, 0, 0, 0, 0);
+    if (listener < 0 || listen(listener, 1) < 0) {
+        perror("OPENSSL-MTLS: listen");
+        goto done;
+    }
+    output = fopen(argv[6], "wb");
+    if (output == NULL) {
+        perror("OPENSSL-MTLS: capture file");
+        goto done;
+    }
+    if (minitcp_listener_publish(argv[5], port) < 0) {
+        perror("OPENSSL-MTLS: port file");
+        goto done;
+    }
+    do {
+        client = accept(listener, NULL, NULL);
+    } while (client == -1 && errno == EINTR);
+    if (client < 0) {
+        perror("OPENSSL-MTLS: accept");
+        goto done;
+    }
+    close(listener);
+    listener = -1;
+
+    session = SSL_new(ctx);
+    if (session == NULL || SSL_set_fd(session, client) != 1) {
+        tls_error("could not set up TLS session");
+        goto done;
+    }
+    ERR_clear_error();
+    if (SSL_accept(session) != 1) {
+        tls_error("SSL_accept failed");
+        goto done;
+    }
+    if (capture_stream(session, output)) {
+        status = EXIT_SUCCESS;
+        SSL_shutdown(session);
+    }
+
+done:
+    SSL_free(session);
     if (client >= 0) {
         close(client);
     }
-    if (sock >= 0) {
-        close(sock);
+    if (listener >= 0) {
+        close(listener);
     }
-    if (output != NULL) {
-        fclose(output);
+    if (output != NULL && fclose(output) != 0) {
+        perror("OPENSSL-MTLS: closing capture file");
+        status = EXIT_FAILURE;
     }
-    if (ctx != NULL) {
-        SSL_CTX_free(ctx);
-    }
-    EVP_cleanup();
-    return exit_status;
+    SSL_CTX_free(ctx);
+    return status;
 }
