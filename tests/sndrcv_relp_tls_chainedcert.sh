@@ -5,6 +5,8 @@
 # receiver binds an ephemeral IPv4 listener and the testbench discovers that
 # bound port after startup, avoiding the get_free_port race before the omrelp
 # sender connects. Success is the full ordered delivery sequence.
+# Both peers must explicitly trust the fixture CA; sending it in the chain
+# does not make it a trust anchor.
 . ${srcdir:=.}/diag.sh init
 require_relpEngineVersion "1.7.0"
 export NUMMESSAGES=1000
@@ -23,6 +25,7 @@ module(	load="../plugins/imrelp/.libs/imrelp"
 input(type="imrelp" address="127.0.0.1" port="0"
 		tls="on"
 		tls.mycert="'$srcdir'/tls-certs/certchained.pem"
+		tls.cacert="'$srcdir'/tls-certs/ca.pem"
 		tls.myprivkey="'$srcdir'/tls-certs/key.pem"
 		tls.authmode="certvalid"
 		tls.permittedpeer="rsyslog")
@@ -44,6 +47,7 @@ module(	load="../plugins/omrelp/.libs/omrelp"
 		target="127.0.0.1" port="'$PORT_RCVR'" 
 		tls="on"
 		tls.mycert="'$srcdir'/tls-certs/certchained.pem"
+		tls.cacert="'$srcdir'/tls-certs/ca.pem"
 		tls.myprivkey="'$srcdir'/tls-certs/key.pem"
 		tls.authmode="certvalid"
 		tls.permittedpeer="rsyslog")

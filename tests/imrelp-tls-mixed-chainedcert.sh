@@ -3,10 +3,12 @@
 # addd 2020-08-25 by alorbach, released under ASL 2.0
 . ${srcdir:=.}/diag.sh init
 require_relpEngineVersion "1.7.0"
-# Intent: imrelp with TLS (openssl) and authmode certvalid must accept a client
-# certificate file that contains a certificate chain. Skipped on SunOS: the
-# Solaris 11 builder rejects the chained client certificate during the handshake
+# Intent: OpenSSL imrelp with a GnuTLS tcpflood client and certvalid must
+# accept a client certificate file that contains a chain. Skipped on SunOS:
+# the Solaris 11 builder rejects the chained client certificate during the handshake
 # ("certificate verify failed"); root cause not analysed, see KNOWN_ISSUES.
+# Trust the fixture CA explicitly on both peers; the chain sent by a peer is
+# evidence to verify, not a local trust anchor. Ordered delivery is the oracle.
 skip_platform "SunOS" "chained client certificate is rejected by the Solaris builder's librelp/OpenSSL, see KNOWN_ISSUES"
 export NUMMESSAGES=1000
 
@@ -35,6 +37,7 @@ module(	load="../plugins/imrelp/.libs/imrelp"
 input(type="imrelp" port="'$TCPFLOOD_PORT'" 
 		tls="on"
 		tls.mycert="'$srcdir'/tls-certs/certchained.pem"
+		tls.cacert="'$srcdir'/tls-certs/ca.pem"
 		tls.myprivkey="'$srcdir'/tls-certs/key.pem"
 		tls.authmode="certvalid"
 		tls.permittedpeer="rsyslog")
@@ -45,7 +48,7 @@ template(name="outfmt" type="string" string="%msg:F,58:2%\n")
 '
 
 startup
-tcpflood -u gnutls -Trelp-tls -acertvalid -p"$TCPFLOOD_PORT" -m"$NUMMESSAGES" -z "$srcdir/tls-certs/key.pem" -Z "$srcdir/tls-certs/certchained.pem" -Ersyslog 2> "$RSYSLOG_DYNNAME.tcpflood"
+tcpflood -u gnutls -Trelp-tls -acertvalid -p"$TCPFLOOD_PORT" -m"$NUMMESSAGES" -x "$srcdir/tls-certs/ca.pem" -z "$srcdir/tls-certs/key.pem" -Z "$srcdir/tls-certs/certchained.pem" -Ersyslog 2> "$RSYSLOG_DYNNAME.tcpflood"
 cat -n $RSYSLOG_DYNNAME.tcpflood
 shutdown_when_empty
 wait_shutdown
