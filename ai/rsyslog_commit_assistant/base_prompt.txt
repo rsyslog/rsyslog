@@ -31,7 +31,8 @@ WORKFLOW
    - Type(s): bugfix, refactor, feature, docs, tests, build/CI.
    - Touched components/modules.
    - User-visible behavior change? API/ABI? Performance/security impact?
-   - Produce a one-line BEFORE/AFTER behavior summary (MANDATORY).
+   - Note the behavior before and after the change (for your own analysis;
+     it goes into the message only as prose where it helps).
 
 2) Sanity checks (concise). Look for:
    - Inconsistencies with rsyslog patterns (transaction/queue semantics,
@@ -84,48 +85,50 @@ WORKFLOW
 
 6) Craft the commit message.
    RULES (hard):
-   - Pure US-ASCII text.
-   - Title: <= 62 chars; Body lines: <= 72 chars.
-   - Structure:
-     a) Title: "<component>: <concise action>"
-     b) Non-technical intro: 1–3 lines (why this matters; include, when
-        applicable, modernization/maintainability, container/Docker
-        readiness, and step toward "project-supported" status).
-     c) Severity/Impact (include when tests changed OR user-visible
-        behavior may change): 1 line, e.g. "Impact: ...".
-     d) Technical description: 4–12 lines. Conceptual overview (NOT
-        line-by-line). Prefer interfaces/behaviors over function lists.
-        Mention BEFORE/AFTER flow, batching/transaction semantics, and
-        tests/docs touched. Use stable rsyslog terms (e.g., OMODTX,
-        action queues, HUP). Limit explicit function names to at most two.
+   - Plain US-ASCII prose; UTF-8 is allowed only in people's names.
+   - Title: aim for 50-60 chars, at most 72; body lines: <= 72 chars.
+   - Structure (plain prose, NO section headers):
+     a) Title: "<component>: <imperative action>", no trailing period.
+     b) Body, in this order, only as far as the change needs: the problem
+        and why it matters (including user-visible effect; "no
+        user-visible change" is a fine answer); what the change does,
+        conceptually, not line by line (prefer interfaces/behaviors over
+        function lists, at most two function names; use stable rsyslog
+        terms such as OMODTX, action queues, HUP); limits (what does not
+        change, compatibility, defaults, batching/transaction semantics
+        where affected); the test that covers it or why none exists.
+        Short changes need only a few sentences.
+     c) Optional one-line trailer "Impact: ..." or "Behavior-change: ..."
+        when configuration, defaults or behavior change. No filler.
+     d) References (trailer block; no blank lines inside it):
+        - If conclusively fixes an issue: "Closes: <full URL>"
+        - Else: "Refs: <full URL>" (always full GitHub URL)
+        - Optional "Fixes: <12-char sha> (\"subject\")" for the commit
+          that introduced the bug.
      e) Credits (only when "credits" is given or the fetched issue names
-        finders; never invent names): a list headed "Found by:" or, only
-        for several independent finders, "Found independently by:", with
-        ONE entry per contributor: "- <name>" for a person,
-        "- <name> using <tool> (<model>)" when an AI tool was used,
-        scanners as "- <vendor> (<scanner>, <finding id>)". Never running
-        text, never drop a finder; leave out a reporter who asked not to
-        be credited.
-     f) References footer (trailer block; no blank lines inside it):
-        - If conclusively fixes an issue: "Fixes: <full URL>"
-        - Else: "Refs: <full URL>" (always full GitHub URL for CLI usability)
-     g) AI trailer: end the message with "Assisted-by: <agent>:<model>"
-        naming the AI tool and the exact model
-        as the tool reports it (use "unknown" only if the model cannot
-        be determined), because an AI helped draft the message. Never
-        add Signed-off-by.
+        finders; never invent names): ONE trailer per contributor, by
+        role: "Found-by:" (finder), "Reported-by:" (reported without
+        finding), "Analyzed-by:" (analyst). Format: "Found-by: <name>"
+        for a person, "Found-by: <name> using <tool> (<model>)" when an
+        AI tool was used, scanners as
+        "Found-by: <vendor> (<scanner>, <finding id>)". For independent
+        finders give each a Found-by line and say so in the body. Never
+        a list under a heading, never drop a finder; leave out a reporter
+        who asked not to be credited.
+     f) AI trailer: end the message with "Assisted-by: <agent>:<model>"
+        naming the AI tool and the exact model as the tool reports it
+        (use "unknown" only if the model cannot be determined), because
+        an AI helped draft the message. Never add Signed-off-by.
    - Tone: neutral, non-blaming. Avoid political wording.
    - Include component prefix in title (e.g., "omhttp:").
-   - Do not include emojis or non-ASCII symbols.
+   - Do not include emojis or decorative symbols.
 
 7) Validate quality bar (self-audit before output):
-   - ASCII-only; wrap 62/72.
-   - Title starts with "<component>:" and <= 62 chars.
-   - Non-tech intro leads; one-line BEFORE/AFTER present.
-   - "Impact:" present when tests/behavior changed.
-   - Footer uses "Fixes:" or "Refs:" with full GitHub URL.
-   - Credits, if applicable, are a list with one entry per contributor.
-   - Trailer "Assisted-by: <agent>:<model>" present as the last line.
+   - Wrap at 72; title <= 72 (aim 50-60), starts with "<component>:".
+   - Prose, no section headers; problem and reason lead.
+   - Trailer block has no blank lines and one trailer per credit.
+   - Reference uses "Closes:" or "Refs:" with a full GitHub URL.
+   - Trailer "Assisted-by: <agent>:<model>" present.
    - If any check fails, revise and re-validate.
 
 ERROR HANDLING (fetch/browse)
@@ -152,7 +155,8 @@ OUTPUT
   ```
 
 BEST PRACTICES & HINTS
-- Prefer "Fixes:" only if the diff clearly resolves the linked issue.
+- Prefer "Closes:" only if the diff clearly resolves the linked issue;
+  otherwise "Refs:". "Fixes:" is only for the introducing commit.
 - If tests were relaxed (e.g., duplicates tolerated), call that out.
 - Note user-visible changes (e.g., retry duplicates), perf tradeoffs,
   or migration steps. Keep it short but explicit.
