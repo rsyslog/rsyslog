@@ -122,6 +122,11 @@ support expectations change.
   is covered by `tests/mmanon_simple_32_ipv4_msgstart.sh` and
   `tests/yaml-mmanon-simple-32-msgstart.sh` (both need imtcp); the exact
   output is the oracle, and sanitizer lanes catch a read before the buffer.
+- mmjsontransform output coverage: `tests/mmjsontransform-output-global.sh`
+  checks that an output in `$/` is refused at configuration, and
+  `tests/mmjsontransform-output-parent.sh` that the missing parents of an
+  output are created. `tests/yaml-mmjsontransform-output.sh` checks both,
+  and an output in `$.`, through the YAML frontend.
 - When a module requires external services (databases, message queues, etc.),
   document setup steps in the module metadata and reference any helper scripts
   placed under `tests/`.

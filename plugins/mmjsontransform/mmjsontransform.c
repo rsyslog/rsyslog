@@ -425,7 +425,7 @@ BEGINnewActInst
                 memmove(name, name + 1, strlen(name));
             }
             if (name[0] != '!' && name[0] != '.' && name[0] != '/') {
-                parser_errmsg("mmjsontransform: output name '%s' must start with '$!', '$.' or '$/'", name);
+                parser_errmsg("mmjsontransform: output name '%s' must start with '$!' or '$.'", name);
                 free(name);
                 ABORT_FINALIZE(RS_RET_INVALID_VAR);
             }
@@ -478,6 +478,13 @@ BEGINnewActInst
     if (pData->inputProp == NULL || pData->outputProp == NULL) {
         parser_errmsg("mmjsontransform: both 'input' and 'output' parameters are required");
         ABORT_FINALIZE(RS_RET_MISSING_CNFPARAMS);
+    }
+    /* The output must not exist yet, and that check is not made with the
+     * store: workers sharing a $/ output could all find it missing. */
+    if (pData->outputProp->id == PROP_GLOBAL_VAR) {
+        parser_errmsg("mmjsontransform: output '$%s' is a global variable, which is not supported; use '$!' or '$.'",
+                      pData->outputProp->name);
+        ABORT_FINALIZE(RS_RET_INVALID_VAR);
     }
 
     if (pData->policyPath != NULL) {
@@ -544,19 +551,21 @@ BEGINdoAction_NoStrings
 
     if (!json_object_is_type(input, json_type_object)) {
         jsontransformReportFailure(pData, RS_RET_INVLD_PROP,
-                                   "mmjsontransform: input '%s' does not reference a JSON object",
+                                   "mmjsontransform: input '$%s' does not reference a JSON object",
                                    pData->inputProp->name);
         bReported = 1;
         ABORT_FINALIZE(RS_RET_INVLD_PROP);
     }
 
+    /* a missing parent (RS_RET_JNAME_INVALID) also means a missing output:
+     * msgAddJSON() creates the parent */
     localRet = msgCheckVarExists(pMsg, pData->outputProp);
     if (localRet == RS_RET_OK) {
-        jsontransformReportFailure(pData, RS_RET_INVLD_SETOP, "mmjsontransform: output '%s' already exists",
+        jsontransformReportFailure(pData, RS_RET_INVLD_SETOP, "mmjsontransform: output '$%s' already exists",
                                    pData->outputProp->name);
         bReported = 1;
         ABORT_FINALIZE(RS_RET_INVLD_SETOP);
-    } else if (localRet != RS_RET_NOT_FOUND) {
+    } else if (localRet != RS_RET_NOT_FOUND && localRet != RS_RET_JNAME_INVALID) {
         ABORT_FINALIZE(localRet);
     }
 
@@ -584,7 +593,7 @@ BEGINdoAction_NoStrings
             jsontransformReportFailure(pData, RS_RET_INVLD_SETOP, "mmjsontransform: %s", conflict.detail);
         } else {
             jsontransformReportFailure(pData, RS_RET_INVLD_SETOP,
-                                       "mmjsontransform: JSON hierarchy conflict while processing '%s'",
+                                       "mmjsontransform: JSON hierarchy conflict while processing '$%s'",
                                        pData->inputProp->name);
         }
         bReported = 1;
@@ -596,7 +605,7 @@ BEGINdoAction_NoStrings
     localRet = msgAddJSON(pMsg, pData->outputProp->name, toAdd, 0, 0);
     if (localRet == RS_RET_INVLD_SETOP) {
         jsontransformReportFailure(pData, RS_RET_INVLD_SETOP,
-                                   "mmjsontransform: output '%s' cannot be stored, a parent is not an object",
+                                   "mmjsontransform: output '$%s' cannot be stored, a parent is not an object",
                                    pData->outputProp->name);
         bReported = 1;
     }
