@@ -161,7 +161,20 @@ PY
       > /etc/apt/sources.list.d/rsyslog-deb-src.list
   fi
 
-  apt-get update
+  # A mirror may briefly serve an index inconsistent with its signed Release
+  # file while syncing. Retry the complete update, never accepting stale lists.
+  local attempt
+  for attempt in 1 2 3; do
+    if apt-get update -o APT::Update::Error-Mode=any; then
+      break
+    fi
+    if [ "$attempt" -eq 3 ]; then
+      echo "ERROR: source package index update failed after $attempt attempts" >&2
+      return 1
+    fi
+    echo "WARNING: source package index update failed; retrying ($attempt/3)" >&2
+    sleep 15
+  done
   apt-cache showsrc rsyslog >/dev/null 2>&1 || {
     echo "ERROR: target Debian release does not provide rsyslog source metadata" >&2
     return 1
