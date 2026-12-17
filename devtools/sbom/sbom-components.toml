@@ -381,3 +381,9 @@ declared = true
 configure_options = ["--enable-omtcl"]
 website = "https://www.tcl-lang.org"
 description = "Found through tclConfig.sh (SC_LOAD_TCLCONFIG) for omtcl."
+
+[[dependency]]
+name = "lua"
+match = ["lua"]
+purl = "pkg:github/lua/lua"
+website = "https://www.lua.org"

@@ -237,6 +237,14 @@ if ENABLE_FMHASH
 SUBDIRS += contrib/fmhash
 endif
 
+if ENABLE_LUACOMMON
+SUBDIRS += contrib/luacommon
+endif
+
+if ENABLE_MMLUA
+SUBDIRS += contrib/mmlua
+endif
+
 if ENABLE_FMUNFLATTEN
 SUBDIRS += contrib/fmunflatten
 endif
@@ -713,6 +721,10 @@ endif
 
 if ENABLE_MMKUBERNETES
 DISTCHECK_CONFIGURE_FLAGS+= --enable-mmkubernetes
+endif
+
+if ENABLE_MMLUA
+DISTCHECK_CONFIGURE_FLAGS+= --enable-mmlua
 endif
 
 if ENABLE_OMAMQP1
