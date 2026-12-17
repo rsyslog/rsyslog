@@ -163,7 +163,7 @@ static struct cnfparamdescr cnfparamdescr[] = {
     {"senders.keeptrack", eCmdHdlrBinary, 0},
     {"inputs.timeout.shutdown", eCmdHdlrPositiveInt, 0},
     {"privdrop.group.keepsupplemental", eCmdHdlrBinary, 0},
-    {"privdrop.group.id", eCmdHdlrPositiveInt, 0},
+    {"privdrop.group.id", eCmdHdlrNonNegInt, 0},
     {"privdrop.group.name", eCmdHdlrGID, 0},
     {"privdrop.user.id", eCmdHdlrPositiveInt, 0},
     {"privdrop.user.name", eCmdHdlrUID, 0},

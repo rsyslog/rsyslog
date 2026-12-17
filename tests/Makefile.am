@@ -640,6 +640,7 @@ TESTS_DEFAULT = \
 	rscript_privdropuserid.sh \
 	rscript_privdropgroup.sh \
 	rscript_privdropgroupid.sh \
+	rscript_privdropuserid-groupid0.sh \
 	privdropuser.sh \
 	privdropuserid.sh \
 	privdrop-setuid-fail.sh \
@@ -1197,7 +1198,8 @@ TESTS_LIBYAML = \
 	yaml-action-copymsg.sh \
 	yaml-mmexternal-errorfile.sh \
 	yaml-action-writeallmark-off.sh \
-	yaml-omfwd-errfile-maxsize.sh
+	yaml-omfwd-errfile-maxsize.sh \
+	yaml-privdropuserid-groupid0.sh
 
 TESTS_RATELIMIT_WATCH = \
 	ratelimit_policy_watch.sh \
