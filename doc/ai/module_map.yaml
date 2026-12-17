@@ -353,6 +353,18 @@ pmnormalize:
   notes:
     - When debugFile is configured, liblognorm callbacks share a parser-instance FILE and use flockfile to serialize writes.
 
+omdtls:
+  paths: ["plugins/omdtls/"]
+  requires_serialization: false
+  locks:
+    - type: rwlock
+      field: pWrkrData.pnLock
+  notes:
+    - Each worker owns its DTLS session; pnLock (write mode) is taken only by freeWrkrInstance.
+    - Session setup and the client handshake run without pnLock on the owning worker thread, so a
+      worker cancelled during the handshake holds no lock; the handshake is bounded by
+      handshakeTimeout (0 = unbounded) and dtls_close frees a half-built session.
+
 mmexternal:
   paths: ["plugins/mmexternal/"]
   requires_serialization: true

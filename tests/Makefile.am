@@ -2730,6 +2730,7 @@ TESTS_IMDTLS_VALGRIND = \
 
 TESTS_IMDTLS_OMDTLS = \
 	omdtls-server-identity.sh \
+	omdtls-handshake-timeout.sh \
 	dtls-authmode-unsupported.sh \
 	sndrcv_dtls_certvalid.sh \
 	sndrcv_dtls_anon_ciphers.sh \
@@ -2741,6 +2742,7 @@ TESTS_IMDTLS_OMDTLS = \
 TESTS_IMDTLS_OMDTLS_YAML = omdtls-server-identity.py \
 	yaml-omdtls-server-identity.sh \
 	yaml-dtls-authmode-unsupported.sh \
+	yaml-omdtls-handshake-timeout.sh \
 	testsuites/yaml-omdtls-server-identity.yaml
 
 TESTS_IMDTLS_OMDTLS_VALGRIND = \
@@ -5077,6 +5079,7 @@ TESTS += $(TESTS_IMDTLS_OMDTLS)
 if HAVE_LIBYAML
 TESTS += yaml-omdtls-server-identity.sh
 TESTS += yaml-dtls-authmode-unsupported.sh
+TESTS += yaml-omdtls-handshake-timeout.sh
 endif # HAVE_LIBYAML
 if HAVE_VALGRIND
 TESTS += $(TESTS_IMDTLS_OMDTLS_VALGRIND)
