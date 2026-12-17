@@ -320,6 +320,16 @@ contrib_imkubernetes:
   notes:
     - The single input thread owns file tail state, partial-record buffers, cache entries, and the CURL client.
 
+contrib_mmlua:
+  paths: ["contrib/mmlua/", "contrib/luacommon/"]
+  requires_serialization: true
+  locks:
+    - type: mutex
+      field: instanceData.errf.mut
+  notes:
+    - Each worker owns its Lua state; the script sources read at config load are shared read-only.
+    - errf.mut serializes the errorfile writes and its reopen on HUP.
+
 mmsnareparse:
   paths: ["plugins/mmsnareparse/"]
   requires_serialization: false

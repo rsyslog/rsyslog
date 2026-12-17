@@ -524,6 +524,33 @@ if test "$enable_ffaup" = "yes"; then
 	])
 fi
 
+# message modification action lua
+AC_ARG_ENABLE(mmlua,
+	[AS_HELP_STRING([--enable-mmlua],[Enable mmlua support @<:@default=no@:>@])],
+        [case "${enableval}" in
+         yes) enable_mmlua="yes" ;;
+          no) enable_mmlua="no" ;;
+           *) AC_MSG_ERROR(bad value ${enableval} for --enable-mmlua) ;;
+         esac],
+	[enable_mmlua=no]
+)
+AM_CONDITIONAL(ENABLE_MMLUA, test x$enable_mmlua = xyes)
+
+# shared lua helper library, built when mmlua is enabled
+AM_CONDITIONAL(ENABLE_LUACOMMON, test x$enable_mmlua = xyes)
+
+# lua support (required by mmlua)
+AS_IF([test "x$enable_mmlua" = "xyes"], [
+        PKG_CHECK_MODULES([LUA], [lua], [found_lua=yes], [found_lua=no])
+        AS_IF([test "x$found_lua" = "xno"], [
+                AC_SEARCH_LIBS([luaL_loadfile], [lua], [AC_CHECK_HEADER([lua.h], [found_lua=yes])])
+                if test "x$found_lua" = "xno" ; then
+                        AC_MSG_ERROR([lua library and headers not found])
+                fi
+                LUA_LIBS="-llua"
+                AC_SUBST(LUA_LIBS)
+        ])
+])
 
 # rscript function unflatten
 AC_ARG_ENABLE(fmunflatten,
@@ -3875,6 +3902,8 @@ AC_CONFIG_FILES([Makefile \
 		contrib/imdocker/Makefile \
 		contrib/pmdb2diag/Makefile \
 		contrib/imhiredis/Makefile \
+		contrib/luacommon/Makefile \
+		contrib/mmlua/Makefile \
 		tests/set-envvars \
 		tests/Makefile])
 AC_OUTPUT
@@ -3994,6 +4023,7 @@ echo "    mmrm1stspace module enabled:              $enable_mmrm1stspace"
 echo "    mmkubernetes enabled:                     $enable_mmkubernetes"
 echo "    mmaitag enabled:                          $enable_mmaitag"
 echo "    mmtaghostname enabled:                    $enable_mmtaghostname"
+echo "    mmlua enabled:                            $enable_mmlua"
 echo
 echo "---{ database support }---"
 echo "    MySql support enabled:                    $enable_mysql"

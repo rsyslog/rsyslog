@@ -1,0 +1,22 @@
+support_status: contributor-supported
+maturity_level: fresh
+primary_contact: "GitHub Discussions & Issues <https://github.com/rsyslog/rsyslog/discussions>"
+last_reviewed: 2026-12-18
+build_dependencies:
+  - "Lua 5.3, 5.4 or 5.5 development headers and library, found with pkg-config lua (--enable-mmlua)"
+runtime_dependencies:
+  - "Lua modules required by the scripts, searched in luaPath and luaCPath only"
+ci_targets:
+  - rscript_mmlua_basic.sh
+  - rscript_mmlua_cache.sh
+  - rscript_mmlua_cmodule.sh
+  - rscript_mmlua_convert.sh
+  - rscript_mmlua_errorfile.sh
+  - rscript_mmlua_path.sh
+  - rscript_mmlua_safe_env.sh
+  - yaml-mmlua-params.sh
+notes:
+  - "Each worker builds its own Lua state at its first message, so a call takes no lock."
+  - "The scripts are checked at config load; the sources read then are the ones every state runs."
+  - "luaSafeEnv, on by default, restricts the Lua environment; it is not a sandbox."
+  - "Writes to the errorFile are serialized by a mutex."

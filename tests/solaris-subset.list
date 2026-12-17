@@ -78,6 +78,10 @@ skip yaml-mmcount-*
 skip mmfields-numbered.sh
 skip yaml-mmfields-numbered.sh
 
+# mmlua Lua scripting and value conversion: platform-independent behavior,
+# with both configuration frontends covered on Linux.
+skip *mmlua*
+
 # Redis output: needs a redis-server, no portability relevance.
 skip omhiredis-*
 

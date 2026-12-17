@@ -2188,6 +2188,21 @@ TESTS_IMPTCP_FFAUP_VALGRIND = \
 TESTS_FMPCRE = \
 	ffmpcre-basic.sh
 
+TESTS_MMLUA_YAML = \
+	yaml-mmlua-params.sh
+TESTS_MMLUA_VG = \
+	rscript_mmlua_basic-vg.sh \
+	rscript_mmlua_convert-vg.sh \
+	rscript_mmlua_errorfile-vg.sh
+TESTS_MMLUA = \
+	rscript_mmlua_basic.sh \
+	rscript_mmlua_safe_env.sh \
+	rscript_mmlua_cmodule.sh \
+	rscript_mmlua_errorfile.sh \
+	rscript_mmlua_path.sh \
+	rscript_mmlua_cache.sh \
+	rscript_mmlua_convert.sh
+
 TESTS_MMPSTRUCDATA = \
 	mmpstrucdata.sh \
 	mmpstrucdata-escaping.sh \
@@ -3229,6 +3244,7 @@ EXTRA_DIST += $(TESTS_IMPTCP_FMUNFLATTEN_VALGRIND)
 EXTRA_DIST += $(TESTS_IMPTCP_FFAUP)
 EXTRA_DIST += $(TESTS_IMPTCP_FFAUP_VALGRIND)
 EXTRA_DIST += $(TESTS_FMPCRE)
+EXTRA_DIST += $(TESTS_MMLUA) $(TESTS_MMLUA_YAML) $(TESTS_MMLUA_VG)
 EXTRA_DIST += $(TESTS_MMPSTRUCDATA)
 EXTRA_DIST += $(TESTS_MMPSTRUCDATA_VALGRIND)
 EXTRA_DIST += $(TESTS_MMRFC5424ADDHMAC)
@@ -4774,6 +4790,23 @@ endif
 
 if ENABLE_FMPCRE
 TESTS += $(TESTS_FMPCRE)
+endif
+
+if ENABLE_MMLUA
+TESTS += $(TESTS_MMLUA)
+if HAVE_LIBYAML
+TESTS += $(TESTS_MMLUA_YAML)
+endif
+if HAVE_VALGRIND
+TESTS += $(TESTS_MMLUA_VG)
+endif
+# liblua-less lua C module used by rscript_mmlua_cmodule.sh (see luaprobe.c):
+# deliberately no $(LUA_LIBS) so its lua_* symbols stay undefined, like cjson.
+check_LTLIBRARIES += luaprobe.la
+luaprobe_la_SOURCES = luaprobe.c
+luaprobe_la_CPPFLAGS = $(LUA_CFLAGS)
+luaprobe_la_CFLAGS =
+luaprobe_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
 endif
 
 
