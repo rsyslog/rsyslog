@@ -13,10 +13,14 @@ ci_targets:
   - rscript_mmlua_convert.sh
   - rscript_mmlua_errorfile.sh
   - rscript_mmlua_path.sh
+  - rscript_mmlua_reload.sh
+  - rscript_mmlua_reload_busy.sh
   - rscript_mmlua_safe_env.sh
   - yaml-mmlua-params.sh
 notes:
   - "Each worker builds its own Lua state at its first message, so a call takes no lock."
   - "The scripts are checked at config load; the sources read then are the ones every state runs."
+  - "A HUP reloads and checks the scripts (reloadOnHUP), then swaps them under a write lock."
+  - "After a HUP, each worker rebuilds its state at its next message."
   - "luaSafeEnv, on by default, restricts the Lua environment; it is not a sandbox."
   - "Writes to the errorFile are serialized by a mutex."

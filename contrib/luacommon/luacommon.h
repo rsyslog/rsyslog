@@ -107,6 +107,11 @@ int luacommon_load_main(lua_State *L, luacommon_cache_t *cache, const char *path
  * Call it once package.path is set. */
 void luacommon_install_searcher(lua_State *L, luacommon_cache_t *cache);
 
+/* Stop the searcher of L from using its cache: later require() calls read
+ * the files. Call it once the scripts are loaded, so that the cache can be
+ * freed while L lives. */
+void luacommon_detach_cache(lua_State *L);
+
 /* Free the sources of the cache, and the cache itself. */
 void luacommon_cache_free(luacommon_cache_t *cache);
 

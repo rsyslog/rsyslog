@@ -7,7 +7,8 @@
 # lua module is loaded in text mode: a precompiled one is refused. As with
 # lua's own loader, a UTF-8 BOM and a first line starting with '#' are
 # skipped, without changing the line numbers. A script that failed the
-# check stays failed, even if fixed before the first message.
+# check stays failed, even if fixed before the first message, until a HUP
+# loads it.
 # added 2026-12-17 by Julien Thomas, with the help of Claude AI. Released under ASL 2.0
 # Oracle: the output shows the version of each file read at config load and
 # FAIL for the script that failed its check; rsyslogd -N1 refuses the
@@ -66,12 +67,16 @@ printf '\357\273\277#!/usr/bin/env lua\nreturn { v = "late" }\n' > "$luadir/late
 echo 'return function() rs.set("$!v", "fixed") end' > "$luadir/broken.lua"
 injectmsg 0 1
 wait_file_lines "$RSYSLOG2_OUT_LOG" 1 30
+issue_HUP
+injectmsg 1 1
+wait_file_lines "$RSYSLOG2_OUT_LOG" 2 30
 shutdown_when_empty
 wait_shutdown
 
 content_check "lib1,late|OK"
-content_check "fix them, then restart rsyslog" "$RSYSLOG_DYNNAME.err.log"
-export EXPECTED='|FAIL'
+content_check "fix them, then send HUP or restart rsyslog" "$RSYSLOG_DYNNAME.err.log"
+export EXPECTED='|FAIL
+fixed|OK'
 cmp_exact "$RSYSLOG2_OUT_LOG"
 rm -rf "$luadir"
 exit_test

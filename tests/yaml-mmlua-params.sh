@@ -6,9 +6,10 @@
 # second luaPath directory and requires a module from the first one;
 # luaCPath ";;" gives Lua's default package.cpath; luaSafeEnv="off"
 # leaves io available; errorFile receives the Lua error and, with
-# luaRsDebug="on", the rs.debug() line.
-# Oracle: the values the function set, written to the output file, and the
-# lines of the errorfile.
+# luaRsDebug="on", the rs.debug() line; with reloadOnHUP="off", a HUP
+# keeps the module read at config load.
+# Oracle: the values the function set for each message, written to the
+# output file, and the lines of the errorfile.
 . ${srcdir:=.}/diag.sh init
 
 luadir="$PWD/$RSYSLOG_DYNNAME.luadir"
@@ -48,6 +49,7 @@ rulesets:
         luaSafeEnv: "off"
         errorFile: "$errorfile"
         luaRsDebug: "on"
+        reloadOnHUP: "off"
       - type: omfile
         file: "$RSYSLOG_OUT_LOG"
         template: outfmt
@@ -55,10 +57,14 @@ YAMLEOF
 startup
 injectmsg 0 1
 wait_file_lines "$RSYSLOG_OUT_LOG" 1
+echo 'return { v = "changed" }' > "$luadir/first/mod.lua"
+issue_HUP
+injectmsg 1 1
+wait_file_lines "$RSYSLOG_OUT_LOG" 2
 shutdown_when_empty
 wait_shutdown
 
-content_check '{ "mod": "first", "cpath": true, "io": true }|FAIL'
+content_check_with_count '{ "mod": "first", "cpath": true, "io": true }|FAIL' 2
 content_check "mmlua: dbg from yaml" "$errorfile"
 content_check "mmlua: error running 'params.lua': " "$errorfile"
 content_check "boom from yaml" "$errorfile"

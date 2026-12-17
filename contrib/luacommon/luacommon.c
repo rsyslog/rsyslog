@@ -601,17 +601,23 @@ int luacommon_load_main(lua_State *L, luacommon_cache_t *cache, const char *path
     return status;
 }
 
-/* The searcher of require() for lua modules. Upvalues: the cache (light
- * userdata, may be NULL) and the package table. Returns the loader and the
- * file name, or a string telling why the module was not found. */
+/* Registry key of the cache used by the searcher (light userdata) */
+static const char searcher_cache_key = 0;
+
+/* The searcher of require() for lua modules. Upvalue: the package table.
+ * Returns the loader and the file name, or a string telling why the module
+ * was not found. */
 static int luacommon_searcher(lua_State *L) {
-    luacommon_cache_t *const cache = lua_touserdata(L, lua_upvalueindex(1));
     const char *const name = luaL_checkstring(L, 1);
+    luacommon_cache_t *cache;
     luacommon_src_t *src;
     const char *path;
     char ebuf[128];
     int status;
 
+    lua_rawgetp(L, LUA_REGISTRYINDEX, &searcher_cache_key);
+    cache = lua_touserdata(L, -1);
+    lua_pop(L, 1);
     if (cache != NULL && !cache->recording) {
         for (src = cache->mods; src != NULL; src = src->next) {
             if (strcmp(src->name, name) == 0) {
@@ -623,9 +629,9 @@ static int luacommon_searcher(lua_State *L) {
         }
     }
     /* package.searchpath(name, package.path) */
-    lua_getfield(L, lua_upvalueindex(2), "searchpath");
+    lua_getfield(L, lua_upvalueindex(1), "searchpath");
     lua_pushvalue(L, 1);
-    lua_getfield(L, lua_upvalueindex(2), "path");
+    lua_getfield(L, lua_upvalueindex(1), "path");
     lua_call(L, 2, 2);
     if (lua_isnil(L, -2)) return 1; /* the "no file" list */
     path = lua_tostring(L, -2);
@@ -648,13 +654,19 @@ load_error:
 }
 
 void luacommon_install_searcher(lua_State *L, luacommon_cache_t *cache) {
+    lua_pushlightuserdata(L, cache);
+    lua_rawsetp(L, LUA_REGISTRYINDEX, &searcher_cache_key);
     lua_getglobal(L, LUA_LOADLIBNAME);
     lua_getfield(L, -1, "searchers");
-    lua_pushlightuserdata(L, cache);
-    lua_pushvalue(L, -3); /* the package table */
-    lua_pushcclosure(L, luacommon_searcher, 2);
+    lua_pushvalue(L, -2); /* the package table */
+    lua_pushcclosure(L, luacommon_searcher, 1);
     lua_rawseti(L, -2, 2); /* searchers[2] is lua's own file searcher */
     lua_pop(L, 2);
+}
+
+void luacommon_detach_cache(lua_State *L) {
+    lua_pushnil(L);
+    lua_rawsetp(L, LUA_REGISTRYINDEX, &searcher_cache_key);
 }
 
 void luacommon_cache_free(luacommon_cache_t *cache) {
