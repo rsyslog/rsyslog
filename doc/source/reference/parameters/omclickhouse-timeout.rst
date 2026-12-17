@@ -6,13 +6,17 @@
 timeout
 =======
 
+.. meta::
+   :description: Set the HTTP insert timeout for omclickhouse.
+   :keywords: rsyslog, omclickhouse, insert, timeout
+
 .. index::
    single: omclickhouse; timeout
    single: timeout
 
 .. summary-start
 
-Configures the send timeout, in milliseconds, for ClickHouse HTTP requests.
+Limits the duration of a ClickHouse HTTP insert request in milliseconds.
 
 .. summary-end
 
@@ -21,14 +25,19 @@ This parameter applies to :doc:`/configuration/modules/omclickhouse`.
 :Name: timeout
 :Scope: input
 :Type: int (milliseconds)
-:Default: 0
+:Default: 30000
 :Required?: no
 :Introduced: not specified
 
 Description
 -----------
-This parameter sets the timeout for sending data to ClickHouse. Value is
-given in milliseconds.
+By default, an insert request times out after 30 seconds. Set ``timeout="0"``
+to disable this time limit. Health checks use
+:ref:`param-omclickhouse-healthchecktimeout` separately.
+
+.. versionchanged:: 8.2702.0
+   The default changed from ``0`` (no time limit) to ``30000``. To keep the
+   previous behavior, set ``timeout="0"`` explicitly.
 
 Input usage
 -----------
