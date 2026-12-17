@@ -98,18 +98,19 @@ To speed up reviews and keep history consistent, please follow these rules for c
   `ai/rsyslog_commit_assistant/base_prompt.txt`
 
 **Rules (must)** (canonical text: `.agent/skills/rsyslog_commit/SKILL.md`):
-- ASCII only.
-- Title <= **62** characters; body lines <= **72** characters.
-- Title format: `<component>: <imperative action>`
+- Plain ASCII prose; UTF-8 is fine in people's names. No emoji.
+- Title: `<component>: <imperative action>`, aim for 50-60 characters,
+  at most **72**; body lines <= **72** characters.
   Examples: `omhttp: migrate to OMODTX`, `docs: clarify imfile wildcards`.
-- Bugfixes, behavior changes and security fixes: lead with a brief
-  **non-technical "why"**, add **Impact:** (one line), a one-line
-  **Before/After**, a **technical overview** (conceptual, 4-12 lines) and the
-  test that covers the change. Docs, tests, CI and refactors may use a short
-  why plus description.
-- Trailer block at the end: full-URL reference(s), credits, then the AI trailer:
-  - `Fixes: https://github.com/rsyslog/rsyslog/issues/<id>` (only if conclusively fixed)
+- Body: plain prose, no section headers. Say what the problem is and why it
+  matters, what the change does, what does not change, and which test covers
+  it. Short changes need only a few sentences.
+- Trailer block at the end (no blank lines inside it): full-URL reference,
+  credits, then the AI trailer:
+  - `Closes: https://github.com/rsyslog/rsyslog/issues/<id>` (only if conclusively fixed)
   - otherwise `Refs: https://github.com/rsyslog/rsyslog/issues/<id>`
+  - credits, one trailer per person: `Found-by:` (finder), `Reported-by:`
+    (reported without finding), `Analyzed-by:` (analyst); see the skill
   - `Assisted-by: AGENT:MODEL` when AI helped (see above)
 - Do not put private session or chat links into commits.
 - Security and hardening fixes have extra rules (neutral wording for hardening,

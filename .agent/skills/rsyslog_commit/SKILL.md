@@ -11,7 +11,7 @@ This skill standardizes the final step of the development workflow: committing a
 
 1.  **Format First**: For C/H changes, agents MUST run
     `devtools/format-code.sh --git-changed` to rewrite formatting when needed.
-2.  **Commit Message**: Follow the 62/72 rule and the structure in section 2;
+2.  **Commit Message**: Follow the 72-column rule and the structure in section 2;
     security and hardening commits also follow section 2b.
 3.  **Attribution**: Include an `Assisted-by: AGENT:MODEL` trailer naming the
     tool and the exact model whenever AI tools helped.
@@ -68,23 +68,33 @@ This skill standardizes the final step of the development workflow: committing a
 ### 2. Commit Message Structure
 This skill is the canonical source for commit message rules; `CONTRIBUTING.md`,
 the commit assistant prompt and the PR template only summarize it.
-Messages are plain ASCII.
-- **Title**: `<component>: <imperative action>` (max 62 characters, no
-  trailing period), e.g. `imudp: enforce hostname-based sender ACLs`.
-- **Body**: max 72 characters per line.
+Prose is plain ASCII; names of people in credits and trailers may use
+UTF-8. No emoji or decorative symbols.
+- **Title**: `<component>: <imperative action>`, no trailing period, e.g.
+  `imudp: enforce hostname-based sender ACLs`. Aim for 50-60 characters; the
+  hard limit is 72.
+- **Body**: wrap at 72 characters per line. Separate it from the title by a
+  blank line.
 - **GitHub Issues**: Use **full URLs** (e.g.,
   `https://github.com/rsyslog/rsyslog/issues/883`) instead of shorthand `#883`.
-- **Sections by commit type**:
-  - Bugfix, behavior change, security fix: **Why** (brief, honest rationale;
-    say "no user-visible change" rather than filler), **Impact** (one line),
-    **Before/After** (one line), **Technical Overview** (4-12 lines,
-    conceptual), and the test that covers it (file name) or why none exists.
-  - Refactor, tests, docs, CI, build: **Why** and a short description are
-    enough. Add Impact and Before/After only when behavior changes.
-  - Security and hardening commits additionally follow section 2b.
-- **Trailer block** (last lines, no blank lines between entries, in this
-  order): `Fixes:`/`Refs:` with a full URL, credits (see 2a), then
-  `Assisted-by:`.
+- **Body content**: write plain prose, no section headers. Cover, in this
+  order and only as far as the change needs:
+  1. the problem and why it matters, including any user-visible effect
+     ("no user-visible change" is a fine answer);
+  2. what the change does, conceptually, not line by line;
+  3. limits: what does not change, compatibility, defaults;
+  4. the test that covers the change (file name) or why there is none.
+  A one-line `Impact:` or `Behavior-change:` trailer is welcome where a
+  configuration, default or behavior changes; do not add it as filler.
+  Short changes (docs, tests, CI, refactors) need only a few sentences.
+  Security and hardening commits additionally follow section 2b.
+- **Trailer block** (last lines, no blank lines inside it, so that
+  `git interpret-trailers` parses it): `Closes:`/`Refs:` with a full issue
+  URL, optional `Fixes: <12-char sha> ("subject")` for the commit that
+  introduced the bug, credits (see 2a), then `Assisted-by:` and
+  `Co-Authored-By:`. `Closes:` only when the issue is conclusively fixed;
+  otherwise `Refs:`. The older `Fixes: <issue URL>` form stays valid in
+  history; do not rewrite it.
 - **AI Trailer**: `Assisted-by: AGENT:MODEL [TOOL ...]`, modeled on the Linux
   kernel (e.g. `Assisted-by: Claude Code:claude-opus-5-5` or
   `Assisted-by: Codex:gpt-6.2-sol`). Name the agent product and the exact
@@ -107,28 +117,29 @@ hardening, bug found by a scanner, fuzzer, audit or person) MUST credit
 everyone who found it, including independent finders of the same issue.
 The only exception: a reporter who asked not to be credited (see the Credit
 section of `SECURITY.md`) is left out.
-- Write the credits as a list, one entry per contributor, never as running
-  text. Use the heading `Found independently by:` only when several people
-  or tools found the issue independently; otherwise use `Found by:`.
+- Write one trailer per contributor, never running text and never a list
+  under a heading (a heading plus `- name` lines is not a valid trailer).
+  Use `Found-by:` for finders, `Reported-by:` for a person who reported
+  without finding, and `Analyzed-by:` for the analyst. When several people
+  or tools found the issue independently, give each their own `Found-by:`
+  line and say "found independently" in the body.
 - Each entry names the contributor as they asked to be credited. A person
-  who used no AI tool is listed by name only (`- <name>`); when an AI tool
-  or agent was used, add it with model and version, e.g.
-  `- <name> using Claude Code (Claude Opus 5.5)`.
+  who used no AI tool is listed by name only (`Found-by: <name>`); when an
+  AI tool or agent was used, add it with model and version, e.g.
+  `Found-by: <name> using Claude Code (Claude Opus 5.5)`.
 - Scanner findings name the scanner and its finding id, e.g.
-  `- Anthropic (Claude OSS Scan, ANT-2026-XXXXXXXX)`.
-- Internal finds: `- <Name> of Adiscon using <tool/model>`.
+  `Found-by: Anthropic (Claude OSS Scan, ANT-2026-XXXXXXXX)`.
+- Internal finds: `Found-by: <Name> of Adiscon using <tool/model>`.
 - Use the same names and wording as the advisory and the security tracker.
   Never drop a finder, also not after a squash or rebase.
 - Do not put private details (exploit steps, embargoed advisory text) in
-  the credit list.
+  the credits.
 
 Example:
 
 ```
-Found independently by:
-- Anthropic (Claude OSS Scan, ANT-2026-SDEP67QW)
-- bl4ckw4t3r using Claude Code (Claude Sonnet 5.5, Claude Opus 5.5,
-  Claude Opus 4.8)
+Found-by: Anthropic (Claude OSS Scan, ANT-2026-SDEP67QW)
+Found-by: bl4ckw4t3r using Claude Code (Claude Sonnet 5.5, Claude Opus 5.5)
 ```
 
 ### 2b. Security and Hardening Commits
@@ -173,7 +184,8 @@ with the C/I/A values of the CVSS vectors and with the advisory's worst-case
 statement.
 Also name the regression test that fails without the fix and credit finders
 as described in 2a (for Adiscon-internal work this is the finder and the
-analyst, for example `Found by:` and `Analyzed by:` entries). The body describes mechanism and impact, not exploit
+analyst, as `Found-by:` and `Analyzed-by:` trailers). The body describes
+mechanism and impact, not exploit
 steps, payloads or memory-layout details.
 Use the advisory's credit roles (finder, reporter, analyst, ...) and keep
 the credit names identical to the advisory; use an ASCII transliteration
