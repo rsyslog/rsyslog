@@ -106,6 +106,9 @@ skip yaml-mmanon-simple-32-msgstart.sh
 # anonymization oracle; the sanitizer lane on Linux is the real check.
 skip pmdb2diag-mmanon-msgoffset.sh
 
+# pmrelayed: contrib parser module, no Solaris-specific need.
+skip *pmrelayed-*
+
 # Sender-tracking expiry: needs a one-minute janitor wait; platform-independent
 # hash table walk whose real oracle is the valgrind lane on Linux.
 skip senders-gone-away*

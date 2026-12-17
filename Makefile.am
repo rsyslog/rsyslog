@@ -117,6 +117,10 @@ if ENABLE_PMAIXFORWARDEDFROM
 SUBDIRS += contrib/pmaixforwardedfrom
 endif
 
+if ENABLE_PMRELAYED
+SUBDIRS += contrib/pmrelayed
+endif
+
 if ENABLE_PMSNARE
 SUBDIRS += contrib/pmsnare
 endif
@@ -471,6 +475,7 @@ DISTCHECK_CONFIGURE_FLAGS+= \
 	--enable-omruleset \
 	--enable-omuxsock \
 	--enable-pmaixforwardedfrom \
+	--enable-pmrelayed \
 	--enable-pmciscoios \
 	--enable-pmcisconames \
 	--enable-pmlastmsg \
