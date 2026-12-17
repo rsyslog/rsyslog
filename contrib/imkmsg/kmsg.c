@@ -43,6 +43,7 @@
 #include "srUtils.h"
 #include "debug.h"
 #include "imkmsg.h"
+#include "kmsg_probe.h"
 
 /* globals */
 static int fklog = -1; /* kernel log fd */
@@ -217,12 +218,18 @@ rsRetVal klogWillRunPostPrivDrop(modConfData_t __attribute__((unused)) * pModCon
 
     /* this normally returns EINVAL */
     /* on an OpenVZ VM, we get EPERM */
-    r = read(fklog, NULL, 0);
-    if (r < 0 && errno != EINVAL && errno != EAGAIN && errno != EWOULDBLOCK) {
+    do {
+        r = read(fklog, NULL, 0);
+    } while (r < 0 && errno == EINTR);
+    if (r < 0 && !kmsgProbeReadable(errno)) {
         imkmsgLogIntMsg(LOG_ERR, "imkmsg: cannot open kernel log (%s): %s.", _PATH_KLOG,
                         rs_strerror_r(errno, errmsg, sizeof(errmsg)));
+        close(fklog);
         fklog = -1;
         ABORT_FINALIZE(RS_RET_ERR_OPEN_KLOG);
+    }
+    if (r < 0 && errno == EPIPE) {
+        imkmsgLogIntMsg(LOG_WARNING, "imkmsg: some messages in circular buffer got overwritten");
     }
 
 finalize_it:

@@ -3469,6 +3469,13 @@ runtime_unit_omazuredce_utils_CPPFLAGS = \
 	$(runtime_unit_linkedlist_CPPFLAGS)
 runtime_unit_omazuredce_utils_LDADD = $(PTHREADS_LIBS) $(SOL_LIBS)
 
+if ENABLE_IMKMSG
+check_PROGRAMS += runtime_unit_imkmsg_probe
+TESTS += runtime_unit_imkmsg_probe
+runtime_unit_imkmsg_probe_SOURCES = unit/imkmsg_probe_test.c
+runtime_unit_imkmsg_probe_CPPFLAGS = -I$(top_srcdir)/contrib/imkmsg
+endif
+
 if ENABLE_IMPCAP
 check_PROGRAMS += runtime_unit_impcap_arp_parser
 TESTS += runtime_unit_impcap_arp_parser
