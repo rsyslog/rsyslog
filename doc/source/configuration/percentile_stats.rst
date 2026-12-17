@@ -36,6 +36,11 @@ Parameters:
     **delimiter** <string literal, default: "."> : A single character delimiter used in the published fully qualified statname.
     This delimiter would apply to all statistics tracked under this bucket.
 
+    **maxCardinality** <number, default: 2000> : Maximum number of distinct statistic names tracked in this bucket.
+    Once the limit is reached, ``percentile_observe`` calls for new names are rejected and counted in the
+    bucket's ``ops_overflow`` counter, while names already tracked keep being updated.
+    Raise this value if a bucket legitimately tracks more than 2000 names.
+
 
 A definition setting all the parameters looks like:
 

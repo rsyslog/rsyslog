@@ -117,6 +117,10 @@ skip mmleefparse-field-limit.sh
 skip mmleefparse-maxfields.sh
 skip yaml-mmleefparse-maxfields.sh
 
+# percentile_stats YAML frontend companion: same backend as perctile-simple.sh,
+# which keeps covering the cardinality limit on Solaris.
+skip yaml-perctile-simple.sh
+
 # mmexternal errorFile YAML companion: same backend as mmexternal-errorfile.sh,
 # which keeps covering the record format on Solaris.
 skip yaml-mmexternal-errorfile.sh

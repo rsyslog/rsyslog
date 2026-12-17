@@ -56,6 +56,8 @@ DEFobjCurrIf(statsobj) DEFobjCurrIf(datetime)
 #define PERCTILE_CONF_PARAM_PERCENTILES "percentiles"
 #define PERCTILE_CONF_PARAM_WINDOW_SIZE "windowsize"
 #define PERCTILE_CONF_PARAM_DELIM "delimiter"
+#define PERCTILE_CONF_PARAM_MAX_CARDINALITY "maxcardinality"
+#define PERCTILE_DFLT_MAX_CARDINALITY 2000
 
 #define PERCTILE_MAX_BUCKET_NS_METRIC_LENGTH 128
 #define PERCTILE_METRIC_NAME_SEPARATOR '.'
@@ -64,6 +66,7 @@ DEFobjCurrIf(statsobj) DEFobjCurrIf(datetime)
         {PERCTILE_CONF_PARAM_NAME, eCmdHdlrString, CNFPARAM_REQUIRED},
         {PERCTILE_CONF_PARAM_DELIM, eCmdHdlrString, 0},
         {PERCTILE_CONF_PARAM_PERCENTILES, eCmdHdlrArray, 0},
+        {PERCTILE_CONF_PARAM_MAX_CARDINALITY, eCmdHdlrPositiveInt, 0},
         {PERCTILE_CONF_PARAM_WINDOW_SIZE, eCmdHdlrPositiveInt, 0},
 };
 
@@ -300,6 +303,9 @@ static rsRetVal perctile_observe(perctile_bucket_t *bkt, uchar *key, int64_t val
     perctile_stat_t *pstat = (perctile_stat_t *)hashtable_search(bkt->htable, key);
     if (!pstat) {
         PERCTILE_STATS_LOG("perctile_observe(): key '%s' not found - creating new pstat", key);
+        /* Follow dynstats overflow accounting: count the rejection in
+         * ops_overflow, do not log per message. Existing keys remain writable. */
+        if (hashtable_count(bkt->htable) >= bkt->maxCardinality) ABORT_FINALIZE(RS_RET_NOENTRY);
         // create the pstat if not found
         CHKmalloc(pstat = calloc(1, sizeof(perctile_stat_t)));
         pstat->ctrs = calloc(bkt->perctile_values_count, sizeof(perctile_ctr_t));
@@ -377,7 +383,7 @@ finalize_it:
     }
     if (iRet != RS_RET_OK) {
         // clean up if there was an error
-        if (iRet == RS_RET_OUT_OF_MEMORY) {
+        if (iRet == RS_RET_OUT_OF_MEMORY || iRet == RS_RET_NOENTRY) {
             STATSCOUNTER_INC(bkt->ctrOpsOverflow, bkt->mutCtrOpsOverflow);
         }
     }
@@ -511,8 +517,12 @@ finalize_it:
 
 /* Create new perctile bucket, and add it to our list of perctile buckets.
  */
-static rsRetVal perctile_newBucket(
-    const uchar *name, const uchar *delim, uint8_t *perctiles, uint32_t perctilesCount, uint32_t windowSize) {
+static rsRetVal perctile_newBucket(const uchar *name,
+                                   const uchar *delim,
+                                   uint8_t *perctiles,
+                                   uint32_t perctilesCount,
+                                   uint32_t windowSize,
+                                   uint32_t maxCardinality) {
     perctile_buckets_t *bkts;
     perctile_bucket_t *b = NULL;
     pthread_rwlockattr_t bucket_lock_attr;
@@ -539,6 +549,7 @@ static rsRetVal perctile_newBucket(
         b->perctile_values_count = perctilesCount;
         memcpy(b->perctile_values, perctiles, perctilesCount * sizeof(uint8_t));
         b->window_size = windowSize;
+        b->maxCardinality = maxCardinality;
         b->next = NULL;
         PERCTILE_STATS_LOG(
             "perctile_newBucket: create new bucket for %s,"
@@ -584,6 +595,7 @@ rsRetVal perctile_processCnf(struct cnfobj *o) {
     uint8_t *perctiles = NULL;
     uint32_t perctilesCount = 0;
     uint64_t windowSize = 0;
+    uint32_t maxCardinality = PERCTILE_DFLT_MAX_CARDINALITY;
     DEFiRet;
 
     pvals = nvlstGetParams(o->nvlst, &modpblk, NULL);
@@ -624,6 +636,9 @@ rsRetVal perctile_processCnf(struct cnfobj *o) {
             }
         } else if (!strcmp(modpblk.descr[i].name, PERCTILE_CONF_PARAM_WINDOW_SIZE)) {
             windowSize = pvals[i].val.d.n;
+        } else if (!strcmp(modpblk.descr[i].name, PERCTILE_CONF_PARAM_MAX_CARDINALITY)) {
+            if (pvals[i].val.d.n > UINT32_MAX) ABORT_FINALIZE(RS_RET_PARAM_ERROR);
+            maxCardinality = (uint32_t)pvals[i].val.d.n;
         } else {
             dbgprintf(
                 "perctile: program error, non-handled "
@@ -633,7 +648,7 @@ rsRetVal perctile_processCnf(struct cnfobj *o) {
     }
 
     if (name != NULL && perctiles != NULL) {
-        CHKiRet(perctile_newBucket(name, delim, perctiles, perctilesCount, windowSize));
+        CHKiRet(perctile_newBucket(name, delim, perctiles, perctilesCount, windowSize, maxCardinality));
     }
 
 finalize_it:
@@ -693,7 +708,8 @@ rsRetVal perctile_obs(perctile_bucket_t *perctile_bkt, uchar *key, int64_t value
     CHKiRet(perctile_observe(perctile_bkt, key, value));
 
 finalize_it:
-    if (iRet != RS_RET_OK) {
+    /* RS_RET_NOENTRY: maxCardinality reached; already counted in ops_overflow. */
+    if (iRet != RS_RET_OK && iRet != RS_RET_NOENTRY) {
         LogError(0, RS_RET_INTERNAL_ERROR, "perctile_obs(): name: %s, key: %s, val: %" PRId64 "\n", perctile_bkt->name,
                  key, value);
     }
