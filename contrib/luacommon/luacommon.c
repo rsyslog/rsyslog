@@ -420,14 +420,14 @@ void luacommon_errfile_open(luacommon_errfile_t *ef, const char *path) {
  * The fd is only read under the mutex: a HUP may reopen the file while a
  * worker writes. The line is formatted even when the errorfile is disabled;
  * this only happens for a lua error or an enabled rs.debug(). */
-void luacommon_errfile_write(luacommon_errfile_t *ef, const char *fmt, ...) {
+int luacommon_errfile_write(luacommon_errfile_t *ef, const char *fmt, ...) {
     char msg[1024];
     char line[1152];
     char ts[32];
     time_t t;
     struct tm tm;
     va_list ap;
-    int n;
+    int n, enabled;
 
     va_start(ap, fmt);
     vsnprintf(msg, sizeof(msg), fmt, ap);
@@ -436,14 +436,16 @@ void luacommon_errfile_write(luacommon_errfile_t *ef, const char *fmt, ...) {
     localtime_r(&t, &tm);
     strftime(ts, sizeof(ts), "%Y-%m-%dT%H:%M:%S%z", &tm);
     n = snprintf(line, sizeof(line), "%s %s: %s\n", ts, ef->tag, msg);
-    if (n <= 0) return;
+    if (n <= 0) return 0;
     if (n > (int)sizeof(line)) n = sizeof(line);
     pthread_mutex_lock(&ef->mut);
-    if (ef->fd >= 0) {
+    enabled = ef->fd >= 0;
+    if (enabled) {
         ssize_t w = write(ef->fd, line, (size_t)n);
         (void)w;
     }
     pthread_mutex_unlock(&ef->mut);
+    return enabled;
 }
 
 void luacommon_errfile_destroy(luacommon_errfile_t *ef) {

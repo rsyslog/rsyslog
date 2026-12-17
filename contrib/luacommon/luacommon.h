@@ -138,7 +138,8 @@ typedef struct luacommon_errfile {
 
 void luacommon_errfile_init(luacommon_errfile_t *ef, const char *tag);
 void luacommon_errfile_open(luacommon_errfile_t *ef, const char *path);
-void luacommon_errfile_write(luacommon_errfile_t *ef, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+/* Returns 0 when the errorfile is disabled: the line went nowhere. */
+int luacommon_errfile_write(luacommon_errfile_t *ef, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 void luacommon_errfile_destroy(luacommon_errfile_t *ef);
 
 /* Register rs.debug(message) into the "rs" table, writing to `ef` when
