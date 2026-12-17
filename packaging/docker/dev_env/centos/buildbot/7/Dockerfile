@@ -3,8 +3,8 @@ USER root
 RUN yum -y install  \
    python-dev \
    python-pip
-RUN pip install --upgrade pip
-RUN pip install buildbot-worker buildbot-slave
+RUN pip install --upgrade 'pip<21'
+RUN pip install 'buildbot-worker<3' buildbot-slave
 RUN groupadd -r buildbot && useradd -r -g buildbot buildbot
 RUN mkdir /worker && chown buildbot:buildbot /worker
 # Install your build-dependencies here ...
