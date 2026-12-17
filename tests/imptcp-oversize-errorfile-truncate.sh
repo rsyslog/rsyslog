@@ -9,6 +9,10 @@
 # the oracle checks that those fields exist while expecting imptcp-populated
 # fields to carry values. It also proves the legacy "input" alias is preserved
 # for consumers of the older two-field record.
+# Building the errorfile record reads message properties before the message
+# is parsed. Those reads must not leave cached values behind: the normal action
+# must still see the RFC 5424 APP-NAME as programname/app-name and the
+# timestamp from the header (not the reception time) after parsing.
 . ${srcdir:=.}/diag.sh init
 generate_conf
 add_conf '
@@ -19,10 +23,11 @@ global(processInternalMessages="on"
 module(load="../plugins/imptcp/.libs/imptcp")
 input(type="imptcp" port="0" listenPortFileName="'$RSYSLOG_DYNNAME'.tcpflood_port")
 
-action(type="omfile" file="'$RSYSLOG_OUT_LOG'")
+template(name="parsed" type="string" string="program=%programname% app=%app-name% reported=%timereported:::date-rfc3339%\n")
+action(type="omfile" template="parsed" file="'$RSYSLOG_OUT_LOG'")
 '
 startup
-msg="<120> 2011-03-01T11:22:12Z host tag: this is a way too long message that has to be truncated test1 test2 test3 test4 test5 abcdefghijklmnopqrstuvwxyz"
+msg="<120>1 2011-03-01T11:22:12Z host tag - - - this is a way too long message that has to be truncated test1 test2 test3 test4 test5 abcdefghijklmnopqrstuvwxyz"
 printf '%s %s' "${#msg}" "$msg" > $RSYSLOG_DYNNAME.inputfile
 tcpflood -I $RSYSLOG_DYNNAME.inputfile
 shutdown_when_empty
@@ -37,4 +42,5 @@ content_check '"timereported":' "$RSYSLOG2_OUT_LOG"
 content_check '"timegenerated":' "$RSYSLOG2_OUT_LOG"
 content_check '"syslogtag":' "$RSYSLOG2_OUT_LOG"
 
+content_check "program=tag app=tag reported=2011-03-01T11:22:12" "$RSYSLOG_OUT_LOG"
 exit_test
