@@ -27,6 +27,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#include <time.h>
 
 #include <lua.h>
 #include <lauxlib.h>
@@ -85,6 +86,8 @@ typedef struct wrkrInstanceData {
     smsg_t *pMsg; /* message currently being processed (for the rs.* API) */
     int fn_ref; /* registry reference to the function returned by luaFile */
     unsigned gen; /* pData->gen when the state was built */
+    unsigned nerrors; /* Lua errors not reported yet, without errorfile */
+    time_t next_report; /* earliest time of the next report */
 } wrkrInstanceData_t;
 
 struct modConfData_s {
@@ -438,6 +441,23 @@ BEGINcreateInstance
     INIT_ATOMIC_HELPER_MUT(pData->mut_gen);
 ENDcreateInstance
 
+/* Without errorfile, a Lua error leaves no trace but $parsesuccess: the
+ * worker logs how many errors it had, with the latest one, at the first
+ * error then at most once per interval. Per worker, so no lock. */
+#define MMLUA_REPORT_INTERVAL 60
+
+static void mmlua_report_error(wrkrInstanceData_t *const pWrkrData, const char *const err) {
+    const time_t now = time(NULL);
+
+    pWrkrData->nerrors++;
+    if (now < pWrkrData->next_report) return;
+    LogError(0, RS_RET_ERR,
+             "mmlua: '%s': Lua errors since the previous report: %u, latest: %s; set errorFile to log them all",
+             pWrkrData->pData->lua_file, pWrkrData->nerrors, err);
+    pWrkrData->nerrors = 0;
+    pWrkrData->next_report = now + MMLUA_REPORT_INTERVAL;
+}
+
 BEGINcreateWrkrInstance
     CODESTARTcreateWrkrInstance;
     /* each worker gets its own lua_State (a lua_State is not thread-safe) */
@@ -466,6 +486,9 @@ ENDfreeInstance
 
 BEGINfreeWrkrInstance
     CODESTARTfreeWrkrInstance;
+    if (pWrkrData->nerrors > 0)
+        LogError(0, RS_RET_ERR, "mmlua: '%s': Lua errors since the previous report: %u; set errorFile to log them all",
+                 pWrkrData->pData->lua_file, pWrkrData->nerrors);
     if (pWrkrData->L != NULL) lua_close(pWrkrData->L);
 ENDfreeWrkrInstance
 
@@ -617,7 +640,8 @@ BEGINdoAction_NoStrings
         pWrkrData->pMsg = pMsg;
         lua_rawgeti(L, LUA_REGISTRYINDEX, pWrkrData->fn_ref);
         if (lua_pcall(L, 0, 1, 0) != LUA_OK) {
-            luacommon_errfile_write(&pWrkrData->pData->errf, "error running '%s': %s", file, lua_tostring(L, -1));
+            if (!luacommon_errfile_write(&pData->errf, "error running '%s': %s", file, lua_tostring(L, -1)))
+                mmlua_report_error(pWrkrData, lua_tostring(L, -1));
             DBGPRINTF("mmlua: error running '%s': %s\n", file, lua_tostring(L, -1));
         } else {
             /* success, unless the function explicitly returned false */

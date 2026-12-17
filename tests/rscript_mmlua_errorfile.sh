@@ -5,9 +5,11 @@
 # reopens the file, so that a file moved away by logrotate is followed.
 # rs.debug() writes to the errorfile only with luaRsDebug="on", and
 # luaRsDebug="on" without errorfile is warned about at config load.
+# Without errorfile, the first error is reported in the rsyslog log, then
+# at most one report per minute and worker.
 # added 2026-12-17 by Julien Thomas, with the help of Claude AI. Released under ASL 2.0
 # Oracle: the lines in the errorfile before and after the HUP, in the
-# rs.debug() file, and the warning of rsyslogd -N1.
+# rs.debug() file and in the rsyslog log, and the warning of rsyslogd -N1.
 . ${srcdir:=.}/diag.sh init
 
 luadir="$RSYSLOG_DYNNAME.luadir"
@@ -47,6 +49,10 @@ if ($msg contains "msgnum:") then {
            luaRsDebug="on")
     # luaRsDebug is off by default: rs.debug() does nothing
     action(type="mmlua" luaPath="'$luadir'" luaFile="dbg.lua" errorFile="'$errorfile'.nodbg")
+    action(type="mmlua" luaPath="'$luadir'" luaFile="boom.lua")
+}
+if ($msg contains "Lua errors since") then {
+    action(type="omfile" file="'$RSYSLOG_DYNNAME'.report")
 }
 '
 startup
@@ -56,6 +62,7 @@ mv "$errorfile" "$errorfile.rotated"
 issue_HUP
 injectmsg 1 1
 wait_file_lines "$errorfile" 1 30
+wait_file_lines "$RSYSLOG_DYNNAME.report" 1 30
 shutdown_when_empty
 wait_shutdown
 
@@ -76,5 +83,11 @@ if [ -s "$errorfile.nodbg" ]; then
     cat "$errorfile.nodbg"
     error_exit 1
 fi
+if ! grep -q "mmlua: 'boom.lua': Lua errors since the previous report: 1, latest: .*boom.lua:2: boom 00000000; set errorFile to log them all" "$RSYSLOG_DYNNAME.report"; then
+    echo "FAIL: no report of the first error without errorfile"
+    cat "$RSYSLOG_DYNNAME.report"
+    error_exit 1
+fi
+check_not_present "boom 00000001" "$RSYSLOG_DYNNAME.report"
 rm -rf "$luadir" "$errorfile" "$errorfile.rotated" "$errorfile.dbg" "$errorfile.nodbg"
 exit_test
