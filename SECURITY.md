@@ -318,3 +318,17 @@ We credit reporters in the advisory and the fix commit, unless they ask us
 not to. If several people find the same issue independently, we credit all
 of them, each with the tools or AI agents they used. Independent finds are
 common; recent commits on `main` list all finders.
+
+## Software Bill of Materials
+
+Source releases built by the release workflow come with a CycloneDX SBOM
+(`rsyslog-<version>.tar.gz.cdx.json`) next to the tarball on the GitHub
+release page. Tagged releases also carry signed GitHub artifact attestations
+for the tarball and the SBOM:
+
+    gh attestation verify rsyslog-<version>.tar.gz -R rsyslog/rsyslog
+    gh attestation verify rsyslog-<version>.tar.gz -R rsyslog/rsyslog \
+        --predicate-type https://cyclonedx.org/bom
+
+The SBOM lists rsyslog, the third-party code included in the source tree and
+the external libraries the build can link. See `devtools/sbom/README.md`.
