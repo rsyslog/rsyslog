@@ -161,6 +161,7 @@ rsRetVal actionDestruct(action_t *pThis);
 
 /** Set the global default resume interval for actions. */
 rsRetVal actionSetGlobalResumeInterval(int iNewVal);
+void actionResetLegacyCnf(void);
 
 /**
  * Execute an action outside of a queue context.

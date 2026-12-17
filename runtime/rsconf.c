@@ -521,6 +521,11 @@ BEGINobjDestruct(rsconf) /* be sure to specify the object type also in END and C
     releaseCnfModRefs(pThis);
     for (int i = 0; i < pThis->nSkippedProcSettings; ++i) free(pThis->skippedProcSettings[i]);
     free(pThis->skippedProcSettings);
+    for (int i = 0; i < pThis->nRefusedModules; ++i) free(pThis->refusedModules[i]);
+    free(pThis->refusedModules);
+    qqueueDoneLoadCnf(pThis);
+    for (int i = 0; i < pThis->nMainQFileNames; ++i) free(pThis->mainQFileNames[i]);
+    free(pThis->mainQFileNames);
 ENDobjDestruct(rsconf)
 
 
@@ -1286,7 +1291,7 @@ static rsRetVal activate(rsconf_t *cnf) {
     ruleset_activate_local_graph(cnf);
     /* finally let the inputs run... */
     CHKiRet(runInputModules());
-    qqueueDoneLoadCnf(); /* we no longer need config-load-only data structures */
+    qqueueDoneLoadCnf(cnf); /* we no longer need config-load-only data structures */
 
     dbgprintf("configuration %p activated\n", cnf);
 
@@ -1310,22 +1315,36 @@ int rsconfLoadIsDetached(void) {
     return detachedLoadActive;
 }
 
-/* record that a process-wide setting was given in a detached config but not
- * applied. Each name is recorded once. Out of memory only loses the note.
+/* add a name to a name list of the detached config being loaded, once.
+ * Out of memory only loses the note.
  */
-void rsconfNoteSkippedProcSetting(const char *const name) {
-    rsconf_t *const cnf = loadConf;
+static void noteDetachedName(char ***const pArr, int *const pN, const char *const name) {
     char **newArr;
 
-    if (cnf == NULL || !detachedLoadActive) return;
-    for (int i = 0; i < cnf->nSkippedProcSettings; ++i) {
-        if (!strcmp(cnf->skippedProcSettings[i], name)) return;
+    for (int i = 0; i < *pN; ++i) {
+        if (!strcmp((*pArr)[i], name)) return;
     }
-    newArr = realloc(cnf->skippedProcSettings, (cnf->nSkippedProcSettings + 1) * sizeof(char *));
+    newArr = realloc(*pArr, (*pN + 1) * sizeof(char *));
     if (newArr == NULL) return;
-    cnf->skippedProcSettings = newArr;
-    if ((newArr[cnf->nSkippedProcSettings] = strdup(name)) != NULL) ++cnf->nSkippedProcSettings;
+    *pArr = newArr;
+    if ((newArr[*pN] = strdup(name)) != NULL) ++*pN;
+}
+
+/* record that a process-wide setting was given in a detached config but not
+ * applied.
+ */
+void rsconfNoteSkippedProcSetting(const char *const name) {
+    if (loadConf == NULL || !detachedLoadActive) return;
+    noteDetachedName(&loadConf->skippedProcSettings, &loadConf->nSkippedProcSettings, name);
     DBGPRINTF("detached config load: process-wide setting '%s' not applied\n", name);
+}
+
+/* record that a detached config uses a module that cannot be loaded again
+ * while rsyslog runs (no sFEATURERepeatableConfigLoad).
+ */
+void rsconfNoteRefusedModule(const char *const name) {
+    if (loadConf == NULL || !detachedLoadActive) return;
+    noteDetachedName(&loadConf->refusedModules, &loadConf->nRefusedModules, name);
 }
 
 /* $ActionResumeInterval is a load-time default for the actions that follow
@@ -1774,6 +1793,19 @@ static rsRetVal validateConf(rsconf_t *cnf) {
  * developer aid for the repeatable-load work (config reload): two loads of
  * the same config must produce the same summary.
  */
+/* print the action settings that legacy $Action... directives can set */
+static rsRetVal devPrintAction(void *const pData, void *const pParam) {
+    const action_t *const pAction = (const action_t *)pData;
+    fprintf(stderr,
+            "rsyslogd: dev: %s: action %d: module=%s resumeInterval=%d resumeRetryCount=%d execWhenPrevSusp=%d "
+            "execOnceInterval=%d execEveryNth=%d writeAllMarkMsgs=%d repMsgHasMsg=%d\n",
+            (const char *)pParam, pAction->iActionNbr, (const char *)module.GetName(pAction->pMod),
+            pAction->iResumeInterval, pAction->iResumeRetryCount, (int)pAction->bExecWhenPrevSusp,
+            pAction->iSecsExecOnceInterval, pAction->iExecEveryNthOccur, (int)pAction->bWriteAllMarkMsgs,
+            (int)pAction->bRepMsgHasMsg);
+    return RS_RET_OK;
+}
+
 void rsconfDevPrintSummary(rsconf_t *const cnf, const char *const label) {
     int nRulesets = 0;
     int nTemplates = 0;
@@ -1790,6 +1822,7 @@ void rsconfDevPrintSummary(rsconf_t *const cnf, const char *const label) {
     for (parserList_t *p = cnf->parsers.pParsLstRoot; p != NULL; p = p->pNext) ++nParsers;
     fprintf(stderr, "rsyslogd: dev: %s: rulesets=%d actions=%d templates=%d modules=%d parsers=%d\n", label, nRulesets,
             cnf->actions.iActionNbr, nTemplates, nModules, nParsers);
+    ruleset.IterateAllActions(cnf, devPrintAction, (void *)label);
 }
 
 
@@ -1817,6 +1850,7 @@ static rsRetVal load(rsconf_t **cnf, uchar *confFile) {
     if (ourConf == NULL) ourConf = loadConf;
 
     glblPrepCnf(); /* drop per-load global() state a previous load left */
+    actionResetLegacyCnf(); /* legacy $Action... defaults start fresh */
     /* The lexer's line counter is only reset when it opens a RainerScript
      * file; the YAML loader reports positions through it as well. Start every
      * load the way the first one starts. */
