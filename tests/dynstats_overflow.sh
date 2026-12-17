@@ -2,6 +2,16 @@
 # SPDX-License-Identifier: Apache-2.0
 # added 2015-11-13 by singh.janmejay
 # This file is part of the rsyslog project, released under ASL 2.0
+# Intent: dyn_stats with maxCardinality=3 accepts the first three metric
+# names and rejects further ones (counted as ops_overflow, dyn_inc returns -6);
+# after unusedMetricLife expires, the names are purged (metrics_purged) and
+# new names are accepted again.
+# Oracle: counters are read from impstats reports (resetCounters="on",
+# bracketing="on"). Stats reporting is blocked while a batch is injected and
+# then exactly one report is let through; the helper waits for that report's
+# END line before the test continues, so no later message can be counted in
+# it. The sums over all reports and the per-message dyn_inc results in the
+# output log must match the expected values.
 . ${srcdir:=.}/diag.sh init
 
 wait_for_stats_metric() {
@@ -59,7 +69,7 @@ wait_for_stats_flush ${RSYSLOG_DYNNAME}.out.stats.log
 injectmsg_file $srcdir/testsuites/dynstats_input_more_0
 injectmsg_file $srcdir/testsuites/dynstats_input_more_1
 wait_queueempty
-. $srcdir/diag.sh allow-single-stats-flush-after-block-and-wait-for-it
+. $srcdir/diag.sh allow-single-stats-flush-after-block-and-wait-for-it "${RSYSLOG_DYNNAME}.out.stats.log"
 
 wait_for_stats_metric 'foo=' "${RSYSLOG_DYNNAME}.out.stats.log"
 wait_for_stats_metric 'bar=' "${RSYSLOG_DYNNAME}.out.stats.log"
@@ -79,7 +89,7 @@ first_column_sum_check 's/.*ops_overflow=//g' 'ops_overflow=' "${RSYSLOG_DYNNAME
 first_column_sum_check 's/.*no_metric=//g' 'no_metric=' "${RSYSLOG_DYNNAME}.out.stats.log" 0
 
 #ttl-expiry(2*ttl in worst case, ttl + delta in best) so metric-names reset should have happened
-. $srcdir/diag.sh allow-single-stats-flush-after-block-and-wait-for-it
+. $srcdir/diag.sh allow-single-stats-flush-after-block-and-wait-for-it "${RSYSLOG_DYNNAME}.out.stats.log"
 . $srcdir/diag.sh await-stats-flush-after-block
 
 wait_for_stats_flush ${RSYSLOG_DYNNAME}.out.stats.log
@@ -94,7 +104,7 @@ wait_for_stats_flush ${RSYSLOG_DYNNAME}.out.stats.log
 . $srcdir/diag.sh block-stats-flush
 injectmsg_file $srcdir/testsuites/dynstats_input_more_2
 wait_queueempty
-. $srcdir/diag.sh allow-single-stats-flush-after-block-and-wait-for-it
+. $srcdir/diag.sh allow-single-stats-flush-after-block-and-wait-for-it "${RSYSLOG_DYNNAME}.out.stats.log"
 
 wait_for_stats_metric 'corge=' "${RSYSLOG_DYNNAME}.out.stats.log"
 wait_for_stats_metric 'grault=' "${RSYSLOG_DYNNAME}.out.stats.log"
@@ -127,7 +137,7 @@ first_column_sum_check 's/.*new_metric_add=//g' 'new_metric_add=' "${RSYSLOG_DYN
 first_column_sum_check 's/.*ops_overflow=//g' 'ops_overflow=' "${RSYSLOG_DYNNAME}.out.stats.log" 1
 first_column_sum_check 's/.*no_metric=//g' 'no_metric=' "${RSYSLOG_DYNNAME}.out.stats.log" 0
 
-. $srcdir/diag.sh allow-single-stats-flush-after-block-and-wait-for-it
+. $srcdir/diag.sh allow-single-stats-flush-after-block-and-wait-for-it "${RSYSLOG_DYNNAME}.out.stats.log"
 . $srcdir/diag.sh await-stats-flush-after-block
 
 echo doing shutdown
