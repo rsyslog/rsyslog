@@ -36,8 +36,16 @@ When the timeout expires, ``mmexternal`` logs a warning, terminates and
 restarts the external program, and continues processing. The current message
 is not retried through the timed-out helper.
 
+The same deadline also bounds writing the request to the program. If the
+program stops reading its input and the pipe stays full until the timeout
+expires, the program is restarted in the same way and the current message
+continues unmodified.
+
 The timeout applies only when :ref:`param-mmexternal-interface-output` is
 ``"json"``. It has no effect when ``interface.output="none"``.
+
+.. versionchanged:: 8.2702.0
+   The timeout also bounds writing the request to the program.
 
 Input usage
 -----------
