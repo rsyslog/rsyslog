@@ -1766,6 +1766,11 @@ TESTS_KAFKA = \
 	imkafka_multi_single.sh \
 	imkafka_multi_group.sh \
 	imkafka_multi_topic.sh \
+	imkafka-json-split-valid.sh \
+	imkafka-json-split-empty.sh \
+	imkafka-json-split-invalid.sh \
+	imkafka-json-split-nonarray.sh \
+	imkafka-json-split-timestamp.sh \
 	sndrcv_kafka.sh \
 	sndrcv_kafka_multi_topics.sh
 
@@ -4570,6 +4575,11 @@ imkafka_multi_topic.log: imkafka_multi_group.log
 sndrcv_kafka_multi_topics.log: imkafka_multi_topic.log
 omkafkadynakey.log: sndrcv_kafka_multi_topics.log
 omkafka-headers.log: omkafkadynakey.log
+imkafka-json-split-valid.log: omkafka-headers.log
+imkafka-json-split-empty.log: imkafka-json-split-valid.log
+imkafka-json-split-invalid.log: imkafka-json-split-empty.log
+imkafka-json-split-nonarray.log: imkafka-json-split-invalid.log
+imkafka-json-split-timestamp.log: imkafka-json-split-nonarray.log
 
 endif
 endif
