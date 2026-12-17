@@ -66,9 +66,13 @@ package.
   module not linked against liblua.
 - `tests/rscript_mmlua_errorfile.sh` checks the errorfile, its reopening on
   HUP and `rs.debug()`.
+- `tests/rscript_mmlua_reload.sh` checks the reload of the scripts on HUP,
+  and `tests/rscript_mmlua_reload_busy.sh` a HUP that runs while two workers
+  are inside a call: the calls end with the old version, the next messages
+  use the new one.
 - `tests/yaml-mmlua-params.sh` sets every action parameter through YAML.
-- The `-vg.sh` wrappers run the basic, convert and errorfile tests under
-  valgrind.
+- The `-vg.sh` wrappers run the basic, convert, errorfile and reload tests
+  under valgrind.
 
 ## Focused coverage
 

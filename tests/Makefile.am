@@ -2193,7 +2193,8 @@ TESTS_MMLUA_YAML = \
 TESTS_MMLUA_VG = \
 	rscript_mmlua_basic-vg.sh \
 	rscript_mmlua_convert-vg.sh \
-	rscript_mmlua_errorfile-vg.sh
+	rscript_mmlua_errorfile-vg.sh \
+	rscript_mmlua_reload-vg.sh
 TESTS_MMLUA = \
 	rscript_mmlua_basic.sh \
 	rscript_mmlua_safe_env.sh \
@@ -2201,7 +2202,9 @@ TESTS_MMLUA = \
 	rscript_mmlua_errorfile.sh \
 	rscript_mmlua_path.sh \
 	rscript_mmlua_cache.sh \
-	rscript_mmlua_convert.sh
+	rscript_mmlua_convert.sh \
+	rscript_mmlua_reload.sh \
+	rscript_mmlua_reload_busy.sh
 
 TESTS_MMPSTRUCDATA = \
 	mmpstrucdata.sh \

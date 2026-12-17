@@ -39,6 +39,7 @@
 #include "errmsg.h"
 #include "parserif.h"
 #include "msg.h"
+#include "atomic.h"
 #include "luacommon.h"
 
 MODULE_TYPE_OUTPUT;
@@ -52,7 +53,11 @@ DEF_OMOD_STATIC_DATA;
  * pData (instanceData) belongs to the action and is shared by its workers;
  * pWrkrData belongs to a single worker. Each worker owns its Lua state, so
  * a call takes no lock. The states are built from the script sources in
- * pData->cache, read at config load and read-only afterwards.
+ * pData->cache, read at config load. A HUP loads and checks new sources,
+ * swaps them under the write lock of pData->cache_lock and increments
+ * pData->gen; a worker that sees a new gen rebuilds its state, reading the
+ * sources under the read lock. A built state no longer uses the cache, so
+ * the HUP frees the old sources even while a call runs.
  *
  * The errorfile is shared: luacommon serializes its writes and its reopen
  * on HUP with pData->errf.mut.
@@ -64,10 +69,14 @@ typedef struct _instanceData {
     char **lua_cpath; /* directories for require() of C modules */
     int lua_cpath_len;
     int lua_safe_env; /* 1: open only the safe lua library subset; 0: full library */
-    luacommon_cache_t *cache; /* script sources, read at config load; NULL if the check failed */
+    luacommon_cache_t *cache; /* script sources, read at config load or HUP; NULL if never loaded */
+    pthread_rwlock_t cache_lock; /* a HUP replaces the cache while workers build states from it */
+    unsigned gen; /* bumped each time a HUP replaces the cache */
+    DEF_ATOMIC_HELPER_MUT(mut_gen);
     const char *errorfile; /* file for lua runtime errors, NULL = disabled */
     luacommon_errfile_t errf; /* shared errorfile, guarded by its own mutex */
     int lua_rs_debug; /* enable rs.debug() (writes to errorfile), off by default */
+    int reload_on_hup; /* reload the scripts on HUP, on by default */
 } instanceData;
 
 typedef struct wrkrInstanceData {
@@ -75,6 +84,7 @@ typedef struct wrkrInstanceData {
     lua_State *L; /* this worker's private lua state, NULL if luaFile failed */
     smsg_t *pMsg; /* message currently being processed (for the rs.* API) */
     int fn_ref; /* registry reference to the function returned by luaFile */
+    unsigned gen; /* pData->gen when the state was built */
 } wrkrInstanceData_t;
 
 struct modConfData_s {
@@ -89,7 +99,8 @@ static struct cnfparamdescr actpdescr[] = {{"luafile", eCmdHdlrString, CNFPARAM_
                                            {"luacpath", eCmdHdlrArray, 0},
                                            {"luasafeenv", eCmdHdlrBinary, 0},
                                            {"errorfile", eCmdHdlrString, 0},
-                                           {"luarsdebug", eCmdHdlrBinary, 0}};
+                                           {"luarsdebug", eCmdHdlrBinary, 0},
+                                           {"reloadonhup", eCmdHdlrBinary, 0}};
 static struct cnfparamblk actpblk = {CNFPARAMBLK_VERSION, sizeof(actpdescr) / sizeof(struct cnfparamdescr), actpdescr};
 
 /* ------------------------------------------------------------------------- *
@@ -341,6 +352,8 @@ static rsRetVal mmlua_build_state(wrkrInstanceData_t *const pWrkrData,
     }
     pWrkrData->fn_ref = luaL_ref(L, LUA_REGISTRYINDEX);
     lua_settop(L, 0);
+    /* a HUP may free the cache while a call runs */
+    luacommon_detach_cache(L);
     /* a global created by the function is most often a forgotten "local" */
     if (pData->lua_safe_env) luacommon_lock_globals(L);
     pWrkrData->L = L;
@@ -352,8 +365,9 @@ finalize_it:
 
 /* Check luaFile by building a state, as a worker would, and return the
  * sources it loaded, for the workers. Run at config load, so that an error
- * shows in a config check (rsyslogd -N1) and at startup. Returns NULL with
- * the reason in err when the script fails. */
+ * shows in a config check (rsyslogd -N1) and at startup, and on HUP, before
+ * the new sources replace the old ones. Returns NULL with the reason in err
+ * when the script fails. */
 static luacommon_cache_t *mmlua_load_sources(instanceData *const pData, char *const err, const size_t errlen) {
     wrkrInstanceData_t wrkr = {.pData = pData};
     luacommon_cache_t *cache;
@@ -370,6 +384,27 @@ static luacommon_cache_t *mmlua_load_sources(instanceData *const pData, char *co
     lua_close(wrkr.L);
     cache->recording = 0;
     return cache;
+}
+
+/* Build the worker's state from the current sources, and note which ones. */
+static void mmlua_build_wrkr_state(wrkrInstanceData_t *const pWrkrData) {
+    instanceData *const pData = pWrkrData->pData;
+    char err[2048];
+    rsRetVal r;
+
+    pthread_rwlock_rdlock(&pData->cache_lock);
+    pWrkrData->gen = ATOMIC_LOAD_32BIT_unsigned(&pData->gen, &pData->mut_gen);
+    if (pData->cache == NULL) {
+        /* without sources, the state would read files that were not checked */
+        pWrkrData->L = NULL;
+        snprintf(err, sizeof(err), "the scripts failed their check at config load: fix them, then %s",
+                 pData->reload_on_hup ? "send HUP or restart rsyslog" : "restart rsyslog");
+        r = RS_RET_ERR;
+    } else {
+        r = mmlua_build_state(pWrkrData, pData->cache, err, sizeof(err));
+    }
+    pthread_rwlock_unlock(&pData->cache_lock);
+    if (r != RS_RET_OK) LogError(0, RS_RET_ERR, "mmlua: %s", err);
 }
 
 BEGINbeginCnfLoad
@@ -399,19 +434,14 @@ ENDfreeCnf
 BEGINcreateInstance
     CODESTARTcreateInstance;
     luacommon_errfile_init(&pData->errf, "mmlua");
+    pthread_rwlock_init(&pData->cache_lock, NULL);
+    INIT_ATOMIC_HELPER_MUT(pData->mut_gen);
 ENDcreateInstance
 
 BEGINcreateWrkrInstance
     CODESTARTcreateWrkrInstance;
-    char err[2048];
     /* each worker gets its own lua_State (a lua_State is not thread-safe) */
-    if (pWrkrData->pData->cache == NULL) {
-        /* without sources, the state would read files that were not checked */
-        pWrkrData->L = NULL;
-        LogError(0, RS_RET_ERR, "mmlua: the scripts failed their check at config load: fix them, then restart rsyslog");
-    } else if (mmlua_build_state(pWrkrData, pWrkrData->pData->cache, err, sizeof(err)) != RS_RET_OK) {
-        LogError(0, RS_RET_ERR, "mmlua: %s", err);
-    }
+    mmlua_build_wrkr_state(pWrkrData);
 ENDcreateWrkrInstance
 
 
@@ -424,6 +454,8 @@ BEGINfreeInstance
     CODESTARTfreeInstance;
     luacommon_errfile_destroy(&pData->errf);
     luacommon_cache_free(pData->cache);
+    pthread_rwlock_destroy(&pData->cache_lock);
+    DESTROY_ATOMIC_HELPER_MUT(pData->mut_gen);
     free(pData->lua_file);
     for (int i = 0; i < pData->lua_path_len; i++) free(pData->lua_path[i]);
     free(pData->lua_path);
@@ -448,6 +480,7 @@ static inline void setInstParamDefaults(instanceData *pData) {
     pData->cache = NULL;
     pData->errorfile = NULL;
     pData->lua_rs_debug = 0;
+    pData->reload_on_hup = 1;
 }
 
 /* Copy a luaPath or luaCPath array. An element is a directory, or ";;" for
@@ -500,6 +533,8 @@ BEGINnewActInst
             CHKmalloc(pData->errorfile = es_str2cstr(pvals[i].val.d.estr, NULL));
         } else if (!strcmp(actpblk.descr[i].name, "luarsdebug")) {
             pData->lua_rs_debug = (int)pvals[i].val.d.n;
+        } else if (!strcmp(actpblk.descr[i].name, "reloadonhup")) {
+            pData->reload_on_hup = (int)pvals[i].val.d.n;
         } else {
             dbgprintf("mmlua: program error, non-handled param '%s'\n", actpblk.descr[i].name);
         }
@@ -530,10 +565,27 @@ BEGINdbgPrintInstInfo
 ENDdbgPrintInstInfo
 
 
-/* reopen the errorfile, so that a file rotated by logrotate is followed */
+/* Reopen the errorfile, so that a file rotated by logrotate is followed,
+ * and reload the scripts unless reloadOnHUP is off: the new sources replace
+ * the old ones only when they load, then each worker rebuilds its state at
+ * its next message. */
 BEGINdoHUP
+    luacommon_cache_t *cache, *old;
+    char err[2048];
     CODESTARTdoHUP;
     luacommon_errfile_open(&pData->errf, pData->errorfile);
+    if (!pData->reload_on_hup) FINALIZE;
+    if ((cache = mmlua_load_sources(pData, err, sizeof(err))) == NULL) {
+        LogError(0, RS_RET_ERR, "mmlua: %s; HUP: the scripts are not reloaded", err);
+        FINALIZE;
+    }
+    pthread_rwlock_wrlock(&pData->cache_lock);
+    old = pData->cache;
+    pData->cache = cache;
+    ATOMIC_INC(&pData->gen, &pData->mut_gen);
+    pthread_rwlock_unlock(&pData->cache_lock);
+    luacommon_cache_free(old);
+finalize_it:
 ENDdoHUP
 
 
@@ -545,10 +597,18 @@ ENDtryResume
 BEGINdoAction_NoStrings
     smsg_t **ppMsg = (smsg_t **)pMsgData;
     smsg_t *pMsg = ppMsg[0];
-    lua_State *const L = pWrkrData->L;
-    const char *const file = pWrkrData->pData->lua_file;
+    instanceData *const pData = pWrkrData->pData;
+    const char *const file = pData->lua_file;
+    lua_State *L;
     int ok = 0;
     CODESTARTdoAction;
+
+    /* a HUP reloaded the scripts: rebuild the state from the new sources */
+    if (ATOMIC_LOAD_32BIT_unsigned(&pData->gen, &pData->mut_gen) != pWrkrData->gen) {
+        if (pWrkrData->L != NULL) lua_close(pWrkrData->L);
+        mmlua_build_wrkr_state(pWrkrData);
+    }
+    L = pWrkrData->L;
 
     /* luaFile failed to load (already logged once at init): leave the
      * message as-is, but report a failure */
