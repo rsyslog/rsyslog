@@ -50,6 +50,12 @@ startup
 # Inject a JSON batch message with two records
 printf '%s\n' '{"records":[{"time":"2025-02-20T03:19:34.655Z","msg":"msgnum:00000001:"},{"time":"2025-02-20T03:19:34.693Z","msg":"msgnum:00000002:"}]}' | kcat -P -b localhost:29092 -t $RANDTOPIC
 
+# The consumer joins the group asynchronously after startup. imkafka starts
+# at the smallest offset, so nothing is lost, but shutting down right after
+# kcat could stop rsyslog before the records arrive. Wait for them first.
+content_check_with_count 'msgnum:00000001:' 1 $TB_TEST_TIMEOUT
+content_check_with_count 'msgnum:00000002:' 1 $TB_TEST_TIMEOUT
+
 shutdown_when_empty
 wait_shutdown
 
@@ -61,6 +67,6 @@ content_count_check "msgnum:00000002:" 1
 
 # Verify that splitting actually occurred - the "records" wrapper should NOT be present
 # This ensures the test fails if splitting doesn't work and the entire batch is forwarded as-is
-content_check --regex '^[^"]*"records":' --invert
+check_not_present '^[^"]*"records":'
 
 exit_test
