@@ -118,6 +118,9 @@ support expectations change.
 - mmfields numbered field names (`f1`, `f2`, ...) are covered by
   `tests/mmfields-numbered.sh` and `tests/yaml-mmfields-numbered.sh`; the
   exact per-message `$!f2` output is the oracle.
+- fmhttp `maxReplySize` is covered by `tests/rscript_http_request-replysize.sh`
+  and `tests/yaml-rscript_http_request-replysize.sh` (loopback HTTP fixture);
+  the exact output and the logged size diagnostic are the oracle.
 - mmanon simple IPv4 mode with an address at the start of the message text
   is covered by `tests/mmanon_simple_32_ipv4_msgstart.sh` and
   `tests/yaml-mmanon-simple-32-msgstart.sh` (both need imtcp); the exact
