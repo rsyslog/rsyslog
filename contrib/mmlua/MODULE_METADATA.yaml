@@ -17,6 +17,8 @@ ci_targets:
   - rscript_mmlua_reload_busy.sh
   - rscript_mmlua_safe_env.sh
   - yaml-mmlua-params.sh
+documentation:
+  - doc/source/configuration/modules/mmlua.rst
 notes:
   - "Each worker builds its own Lua state at its first message, so a call takes no lock."
   - "The scripts are checked at config load; the sources read then are the ones every state runs."
