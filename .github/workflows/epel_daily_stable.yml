@@ -1,0 +1,178 @@
+# SPDX-License-Identifier: Apache-2.0
+---
+name: EPEL Daily Stable package pilot
+
+'on':
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - .github/workflows/epel_daily_stable.yml
+      - devtools/release/epel-daily-pilot.sh
+      - .github/epel-daily-stable.md
+      - .github/epel-daily-targets.json
+      - devtools/release/epel-install-test.sh
+      - .github/scripts/debian_package_build.sh
+      - .github/daily-stable-package-features.yml
+      - .github/el10-daily-stable-policy.yml
+      - devtools/devcontainer.sh
+      - devtools/release/rpm-daily-stable.sh
+      - devtools/release/package-feature-overlay.py
+      - devtools/release/package-feature-smoke.sh
+      - devtools/release/daily-version.py
+      - devtools/release/validate-rpm-baseline-patches.py
+      - devtools/release/upstream_patch_detect.py
+      - devtools/release/rpm-disable-optional-modules.py
+  workflow_dispatch:
+    inputs:
+      include_epel8:
+        description: Include the experimental EL8 target after downstream patch review
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: epel-daily-pilot-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stamp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      build_date: ${{ steps.target.outputs.build_date }}
+      matrix: ${{ steps.target.outputs.matrix }}
+    steps:
+      - name: Checkout pinned package targets
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Pin the Berlin build date and select package targets
+        id: target
+        env:
+          INCLUDE_EPEL8: ${{ github.event_name == 'workflow_dispatch' && inputs.include_epel8 }}
+        run: |
+          {
+            echo "build_date=$(TZ=Europe/Berlin date +%F)"
+            jq -rc --arg include_epel8 "$INCLUDE_EPEL8" \
+              '"matrix=" + ({include: [.include[] | select(.major != "8" or $include_epel8 == "true")]} | tostring)' \
+              .github/epel-daily-targets.json
+          } >> "$GITHUB_OUTPUT"
+          if [[ "$INCLUDE_EPEL8" != true ]]; then
+            echo "EPEL 8 not run: native AlmaLinux 8.10 backport audit is incomplete." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  package:
+    needs: stamp
+    # Never run the privileged Mock container on a self-hosted runner or fork code.
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 110
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.stamp.outputs.matrix) }}
+    env:
+      EL_MAJOR: ${{ matrix.major }}
+      ALMA_MINOR: ${{ matrix.minor }}
+      BASELINE_SRPM: ${{ matrix.source }}
+      BASELINE_SHA256: ${{ matrix.sha256 }}
+      BUILD_DATE: ${{ needs.stamp.outputs.build_date }}
+      ALMA_IMAGE: ${{ matrix.image }}
+    steps:
+      - name: Checkout candidate automation and source revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Stamp disposable source and generate dist tarball
+        run: |
+          set -euo pipefail
+          source_dir="$RUNNER_TEMP/epel-source"
+          git worktree add --detach "$source_dir" HEAD
+          git log --format='%H %s' HEAD > "$RUNNER_TEMP/epel-upstream-index"
+          version="$(python3 devtools/release/daily-version.py version "$BUILD_DATE")"
+          release="$(python3 devtools/release/daily-version.py revision "$GITHUB_RUN_NUMBER" "$GITHUB_RUN_ATTEMPT")"
+          python3 devtools/release/daily-version.py stamp-configure "$version" "$source_dir/configure.ac"
+          RSYSLOG_HOME="$source_dir" RSYSLOG_DEV_CONTAINER=docker.io/rsyslog/rsyslog_dev_base_ubuntu@sha256:0ad321cee3694feb66b3581b100a1af6bd9f8d93f8000f63d5f03f501fb53281 \
+            devtools/devcontainer.sh --rm .github/scripts/debian_package_build.sh run_dist_build /rsyslog
+          test -f "$source_dir/rsyslog-$version.tar.gz"
+          mkdir -p "$RUNNER_TEMP/epel-build/result"
+          cp "$source_dir/rsyslog-$version.tar.gz" "$RUNNER_TEMP/epel-build/source.tar.gz"
+          cp "$RUNNER_TEMP/epel-upstream-index" "$RUNNER_TEMP/epel-build/upstream-index"
+          git rev-parse HEAD > "$RUNNER_TEMP/epel-build/result/source-revision.txt"
+          printf '%s\n' "$version-$release.el$EL_MAJOR" > "$RUNNER_TEMP/epel-build/result/candidate-evr.txt"
+          {
+            echo "VERSION=$version"
+            echo "RELEASE=$release"
+          } >> "$GITHUB_ENV"
+
+      - name: Build EPEL source and binary RPMs without publication
+        id: package_build
+        run: |
+          set -euo pipefail
+          docker run --rm --privileged \
+            --env EL_MAJOR --env ALMA_MINOR --env BASELINE_SRPM --env BASELINE_SHA256 \
+            --env VERSION --env RELEASE \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/source,readonly" \
+            --mount "type=bind,source=$RUNNER_TEMP/epel-build,target=/job" \
+            quay.io/rockylinux/rockylinux@sha256:aec7b43ad559a9374e65e18a201a3e837a77073e4cdc514b086b3cc717488e80 bash -euo pipefail -c '
+              dnf -q -y install epel-release
+              dnf -q -y install mock mock-core-configs rpm-build cpio curl git tar gzip python3
+              bash /source/devtools/release/epel-daily-pilot.sh /job /source
+            ' 2>&1 | tee "$RUNNER_TEMP/epel-build/result/pilot.log"
+
+      - name: Clean AlmaLinux install and dependency smoke test
+        id: clean_oracle
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/epel-build"
+          expected="$(cat "$work/result/candidate-evr.txt")"
+          phase="epel-$EL_MAJOR-clean"
+          rc=0
+          devtools/ci-flake-phase.sh run "$phase" custom -- \
+            docker run --rm --platform linux/amd64 \
+            --mount "type=bind,source=$work/install,target=/candidate,readonly" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/devtools/release,target=/checks,readonly" \
+            "$ALMA_IMAGE" bash /checks/epel-install-test.sh clean "$expected" "$EL_MAJOR" || rc=$?
+          cp ".ci/flake-evidence/logs/$phase.log" "$work/result/clean.log"
+          exit "$rc"
+
+      - name: Native AlmaLinux package upgrade and dependency smoke test
+        id: native_upgrade_oracle
+        if: always() && steps.package_build.outcome == 'success'
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/epel-build"
+          expected="$(cat "$work/result/candidate-evr.txt")"
+          phase="epel-$EL_MAJOR-native-upgrade"
+          rc=0
+          devtools/ci-flake-phase.sh run "$phase" custom -- \
+            docker run --rm --platform linux/amd64 \
+            --mount "type=bind,source=$work/install,target=/candidate,readonly" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/devtools/release,target=/checks,readonly" \
+            "$ALMA_IMAGE" bash /checks/epel-install-test.sh native-upgrade "$expected" "$EL_MAJOR" || rc=$?
+          cp ".ci/flake-evidence/logs/$phase.log" "$work/result/native-upgrade.log"
+          exit "$rc"
+
+      - name: Upload install-oracle failure evidence
+        if: >-
+          ${{
+            failure() &&
+            (steps.clean_oracle.outcome == 'failure' ||
+             steps.native_upgrade_oracle.outcome == 'failure')
+          }}
+        uses: $/.github/actions/upload-flake-evidence
+        with:
+          job-name: EPEL ${{ matrix.major }} install smoke tests
+
+      - name: Upload candidate RPMs and test evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: epel-${{ matrix.major }}-x86_64-pilot-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/epel-build/result/
+          if-no-files-found: warn
+          retention-days: 7
