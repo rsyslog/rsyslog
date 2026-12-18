@@ -404,7 +404,7 @@ static int imdtls_verify_callback(int status, SSL *ssl) {
     instanceConf_t *inst = NULL;
 
     dbgprintf("imdtls_verify_callback: get SSL [%p]\n", (void *)ssl);
-    inst = (instanceConf_t *)SSL_get_ex_data(ssl, 2);
+    inst = (instanceConf_t *)net_ossl.get_exdata(ssl, NET_OSSL_EXDATA_IMDTLS_INST);
 
     /* Continue check if certificate verify was valid */
     if (status == 1) {
@@ -710,12 +710,12 @@ static void DTLSReadClient(instanceConf_t *inst, int idx, short revents) {
                     inst->dtlsClients[idx]->pollEvents = POLLIN;
                     DBGPRINTF("imdtls: SSL_ERROR_WANT_READ flush rbio on index %d.\n", idx);
                     BIO *rbio = SSL_get_rbio(ssl);
-                    BIO_flush(rbio);
+                    (void)BIO_flush(rbio);
                 } else if (err == SSL_ERROR_WANT_WRITE) {
                     inst->dtlsClients[idx]->pollEvents = POLLIN | POLLOUT;
                     DBGPRINTF("imdtls: SSL_ERROR_WANT_WRITE flush wbio on index %d.\n", idx);
                     BIO *wbio = SSL_get_wbio(ssl);
-                    BIO_flush(wbio);
+                    (void)BIO_flush(wbio);
                 } else if (err == SSL_ERROR_ZERO_RETURN) {
                     DBGPRINTF("imdtls: SSL_ERROR_ZERO_RETURN on index %d.\n", idx);
                     break;
@@ -868,10 +868,11 @@ static void DTLSHandleSessions(instanceConf_t *inst) {
             }
         }
 
-        // Store reference in SSL obj
-        SSL_set_ex_data(ssl, 0, NULL); /* Reserved for pTcp */
-        SSL_set_ex_data(ssl, 1, NULL); /* Reserved for permitExpiredCerts */
-        SSL_set_ex_data(ssl, 2, inst); /* Used in imdtls */
+        if (!net_ossl.set_exdata(ssl, NET_OSSL_EXDATA_IMDTLS_INST, inst)) {
+            LogError(0, RS_RET_OUT_OF_MEMORY, "imdtls: unable to store certificate verification settings");
+            SSL_free(ssl);
+            return;
+        }
 
         // Debug Callback for conn sbio!
         net_ossl.osslSetBioCallback(sbio);
@@ -937,7 +938,7 @@ static void DTLSHandleSessions(instanceConf_t *inst) {
                     SSL_free(ssl);
                 } else {
                     int addedClient = 0;
-                    BIO_ctrl_set_connected(rbio, client_addr);
+                    (void)BIO_ctrl_set_connected(rbio, client_addr);
                     DBGPRINTF("imdtls: BIO_connect succeeded.\n");
                     /* BIO_connect can reset the socket's blocking mode. Set
                      * O_NONBLOCK only after the BIO has been connected. */
