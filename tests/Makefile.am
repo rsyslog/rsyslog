@@ -3066,7 +3066,8 @@ TESTS_IMTUXEDOULOG_VALGRIND = \
 	imtuxedoulog_errmsg_no_params-vg.sh
 
 TESTS_OMAMQP1 = \
-	omamqp1-basic.sh
+	omamqp1-basic.sh \
+	omamqp1-load.sh
 
 TESTS_OMAMQP1_VALGRIND = \
 	omamqp1-basic-vg.sh
