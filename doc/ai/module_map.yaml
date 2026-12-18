@@ -320,6 +320,22 @@ contrib_imkubernetes:
   notes:
     - The single input thread owns file tail state, partial-record buffers, cache entries, and the CURL client.
 
+contrib_mmlua:
+  paths: ["contrib/mmlua/", "contrib/luacommon/"]
+  requires_serialization: true
+  locks:
+    - type: rwlock
+      field: instanceData.cache_lock
+    - type: atomic-generation
+      field: instanceData.gen
+    - type: mutex
+      field: instanceData.errf.mut
+  notes:
+    - Each worker owns its Lua state, built from the shared script sources under the read lock.
+    - HUP loads and checks new sources, then swaps them under the write lock and increments gen.
+    - A worker that sees a new gen rebuilds its state before its next message.
+    - errf.mut serializes the errorfile writes and its reopen on HUP.
+
 mmsnareparse:
   paths: ["plugins/mmsnareparse/"]
   requires_serialization: false

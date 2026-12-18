@@ -50,6 +50,30 @@ deduplication preserves every encoded newline, including consecutive blank
 lines. Each dedup mode runs in a separate single-input daemon and compares
 exact message bytes against ordinary-space and dedup-off controls.
 
+## mmlua coverage
+
+The mmlua tests need `--enable-mmlua`, which needs the Lua development
+package.
+
+- `tests/rscript_mmlua_basic.sh` checks the rs API on message properties and
+  JSON variables, and how the outcome sets `$parsesuccess`.
+  `tests/rscript_mmlua_convert.sh` checks the conversion of values between
+  Lua and JSON.
+- `tests/rscript_mmlua_path.sh` checks luaPath and luaCPath,
+  `tests/rscript_mmlua_cache.sh` the sources kept at config load, and
+  `tests/rscript_mmlua_safe_env.sh` the restricted environment.
+- `tests/rscript_mmlua_cmodule.sh` requires `tests/luaprobe.la`, a Lua C
+  module not linked against liblua.
+- `tests/rscript_mmlua_errorfile.sh` checks the errorfile, its reopening on
+  HUP and `rs.debug()`.
+- `tests/rscript_mmlua_reload.sh` checks the reload of the scripts on HUP,
+  and `tests/rscript_mmlua_reload_busy.sh` a HUP that runs while two workers
+  are inside a call: the calls end with the old version, the next messages
+  use the new one.
+- `tests/yaml-mmlua-params.sh` sets every action parameter through YAML.
+- The `-vg.sh` wrappers run the basic, convert, errorfile and reload tests
+  under valgrind.
+
 ## Focused coverage
 
 - `tests/imkubernetes-defaultfacility-unknown.sh` and
