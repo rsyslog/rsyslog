@@ -7,7 +7,7 @@
     "Docker profiles evaluate config.enabled with the image's ENV defaults; inputs that depend on unresolved settings are listed under config.conditional."
   ],
   "description": "Per-distribution rsyslog exposure profiles derived from public package metadata.",
-  "generated_at": "2026-12-14T19:49:00Z",
+  "generated_at": "2026-12-21T10:59:34Z",
   "schema_version": 1,
   "targets": {
     "adiscon-daily": {
@@ -135,9 +135,9 @@
       "package": {
         "name": "rsyslog",
         "priority": "optional",
-        "sha256": "7576bcfe032df0bdde5b99570d9803e3794250f9bc636593a2e92e63cc418ec6",
-        "url": "https://packages.rsyslog.com/apt/daily-stable/ubuntu/26.04/pool/main/r/rsyslog/rsyslog_8.2612.13-1adiscon1_amd64.deb",
-        "version": "8.2612.13-1adiscon1"
+        "sha256": "a45b4caa73f89b684c6d6dd8f56614a2c08d82d640518fe14c63ea578d44bfbc",
+        "url": "https://packages.rsyslog.com/apt/daily-stable/ubuntu/26.04/pool/main/r/rsyslog/rsyslog_8.2612.20-1adiscon1_amd64.deb",
+        "version": "8.2612.20-1adiscon1"
       },
       "privileges": {
         "basis": "rsyslogd drops privileges after start-up (inputs opened as root)",
@@ -1939,8 +1939,8 @@
       "package": {
         "comps_default_groups": [],
         "name": "rsyslog",
-        "url": "https://download.opensuse.org/distribution/leap/16.0/repo/oss/x86_64/rsyslog-8.2608.0-160000.1.1.x86_64.rpm",
-        "version": "8.2608.0-160000.1.1"
+        "url": "https://download.opensuse.org/distribution/leap/16.0/repo/oss/x86_64/rsyslog-8.2608.0-160000.2.1.x86_64.rpm",
+        "version": "8.2608.0-160000.2.1"
       },
       "privileges": {
         "basis": "no privilege drop configured",
@@ -2126,8 +2126,8 @@
       "package": {
         "comps_default_groups": [],
         "name": "rsyslog",
-        "url": "https://download.opensuse.org/tumbleweed/repo/oss/x86_64/rsyslog-8.2608.0-8.1.x86_64.rpm",
-        "version": "8.2608.0-8.1"
+        "url": "https://download.opensuse.org/tumbleweed/repo/oss/x86_64/rsyslog-8.2608.0-9.1.x86_64.rpm",
+        "version": "8.2608.0-9.1"
       },
       "privileges": {
         "basis": "no privilege drop configured",
@@ -2431,8 +2431,8 @@
           "core(mandatory)"
         ],
         "name": "rsyslog",
-        "url": "https://repo.almalinux.org/almalinux/8/AppStream/x86_64/os/Packages/rsyslog-8.2102.0-15.el8_10.5.x86_64.rpm",
-        "version": "8.2102.0-15.el8_10.5"
+        "url": "https://repo.almalinux.org/almalinux/8/AppStream/x86_64/os/Packages/rsyslog-8.2102.0-15.el8_10.7.x86_64.rpm",
+        "version": "8.2102.0-15.el8_10.7"
       },
       "privileges": {
         "basis": "no privilege drop configured",
