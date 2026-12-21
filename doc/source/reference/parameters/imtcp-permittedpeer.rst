@@ -42,6 +42,12 @@ PermittedPeer="127.0.0.1"
 Array of peers:
 PermittedPeer=["test1.example.net","10.1.2.3","test2.example.net","..."]
 
+With the ``ossl`` driver and ``x509/name``, a wildcard entry such as
+``*.example.net`` is matched against the DNS names and IP addresses in the
+certificate's subjectAltName and against its common name, never against the
+complete subject DN. An entry without a wildcard may also equal the complete
+subject DN in OpenSSL one-line form (``/CN=.../O=...``).
+
 The same-named input parameter can override this module setting.
 
 
