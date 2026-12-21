@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+file: compat/getifaddrs.c
+spdx: Apache-2.0
+former_spdx: CDDL-1.0
+status: reimplemented
+history_reviewed_at: 851ba216880bba3e0aa7752ba771557d95a2f0b1
+predecessor_blob: fad83619255778c6342b09a0a3e9384ec9255a7f
+method: >-
+  Reviewed the predecessor, import and git history before and during the
+  rewrite. This was not a clean-room implementation. The replacement uses the
+  Solaris interface-configuration API and the existing getifaddrs contract;
+  it does not intentionally copy predecessor source text.
+predecessor:
+  file: compat/getifaddrs.c
+  import: d1cd01f3e
+  notices:
+    - Copyright (c) 2010, Oracle and/or its affiliates.
+  later_contributions:
+    - {name: Martin Carpenter, commit: bf52ef7e7, area: Solaris compilation}
+    - {name: purnima, commits: [022c1d1dc, d45daa2af], area: AIX port}
+    - {name: Rainer Gerhards and Pascal Withopf, area: maintenance and formatting}
+replacement:
+  commit: 851ba216880bba3e0aa7752ba771557d95a2f0b1
+  note: >-
+    Preserves the public getifaddrs/freeifaddrs signatures and AIX-specific
+    ifaddrs_rsys tag required by callers. API names and structure layout are
+    interface constraints. The enumeration, allocation, bounds checks and
+    cleanup were newly implemented.

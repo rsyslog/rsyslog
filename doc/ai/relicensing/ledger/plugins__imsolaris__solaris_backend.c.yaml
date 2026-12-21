@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: Apache-2.0
+file: plugins/imsolaris/solaris_backend.c
+spdx: Apache-2.0
+former_spdx: CDDL-1.0
+status: reimplemented
+history_reviewed_at: 851ba216880bba3e0aa7752ba771557d95a2f0b1
+predecessor_blob: e6ade39c53870208503f3087552af1e4ab561589
+method: >-
+  Reviewed sun_cddl.c, its import and later git history before and during the
+  rewrite, alongside the Solaris STREAMS and doors API contracts. This was
+  not a clean-room implementation. The new implementation does not
+  intentionally copy predecessor source text.
+predecessor:
+  file: plugins/imsolaris/sun_cddl.c
+  import: b00e7946e
+  notices:
+    - Copyright 2008 Sun Microsystems, Inc.
+    - Copyright AT&T.
+    - Copyright The Regents of the University of California.
+    - Portions Copyright 2010-2014 Rainer Gerhards and Adiscon.
+  later_contributions:
+    - {name: Rainer Gerhards, area: Solaris module maintenance}
+    - {name: Pascal Withopf, area: formatting}
+replacement:
+  commit: 851ba216880bba3e0aa7752ba771557d95a2f0b1
+  note: >-
+    Uses the existing imsolaris module interface and Solaris system APIs.
+    Reimplements STREAMS polling and the presence-door lifecycle with bounded
+    workers, error handling and resource cleanup.
