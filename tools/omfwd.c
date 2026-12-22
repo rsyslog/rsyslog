@@ -716,6 +716,10 @@ static rsRetVal resolveSrvTargets(instanceData *const pData) {
         ABORT_FINALIZE(RS_RET_PARAM_ERROR);
     }
 
+    if ((size_t)ansLen > sizeof(answer)) {
+        LogError(0, RS_RET_PARAM_ERROR, "omfwd: incomplete SRV response for %s", srvName);
+        ABORT_FINALIZE(RS_RET_PARAM_ERROR);
+    }
     ns_msg handle;
     if (ns_initparse(answer, ansLen, &handle) != 0) {
         LogError(0, RS_RET_INTERNAL_ERROR, "omfwd: failed to parse SRV response for '%s'", srvName);
@@ -1765,7 +1769,12 @@ static rsRetVal changeToNs(instanceData *const pData __attribute__((unused))) {
 #ifdef HAVE_SETNS
     if (pData->networkNamespace) {
         CHKiRet(net.netns_save(&pData->originalNamespace));
-        CHKiRet(net.netns_switch(pData->networkNamespace));
+        iRet = net.netns_switch(pData->networkNamespace);
+        if (iRet != RS_RET_OK) {
+            /* A failed switch leaves the current namespace unchanged. */
+            close(pData->originalNamespace);
+            pData->originalNamespace = -1;
+        }
     }
 finalize_it:
 #else /* #ifdef HAVE_SETNS */
