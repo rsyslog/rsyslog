@@ -140,6 +140,46 @@ EOF
 # The callback opens this FIFO for reading after it has published enter_file.
 # Opening the writer is therefore an acknowledgement, not a duration-based
 # release.  Call only after wait_file_lines has observed the marker.
+# Startup diagnostics (config warnings and the final "start" banner) are
+# internal messages routed to the backend. The testbench startup indicator does
+# not wait for them, so on a slow build one can still be pending when a test
+# injects its first message. A dedicated backend worker then dequeues it in the
+# same batch and keeps it active behind any barrier, which shifts exact backend
+# inventory assertions by one. Wait until the banner was written and a stats
+# record taken after that shows an empty backend. The timeout only detects a
+# hang; the banner plus a later be.physical.messages=0 record is the oracle.
+localq_wait_startup_drained() {
+	local stats_file="$1"
+	local record="$2"
+	local started="$PWD/${RSYSLOG_DYNNAME}.started"
+	local deadline=$(( $(date +%s) + TB_TEST_TIMEOUT ))
+	local baseline="" count line
+	while [ "$(date +%s)" -le "$deadline" ]; do
+		if [ -z "$baseline" ]; then
+			if grep -q '\] start$' "$started" 2>/dev/null; then
+				baseline=$(grep -cF "${record}: origin=core.queue.local " "$stats_file" 2>/dev/null || true)
+				baseline=${baseline:-0}
+			fi
+		else
+			count=$(grep -cF "${record}: origin=core.queue.local " "$stats_file" 2>/dev/null || true)
+			if [ "${count:-0}" -gt "$baseline" ]; then
+				line=$(grep -F "${record}: origin=core.queue.local " "$stats_file" | tail -n 1)
+				case " $line " in
+					*" be.physical.messages=0 "*)
+						printf 'local queue startup messages drained: %s\n' "$line"
+						return
+						;;
+				esac
+			fi
+		fi
+		$TESTTOOL_DIR/msleep 100
+	done
+	printf 'FAIL: local queue startup messages not drained for %s (banner seen: %s)\n' \
+		"$record" "${baseline:+yes}"
+	printf 'last record: %s\n' "$line"
+	cat "$started" 2>/dev/null || true
+	error_exit 1
+}
 localq_release_barrier() {
 	printf 'release\n' > "$1" || error_exit $?
 }

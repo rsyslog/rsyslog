@@ -58,8 +58,8 @@ startup
 
 printf '%s\n' '{"records":[{"time":"2025-02-20T03:19:34.655Z","msg":"msgnum:00000001:"},{"time":"2025-02-20T03:19:34.693Z","msg":"msgnum:00000002:"}]}' | kcat -P -b localhost:29092 -t $RANDTOPIC
 
-content_check_with_count 'msgnum:00000001:' 1 $TB_TEST_TIMEOUT
-content_check_with_count 'msgnum:00000002:' 1 $TB_TEST_TIMEOUT
+wait_content 'msgnum:00000001:'
+wait_content 'msgnum:00000002:'
 
 shutdown_when_empty
 wait_shutdown

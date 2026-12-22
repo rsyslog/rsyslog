@@ -14,7 +14,7 @@ global(AbortOnUncleanConfig="off" inputStartupPolicy="best-effort"
        defaultNetstreamDriverCertFile="'$srcdir'/tls-certs/cert.pem"
        defaultNetstreamDriverKeyFile="'$srcdir'/tls-certs/key.pem")
 module(load="../plugins/imtcp/.libs/imtcp" StreamDriver.Name="ossl" StreamDriver.Mode="1"
-       StreamDriver.AuthMode="x509/name" PermittedPeer=["*.com"])
+       StreamDriver.AuthMode="x509/name" PermittedPeer=["*.rsyslog.com"])
 input(type="imtcp" address="127.0.0.1" port="0"
       listenPortFileName="'$RSYSLOG_DYNNAME'.invalid-first.port"
       PermittedPeer=["bad*middle.invalid"])

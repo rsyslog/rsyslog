@@ -609,6 +609,7 @@ TESTS_DEFAULT = \
 	omusrmsg-errmsg-no-params.sh \
 	omusrmsg-noabort.sh \
 	omusrmsg_ratelimit_name.sh \
+	omusrmsg-wall-non-tty.sh \
 	omfile-module-params.sh \
 	omfile-dynafile-template-type-invalid.sh \
 	omfile-dynafile-template-type-list-default.sh \
@@ -1766,10 +1767,10 @@ TESTS_KAFKA = \
 	imkafka_multi_group.sh \
 	imkafka_multi_topic.sh \
 	imkafka-json-split-valid.sh \
-	imkafka-json-split-timestamp.sh \
 	imkafka-json-split-empty.sh \
 	imkafka-json-split-invalid.sh \
 	imkafka-json-split-nonarray.sh \
+	imkafka-json-split-timestamp.sh \
 	sndrcv_kafka.sh \
 	sndrcv_kafka_multi_topics.sh
 
@@ -2557,6 +2558,8 @@ TESTS_OSSL = \
 	imtcp-permittedpeer-invalid-input.sh \
 	imtcp-tls-ossl-x509name-wildcard.sh \
 	imtcp-tls-ossl-x509name-wildcard-invld.sh \
+	imtcp-tls-ossl-x509name-wildcard-dn.sh \
+	imtcp-tls-ossl-x509name-wildcard-dn-prioritizesan.sh \
 	imtcp-tls-ossl-x509fingerprint.sh \
 	imtcp-tls-ossl-error-ca.sh \
 	imtcp-tls-ossl-error-cert.sh \
@@ -2737,6 +2740,7 @@ TESTS_IMDTLS_VALGRIND = \
 
 TESTS_IMDTLS_OMDTLS = \
 	omdtls-server-identity.sh \
+	omdtls-handshake-timeout.sh \
 	dtls-authmode-unsupported.sh \
 	sndrcv_dtls_certvalid.sh \
 	sndrcv_dtls_anon_ciphers.sh \
@@ -2748,6 +2752,7 @@ TESTS_IMDTLS_OMDTLS = \
 TESTS_IMDTLS_OMDTLS_YAML = omdtls-server-identity.py \
 	yaml-omdtls-server-identity.sh \
 	yaml-dtls-authmode-unsupported.sh \
+	yaml-omdtls-handshake-timeout.sh \
 	testsuites/yaml-omdtls-server-identity.yaml
 
 TESTS_IMDTLS_OMDTLS_VALGRIND = \
@@ -4582,11 +4587,11 @@ sndrcv_kafka_multi_topics.log: imkafka_multi_topic.log
 omkafkadynakey.log: sndrcv_kafka_multi_topics.log
 omkafka-headers.log: omkafkadynakey.log
 imkafka-json-split-valid.log: omkafka-headers.log
-imkafka-json-split-timestamp.log: imkafka-json-split-valid.log
-imkafka-json-split-empty.log: imkafka-json-split-timestamp.log
+imkafka-json-split-empty.log: imkafka-json-split-valid.log
 imkafka-json-split-invalid.log: imkafka-json-split-empty.log
 imkafka-json-split-nonarray.log: imkafka-json-split-invalid.log
-yaml-imkafka-json-split-valid.log: imkafka-json-split-nonarray.log
+imkafka-json-split-timestamp.log: imkafka-json-split-nonarray.log
+yaml-imkafka-json-split-valid.log: imkafka-json-split-timestamp.log
 
 endif
 endif
@@ -5094,6 +5099,7 @@ TESTS += $(TESTS_IMDTLS_OMDTLS)
 if HAVE_LIBYAML
 TESTS += yaml-omdtls-server-identity.sh
 TESTS += yaml-dtls-authmode-unsupported.sh
+TESTS += yaml-omdtls-handshake-timeout.sh
 endif # HAVE_LIBYAML
 if HAVE_VALGRIND
 TESTS += $(TESTS_IMDTLS_OMDTLS_VALGRIND)
@@ -5233,7 +5239,7 @@ openssl_sni_server_SOURCES = openssl_sni_server.c
 openssl_sni_server_CFLAGS = $(OPENSSL_CFLAGS)
 openssl_sni_server_CPPFLAGS = $(OPENSSL_CFLAGS)
 openssl_sni_server_LDADD = $(OPENSSL_LIBS) $(SOL_LIBS)
-openssl_mtls_server_SOURCES = openssl_mtls_server.c
+openssl_mtls_server_SOURCES = openssl_mtls_server.c minitcp_listener.c minitcp_listener.h
 openssl_mtls_server_CFLAGS = $(OPENSSL_CFLAGS)
 openssl_mtls_server_CPPFLAGS = $(OPENSSL_CFLAGS)
 openssl_mtls_server_LDADD = $(OPENSSL_LIBS) $(SOL_LIBS)
@@ -5497,7 +5503,7 @@ tcpflood_LDADD += $(OPENSSL_LIBS)
 endif
 endif
 
-minitcpsrv_SOURCES = minitcpsrvr.c
+minitcpsrv_SOURCES = minitcpsrvr.c minitcp_listener.c minitcp_listener.h
 minitcpsrv_LDADD = $(SOL_LIBS)
 
 syslog_caller_SOURCES = syslog_caller.c
@@ -5518,6 +5524,7 @@ inputfilegen_SOURCES = inputfilegen.c
 inputfilegen_LDADD = $(SOL_LIBS)
 
 EXTRA_DIST += imuxsock-timestamp-rewrite.py
+EXTRA_DIST += omusrmsg-wall-non-tty.py
 
 # Keep these custom compile rules unconditional. Automake can otherwise emit
 # a generated recipe under a disabled target and attach it to the preceding rule.

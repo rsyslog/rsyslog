@@ -11,8 +11,8 @@ note: >-
   Adiscon (Rainer Gerhards, Jan Gerhards, PascalWithopf). No credits in
   Adiscon-authored commit texts. The sysklogd comparison (syslogd.c,
   klogd.c) found only #include lists, license boilerplate and generic
-  error-check idioms. The Sun code lives in sun_cddl.c, which keeps its
-  CDDL license.
+  error-check idioms. At the time of this review, the Sun code lived in
+  sun_cddl.c under the CDDL license.
 contributors:
   - name: Jakub Kulík
     commits: [91abeed23]

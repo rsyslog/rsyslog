@@ -56,6 +56,19 @@ WORKFLOW
    - Stats counters: continuity and meaning.
    - Memory & resources: leaks/double-frees; buffer lifecycle.
 
+3a) Security classification (MANDATORY before drafting):
+   - Decide: vulnerability (confirmed or potential), hardening, or neither.
+   - If it is, or might be, an unpublished vulnerability: STOP. Do not
+     produce a commit message. Say: "This may be a vulnerability. Handle it
+     privately per SECURITY.md; do not commit or push it publicly." Never
+     put details of such an issue into any output.
+   - If it is hardening: use neutral robustness wording ("bound", "validate");
+     no CWE, CVE, severity, "attacker" or "vulnerability" language; ask the
+     user to confirm that chain analysis shows no link to a private finding.
+   - If it is the already published fix of a vulnerability: add the advisory
+     fields (Advisory, CVE, Severity, CWE, Affected-versions,
+     Patched-versions) exactly as given by the user; never invent them.
+
 4) Non-technical rationale (ASK ONCE if missing):
    - If "non_tech_reason" is provided, use it.
    - Else try to infer from issue/diff (e.g., modernization, maintainability,
@@ -93,7 +106,7 @@ WORKFLOW
         scanners as "- <vendor> (<scanner>, <finding id>)". Never running
         text, never drop a finder; leave out a reporter who asked not to
         be credited.
-     f) References footer:
+     f) References footer (trailer block; no blank lines inside it):
         - If conclusively fixes an issue: "Fixes: <full URL>"
         - Else: "Refs: <full URL>" (always full GitHub URL for CLI usability)
      g) AI trailer: end the message with "Assisted-by: <agent>:<model>"

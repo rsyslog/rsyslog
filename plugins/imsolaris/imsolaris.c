@@ -81,7 +81,7 @@
 #include "glbl.h"
 #include "msg.h"
 #include "prop.h"
-#include "sun_cddl.h"
+#include "solaris_backend.h"
 #include "datetime.h"
 #include "rsconf.h"
 
@@ -109,7 +109,7 @@ static char *LogName = NULL; /* the log socket name TODO: make configurable! */
 
 /* a function to replace the sun logerror() function.
  * It generates an error message from the supplied string. The main
- * reason for not calling logError directly is that sun_cddl.c does not
+ * reason for not calling logError directly is that solaris_backend.c does not
  * know or has acces to rsyslog objects (namely errmsg) -- and we do not
  * want to do this effort. -- rgerhards, 2010-04-19
  */
@@ -350,7 +350,7 @@ BEGINrunInput
      * be opened when the log stream has been polled. So file header
      * comment of this file for more details.
      */
-    sun_open_door();
+    CHKiRet(sun_open_door());
     DBGPRINTF("imsolaris: starting regular poll loop\n");
     iRet = getMsgs(pThrd, -1); /* this is the primary poll loop, infinite timeout */
 
@@ -378,6 +378,10 @@ ENDwillRun
 BEGINafterRun
     CODESTARTafterRun;
     /* do cleanup here */
+    if (sun_Pfd.fd >= 0) {
+        close(sun_Pfd.fd);
+        sun_Pfd.fd = -1;
+    }
     if (pInputName != NULL) prop.Destruct(&pInputName);
     free(LogName);
 ENDafterRun

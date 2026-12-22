@@ -2,6 +2,12 @@
 # SPDX-License-Identifier: Apache-2.0
 # Test for imkafka JSON message splitting with invalid/malformed JSON
 # This file is part of the rsyslog project, released under ASL 2.0
+#
+# Oracle: kcat publishes the batch right after rsyslog startup. imkafka may
+# not have joined its consumer group yet; auto.offset.reset=smallest still
+# delivers the record once it has, but a bare shutdown_when_empty would see an
+# empty main queue and stop rsyslog first. So the test waits (wait_content,
+# bounded by TB_TEST_TIMEOUT) for the expected output before shutting down.
 . ${srcdir:=.}/diag.sh init
 check_command_available kcat
 export KEEP_KAFKA_RUNNING="YES"
@@ -51,11 +57,9 @@ startup
 # Inject a malformed JSON message (truncated)
 printf '%s\n' '{"records":[{"time":"2025-02-20' | kcat -P -b localhost:29092 -t $RANDTOPIC
 
-# The consumer joins the group asynchronously after startup. imkafka starts
-# at the smallest offset, so nothing is lost, but shutting down right after
-# kcat could stop rsyslog before the records arrive. Wait for them first.
-content_check_with_count '{"records":[{"time":"2025-02-20' 1 $TB_TEST_TIMEOUT
-
+# wait until imkafka delivered the record(s), see oracle note above
+wait_content 'splitJsonRecords: failed to parse JSON, forwarding as-is'
+wait_content '{"records":\[{"time":"2025-02-20'
 shutdown_when_empty
 wait_shutdown
 
