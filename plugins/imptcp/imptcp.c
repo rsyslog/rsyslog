@@ -1046,6 +1046,26 @@ static rsRetVal ATTR_NONNULL()
 
     CHKiRet(getPeerNames(peerName, peerIP, peerPort, (struct sockaddr *)&addr, pLstn->pSrv->bUnixSocket));
 
+    /* Check if the host is permitted to send us messages, like tcpsrv does for
+     * imtcp. imptcp has no sender list of its own, so the legacy $AllowedSender
+     * TCP list applies. That list is address-based: a unix socket peer has no
+     * address to match and would always be refused, so it is not checked.
+     */
+    if (!pLstn->pSrv->bUnixSocket && !net.isAllowedSender2(UCHAR_CONSTANT("TCP"), (struct sockaddr *)&addr,
+                                                           (const char *)propGetSzStr(*peerName), 1)) {
+        DBGPRINTF("imptcp: %s is not an allowed sender\n", propGetSzStr(*peerName));
+        if (glbl.GetOptionDisallowWarning(runConf)) {
+            LogError(0, RS_RET_HOST_NOT_PERMITTED,
+                     "imptcp: connection request from disallowed "
+                     "sender %s (%s:%s) discarded",
+                     propGetSzStr(*peerName), propGetSzStr(*peerIP), propGetSzStr(*peerPort));
+        }
+        prop.Destruct(peerName);
+        prop.Destruct(peerIP);
+        prop.Destruct(peerPort);
+        ABORT_FINALIZE(RS_RET_HOST_NOT_PERMITTED);
+    }
+
     /* set the new socket to non-blocking IO */
     const char *fcntl_operation = "F_GETFL";
     if ((sockflags = fcntl(iNewSock, F_GETFL)) != -1) {
@@ -1076,7 +1096,7 @@ static rsRetVal ATTR_NONNULL()
 
 finalize_it:
     if (iRet != RS_RET_OK) {
-        if (iRet != RS_RET_NO_MORE_DATA && pLstn->pSrv->bEmitMsgOnOpen) {
+        if (iRet != RS_RET_NO_MORE_DATA && iRet != RS_RET_HOST_NOT_PERMITTED && pLstn->pSrv->bEmitMsgOnOpen) {
             LogError(0, NO_ERRCODE,
                      "imptcp: connection could not be "
                      "established with host: %s",
@@ -2353,6 +2373,8 @@ static rsRetVal ATTR_NONNULL() lstnActivity(ptcplstn_t *const pLstn) {
             break;
         } else if (localRet == RS_RET_NO_MORE_DATA) {
             break;
+        } else if (localRet == RS_RET_HOST_NOT_PERMITTED) {
+            continue; /* refused sender: already closed, try next pending connection */
         }
         CHKiRet(localRet);
         localRet = addSess(pLstn, newSock, peerName, peerIP, peerPort);

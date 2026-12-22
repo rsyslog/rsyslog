@@ -2095,6 +2095,8 @@ TESTS_IMPSTATS_VALGRIND = \
 	dynstats-persist-vg.sh
 
 TESTS_IMPTCP = \
+	imptcp-allowed-sender-ok.sh \
+	imptcp-allowed-sender-fail.sh \
 	imptcp-bind-failure.sh \
 	manyptcp.sh \
 	imptcp-debug-recv-length.sh \
