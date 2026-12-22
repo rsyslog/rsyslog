@@ -9,6 +9,8 @@
 # prove one immediately available partial batch. Exact output order proves
 # source priority; inventory and full shutdown conservation prove no extra
 # admission or transfer accounting.
+# Startup internal messages are drained first: one left pending would join
+# ID0's dedicated batch and raise every exact be.active expectation by one.
 # FIFO and impstats predicates establish ordering. Timeouts only detect hangs.
 . ${srcdir:=.}/diag.sh init
 . "$srcdir/local-queue-common.sh"
@@ -55,6 +57,8 @@ if ($msg contains "msgnum:") then action(type="omfile" file="'$RSYSLOG_OUT_LOG'"
  queue.type="Direct" asyncWriting="off" flushOnTXEnd="on")
 '
 startup
+# Startup internal messages must not share the dedicated worker batch with ID0.
+localq_wait_startup_drained "$STATSFILE" "main Q.local"
 injectmsg 0 1
 wait_file_lines "$BE_ENTER" 1
 tcpflood -m1 -i1

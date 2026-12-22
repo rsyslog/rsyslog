@@ -127,6 +127,7 @@ librsyslog_la_SOURCES = \
 	parse.h \
 	\
 	hashtable.c \
+	keyed_hash.h \
 	hashtable.h \
 	hashtable_itr.c \
 	hashtable_itr.h \

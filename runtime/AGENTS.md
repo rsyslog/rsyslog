@@ -68,6 +68,11 @@ collection, and process orchestration).
   `stream.c` size-limit rotation with `asyncWriting="on"`, i.e. that the async
   writer thread survives a rotation. `tests/omfile-sizelimitcmd-many.sh` covers
   the same rotation path with the default synchronous writer.
+- `tests/lookup-regex-limit.sh` (RainerScript) and
+  `tests/yaml-lookup-regex-limit.sh` (YAML) cover the `lookup.c`
+  `regex.maxKeyLength` boundary: a key at the limit is still matched, a
+  longer key returns the table's `nomatch` value, and `0` disables the
+  limit; the rendered lookup results are the oracle.
 - `tests/imtcp-tls-gtls-certinfo-long-names.sh` (and its `-vg` wrapper)
   covers the `nsd_gtls.c` peer certificate-info dump with a long DN and SAN,
   i.e. the name buffer growth path (GnuTLS tests and imtcp required).

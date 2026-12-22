@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: Apache-2.0
+file: plugins/imsolaris/solaris_backend.h
+spdx: Apache-2.0
+former_spdx: NOASSERTION
+status: reimplemented
+history_reviewed_at: 27a0f1b1d9d366e25c814f1006b2293ceb6470d7
+predecessor_blob: 42e51de3ea9973568d88e55ea165c7dd16f56ad0
+method: >-
+  Reviewed sun_cddl.h and its git history before and during the rewrite.
+  This was not a clean-room implementation. The new header declares the
+  imsolaris-facing backend API without intentionally copying source text.
+predecessor:
+  file: plugins/imsolaris/sun_cddl.h
+  import: b00e7946e
+  note: >-
+    The short predecessor header had no separate license notice; its exact
+    former SPDX status is therefore not asserted here. It was removed together
+    with the CDDL-covered sun_cddl.c implementation.
+replacement:
+  pull_request: https://github.com/rsyslog/rsyslog/pull/8310
+  note: >-
+    Function names and the poll descriptor declaration follow the module
+    interface; they are API constraints.

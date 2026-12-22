@@ -234,6 +234,54 @@ installable OpenSSL, GnuTLS, `omotel`, and `omazuredce` packages.  The
 `rsyslog-standard` and `rsyslog-full` profiles express the common rsyslog
 product offering while retaining native package names and layouts.
 
+## Change detection (Debian 13 and Ubuntu 26.04)
+
+A scheduled APT run builds and publishes only when its build inputs differ
+from those of the package that is published for the same target.  The
+reference is the archive, not the last started or green CI run: a run that
+failed or never reached the archive leaves the old record in place, so its
+changes are built again by the next run.
+
+- **Inputs** (`devtools/release/daily-build-inputs.py record`): the tracked
+  rsyslog source tree without agent and CI metadata (`.github/`, `.agent/`,
+  `.claude/`, `.codex/`, `doc/ai/`, top-level `AGENTS.md`,
+  `AGENTS.local.md`, `CLAUDE.md`; none of them reaches the dist tarball),
+  the content of the target's packaging files (workflow, target policy and
+  the files it references such as refreshed patches, feature contract and
+  the Debian packaging helpers), the native rsyslog
+  source package version that `apt-get source` selects in the build image,
+  and the build image name.  Updates of other distribution packages, such
+  as libraries or the toolchain, do not trigger a build.  A changed native
+  rsyslog source package does.
+- **Record**: the build job writes the inputs it actually used into
+  `build_inputs` of each architecture's `manifest.json`.  Publication copies
+  it to `snapshots/<date>/<version>/<arch>/manifest.json`.
+- **Reference**: the preflight verifies `InRelease` with the archive key
+  (`published-state`), takes the newest `rsyslog` binary per architecture
+  from the signed index, and accepts that snapshot manifest only when its
+  `.deb` checksum matches the index.  All architectures must match the
+  current inputs to skip.
+- **States**: `unchanged` skips build and publication.  `metadata-refresh`
+  builds and publishes although the inputs are unchanged, because the
+  signed `Release` (7-day `Valid-Until`) expires within two days; in a quiet
+  period this means a new calendar version about every five days.  `changed`,
+  `no-comparable-record` (package without a record, or a record that does
+  not match the signed index) and `first-publication` (keyring, `InRelease`
+  and `publication-status.json` all answer HTTP 404) build.  If the archive
+  cannot be read or verified, the preflight fails with "published archive
+  state unavailable" and the scheduled failure report opens an issue; this
+  is never treated as a first publication.
+- **Manual runs** always build and publish only with `publish_to_archive`.
+  With `skip_unchanged: true` they apply the same comparison, which tests
+  the detection without publishing.
+- **Version**: unchanged.  The calendar version `8.YYMM.D` comes from the
+  date of the run that builds, the day without a leading zero.
+  `configure.ac` is stamped only in the build checkout.
+
+Tests: `devtools/release/test-daily-build-inputs.py` (run by the Workflow
+Lint job, with flake-evidence phase markers) builds a signed archive fixture with the same commands and checks
+each state, including failed runs and unavailable archives.
+
 ## CI and release rules
 
 Ordinary pull requests do not run expensive daily package builds.  They retain
@@ -253,6 +301,32 @@ build -> artifact checksum verification -> signed archive publication
 Do not claim a target is operational from a local or build-only result.  Check
 both configured architectures, investigate current workflow failures from their
 logs, and treat a changed native package baseline as a review event.
+
+## Approval rules during development
+
+While the archive is in development and not announced for production use,
+the maintainer has given the packaging agent a standing approval to merge its
+own packaging pull requests and to publish to packages.rsyslog.com without
+asking per step.  Schedule changes, host changes, signing keys and the legacy
+channels (Launchpad PPAs, Adiscon RPM repositories) are not covered and still
+need an explicit maintainer go.
+
+This standing approval ends automatically when the archive is declared
+production-ready (production signing key in place, users pointed at it).
+From then on every merge and publication needs an explicit maintainer
+approval again, and the agent must remind the maintainer of that switch.
+
+## Package inventory
+
+`package_inventory.yml` is a manual, read-only probe.  For each planned target
+and architecture it runs `devtools/release/package-inventory.sh` in a pristine
+distribution container and reports which versions of rsyslog's own sister
+libraries and of the third-party libraries used by optional modules the
+distribution offers (EL targets include EPEL and CRB/PowerTools), and the
+native rsyslog source package.  The rollout uses it to decide per target which
+modules can be built from distribution packages alone: third-party libraries
+are not built by this program, so a module whose library is missing or too
+old on a target is left out there.
 
 ## Detailed operational references
 

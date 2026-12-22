@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: Apache-2.0
+file: compat/ifaddrs.h
+spdx: Apache-2.0
+former_spdx: CDDL-1.0
+status: reimplemented
+history_reviewed_at: 27a0f1b1d9d366e25c814f1006b2293ceb6470d7
+predecessor_blob: b8f4fb98c94bbf94ecdf7e730ed20fd49e55d569
+method: >-
+  Reviewed the predecessor, import and git history before and during the
+  rewrite. This was not a clean-room implementation. The replacement declares
+  the required getifaddrs-compatible interface without intentionally copying
+  predecessor source text.
+predecessor:
+  file: compat/ifaddrs.h
+  import: d1cd01f3e
+  notices:
+    - Copyright (c) 2010, Oracle and/or its affiliates.
+  later_contributions:
+    - {name: purnima, commits: [022c1d1dc, 43859ad69, 653434a4a], area: AIX port}
+    - {name: Rainer Gerhards, commit: ac13874e2, area: AIX compatibility fix}
+replacement:
+  pull_request: https://github.com/rsyslog/rsyslog/pull/8310
+  note: >-
+    Names, function signatures and structure fields follow the compatibility
+    interface used by rsyslog and AIX. These declarations are API constraints.
