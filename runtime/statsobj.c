@@ -127,6 +127,18 @@ finalize_it:
 }
 
 
+/* number of published stats objects; developer aid for the config reload
+ * tests (a detached config load must not change it)
+ */
+int statsobjDevCountPublished(void) {
+    int n = 0;
+    if (statsobjLock(&mutStats, "stats object list") != RS_RET_OK) return -1;
+    for (statsobj_t *o = objRoot; o != NULL; o = o->next) ++n;
+    statsobjUnlock(&mutStats, "stats object list");
+    return n;
+}
+
+
 static rsRetVal removeFromObjList(statsobj_t *pThis) {
     DEFiRet;
     CHKiRet(statsobjLock(&mutStats, "stats object list"));
@@ -175,7 +187,17 @@ ENDobjConstruct(statsobj)
 static rsRetVal statsobjConstructFinalize(statsobj_t *pThis) {
     DEFiRet;
     ISOBJ_TYPE_assert(pThis, statsobj);
+    /* Objects built by a detached config load (config reload) belong to a
+     * config that is not running. They are not published, so they never
+     * show up next to the running config's counters.
+     */
+    if (rsconfLoadIsDetached()) {
+        DBGPRINTF("statsobj %p '%s' built by detached config load, not published\n", pThis,
+                  pThis->name == NULL ? "(unnamed)" : (char *)pThis->name);
+        FINALIZE;
+    }
     CHKiRet(addToObjList(pThis));
+    pThis->bPublished = 1;
 finalize_it:
     RETiRet;
 }
@@ -749,10 +771,16 @@ static ATTR_NO_SANITIZE_THREAD rsRetVal emitPrometheusForObject(statsobj_t *o,
     uint64_t value;
     const char *objName = (const char *)o->name;
     const char *origin = o->origin ? (const char *)o->origin : "";
+    const size_t maxNameLength = runConf->globals.prometheusMaxNameLength;
 
     /* Iterate each counter in o->ctrRoot.  Lock while walking the linked list. */
     pthread_mutex_lock(&o->mutCtr);
     for (pCtr = o->ctrRoot; pCtr != NULL; pCtr = pCtr->next) {
+        /* Do not consume resettable counters that cannot be rendered. */
+        if (strlen(objName) > maxNameLength || strlen((const char *)pCtr->name) > maxNameLength ||
+            strlen(origin) > maxNameLength) {
+            continue;
+        }
         /* 1) Read the current accumulated value.  Might be IntCtr or Int. */
         switch (pCtr->ctrType) {
             case ctrType_IntCtr:
@@ -1117,7 +1145,7 @@ void checkGoneAwaySenders(const time_t tCurr) {
 /* destructor for the statsobj object */
 BEGINobjDestruct(statsobj) /* be sure to specify the object type also in END and CODESTART macros! */
     CODESTARTobjDestruct(statsobj);
-    iRet = removeFromObjList(pThis);
+    if (pThis->bPublished) iRet = removeFromObjList(pThis);
     /* Do not enter ENDobjDestruct on unlink failure: that macro frees pThis
      * and would leave objRoot/objLast pointing at released memory. There is no
      * safe recovery path once we cannot lock the global list for destruction.

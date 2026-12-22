@@ -30,6 +30,11 @@ name: ubuntu daily stable
         required: false
         default: false
         type: boolean
+      skip_unchanged:
+        description: Compare with the published package and skip the build when nothing relevant changed
+        required: false
+        default: false
+        type: boolean
   schedule:
     - cron: '23 4 * * *'
 
@@ -52,46 +57,67 @@ env:
   PACKAGE_DISTRO_VERSION: '26.04'
   ARCHIVE_PREFIX: apt/daily-stable/ubuntu/26.04
   ARCHIVE_PUBLIC_URL: https://packages.rsyslog.com/apt/daily-stable/ubuntu/26.04
+  PACKAGE_BUILDER_IMAGE: ubuntu:26.04
+  PACKAGE_WORKFLOW_FILE: .github/workflows/ubuntu_daily_stable.yml
 
 jobs:
   preflight:
     name: preflight
     runs-on: ubuntu-24.04
     if: github.repository == 'rsyslog/rsyslog'
+    timeout-minutes: 20
+    # Same image as the build so the native packaging baseline is looked up
+    # exactly as the build will fetch it.
+    container:
+      image: ubuntu:26.04
+      options: --user root
+    defaults:
+      run:
+        shell: bash
     permissions:
       contents: read
     outputs:
-      build_date: ${{ steps.decision.outputs.build_date }}
+      build_date: ${{ steps.activity.outputs.build_date }}
+      change_state: ${{ steps.decision.outputs.change_state }}
+      inputs_fingerprint: ${{ steps.inputs.outputs.fingerprint }}
       should_run: ${{ steps.decision.outputs.should_run }}
       should_publish: ${{ steps.decision.outputs.should_publish }}
-      source_ref: ${{ steps.decision.outputs.source_ref }}
+      source_ref: ${{ steps.activity.outputs.source_ref }}
+      source_sha: ${{ steps.inputs.outputs.source_sha }}
     steps:
       - name: Decide whether this run is active
-        id: decision
+        id: activity
         env:
           EVENT_NAME: ${{ github.event_name }}
           MANUAL_PUBLISH: ${{ inputs.publish_to_archive }}
+          MANUAL_SKIP_UNCHANGED: ${{ inputs.skip_unchanged }}
           MANUAL_SOURCE_REF: ${{ inputs.source_ref }}
           SCHEDULE_ENABLED: ${{ vars.UBUNTU_DAILY_STABLE_ENABLED }}
         run: |
           set -euo pipefail
-          should_run=false
-          should_publish=false
+          active=false
+          detect_changes=false
+          publish=false
           source_ref=main
 
           case "$EVENT_NAME" in
             workflow_dispatch)
-              should_run=true
+              # Manual runs build unless asked to compare with the archive.
+              active=true
               source_ref="${MANUAL_SOURCE_REF:-main}"
               if [ "${MANUAL_PUBLISH:-false}" = "true" ]; then
-                should_publish=true
+                publish=true
+              fi
+              if [ "${MANUAL_SKIP_UNCHANGED:-false}" = "true" ]; then
+                detect_changes=true
               fi
               ;;
             schedule)
               case "${SCHEDULE_ENABLED:-}" in
                 true)
-                  should_run=true
-                  should_publish=true
+                  active=true
+                  detect_changes=true
+                  publish=true
                   ;;
                 false)
                   ;;
@@ -104,11 +130,136 @@ jobs:
           esac
 
           {
+            echo "active=$active"
             echo "build_date=$(date -u +%Y%m%d)"
-            echo "should_run=$should_run"
-            echo "should_publish=$should_publish"
+            echo "detect_changes=$detect_changes"
+            echo "publish=$publish"
             echo "source_ref=$source_ref"
           } >> "$GITHUB_OUTPUT"
+
+      - name: Bootstrap container tools
+        if: steps.activity.outputs.active == 'true'
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates \
+            curl \
+            git \
+            gnupg \
+            gpgv \
+            python3 \
+            xz-utils
+
+      - name: Checkout archive automation
+        if: steps.activity.outputs.active == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkout source to package
+        if: steps.activity.outputs.active == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: rsyslog-source
+          persist-credentials: false
+          ref: ${{ steps.activity.outputs.source_ref }}
+
+      - name: Record build inputs
+        id: inputs
+        if: steps.activity.outputs.active == 'true'
+        run: |
+          set -euo pipefail
+          # The build checks out exactly this commit, so a later push to the
+          # branch cannot slip into a run that was decided for this one.
+          source_sha="$(git -C rsyslog-source rev-parse HEAD)"
+          echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
+          native_version="$(
+            "$GITHUB_WORKSPACE/$DEBIAN_CI_HELPER" native_source_version
+          )"
+          python3 devtools/release/daily-build-inputs.py record \
+            --target "$PACKAGE_DISTRO/$PACKAGE_DISTRO_VERSION" \
+            --builder "$PACKAGE_BUILDER_IMAGE" \
+            --source-dir rsyslog-source \
+            --automation-dir "$GITHUB_WORKSPACE" \
+            --packaging-file "$DEBIAN_CI_POLICY_FILE" \
+            --packaging-file "$PACKAGE_WORKFLOW_FILE" \
+            --native-version "$native_version" \
+            --output "$RUNNER_TEMP/build-inputs.json"
+          cat "$RUNNER_TEMP/build-inputs.json"
+
+      - name: Read the published archive state
+        id: published
+        if: steps.activity.outputs.detect_changes == 'true'
+        env:
+          EXPECTED_GPG_FINGERPRINT: ${{ vars.DEBIAN_DAILY_STABLE_GPG_FINGERPRINT }}
+        run: |
+          set -euo pipefail
+          # Reference: the newest rsyslog package in the signed index of this
+          # target and the build-input record in its snapshot manifest.  Exit
+          # status 3 means the archive could not be read or verified; that
+          # fails the run instead of being mistaken for a first publication.
+          # shellcheck disable=SC2086 # architecture list is word-split
+          "$GITHUB_WORKSPACE/$DEBIAN_DAILY_STABLE_HELPER" published-state \
+            "$ARCHIVE_PUBLIC_URL" \
+            "$RUNNER_TEMP/published-state" \
+            "$DEBIAN_SUITE" \
+            "$DEBIAN_COMPONENT" \
+            "$EXPECTED_GPG_FINGERPRINT" \
+            "$PACKAGE_DISTRO/$PACKAGE_DISTRO_VERSION" \
+            "$RUNNER_TEMP/published.json" \
+            $PACKAGE_REPOSITORY_ARCHITECTURES
+
+      - name: Compare with the published build inputs
+        id: compare
+        if: steps.activity.outputs.detect_changes == 'true'
+        run: |
+          python3 devtools/release/daily-build-inputs.py decide \
+            --current "$RUNNER_TEMP/build-inputs.json" \
+            --published "$RUNNER_TEMP/published.json"
+
+      - name: Decide whether to build and publish
+        id: decision
+        env:
+          ACTIVE: ${{ steps.activity.outputs.active }}
+          COMPARED_STATE: ${{ steps.compare.outputs.change_state }}
+          CHANGE_REASON: ${{ steps.compare.outputs.reason }}
+          DETECT_CHANGES: ${{ steps.activity.outputs.detect_changes }}
+          PUBLISH: ${{ steps.activity.outputs.publish }}
+        run: |
+          set -euo pipefail
+          should_run="$ACTIVE"
+          should_publish="$PUBLISH"
+          if [ "$ACTIVE" != true ]; then
+            change_state=inactive
+            reason="scheduled runs are disabled"
+          elif [ "$DETECT_CHANGES" = true ]; then
+            change_state="$COMPARED_STATE"
+            reason="$CHANGE_REASON"
+            if [ "$change_state" = unchanged ]; then
+              should_run=false
+              should_publish=false
+            fi
+          else
+            change_state=not-checked
+            reason="manual run without skip_unchanged always builds"
+          fi
+          {
+            echo "change_state=$change_state"
+            echo "should_run=$should_run"
+            echo "should_publish=$should_publish"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### $PACKAGE_DISTRO_LABEL $PACKAGE_DISTRO_VERSION daily stable preflight"
+            echo
+            echo "- Change state: \`$change_state\`"
+            echo "- Reason: $reason"
+            echo "- Build: \`$should_run\`, publish: \`$should_publish\`"
+            if [ -f "$RUNNER_TEMP/build-inputs.json" ]; then
+              python3 devtools/release/daily-build-inputs.py summarize \
+                "$RUNNER_TEMP/build-inputs.json"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Decision: $change_state ($reason); build=$should_run publish=$should_publish"
 
   build:
     name: build Ubuntu 26.04 ${{ matrix.arch }} packages
@@ -155,7 +306,7 @@ jobs:
           fetch-depth: 0
           path: rsyslog-source
           persist-credentials: false
-          ref: ${{ needs.preflight.outputs.source_ref }}
+          ref: ${{ needs.preflight.outputs.source_sha }}
 
       - name: Record packaged source revision
         id: source
@@ -213,6 +364,30 @@ jobs:
             "$baseline_version_file"
           baseline_version="$(cat "$baseline_version_file")"
           echo "baseline_version=$baseline_version" >> "$GITHUB_OUTPUT"
+
+      - name: Record build inputs
+        env:
+          PREFLIGHT_FINGERPRINT: ${{ needs.preflight.outputs.inputs_fingerprint }}
+        run: |
+          set -euo pipefail
+          # Record what this build actually uses; the manifest carries it to
+          # the archive, where later preflights compare against it.
+          inputs_file="$DEBIAN_BUILD_ROOT/build-inputs.json"
+          python3 devtools/release/daily-build-inputs.py record \
+            --target "$PACKAGE_DISTRO/$PACKAGE_DISTRO_VERSION" \
+            --builder "$PACKAGE_BUILDER_IMAGE" \
+            --source-dir rsyslog-source \
+            --automation-dir "$GITHUB_WORKSPACE" \
+            --packaging-file "$DEBIAN_CI_POLICY_FILE" \
+            --packaging-file "$PACKAGE_WORKFLOW_FILE" \
+            --native-version "$(cat "$DEBIAN_BUILD_ROOT/debian-packaging-version")" \
+            --output "$inputs_file"
+          fingerprint="$(python3 -I -c 'import json, sys
+          print(json.load(open(sys.argv[1]))["fingerprint"])' "$inputs_file")"
+          if [ "$fingerprint" != "$PREFLIGHT_FINGERPRINT" ]; then
+            echo "::warning::build inputs changed after the preflight (now $fingerprint); recording the inputs actually used"
+          fi
+          echo "BUILD_INPUTS_FILE=$inputs_file" >> "$GITHUB_ENV"
 
       - name: Apply packaging baseline policy
         run: |
@@ -343,6 +518,7 @@ jobs:
       - name: Summarize build
         env:
           BASELINE_VERSION: ${{ steps.packaging.outputs.baseline_version }}
+          CHANGE_STATE: ${{ needs.preflight.outputs.change_state }}
           SOURCE_REF: ${{ needs.preflight.outputs.source_ref }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -351,6 +527,7 @@ jobs:
             echo
             echo "- Version: \`$VERSION\`"
             echo "- Source ref: \`$SOURCE_REF\`"
+            echo "- Change state: \`$CHANGE_STATE\`"
             echo "- Source commit: \`$SOURCE_GIT_SHA\`"
             echo "- Ubuntu packaging baseline: \`rsyslog $BASELINE_VERSION\`"
             echo "- Target: Ubuntu 26.04 (\`$DEBIAN_SUITE\`), \`$DEBIAN_ARCH\`"

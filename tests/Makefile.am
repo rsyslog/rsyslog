@@ -153,7 +153,8 @@ TESTS_JSON_OMITIFZERO = json-omitifzero.sh json-omitifzero-subtree.sh json-white
 EXTRA_DIST += $(TESTS_JSON_OMITIFZERO)
 
 TESTS_JSONF_AUTO = jsonf-auto-leading-zero.sh
-TESTS_JSONF_AUTO_YAML = yaml-jsonf-auto-leading-zero.sh
+TESTS_JSONF_AUTO_YAML = yaml-jsonf-auto-leading-zero.sh \
+	yaml-template-json-control-chars.sh
 TESTS_CONFIG_LOAD_ABORT_YAML = yaml-config-load-abort.sh
 EXTRA_DIST += $(TESTS_CONFIG_LOAD_ABORT_YAML) config-load-abort-common.sh
 EXTRA_DIST += $(TESTS_JSONF_AUTO) $(TESTS_JSONF_AUTO_YAML)
@@ -609,6 +610,7 @@ TESTS_DEFAULT = \
 	omusrmsg-errmsg-no-params.sh \
 	omusrmsg-noabort.sh \
 	omusrmsg_ratelimit_name.sh \
+	omusrmsg-wall-non-tty.sh \
 	omfile-module-params.sh \
 	omfile-dynafile-template-type-invalid.sh \
 	omfile-dynafile-template-type-list-default.sh \
@@ -639,6 +641,7 @@ TESTS_DEFAULT = \
 	rscript_privdropuserid.sh \
 	rscript_privdropgroup.sh \
 	rscript_privdropgroupid.sh \
+	rscript_privdropuserid-groupid0.sh \
 	privdropuser.sh \
 	privdropuserid.sh \
 	privdrop-setuid-fail.sh \
@@ -649,6 +652,7 @@ TESTS_DEFAULT = \
 	json-nonstring.sh \
 	json-onempty-at-end.sh \
 	template-json.sh \
+	template-json-control-chars.sh \
 	$(TESTS_RSCRIPT_OBJECT_STRINGS) \
 	template-property-transformations.sh \
 	template-property-chained-transformations.sh \
@@ -1198,7 +1202,8 @@ TESTS_LIBYAML = \
 	yaml-action-copymsg.sh \
 	yaml-mmexternal-errorfile.sh \
 	yaml-action-writeallmark-off.sh \
-	yaml-omfwd-errfile-maxsize.sh
+	yaml-omfwd-errfile-maxsize.sh \
+	yaml-privdropuserid-groupid0.sh
 
 TESTS_RATELIMIT_WATCH = \
 	ratelimit_policy_watch.sh \
@@ -1241,6 +1246,7 @@ TESTS_IMTCP = \
 	imtcp-impstats-single-thread.sh \
 	imtcp-starvation-0.sh \
 	imtcp-starvation-1.sh \
+	imtcp-starvation-1-single.sh \
 	imtcp-maxFrameSize.sh \
 	imtcp-msg-truncation-on-number.sh \
 	imtcp-msg-truncation-on-number2.sh \
@@ -1326,6 +1332,7 @@ TESTS_IMTCP_YAML = \
 	yaml-imtcp-stream-always-zlib-basic.sh \
 	yaml-imtcp-spacelf-escape.sh \
 	yaml-imtcp-maxmessagesize.sh \
+	yaml-imtcp-starvation-1-single.sh \
 	yaml-omfile-dynafile-traversal-list-template.sh \
 	yaml-allowed-sender-modern.sh \
 	imtcp-persource-ratelimit.sh \
@@ -1580,10 +1587,14 @@ TESTS_LIBDBI_VALGRIND = \
 
 TESTS_FMHTTP = \
 	rscript_http_request.sh \
+	rscript_http_request-replysize.sh \
 	rscript_http_request-protocols.sh
 
 TESTS_FMHTTP_VALGRIND = \
 	rscript_http_request-vg.sh
+
+TESTS_FMHTTP_YAML = \
+	yaml-rscript_http_request-replysize.sh
 
 TESTS_ROOT = \
 	sndrcv_udp.sh \
@@ -1767,6 +1778,11 @@ TESTS_KAFKA = \
 	imkafka_multi_single.sh \
 	imkafka_multi_group.sh \
 	imkafka_multi_topic.sh \
+	imkafka-json-split-valid.sh \
+	imkafka-json-split-empty.sh \
+	imkafka-json-split-invalid.sh \
+	imkafka-json-split-nonarray.sh \
+	imkafka-json-split-timestamp.sh \
 	sndrcv_kafka.sh \
 	sndrcv_kafka_multi_topics.sh
 
@@ -1842,7 +1858,17 @@ TESTS_IMDOCKER_VALGRIND = \
 	imdocker-multi-line-vg.sh
 
 TESTS_OMCZMQ = \
-	omczmq-sendhwm.sh
+	omczmq-sendhwm.sh \
+	omczmq-template-teardown.sh
+
+TESTS_OMCZMQ_YAML = \
+	yaml-omczmq-template-teardown.sh
+
+TESTS_CZMQ_BOTH = \
+	czmq-curveclient-setup.sh
+
+TESTS_CZMQ_BOTH_YAML = \
+	yaml-czmq-curveclient-setup.sh
 
 TESTS_IMCZMQ = \
 	imczmq-startup-failure.sh \
@@ -1867,6 +1893,7 @@ TESTS_IMHTTP = \
 	imhttp-getrequest-file.sh \
 	imhttp-healthcheck.sh \
 	imhttp-metrics.sh \
+	imhttp-metrics-limit.sh \
 	imhttp-healthcheck-api-key-auth.sh \
 	imhttp-metrics-api-key-auth.sh \
 	imhttp_ratelimit_name.sh
@@ -2541,6 +2568,8 @@ TESTS_OSSL = \
 	imtcp-permittedpeer-invalid-input.sh \
 	imtcp-tls-ossl-x509name-wildcard.sh \
 	imtcp-tls-ossl-x509name-wildcard-invld.sh \
+	imtcp-tls-ossl-x509name-wildcard-dn.sh \
+	imtcp-tls-ossl-x509name-wildcard-dn-prioritizesan.sh \
 	imtcp-tls-ossl-x509fingerprint.sh \
 	imtcp-tls-ossl-error-ca.sh \
 	imtcp-tls-ossl-error-cert.sh \
@@ -2721,6 +2750,7 @@ TESTS_IMDTLS_VALGRIND = \
 
 TESTS_IMDTLS_OMDTLS = \
 	omdtls-server-identity.sh \
+	omdtls-handshake-timeout.sh \
 	dtls-authmode-unsupported.sh \
 	sndrcv_dtls_certvalid.sh \
 	sndrcv_dtls_anon_ciphers.sh \
@@ -2732,6 +2762,7 @@ TESTS_IMDTLS_OMDTLS = \
 TESTS_IMDTLS_OMDTLS_YAML = omdtls-server-identity.py \
 	yaml-omdtls-server-identity.sh \
 	yaml-dtls-authmode-unsupported.sh \
+	yaml-omdtls-handshake-timeout.sh \
 	testsuites/yaml-omdtls-server-identity.yaml
 
 TESTS_IMDTLS_OMDTLS_VALGRIND = \
@@ -2920,7 +2951,8 @@ imtcp-basic-hup.log: imtcp-multiline.log
 imtcp-impstats-single-thread.log: imtcp-basic-hup.log
 imtcp-starvation-0.log: imtcp-impstats-single-thread.log
 imtcp-starvation-1.log: imtcp-starvation-0.log
-imtcp-maxFrameSize.log: imtcp-starvation-1.log
+imtcp-starvation-1-single.log: imtcp-starvation-1.log
+imtcp-maxFrameSize.log: imtcp-starvation-1-single.log
 imtcp-msg-truncation-on-number.log: imtcp-maxFrameSize.log
 imtcp-msg-truncation-on-number2.log: imtcp-msg-truncation-on-number.log
 imtcp-netns.log: imtcp-msg-truncation-on-number2.log
@@ -3152,6 +3184,7 @@ EXTRA_DIST += $(TESTS_LIBDBI)
 EXTRA_DIST += $(TESTS_LIBDBI_VALGRIND)
 EXTRA_DIST += $(TESTS_FMHTTP)
 EXTRA_DIST += $(TESTS_FMHTTP_VALGRIND)
+EXTRA_DIST += $(TESTS_FMHTTP_YAML)
 EXTRA_DIST += $(TESTS_ROOT)
 EXTRA_DIST += $(TESTS_ROOT_IP)
 EXTRA_DIST += $(TESTS_ROOT_VALGRIND)
@@ -3191,7 +3224,8 @@ EXTRA_DIST += $(TESTS_OMKINESIS) $(TESTS_OMKINESIS_YAML) omkinesis-mock-common.s
 EXTRA_DIST += omawslogshlc-env.sh
 EXTRA_DIST += $(TESTS_IMDOCKER)
 EXTRA_DIST += $(TESTS_IMDOCKER_VALGRIND)
-EXTRA_DIST += $(TESTS_IMCZMQ) $(TESTS_OMCZMQ)
+EXTRA_DIST += $(TESTS_IMCZMQ) $(TESTS_OMCZMQ) $(TESTS_OMCZMQ_YAML)
+EXTRA_DIST += $(TESTS_CZMQ_BOTH) $(TESTS_CZMQ_BOTH_YAML)
 EXTRA_DIST += $(TESTS_IMHTTP)
 EXTRA_DIST += $(TESTS_IMHTTP_VALGRIND)
 EXTRA_DIST += $(TESTS_IMBEATS)
@@ -4417,6 +4451,9 @@ endif #  MYSQL_TESTS
 
 if ENABLE_FMHTTP
 TESTS += $(TESTS_FMHTTP)
+if HAVE_LIBYAML
+TESTS += $(TESTS_FMHTTP_YAML)
+endif # HAVE_LIBYAML
 if HAVE_VALGRIND
 TESTS += $(TESTS_FMHTTP_VALGRIND)
 endif # HAVE_VALGRIND
@@ -4560,6 +4597,11 @@ imkafka_multi_topic.log: imkafka_multi_group.log
 sndrcv_kafka_multi_topics.log: imkafka_multi_topic.log
 omkafkadynakey.log: sndrcv_kafka_multi_topics.log
 omkafka-headers.log: omkafkadynakey.log
+imkafka-json-split-valid.log: omkafka-headers.log
+imkafka-json-split-empty.log: imkafka-json-split-valid.log
+imkafka-json-split-invalid.log: imkafka-json-split-empty.log
+imkafka-json-split-nonarray.log: imkafka-json-split-invalid.log
+imkafka-json-split-timestamp.log: imkafka-json-split-nonarray.log
 
 endif
 endif
@@ -4624,11 +4666,23 @@ endif # ENABLE_IMDOCKER
 
 if ENABLE_OMCZMQ
 TESTS += $(TESTS_OMCZMQ)
+if HAVE_LIBYAML
+TESTS += $(TESTS_OMCZMQ_YAML)
+endif
 endif
 
 if ENABLE_IMCZMQ
 TESTS += $(TESTS_IMCZMQ)
 endif # ENABLE_IMCZMQ
+
+if ENABLE_IMCZMQ
+if ENABLE_OMCZMQ
+TESTS += $(TESTS_CZMQ_BOTH)
+if HAVE_LIBYAML
+TESTS += $(TESTS_CZMQ_BOTH_YAML)
+endif
+endif
+endif
 
 
 if ENABLE_IMHTTP
@@ -5055,6 +5109,7 @@ TESTS += $(TESTS_IMDTLS_OMDTLS)
 if HAVE_LIBYAML
 TESTS += yaml-omdtls-server-identity.sh
 TESTS += yaml-dtls-authmode-unsupported.sh
+TESTS += yaml-omdtls-handshake-timeout.sh
 endif # HAVE_LIBYAML
 if HAVE_VALGRIND
 TESTS += $(TESTS_IMDTLS_OMDTLS_VALGRIND)
@@ -5194,7 +5249,7 @@ openssl_sni_server_SOURCES = openssl_sni_server.c
 openssl_sni_server_CFLAGS = $(OPENSSL_CFLAGS)
 openssl_sni_server_CPPFLAGS = $(OPENSSL_CFLAGS)
 openssl_sni_server_LDADD = $(OPENSSL_LIBS) $(SOL_LIBS)
-openssl_mtls_server_SOURCES = openssl_mtls_server.c
+openssl_mtls_server_SOURCES = openssl_mtls_server.c minitcp_listener.c minitcp_listener.h
 openssl_mtls_server_CFLAGS = $(OPENSSL_CFLAGS)
 openssl_mtls_server_CPPFLAGS = $(OPENSSL_CFLAGS)
 openssl_mtls_server_LDADD = $(OPENSSL_LIBS) $(SOL_LIBS)
@@ -5458,7 +5513,7 @@ tcpflood_LDADD += $(OPENSSL_LIBS)
 endif
 endif
 
-minitcpsrv_SOURCES = minitcpsrvr.c
+minitcpsrv_SOURCES = minitcpsrvr.c minitcp_listener.c minitcp_listener.h
 minitcpsrv_LDADD = $(SOL_LIBS)
 
 syslog_caller_SOURCES = syslog_caller.c
@@ -5479,6 +5534,7 @@ inputfilegen_SOURCES = inputfilegen.c
 inputfilegen_LDADD = $(SOL_LIBS)
 
 EXTRA_DIST += imuxsock-timestamp-rewrite.py
+EXTRA_DIST += omusrmsg-wall-non-tty.py
 
 # Keep these custom compile rules unconditional. Automake can otherwise emit
 # a generated recipe under a disabled target and attach it to the preceding rule.

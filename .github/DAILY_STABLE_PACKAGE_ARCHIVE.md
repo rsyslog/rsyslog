@@ -234,6 +234,54 @@ installable OpenSSL, GnuTLS, `omotel`, and `omazuredce` packages.  The
 `rsyslog-standard` and `rsyslog-full` profiles express the common rsyslog
 product offering while retaining native package names and layouts.
 
+## Change detection (Debian 13 and Ubuntu 26.04)
+
+A scheduled APT run builds and publishes only when its build inputs differ
+from those of the package that is published for the same target.  The
+reference is the archive, not the last started or green CI run: a run that
+failed or never reached the archive leaves the old record in place, so its
+changes are built again by the next run.
+
+- **Inputs** (`devtools/release/daily-build-inputs.py record`): the tracked
+  rsyslog source tree without agent and CI metadata (`.github/`, `.agent/`,
+  `.claude/`, `.codex/`, `doc/ai/`, top-level `AGENTS.md`,
+  `AGENTS.local.md`, `CLAUDE.md`; none of them reaches the dist tarball),
+  the content of the target's packaging files (workflow, target policy and
+  the files it references such as refreshed patches, feature contract and
+  the Debian packaging helpers), the native rsyslog
+  source package version that `apt-get source` selects in the build image,
+  and the build image name.  Updates of other distribution packages, such
+  as libraries or the toolchain, do not trigger a build.  A changed native
+  rsyslog source package does.
+- **Record**: the build job writes the inputs it actually used into
+  `build_inputs` of each architecture's `manifest.json`.  Publication copies
+  it to `snapshots/<date>/<version>/<arch>/manifest.json`.
+- **Reference**: the preflight verifies `InRelease` with the archive key
+  (`published-state`), takes the newest `rsyslog` binary per architecture
+  from the signed index, and accepts that snapshot manifest only when its
+  `.deb` checksum matches the index.  All architectures must match the
+  current inputs to skip.
+- **States**: `unchanged` skips build and publication.  `metadata-refresh`
+  builds and publishes although the inputs are unchanged, because the
+  signed `Release` (7-day `Valid-Until`) expires within two days; in a quiet
+  period this means a new calendar version about every five days.  `changed`,
+  `no-comparable-record` (package without a record, or a record that does
+  not match the signed index) and `first-publication` (keyring, `InRelease`
+  and `publication-status.json` all answer HTTP 404) build.  If the archive
+  cannot be read or verified, the preflight fails with "published archive
+  state unavailable" and the scheduled failure report opens an issue; this
+  is never treated as a first publication.
+- **Manual runs** always build and publish only with `publish_to_archive`.
+  With `skip_unchanged: true` they apply the same comparison, which tests
+  the detection without publishing.
+- **Version**: unchanged.  The calendar version `8.YYMM.D` comes from the
+  date of the run that builds, the day without a leading zero.
+  `configure.ac` is stamped only in the build checkout.
+
+Tests: `devtools/release/test-daily-build-inputs.py` (run by the Workflow
+Lint job, with flake-evidence phase markers) builds a signed archive fixture with the same commands and checks
+each state, including failed runs and unavailable archives.
+
 ## CI and release rules
 
 Ordinary pull requests do not run expensive daily package builds.  They retain

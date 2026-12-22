@@ -2821,6 +2821,13 @@ rsRetVal ATTR_NONNULL(1) qqueueShutdownWorkers(qqueue_t *const pThis) {
         FINALIZE;
     }
 
+    /* A queue that was never started (e.g. one of a config that was loaded
+     * but never activated) has no worker threads to shut down.
+     */
+    if (!pThis->bQueueStarted || pThis->pWtpReg == NULL) {
+        FINALIZE;
+    }
+
     assert(pThis->pqParent == NULL); /* detect invalid calling sequence */
 
     DBGOPRINT((obj_t *)pThis, "initiating worker thread shutdown sequence %p\n", pThis);

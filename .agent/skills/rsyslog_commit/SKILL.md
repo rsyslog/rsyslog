@@ -11,7 +11,8 @@ This skill standardizes the final step of the development workflow: committing a
 
 1.  **Format First**: For C/H changes, agents MUST run
     `devtools/format-code.sh --git-changed` to rewrite formatting when needed.
-2.  **Commit Message**: Follow the 62/72 rule and the mandatory "Why" structure.
+2.  **Commit Message**: Follow the 62/72 rule and the structure in section 2;
+    security and hardening commits also follow section 2b.
 3.  **Attribution**: Include an `Assisted-by: AGENT:MODEL` trailer naming the
     tool and the exact model whenever AI tools helped.
 
@@ -65,24 +66,40 @@ This skill standardizes the final step of the development workflow: committing a
   - **Note**: If you already successfully built and tested your changes immediately *before* formatting, you do NOT need to re-run the build/test cycle. Formatting is a normalization step and does not affect functionality. A read-only formatting check is already part of the deterministic local validation helper for changed C/H files.
 
 ### 2. Commit Message Structure
-Rsyslog requires rich, structured commit messages (plain ASCII).
-- **Title**: `<component>: <action>` (Max 62 characters).
-- **Body**: Max 72 characters per line.
-- **GitHub Issues**: Use **full URLs** (e.g., `https://github.com/rsyslog/rsyslog/issues/883`) instead of shorthand `#883`.
-- **Mandatory Sections**:
-  - **Why**: Brief non-technical rationale.
-  - **Impact**: One line if behavior/tests changed.
-  - **Before/After**: One-line summary.
-  - **Technical Overview**: 4–12 lines describing the change conceptually.
-  - **Credits**: list of finders/reporters when applicable (see 2a).
+This skill is the canonical source for commit message rules; `CONTRIBUTING.md`,
+the commit assistant prompt and the PR template only summarize it.
+Messages are plain ASCII.
+- **Title**: `<component>: <imperative action>` (max 62 characters, no
+  trailing period), e.g. `imudp: enforce hostname-based sender ACLs`.
+- **Body**: max 72 characters per line.
+- **GitHub Issues**: Use **full URLs** (e.g.,
+  `https://github.com/rsyslog/rsyslog/issues/883`) instead of shorthand `#883`.
+- **Sections by commit type**:
+  - Bugfix, behavior change, security fix: **Why** (brief, honest rationale;
+    say "no user-visible change" rather than filler), **Impact** (one line),
+    **Before/After** (one line), **Technical Overview** (4-12 lines,
+    conceptual), and the test that covers it (file name) or why none exists.
+  - Refactor, tests, docs, CI, build: **Why** and a short description are
+    enough. Add Impact and Before/After only when behavior changes.
+  - Security and hardening commits additionally follow section 2b.
+- **Trailer block** (last lines, no blank lines between entries, in this
+  order): `Fixes:`/`Refs:` with a full URL, credits (see 2a), then
+  `Assisted-by:`.
 - **AI Trailer**: `Assisted-by: AGENT:MODEL [TOOL ...]`, modeled on the Linux
   kernel (e.g. `Assisted-by: Claude Code:claude-opus-5-5` or
-  `Assisted-by: Codex:gpt-6.2-sol`), placed in the trailer block. Name the
-  agent product and the exact model id it reports; use `unknown` for the model
-  only if it cannot be determined. Do not list ordinary tools (git, compiler,
-  formatter). Agents MUST NOT add `Signed-off-by:`; the human submitter is
-  responsible for the commit. This replaces the older
+  `Assisted-by: Codex:gpt-6.2-sol`). Name the agent product and the exact
+  model id it reports; use `unknown` for the model only if it cannot be
+  determined. It is required whenever AI helped with the change, also when a
+  `Co-Authored-By:` trailer is present: the `Co-Authored-By:` line carries a
+  display name, `Assisted-by:` the exact model id. Do not list ordinary tools
+  (git, compiler, formatter). This replaces the older
   `With the help of AI-Agents: <agent-name>` footer; do not rewrite history.
+- **Authorship**: A human is responsible for every commit. The commit author
+  is that human; an agent appears only in `Assisted-by:` and, where its
+  harness adds it, `Co-Authored-By:`. Agents MUST NOT add `Signed-off-by:`.
+- **No private URLs**: Do not put session, chat or tool-internal links
+  (for example `Claude-Session:` trailers) into commits on public branches;
+  strip them before pushing.
 
 ### 2a. Finder and Reporter Credits
 Every commit that fixes a reported or discovered problem (security fix,
@@ -113,6 +130,70 @@ Found independently by:
 - bl4ckw4t3r using Claude Code (Claude Sonnet 5.5, Claude Opus 5.5,
   Claude Opus 4.8)
 ```
+
+### 2b. Security and Hardening Commits
+Classify first with `doc/ai/security_triage_rubric.md` (confirmed issue,
+potential issue, hardening, not actionable). The class decides where and how
+the change may be committed. Nothing here lets a vulnerability fix go public
+earlier than `SECURITY.md` allows.
+
+**Unpublished vulnerability (confirmed or potential).** Work and commit only
+on a private maintainer branch or advisory fork. No public commit, branch,
+test name, PR or issue may describe or hint at it. If a fix must exceptionally
+land publicly before disclosure, that needs the maintainer's explicit approval
+for that change; then use a neutral component title that describes the new
+behavior ("imudp: apply allowedSender check consistently"), no security
+vocabulary (overflow, bypass, injection, attacker, exploit), no advisory, CVE,
+severity or reporter names, and the same neutrality in test, branch and PR
+names and code comments. If the fix gives the issue away anyway, do not push
+early; use the embargo process of `SECURITY.md`. Details come later in the
+advisory and ChangeLog; do not rewrite commits.
+
+**Published vulnerability fix** (after the agreed publication date). One
+commit message covers exactly one vulnerability. Copy the values from the
+published advisory (GitHub Security Advisory, GHSA) so commit, advisory and
+ChangeLog agree. The commit carries the stable facts only; it is permanent
+and cannot be revised the way an advisory can. Add to the trailer block, one
+field per line:
+- `Advisory: GHSA-xxxx-xxxx-xxxx` (use the full advisory URL in the body
+  if it is published)
+- `CVE: CVE-YYYY-NNNNN` or `CVE: pending` (the project requests the CVE;
+  reporters do not)
+- `Severity: CVSS:4.0/... (<score>)` and `Severity: CVSS:3.1/... (<score>)`;
+  give both, because NVD and scanners still use 3.1
+- `CWE: CWE-nnn[, CWE-nnn]` only for a confirmed issue
+- `Affected-versions: <first affected> <= v < <first patched>` per product
+  line, taken from the advisory data
+- `Patched-versions: <8.YYMM.D>` or `next daily stable` until the release
+  exists (never a date such as "YYYY-MM-DD daily stable")
+In the body add an **Impact** statement with limits: what an attacker can
+reach (maximum realistic outcome) and what was checked and shown not to be
+possible (for example no code execution, no data disclosure). It must agree
+with the C/I/A values of the CVSS vectors and with the advisory's worst-case
+statement.
+Also name the regression test that fails without the fix and credit finders
+as described in 2a (for Adiscon-internal work this is the finder and the
+analyst, for example `Found by:` and `Analyzed by:` entries). The body describes mechanism and impact, not exploit
+steps, payloads or memory-layout details.
+Use the advisory's credit roles (finder, reporter, analyst, ...) and keep
+the credit names identical to the advisory; use an ASCII transliteration
+in the commit if needed.
+
+Do NOT copy the following advisory sections into the commit; they change
+after publication and a commit cannot be updated: how to check whether a
+configuration is affected, mitigations and workarounds with their side
+effects, exploitation status (known exploited, publicly known), detection
+guidance, revision history and contact text. They live only in the advisory,
+which is the authoritative, revisable document. Never describe mitigations
+in a commit before the advisory is published. Do not reference internal
+tracking: no case-tracker numbers, candidate IDs or private repository names.
+
+**Hardening** (public). Use neutral robustness wording: "bound X", "validate
+Y", "avoid unchecked Z". No CWE, CVE, severity, "vulnerability" or "attacker"
+language. Before pushing, confirm that chain analysis shows the change does
+not belong to any open private finding; if in doubt, keep it private and ask
+the maintainer. Label the PR `hardening`. Do not publish a hardening change early that also quietly
+fixes an unpublished vulnerability; publish it together with that fix.
 
 ### 3. Using the Assistant
 - **Offline/Agents**: Use the base prompt at `ai/rsyslog_commit_assistant/base_prompt.txt`.

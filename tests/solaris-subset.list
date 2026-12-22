@@ -39,6 +39,11 @@ skip omudpspoof-invalid-source.sh
 skip omudpspoof-mtu-range.sh
 skip yaml-omudpspoof-*
 
+# fmhttp reply-size limit against a loopback HTTP fixture: platform-independent
+# byte counting, covered on Linux in both configuration frontends.
+skip rscript_http_request-replysize.sh
+skip yaml-rscript_http_request-replysize.sh
+
 # imfile: keep a handful of basic tests, skip the rest (about 450 s in total).
 skip imfile-*
 keep imfile-basic.sh
@@ -120,7 +125,17 @@ skip yaml-mmleefparse-maxfields.sh
 # lookup regex.maxKeyLength YAML companion: same backend as
 # lookup-regex-limit.sh, which keeps covering the limit on Solaris.
 skip yaml-lookup-regex-limit.sh
+# privdrop.group.id=0 YAML companion: the RainerScript variant already
+# skips SunOS (privdrop testuser setup does not work there).
+skip yaml-privdropuserid-groupid0.sh
 
 # mmexternal errorFile YAML companion: same backend as mmexternal-errorfile.sh,
 # which keeps covering the record format on Solaris.
 skip yaml-mmexternal-errorfile.sh
+
+# omczmq template ownership at teardown: needs CZMQ and is a memory-ownership
+# check whose real oracle is the sanitizer lane on Linux.
+skip omczmq-template-teardown.sh
+skip yaml-omczmq-template-teardown.sh
+skip czmq-curveclient-setup.sh
+skip yaml-czmq-curveclient-setup.sh
