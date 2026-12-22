@@ -2409,6 +2409,7 @@ TESTS_LIBYAML_IMTCP = \
 
 TESTS_LIBYAML_IMTCP_OSSL = \
 	yaml-tls-permittedpeer-invalid.sh \
+	yaml-imtcp-tls-ossl-errqueue-isolation.sh \
 	yaml-imtcp-tls-ossl-prioritize-san-reject-cn.sh
 
 TESTS_LIBYAML_IMTCP_GNUTLS = \
@@ -2754,6 +2755,7 @@ TESTS_OSSL_OPENSSL = \
 	imtcp-tls-ossl-input-basic.sh \
 	imtcp-tls-ossl-basic-tlscommands.sh \
 	imtcp-tls-ossl-error-key2.sh \
+	imtcp-tls-ossl-errqueue-isolation.sh \
 	omfwd-tls-ossl-pkcs11-error-ca.sh \
 	omfwd-tls-ossl-pkcs11-error-cert.sh \
 	omfwd-tls-ossl-pkcs11-error-key.sh \
@@ -2912,9 +2914,11 @@ TESTS_IMDTLS = \
 	imdtls-permittedpeer-reject.sh \
 	imdtls-permittedpeer-late-handshake.sh \
 	imdtls-sessionbreak.sh \
-	imdtls-close-notify-trailing.sh
+	imdtls-close-notify-trailing.sh \
+	imdtls-errqueue-isolation.sh
 
 TESTS_IMDTLS_YAML = \
+	yaml-imdtls-errqueue-isolation.sh \
 	yaml-imdtls-permittedpeer-late-handshake.sh
 
 TESTS_IMDTLS_VALGRIND = \
@@ -3500,6 +3504,7 @@ EXTRA_DIST += $(TESTS_MBEDTLS)
 EXTRA_DIST += $(TESTS_MBEDTLS_VALGRIND)
 EXTRA_DIST += $(TESTS_OSSL)
 EXTRA_DIST += $(TESTS_OSSL_OPENSSL)
+EXTRA_DIST += imtcp-tls-ossl-errqueue-isolation.py
 EXTRA_DIST += override_ossl_shared_curve.c
 EXTRA_DIST += openssl_shared_curve_probe.c
 EXTRA_DIST += $(TESTS_OSSL_OPENSSL_VALGRIND)

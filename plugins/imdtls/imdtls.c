@@ -15,6 +15,9 @@
  *   closes the listen sockets. freeCnf() runs after that and releases what is
  *   left in the client table together with the instance.
  * - The configuration of an instance is read-only once its thread runs.
+ * - The OpenSSL error queue belongs to the thread, not to a session, and
+ *   SSL_get_error() also looks at it. Call ERR_clear_error() before each SSL
+ *   operation whose result is checked.
  *
  * Copyright (C) 2023 Adiscon GmbH.
  *
@@ -639,6 +642,7 @@ static void DTLSAcceptSession(instanceConf_t *inst, int idx) {
     ret = SSL_get_state(ssl);
     if (ret != TLS_ST_OK) {
         // Existing client Finish handshake
+        ERR_clear_error();
         ret = SSL_accept(ssl);
         if (ret <= 0) {
             err = SSL_get_error(ssl, ret);
@@ -708,6 +712,7 @@ static void DTLSReadClient(instanceConf_t *inst, int idx, short revents) {
         int reads = 0;
         inst->dtlsClients[idx]->drainPending = 0;
         do {
+            ERR_clear_error();
             len = SSL_read(ssl, buf, sizeof(buf) - 1);
             if (len > 0) {
                 inst->dtlsClients[idx]->pollEvents = POLLIN;
@@ -945,6 +950,7 @@ static void DTLSHandleSessions(instanceConf_t *inst) {
                 BIO_ctrl(rbio, BIO_CTRL_DGRAM_SET_RECV_TIMEOUT, 0, &timeout);
 
                 // Set BIO to connected
+                ERR_clear_error();
                 ret = BIO_connect(clientfd, client_addr, 0);
                 if (ret == 0) {
                     err = SSL_get_error(ssl, ret);

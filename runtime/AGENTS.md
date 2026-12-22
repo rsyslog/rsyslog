@@ -107,6 +107,9 @@ collection, and process orchestration).
   `nsd_gtls.c` SAN scan with PrioritizeSAN on: SANs of any type (e.g. URI)
   suppress the CN fallback, and an over-long SAN entry does not hide the
   DNS names after it (GnuTLS tests and imtcp required).
+- `tests/imtcp-tls-ossl-errqueue-isolation.sh` and its YAML companion
+  `tests/yaml-imtcp-tls-ossl-errqueue-isolation.sh` check that a refused TLS client
+  leaves no error in the OpenSSL queue that closes another client's session.
 - `msg.c` property replacer options (MsgGetProp post-processing) are covered
   one at a time by `tests/template-property-transformations.sh` and chained on
   one property, which reaches the in-place paths, by

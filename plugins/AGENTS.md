@@ -322,6 +322,11 @@ that frontend. Neither regression starts a negative-period input thread.
 close_notify through a local relay. rsyslogd must release the session and stay
 idle. The tests measure CPU time and need a Linux-style `/proc`.
 
+`tests/imdtls-errqueue-isolation.sh` and its YAML companion
+`tests/yaml-imdtls-errqueue-isolation.sh` end DTLS sessions with a fatal alert
+while another client logs. The error must not end the session of that client.
+The tests need the openssl tool and are skipped if it cannot send the alert.
+
 ## imklog internal message facility
 
 `tests/imklog-internalmsgfacility.sh` and its YAML companion
