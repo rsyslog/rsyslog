@@ -1242,6 +1242,7 @@ TESTS_IMTCP = \
 	imtcp-impstats-single-thread.sh \
 	imtcp-starvation-0.sh \
 	imtcp-starvation-1.sh \
+	imtcp-starvation-1-single.sh \
 	imtcp-maxFrameSize.sh \
 	imtcp-msg-truncation-on-number.sh \
 	imtcp-msg-truncation-on-number2.sh \
@@ -1327,6 +1328,7 @@ TESTS_IMTCP_YAML = \
 	yaml-imtcp-stream-always-zlib-basic.sh \
 	yaml-imtcp-spacelf-escape.sh \
 	yaml-imtcp-maxmessagesize.sh \
+	yaml-imtcp-starvation-1-single.sh \
 	yaml-omfile-dynafile-traversal-list-template.sh \
 	yaml-allowed-sender-modern.sh \
 	imtcp-persource-ratelimit.sh \
@@ -2945,7 +2947,8 @@ imtcp-basic-hup.log: imtcp-multiline.log
 imtcp-impstats-single-thread.log: imtcp-basic-hup.log
 imtcp-starvation-0.log: imtcp-impstats-single-thread.log
 imtcp-starvation-1.log: imtcp-starvation-0.log
-imtcp-maxFrameSize.log: imtcp-starvation-1.log
+imtcp-starvation-1-single.log: imtcp-starvation-1.log
+imtcp-maxFrameSize.log: imtcp-starvation-1-single.log
 imtcp-msg-truncation-on-number.log: imtcp-maxFrameSize.log
 imtcp-msg-truncation-on-number2.log: imtcp-msg-truncation-on-number.log
 imtcp-netns.log: imtcp-msg-truncation-on-number2.log
