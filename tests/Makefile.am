@@ -2890,7 +2890,8 @@ TESTS_IMDTLS = \
 	imdtls-error-cert.sh \
 	imdtls-permittedpeer-reject.sh \
 	imdtls-permittedpeer-late-handshake.sh \
-	imdtls-sessionbreak.sh
+	imdtls-sessionbreak.sh \
+	imdtls-close-notify-trailing.sh
 
 TESTS_IMDTLS_YAML = \
 	yaml-imdtls-permittedpeer-late-handshake.sh
@@ -3498,8 +3499,11 @@ EXTRA_DIST += $(TESTS_RELP_GNUTLS_CFG)
 EXTRA_DIST += $(TESTS_RELP_VALGRIND)
 EXTRA_DIST += $(TESTS_IMDTLS)
 EXTRA_DIST += $(TESTS_IMDTLS_YAML)
+TESTS_IMDTLS_CLOSE_NOTIFY_YAML = yaml-imdtls-close-notify-trailing.sh
+EXTRA_DIST += $(TESTS_IMDTLS_CLOSE_NOTIFY_YAML)
 EXTRA_DIST += testsuites/yaml-imdtls-permittedpeer-late-handshake.yaml
 EXTRA_DIST += imdtls-two-flight-proxy.py
+EXTRA_DIST += imdtls-close-notify-trailing-proxy.py
 EXTRA_DIST += imdtls-permittedpeer-pacing-proxy.py
 EXTRA_DIST += $(TESTS_IMDTLS_VALGRIND)
 EXTRA_DIST += $(TESTS_IMDTLS_OMDTLS)
@@ -5396,6 +5400,7 @@ if ENABLE_IMDTLS
 TESTS += $(TESTS_IMDTLS)
 if HAVE_LIBYAML
 TESTS += $(TESTS_IMDTLS_YAML)
+TESTS += $(TESTS_IMDTLS_CLOSE_NOTIFY_YAML)
 endif # HAVE_LIBYAML
 if HAVE_VALGRIND
 TESTS += $(TESTS_IMDTLS_VALGRIND)

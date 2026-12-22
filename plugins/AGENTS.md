@@ -307,6 +307,13 @@ rejection through modern and legacy syntax. The YAML companion
 `tests/yaml-immark-interval-validation.sh` checks the module parameter through
 that frontend. Neither regression starts a negative-period input thread.
 
+## imdtls session end
+
+`tests/imdtls-close-notify-trailing.sh` and its YAML companion
+`tests/yaml-imdtls-close-notify-trailing.sh` send one datagram after the client's
+close_notify through a local relay. rsyslogd must release the session and stay
+idle. The tests measure CPU time and need a Linux-style `/proc`.
+
 ## imklog internal message facility
 
 `tests/imklog-internalmsgfacility.sh` and its YAML companion
