@@ -2898,7 +2898,8 @@ TESTS_IMDTLS_YAML = \
 
 TESTS_IMDTLS_VALGRIND = \
 	imdtls-basic-vg.sh \
-	imdtls-sessionbreak-vg.sh
+	imdtls-sessionbreak-vg.sh \
+	imdtls-permittedpeer-reject-vg.sh
 
 TESTS_IMDTLS_OMDTLS = \
 	omdtls-server-identity.sh \

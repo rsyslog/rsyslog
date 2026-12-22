@@ -328,6 +328,12 @@ uses the configured facility and retains its error severity.
   10000 ms, 2000 ms via `handshakeTimeout` in the YAML variant). They need
   only OpenSSL and python3, no external services.
 
+## imdtls peer certificate reference
+
+`tests/imdtls-permittedpeer-reject-vg.sh` runs the permitted-peer reject test
+under valgrind. It fails if imdtls keeps its reference to the peer certificate
+after the name or fingerprint check.
+
 ## imklog maximum message size
 
 `tests/yaml-imklog-maxmessagesize.sh` checks that a record larger than the

@@ -411,7 +411,7 @@ finalize_it:
  */
 static int imdtls_verify_callback(int status, SSL *ssl) {
     DEFiRet;
-    X509 *certpeer;
+    X509 *certpeer = NULL;
     instanceConf_t *inst = NULL;
 
     dbgprintf("imdtls_verify_callback: get SSL [%p]\n", (void *)ssl);
@@ -455,6 +455,7 @@ static int imdtls_verify_callback(int status, SSL *ssl) {
         }
     }
 finalize_it:
+    X509_free(certpeer);
     if (iRet != RS_RET_OK) {
         DBGPRINTF("imdtls_verify_callback: FAILED\n");
         status = 0;
