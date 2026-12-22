@@ -302,6 +302,32 @@ Do not claim a target is operational from a local or build-only result.  Check
 both configured architectures, investigate current workflow failures from their
 logs, and treat a changed native package baseline as a review event.
 
+## Approval rules during development
+
+While the archive is in development and not announced for production use,
+the maintainer has given the packaging agent a standing approval to merge its
+own packaging pull requests and to publish to packages.rsyslog.com without
+asking per step.  Schedule changes, host changes, signing keys and the legacy
+channels (Launchpad PPAs, Adiscon RPM repositories) are not covered and still
+need an explicit maintainer go.
+
+This standing approval ends automatically when the archive is declared
+production-ready (production signing key in place, users pointed at it).
+From then on every merge and publication needs an explicit maintainer
+approval again, and the agent must remind the maintainer of that switch.
+
+## Package inventory
+
+`package_inventory.yml` is a manual, read-only probe.  For each planned target
+and architecture it runs `devtools/release/package-inventory.sh` in a pristine
+distribution container and reports which versions of rsyslog's own sister
+libraries and of the third-party libraries used by optional modules the
+distribution offers (EL targets include EPEL and CRB/PowerTools), and the
+native rsyslog source package.  The rollout uses it to decide per target which
+modules can be built from distribution packages alone: third-party libraries
+are not built by this program, so a module whose library is missing or too
+old on a target is left out there.
+
 ## Detailed operational references
 
 - [Debian 13](DEBIAN_DAILY_STABLE.md)
