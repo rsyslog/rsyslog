@@ -44,6 +44,9 @@ StreamDriver.CRLFile
 Sets the default TLS certificate revocation list file for ``omfwd`` actions
 that do not set ``StreamDriver.CRLFile`` on the action itself.
 
+With the ``ossl`` driver, the whole certificate chain is checked, and an expired
+CRL of a higher CA makes the handshake fail. See :ref:`ns_ossl_crl`.
+
 StreamDriver.CAExtraFiles
 ^^^^^^^^^^^^^^^^^^^^^^^^^
 

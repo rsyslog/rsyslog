@@ -1,6 +1,8 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Test for issue #5207: multiple intermediate CA certificates
+# Test for issue #5207: multiple intermediate CA certificates. Supply a
+# current CRL for the client leaf only. Full sequence delivery proves
+# an optional upper-level list is not required for this valid chain.
 # This file is part of the rsyslog project, released under ASL 2.0
 . ${srcdir:=.}/diag.sh init
 export NUMMESSAGES=1000
@@ -64,6 +66,20 @@ openssl x509 -req -in "$CERTDIR/client-int2.csr" -CA "$CERTDIR/intermediate-ca2-
   -extfile "$CERTDIR/leaf_ext.cnf" -extensions client_cert -out "$CERTDIR/client-int2-cert.pem" >/dev/null 2>&1
 cat "$CERTDIR/client-int2-cert.pem" "$CERTDIR/intermediate-ca2-cert.pem" > "$CERTDIR/client-int2-chain.pem"
 
+# The client issuer has no revoked certificates in this fixture.
+: > "$CERTDIR/index"
+cat > "$CERTDIR/crl.cnf" <<EOF
+[ca]
+default_ca = issuer
+[issuer]
+database = $CERTDIR/index
+certificate = $CERTDIR/intermediate-ca2-cert.pem
+private_key = $CERTDIR/intermediate-ca2-key.pem
+default_md = sha256
+default_crl_days = 7
+EOF
+openssl ca -gencrl -config "$CERTDIR/crl.cnf" -out "$CERTDIR/client.crl" || error_exit 1
+
 # Debug: dump generated certificates and verify chains
 {
   echo "==== CERT DEBUG: Subjects/Issuers/Dates/Fingerprints ===="
@@ -95,6 +111,7 @@ export CLIENT_CN="rsyslogclient"
 add_conf '
 global(
     DefaultNetstreamDriver="ossl"
+    DefaultNetstreamDriverCRLFile="'$CERTDIR'/client.crl"
     DefaultNetstreamDriverCAFile="'$CERTDIR'/ca-root-cert.pem"
     DefaultNetstreamDriverCertFile="'$CERTDIR'/server-int1-chain.pem"
     DefaultNetstreamDriverKeyFile="'$CERTDIR'/server-int1-key.pem"
@@ -108,9 +125,9 @@ module(  load="../plugins/imtcp/.libs/imtcp"
         StreamDriver.AuthMode="x509/name" )
 input(  type="imtcp" port="0" listenPortFileName="'$RSYSLOG_DYNNAME'.rcvr_port" )
 
-$template outfmt,"%msg:F,58:2%\n"
-$template dynfile,"'$RSYSLOG_OUT_LOG'"
-:msg, contains, "msgnum:" ?dynfile;outfmt
+template(name="outfmt" type="string" string="%msg:F,58:2%\n")
+if $msg contains "msgnum:" then
+	action(type="omfile" file="'$RSYSLOG_OUT_LOG'" template="outfmt")
 '
 
 startup
@@ -125,7 +142,7 @@ global(
     defaultNetstreamDriverKeyFile="'$CERTDIR'/client-int2-key.pem"
 )
 
-$ModLoad ../plugins/imtcp/.libs/imtcp
+module(load="../plugins/imtcp/.libs/imtcp")
 input(  type="imtcp" port="0" listenPortFileName="'$RSYSLOG_DYNNAME'.tcpflood_port" )
 
 action( type="omfwd"

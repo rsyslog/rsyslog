@@ -1160,6 +1160,9 @@ This permits to override the CRL (Certificate revocation list) file set via `glo
 object at the per-action basis. This parameter is ignored if the netstream driver and/or its
 mode does not need or support certificates.
 
+With the ``ossl`` driver, the whole certificate chain is checked, and an expired
+CRL of a higher CA makes the handshake fail. See :ref:`ns_ossl_crl`.
+
 StreamDriver.KeyFile
 ^^^^^^^^^^^^^^^^^^^^
 

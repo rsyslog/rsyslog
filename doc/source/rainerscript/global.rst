@@ -57,7 +57,11 @@ The following parameters can be set:
 - **defaultNetstreamDriverCRLFile**
 
   For `TLS syslog <http://www.rsyslog.com/doc/rsyslog_secure_tls.html>`_,
-  the CRL File contains a List contains a list of revoked certificates.
+  the file that contains the list of revoked certificates.
+
+  With the ``ossl`` driver, the whole certificate chain is checked, and an
+  expired CRL of a higher CA makes the handshake fail. See
+  :ref:`ns_ossl_crl`.
 
 - **defaultNetstreamDriverKeyFile**
 
