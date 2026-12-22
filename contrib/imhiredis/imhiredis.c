@@ -32,6 +32,22 @@
  * <jeremie.jourdin@advens.fr>
  */
 
+/* Concurrency & Locking
+ *
+ * runInput() starts one worker thread per valid input instance. A worker uses
+ * only its own instance (connections, event base, node list, currentNode), so
+ * these fields need no lock while the workers run.
+ *
+ * The module configuration, imhiredisWrkrInfo and the thread attributes are
+ * set up before the workers start and are not changed until they are joined.
+ * All instances share pInputName, which is read-only after willRun().
+ *
+ * Shutdown: the workers poll the global termination state. For subscribe mode,
+ * whose worker blocks in event_base_dispatch(), the runInput() thread also
+ * calls redisAsyncDisconnect() on the instance's context. This is the only
+ * access to a worker's connection from another thread. Workers free their own
+ * connections; freeCnf() frees what is left after all workers were joined.
+ */
 #include "config.h"
 #include <stdio.h>
 #include <stdarg.h>
@@ -44,7 +60,7 @@
 #include <sys/uio.h>
 #include <hiredis/hiredis.h>
 #ifdef HIREDIS_SSL
-    #include <hiredis/hiredis_ssl.h>
+    #include "hiredis_tls.h"
 #endif
 #include <hiredis/async.h>
 #include <hiredis/adapters/libevent.h>
@@ -106,6 +122,7 @@ struct instanceConf_s {
     sbool useLPop;
 #ifdef HIREDIS_SSL
     sbool use_tls; /* Should we use TLS to connect to redis ? */
+    sbool tls_verify_name; /* check the name in the server certificate */
     char *ca_cert_bundle; /* CA bundle file */
     char *ca_cert_dir; /* Path of trusted certificates */
     char *client_cert; /* Client certificate */
@@ -125,7 +142,7 @@ struct instanceConf_s {
     redisContext *conn;
     redisAsyncContext *aconn;
 #ifdef HIREDIS_SSL
-    redisSSLContext *ssl_conn; /* redis ssl connection */
+    SSL_CTX *ssl_conn; /* redis ssl connection */
 #endif
     struct event_base *evtBase;
     sbool startup_valid;
@@ -212,6 +229,7 @@ static struct cnfparamdescr inppdescr[] = {
     {"fields", eCmdHdlrArray, 0},
 #ifdef HIREDIS_SSL
     {"use_tls", eCmdHdlrBinary, 0},
+    {"tls_verify_name", eCmdHdlrBinary, 0},
     {"ca_cert_bundle", eCmdHdlrGetWord, 0},
     {"ca_cert_dir", eCmdHdlrGetWord, 0},
     {"client_cert", eCmdHdlrGetWord, 0},
@@ -247,7 +265,7 @@ rsRetVal redisActualizeCurrentNode(instanceConf_t *inst);
 rsRetVal redisGetServersList(redisNode *node, instanceConf_t *const inst, redisNode **result);
 rsRetVal redisAuthenticate(instanceConf_t *inst);
 #ifdef HIREDIS_SSL
-rsRetVal redisInitSSLContext(redisContext *conn, redisSSLContext *ssl_context);
+rsRetVal redisInitSSLContext(redisContext *conn, const instanceConf_t *inst);
 #endif
 rsRetVal redisConnectSync(redisContext **conn, redisNode *node);
 rsRetVal connectMasterSync(instanceConf_t *inst);
@@ -316,6 +334,7 @@ static rsRetVal createInstance(instanceConf_t **pinst) {
     inst->fieldList.nmemb = 0;
 #ifdef HIREDIS_SSL
     inst->use_tls = 0;
+    inst->tls_verify_name = 1;
     inst->ca_cert_bundle = NULL;
     inst->ca_cert_dir = NULL;
     inst->client_cert = NULL;
@@ -382,32 +401,27 @@ static rsRetVal ATTR_NONNULL() checkInstance(instanceConf_t *const inst) {
     }
 
 #ifdef HIREDIS_SSL
-    redisSSLContextError ssl_error = REDIS_SSL_CTX_NONE;
 
     // Check and initialize SSL context
     if (inst->use_tls) {
-        const char *tls_peer_name = inst->sni;
-
         if ((inst->client_cert == NULL) ^ (inst->client_key == NULL)) {
             LogMsg(0, RS_RET_CONFIG_ERROR, LOG_ERR,
                    "imhiredis: \"client_cert\" and \"client_key\" must be specified together!");
             ABORT_FINALIZE(RS_RET_CONFIG_ERROR);
         }
 
-        if (tls_peer_name == NULL && inst->redisNodesList->usesSocket == 0) {
-            tls_peer_name = (const char *)inst->redisNodesList->server;
+        if (!inst->tls_verify_name) {
+            LogMsg(0, RS_RET_OK_WARN, LOG_WARNING,
+                   "imhiredis: tls_verify_name=\"off\": the name in the Redis server certificate is not checked, any "
+                   "holder of a certificate from a trusted CA can impersonate the server");
+        } else if (inst->sni == NULL && inst->redisNodesList->usesSocket) {
+            LogError(0, RS_RET_CONFIG_ERROR, "imhiredis: TLS over a socket requires sni");
+            ABORT_FINALIZE(RS_RET_CONFIG_ERROR);
         }
-
-        inst->ssl_conn = redisCreateSSLContext(inst->ca_cert_bundle, inst->ca_cert_dir, inst->client_cert,
-                                               inst->client_key, tls_peer_name, &ssl_error);
-
-        if (!inst->ssl_conn || ssl_error != REDIS_SSL_CTX_NONE) {
-            LogError(0, RS_RET_REDIS_ERROR, "imhiredis: TLS configuration Error: %s",
-                     redisSSLContextGetError(ssl_error));
-            if (inst->ssl_conn != NULL) {
-                redisFreeSSLContext(inst->ssl_conn);
-                inst->ssl_conn = NULL;
-            }
+        inst->ssl_conn =
+            redis_tls_context(inst->ca_cert_bundle, inst->ca_cert_dir, inst->client_cert, inst->client_key);
+        if (!inst->ssl_conn) {
+            LogError(0, RS_RET_REDIS_ERROR, "imhiredis: TLS configuration Error: check CA, client certificate and key");
             ABORT_FINALIZE(RS_RET_CONFIG_ERROR);
         }
     }
@@ -591,6 +605,8 @@ BEGINnewInpInst
 #ifdef HIREDIS_SSL
         } else if (!strcmp(inppblk.descr[i].name, "use_tls")) {
             inst->use_tls = pvals[i].val.d.n;
+        } else if (!strcmp(inppblk.descr[i].name, "tls_verify_name")) {
+            inst->tls_verify_name = pvals[i].val.d.n;
         } else if (!strcmp(inppblk.descr[i].name, "ca_cert_bundle")) {
             CHKmalloc(inst->ca_cert_bundle = (char *)es_str2cstr(pvals[i].val.d.estr, NULL));
         } else if (!strcmp(inppblk.descr[i].name, "ca_cert_dir")) {
@@ -750,7 +766,7 @@ BEGINfreeCnf
         }
 #ifdef HIREDIS_SSL
         if (inst->ssl_conn != NULL) {
-            redisFreeSSLContext(inst->ssl_conn);
+            SSL_CTX_free(inst->ssl_conn);
             inst->ssl_conn = NULL;
         }
         if (inst->ca_cert_bundle != NULL) free(inst->ca_cert_bundle);
@@ -1297,7 +1313,7 @@ rsRetVal redisGetServersList(redisNode *node, instanceConf_t *inst, redisNode **
 
 #ifdef HIREDIS_SSL
     if (inst->use_tls && inst->ssl_conn) {
-        CHKiRet(redisInitSSLContext(context, inst->ssl_conn));
+        CHKiRet(redisInitSSLContext(context, inst));
     }
 #endif
 
@@ -1477,7 +1493,7 @@ rsRetVal redisAuthenticate(instanceConf_t *inst) {
         }
 #ifdef HIREDIS_SSL
         if (inst->use_tls && inst->ssl_conn) {
-            CHKiRet(redisInitSSLContext(usedContext, inst->ssl_conn));
+            CHKiRet(redisInitSSLContext(usedContext, inst));
         }
 #endif
     } else {
@@ -1504,13 +1520,13 @@ finalize_it:
 
 
 #ifdef HIREDIS_SSL
-rsRetVal redisInitSSLContext(redisContext *conn, redisSSLContext *ssl_context) {
+rsRetVal redisInitSSLContext(redisContext *conn, const instanceConf_t *inst) {
     DEFiRet;
 
     assert(conn != NULL);
-    assert(ssl_context != NULL);
+    assert(inst->ssl_conn != NULL);
 
-    if (redisInitiateSSLWithContext(conn, ssl_context) != REDIS_OK) {
+    if (redis_start_tls(conn, inst->ssl_conn, inst->sni, inst->tls_verify_name) != REDIS_OK) {
         LogError(0, RS_RET_REDIS_ERROR, "imhiredis error while initializing TLS context: %s", conn->errstr);
         ABORT_FINALIZE(RS_RET_REDIS_ERROR);
     }
@@ -1636,7 +1652,7 @@ rsRetVal connectMasterAsync(instanceConf_t *inst) {
     }
 
 #ifdef HIREDIS_SSL
-    if (inst->use_tls && inst->ssl_conn && redisInitSSLContext(&(inst->aconn->c), inst->ssl_conn) != RS_RET_OK) {
+    if (inst->use_tls && inst->ssl_conn && redisInitSSLContext(&(inst->aconn->c), inst) != RS_RET_OK) {
         redisAsyncFree(inst->aconn);
         inst->aconn = NULL;
         inst->currentNode = NULL;
@@ -1684,7 +1700,7 @@ rsRetVal connectMasterSync(instanceConf_t *inst) {
 
 #ifdef HIREDIS_SSL
     if (inst->use_tls && inst->ssl_conn) {
-        if (redisInitSSLContext(inst->conn, inst->ssl_conn) != RS_RET_OK) {
+        if (redisInitSSLContext(inst->conn, inst) != RS_RET_OK) {
             redisFree(inst->conn);
             inst->conn = NULL;
             inst->currentNode = NULL;

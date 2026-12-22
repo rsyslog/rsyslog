@@ -16,6 +16,7 @@ librsyslog_la_SOURCES = \
 	batch.h \
 	syslogd-types.h \
 	module-template.h \
+	hiredis_tls.h \
 	im-helper.h \
 	obj-types.h \
 	sigprov.h \

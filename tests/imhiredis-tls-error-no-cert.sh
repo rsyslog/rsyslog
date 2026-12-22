@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
+# A plain connection to a TLS port must fail with an error, not hang or crash.
 # added 2025-11-03 by Théo Bertin, released under ASL 2.0
 ## Uncomment for debugging
 #export RS_REDIR=-d

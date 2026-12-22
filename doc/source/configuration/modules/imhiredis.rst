@@ -92,6 +92,96 @@ Master/Replica
 This module is able to automatically connect to the master instance of a master/replica(s) cluster. Simply providing a valid connection entry point (being the current master or a valid replica), Imhiredis is able to redirect to the master node on startup and when states change between nodes.
 
 
+TLS
+===
+
+With ``use_tls="on"``, imhiredis encrypts the connection and checks the
+certificate of the Redis server. TLS needs a build with ``--enable-redis-ssl``.
+These input parameters are available:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 22 13 65
+
+   * - Parameter
+     - Default
+     - Meaning
+   * - ``use_tls``
+     - off
+     - Use TLS for the connection.
+   * - ``tls_verify_name``
+     - on
+     - Check that the certificate belongs to the configured server.
+   * - ``sni``
+     - none
+     - Name to expect in the certificate, if it is not the configured server.
+       A DNS name is also sent to the server as TLS server name.
+   * - ``ca_cert_bundle``
+     - none
+     - PEM file with the trusted CA certificates.
+   * - ``ca_cert_dir``
+     - none
+     - Directory with the trusted CA certificates. If neither CA parameter is
+       set, the default CA store of the system is used.
+   * - ``client_cert``, ``client_key``
+     - none
+     - PEM files with the client certificate and its key. Set both or none.
+
+The certificate must contain the name in ``sni`` or, without ``sni``, the
+connected host. An IP address needs a matching IP subject alternative name.
+If you connect by IP address or Unix socket and the certificate has only a DNS
+name, set ``sni`` to that name.
+
+.. note::
+
+   With a master and replicas, imhiredis asks the server for its role. If it is
+   a replica, imhiredis connects to the address that Redis reports for the
+   master, usually an IP address, and this also happens after a failover. The
+   check then uses that address, even if the certificate contains the name in
+   ``server``. Set ``sni`` to a name that the certificates of all nodes contain.
+
+``tls_verify_name="off"`` turns off only the check of the name. The certificate
+must still come from a trusted CA, but any holder of such a certificate can then
+pretend to be the Redis server, read the password and the messages, and send
+wrong data. rsyslog logs a warning at startup. Prefer ``sni`` where possible.
+
+.. versionchanged:: 8.2702.0
+   The name in the certificate is checked. Older versions accepted every
+   certificate from a trusted CA. After an update, inputs whose certificate does
+   not contain the connected host can no longer connect, which includes the
+   address of the master if ``server`` is a replica: set ``sni`` to the name
+   in the certificate, replace the certificate, or set
+   ``tls_verify_name="off"`` (added in 8.2702.0) for the old behavior.
+
+Example with a certificate that is issued for a DNS name while the server is
+addressed by IP:
+
+.. code-block:: rsyslog
+
+   module(load="imhiredis")
+   input(type="imhiredis" server="192.0.2.10" port="6380" mode="queue" key="logs"
+         use_tls="on" tls_verify_name="on" sni="redis.example.com"
+         ca_cert_bundle="/etc/rsyslog.d/redis-ca.pem")
+
+The same in YAML:
+
+.. code-block:: yaml
+
+   modules:
+     - load: imhiredis
+
+   inputs:
+     - type: imhiredis
+       server: "192.0.2.10"
+       port: "6380"
+       mode: queue
+       key: logs
+       use_tls: "on"
+       tls_verify_name: "on"
+       sni: redis.example.com
+       ca_cert_bundle: "/etc/rsyslog.d/redis-ca.pem"
+
+
 Configuration Parameters
 ========================
 

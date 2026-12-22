@@ -5645,6 +5645,19 @@ set_redis_tls() {
 	_redis_enable_tls client
 }
 
+# Use the fixture with a DNS SAN to test both matching and mismatched
+# Redis peer identities over the same loopback connection.
+set_redis_tls_named() {
+    local certdir
+    certdir="$(pwd)/tls-certs"
+    : "${REDIS_RANDOM_TLS_PORT:=$(get_free_port)}"
+    export REDIS_RANDOM_TLS_PORT
+    redis_command "CONFIG SET tls-ca-cert-file $certdir/ca.pem"
+    redis_command "CONFIG SET tls-cert-file $certdir/cert.pem"
+    redis_command "CONFIG SET tls-key-file $certdir/key.pem"
+    redis_command "CONFIG SET tls-port $REDIS_RANDOM_TLS_PORT"
+}
+
 # enable TLS with an expired certificate
 set_redis_tls_expired() {
 	_redis_enable_tls client-expired

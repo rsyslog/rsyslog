@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
+# A server certificate that has expired must be refused, and no record may
+# arrive. The name check is off, because the certificate does not contain the
+# address 127.0.0.1 and that error would hide the expired date.
 # added 2025-11-03 by Théo Bertin, released under ASL 2.0
 ## Uncomment for debugging
 #export RS_REDIR=-d
@@ -24,6 +27,7 @@ input(type="imhiredis"
         server="127.0.0.1"
         port="'$REDIS_RANDOM_TLS_PORT'"
         use_tls="on"
+        tls_verify_name="off"
         ca_cert_bundle="'$srcdir/testsuites/x.509/ca.pem'"
         client_cert="'$srcdir/testsuites/x.509/machine-cert.pem'"
         client_key="'$srcdir/testsuites/x.509/machine-key.pem'"

@@ -53,6 +53,11 @@ AI agents working in `contrib/` MUST follow the standardized skills in `.agent/s
   `tests/yaml-imhiredis-queue-pop-error.sh` let POP fail with a wrong key type.
   They check the back-off by the number of POP commands Redis received, and
   the delivery after the key was corrected.
+- `tests/imhiredis-tls-use-cert.sh` and `tests/omhiredis-tls-peer.sh` check
+  the TLS peer name of the Redis server: a matching `sni` connects, a
+  numeric address without a matching certificate does not, unless
+  `tls_verify_name="off"` (`tests/imhiredis-tls-verify-name-off.sh` for the
+  input). All have a YAML companion and need `--enable-redis-ssl`.
 
 ## Regression coverage
 

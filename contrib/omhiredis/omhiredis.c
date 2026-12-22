@@ -19,7 +19,7 @@
 
 #include <hiredis/hiredis.h>
 #ifdef HIREDIS_SSL
-    #include <hiredis/hiredis_ssl.h>
+    #include "hiredis_tls.h"
 #endif
 
 #include "rsyslog.h"
@@ -81,6 +81,7 @@ enum redis_setting {
     C_DYNA_ACK_ID,
 #ifdef HIREDIS_SSL
     C_TLS,
+    C_TLS_VERIFY_NAME,
 #endif
 };
 
@@ -98,6 +99,7 @@ static struct cnfparamdescr redis_params[] = {
     [C_DYNA_ACK_ID] = {"stream.dynaIndexAck", eCmdHdlrBinary, 0},
 #ifdef HIREDIS_SSL
     [C_TLS] = {"use_tls", eCmdHdlrBinary, 0},
+    [C_TLS_VERIFY_NAME] = {"tls_verify_name", eCmdHdlrBinary, 0},
 #endif
 };
 #undef STRING_PARAM
@@ -118,6 +120,7 @@ typedef struct {
     sbool delete_entry;
 #ifdef HIREDIS_SSL
     sbool tls;
+    sbool tls_verify_name;
 #endif
     action_t *action;
 } instanceData;
@@ -138,16 +141,14 @@ static void disconnect_redis(wrkrInstanceData_t *worker) {
 static int start_redis_tls(const instanceData *config, redisContext *client, const char **error) {
     const char *const *options = (const char *const *)config->strings;
     const char *const peer = options[S_SERVER_NAME] == NULL ? options[S_SERVER] : options[S_SERVER_NAME];
-    redisSSLContextError context_error = REDIS_SSL_CTX_NONE;
-    redisSSLContext *const tls = redisCreateSSLContext(options[S_CA_FILE], options[S_CA_DIR], options[S_CERT],
-                                                       options[S_CERT_KEY], peer, &context_error);
+    SSL_CTX *tls = redis_tls_context(options[S_CA_FILE], options[S_CA_DIR], options[S_CERT], options[S_CERT_KEY]);
     if (tls == NULL) {
-        *error = redisSSLContextGetError(context_error);
+        *error = "check CA, client certificate and key";
         return REDIS_ERR;
     }
-    const int result = redisInitiateSSLWithContext(client, tls);
-    redisFreeSSLContext(tls);
-    *error = client->errstr;
+    const int result = redis_start_tls(client, tls, peer, config->tls_verify_name);
+    SSL_CTX_free(tls);
+    *error = client->errstr[0] ? client->errstr : "cannot configure Redis TLS peer";
     return result;
 }
 #endif
@@ -455,6 +456,7 @@ BEGINnewActInst
         parser_warnmsg("omhiredis: both 'server' and 'socketpath' are set; 'socketpath' will be ignored");
 #ifdef HIREDIS_SSL
     pData->tls = parsed[C_TLS].val.d.n != 0;
+    pData->tls_verify_name = !parsed[C_TLS_VERIFY_NAME].bUsed || parsed[C_TLS_VERIFY_NAME].val.d.n != 0;
     if ((pData->strings[S_CERT] == NULL) != (pData->strings[S_CERT_KEY] == NULL)) {
         parser_errmsg("omhiredis: client_cert and client_key must be specified together");
         ABORT_FINALIZE(RS_RET_PARAM_ERROR);
@@ -463,6 +465,10 @@ BEGINnewActInst
         parser_errmsg("omhiredis: TLS requires either server or sni");
         ABORT_FINALIZE(RS_RET_PARAM_ERROR);
     }
+    if (pData->tls && !pData->tls_verify_name)
+        parser_warnmsg(
+            "omhiredis: tls_verify_name=\"off\": the name in the Redis server certificate is not checked, any "
+            "holder of a certificate from a trusted CA can impersonate the server");
 #endif
 
     static const struct {

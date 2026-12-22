@@ -3467,6 +3467,7 @@ AC_ARG_ENABLE(redis_ssl,
          esac],
         [enable_redis_ssl=no]
 )
+AM_CONDITIONAL(ENABLE_REDIS_SSL, test x$enable_redis_ssl = xyes)
 
 if test "x$enable_omhiredis" = "xyes" -o "x$enable_imhiredis" = "xyes" ; then
     PKG_CHECK_MODULES(HIREDIS, hiredis >= 0.10.1, [],
@@ -3493,13 +3494,14 @@ if test "x$enable_omhiredis" = "xyes" -o "x$enable_imhiredis" = "xyes" ; then
         )]
     )
         if test "x$enable_redis_ssl" = "xyes"; then
+                PKG_CHECK_MODULES(REDIS_OPENSSL, openssl >= 1.1.0)
                 PKG_CHECK_MODULES(HIREDIS_SSL, hiredis_ssl >= 1.0.0,
                         # hiredis_ssl found using pkg-config
                         [
                         AC_DEFINE(HIREDIS_SSL, 1, [TLS support enabled in hiredis])
                         ],
                         # hiredis_ssl not found with pkg-static, searching for it manually
-                        [AC_SEARCH_LIBS(redisCreateSSLContext, hiredis_ssl,
+                        [AC_SEARCH_LIBS(redisInitiateSSL, hiredis_ssl,
                         [AC_COMPILE_IFELSE(
                                 [AC_LANG_PROGRAM(
                                 [[ #include <hiredis/hiredis.h>
@@ -3517,7 +3519,7 @@ if test "x$enable_omhiredis" = "xyes" -o "x$enable_imhiredis" = "xyes" ; then
                                 #endif
                                 ]]
                                 )],
-                                [],
+                                [AC_DEFINE(HIREDIS_SSL, 1, [TLS support enabled in hiredis])],
                                 [AC_MSG_ERROR([hiredis version must be >= 1.0.0 for SSL support])]
                         )],
                         [AC_MSG_ERROR([hiredis_ssl not found, no TLS support in hiredis])]

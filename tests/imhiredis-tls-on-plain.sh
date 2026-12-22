@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
+# use_tls="on" against a port without TLS must fail with an error.
 # added 2025-11-03 by Théo Bertin, released under ASL 2.0
 ## Uncomment for debugging
 #export RS_REDIR=-d

@@ -3579,6 +3579,11 @@ EXTRA_DIST += $(TESTS_OMRABBITMQ)
 EXTRA_DIST += $(TESTS_OMRABBITMQ_VALGRIND)
 EXTRA_DIST += $(TESTS_IMHIREDIS)
 EXTRA_DIST += $(TESTS_IMHIREDIS_FAKESERVER)
+EXTRA_DIST += imhiredis-tls-use-cert.sh omhiredis-tls-peer.sh \
+	imhiredis-tls-verify-name-off.sh yaml-imhiredis-tls-verify-name-off.sh \
+	yaml-imhiredis-tls-use-cert.sh yaml-omhiredis-tls-peer.sh \
+	imhiredis-tls-error-no-cert.sh imhiredis-tls-missing-client-key.sh \
+	imhiredis-tls-on-plain.sh imhiredis-tls-server-cert-expired.sh
 EXTRA_DIST += $(TESTS_IMHIREDIS_VALGRIND)
 EXTRA_DIST += $(TESTS_OMHIREDIS)
 EXTRA_DIST += $(TESTS_OMHIREDIS_VALGRIND)
@@ -5299,6 +5304,14 @@ endif # ENABLE_IMHIREDIS
 if ENABLE_REDIS_TESTS
 if ENABLE_IMHIREDIS
 TESTS += $(TESTS_IMHIREDIS)
+if ENABLE_REDIS_SSL
+TESTS += imhiredis-tls-use-cert.sh imhiredis-tls-verify-name-off.sh \
+	imhiredis-tls-error-no-cert.sh imhiredis-tls-missing-client-key.sh \
+	imhiredis-tls-on-plain.sh imhiredis-tls-server-cert-expired.sh
+if HAVE_LIBYAML
+TESTS += yaml-imhiredis-tls-use-cert.sh yaml-imhiredis-tls-verify-name-off.sh
+endif # HAVE_LIBYAML
+endif
 if HAVE_LIBYAML
 TESTS += $(TESTS_LIBYAML_IMHIREDIS)
 endif # HAVE_LIBYAML
@@ -5309,6 +5322,12 @@ endif # ENABLE_IMHIREDIS
 
 if ENABLE_OMHIREDIS
 TESTS += $(TESTS_OMHIREDIS)
+if ENABLE_REDIS_SSL
+TESTS += omhiredis-tls-peer.sh
+if HAVE_LIBYAML
+TESTS += yaml-omhiredis-tls-peer.sh
+endif # HAVE_LIBYAML
+endif
 if HAVE_VALGRIND
 TESTS += $(TESTS_OMHIREDIS_VALGRIND)
 endif # HAVE_VALGRIND

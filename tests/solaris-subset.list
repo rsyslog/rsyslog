@@ -239,6 +239,17 @@ skip mysql-txn-reconnect.sh
 skip imhiredis-queue-pop-error.sh
 skip yaml-imhiredis-queue-pop-error.sh
 
+# imhiredis with TLS: needs a Redis server.
+skip imhiredis-tls-error-no-cert.sh
+skip imhiredis-tls-missing-client-key.sh
+skip imhiredis-tls-on-plain.sh
+skip imhiredis-tls-server-cert-expired.sh
+skip imhiredis-tls-use-cert.sh
+skip imhiredis-tls-verify-name-off.sh
+skip yaml-imhiredis-tls-use-cert.sh
+skip yaml-imhiredis-tls-verify-name-off.sh
+skip yaml-omhiredis-tls-peer.sh
+
 # imjournal state path: imjournal exists on Linux only.
 skip imjournal-statefile-multi-input.sh
 skip yaml-imjournal-statefile-multi-input.sh
