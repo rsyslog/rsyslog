@@ -1394,14 +1394,21 @@ static rsRetVal Send(nsd_t *pNsd, uchar *pBuf, ssize_t *pLenBuf) {
                         pThis->rtryCall = osslRtry_None;
                         pThis->rtryOsslErr = SSL_ERROR_NONE;
                         if (pThis->lenRcvBuf == 0) ABORT_FINALIZE(RS_RET_CLOSED);
+                    } else {
+                        /* Application data is still buffered: no read is possible here.
+                         * Let the caller wait for read readiness instead of looping. */
+                        ABORT_FINALIZE(RS_RET_RETRY);
                     }
 #else
                     /*
                      * Preserve any application data read while driving send-side TLS
                      * control traffic.  TLS 1.3 post-handshake messages can make
                      * SSL_write() need a read, and SSL_read() may return application
-                     * bytes after processing that control traffic.
+                     * bytes after processing that control traffic.  If such bytes
+                     * are still buffered, no read is possible here: let the caller
+                     * wait for read readiness instead of looping without I/O.
                      */
+                    if (pThis->pszRcvBuf != NULL && pThis->lenRcvBuf != -1) ABORT_FINALIZE(RS_RET_RETRY);
                     CHKiRet(retrySendSideRecordRecv(pThis));
                     /* Continue loop to retry SSL_write */
 #endif
@@ -1411,6 +1418,9 @@ static rsRetVal Send(nsd_t *pNsd, uchar *pBuf, ssize_t *pLenBuf) {
                         dbgprintf("osslRcv received SSL_RECEIVED_SHUTDOWN!\n");
                         ABORT_FINALIZE(RS_RET_CLOSED);
                     }
+                    /* Let the caller wait for write readiness. */
+                    *pLenBuf = 0;
+                    break;
                 }
             }
         }

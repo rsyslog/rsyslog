@@ -1071,6 +1071,12 @@ static rsRetVal sessionSendAckStep(session_t *const sess) {
              * an unrelated close. */
             if (iRet != RS_RET_RETRY) {
                 sessionSetCloseReason(sess, IMBEATS_LOG_ERROR, "failed to send acknowledgement");
+            } else {
+                /* The TLS drivers return RS_RET_RETRY from Send() only when they
+                 * must read (TLS control traffic) before writing again. Wait for
+                 * read readiness: keeping NSDSEL_WR from an earlier stalled write
+                 * would rearm EPOLLOUT, which is ready at once, and spin. */
+                sess->ioDirection = NSDSEL_RD;
             }
             return iRet;
         }

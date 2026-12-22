@@ -208,6 +208,15 @@ ACKed with the last sequence number, every event is delivered exactly once in
 order, the module-owned `$!metadata!imbeats` is present, and `%rawmsg%` keeps
 the original client payload.
 
+### imbeats stalled TLS acknowledgements
+
+`tests/imbeats-tls-ack-stall.sh` (run with
+`make check TESTS=imbeats-tls-ack-stall.sh`, or directly via
+`./tests/imbeats-tls-ack-stall.sh`) checks that a TLS client which never reads
+its acknowledgements does not block other clients on the same worker. It covers
+the `Send()` functions of `nsd_ossl.c` and `nsd_gtls.c` and needs a build with
+imbeats, OpenSSL and GnuTLS, plus Python 3.
+
 ## Documentation touchpoints
 - Mention significant behavior or dependency changes in `doc/` (for example,
   module reference guides or changelog entries).

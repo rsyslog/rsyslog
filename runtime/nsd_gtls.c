@@ -2585,8 +2585,15 @@ static rsRetVal Send(nsd_t *pNsd, uchar *pBuf, ssize_t *pLenBuf) {
                  * control traffic. TLS 1.3 post-handshake messages can make
                  * gnutls_record_send() need a read, and gnutls_record_recv() may
                  * return application bytes after processing that control traffic.
+                 * If such bytes are still buffered, no read is possible here: let
+                 * the caller wait for read readiness instead of looping without I/O.
                  */
+                if (pThis->pszRcvBuf != NULL && pThis->lenRcvBuf != -1) ABORT_FINALIZE(RS_RET_RETRY);
                 CHKiRet(retrySendSideRecordRecv(pThis));
+            } else if (iSent == GNUTLS_E_AGAIN) {
+                /* Let the caller wait for write readiness. */
+                *pLenBuf = 0;
+                break;
             }
             continue; /* retry send */
         } else {
