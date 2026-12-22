@@ -242,6 +242,7 @@ netstream_driver_api:
     - netstrm API v20 delegates SetDrvrTlsCAExtraFiles() to NSD API v21 SetTlsCAExtraFiles().
     - Every NSD driver implementation must provide SetTlsCAExtraFiles(), returning its normal unsupported-setting result when it cannot load additional CA sources.
     - The ossl driver accepts comma-separated file lists or strict pkcs11: URI lists; the other current drivers reject non-null extra CA sources as unsupported.
+    - nsd_gtls generates the anon server DH parameters lazily on the first authMode "anon" server session, guarded by the file-static mutex mutDhParams; after that they are read-only until driver teardown, which requires all sessions to have ended.
 
 omfile:
   paths: ["plugins/omfile/"]

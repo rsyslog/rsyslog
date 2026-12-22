@@ -84,6 +84,23 @@ static inline nsd_gtls_t *nsd_gtls_from_nsd(nsd_t *const pNsd) {
 }
 
 static gnutls_dh_params_t dh_params; /**< server DH parameters for anon mode */
+/* DH parameter generation is expensive (from a fraction of a second up to
+ * many seconds on slow or virtualized hosts) and the parameters are only
+ * needed by anonymous (authMode "anon") server sessions. So we generate them
+ * lazily on the first such session instead of on every driver load.
+ * See https://github.com/rsyslog/rsyslog/issues/8178
+ *
+ * Concurrency & Locking:
+ * - mutDhParams guards dh_params, bDhParamsReady and the attachment of
+ *   dh_params to the shared anoncredSrv. gtlsEnsureAnonDhParams() is the only
+ *   writer while sessions run; concurrent anon session setups serialize on it.
+ * - Once bDhParamsReady is set, dh_params and anoncredSrv are not modified
+ *   again until global teardown, so sessions use them without the lock.
+ * - gtlsGlblExit() requires that all sessions of this driver have ended; it
+ *   frees anoncredSrv and then, under the lock, dh_params if generated.
+ */
+static pthread_mutex_t mutDhParams = PTHREAD_MUTEX_INITIALIZER;
+static int bDhParamsReady = 0; /**< guarded by mutDhParams */
 
 /* Module-level bitfield for warnings that have been logged (shared across all instances)
  * NOTE: Intentionally NOT thread-safe. Occasional duplicate warnings (1-2) are acceptable
@@ -951,18 +968,45 @@ static rsRetVal gtlsGlblInit(void) {
         /* 0 (no) to 9 (most), 10 everything */
     }
 
-    /* Init Anon cipher helpers */
-    CHKgnutls(gnutls_dh_params_init(&dh_params));
-    CHKgnutls(gnutls_dh_params_generate2(dh_params, dhBits));
-
     /* Allocate ANON Client Cred */
     CHKgnutls(gnutls_anon_allocate_client_credentials(&anoncred));
 
-    /* Allocate ANON Server Cred */
+    /* Allocate ANON Server Cred. DH parameters are attached lazily by
+     * gtlsEnsureAnonDhParams() when the first anon server session starts.
+     */
     CHKgnutls(gnutls_anon_allocate_server_credentials(&anoncredSrv));
-    gnutls_anon_set_server_dh_params(anoncredSrv, dh_params);
 
 finalize_it:
+    RETiRet;
+}
+
+
+/* Generate the anon server DH parameters on first use and attach them to
+ * anoncredSrv. Thread-safe; on failure nothing is attached and a later
+ * session retries.
+ */
+static rsRetVal gtlsEnsureAnonDhParams(void) {
+    int gnuRet = 0;
+    int bParamsInited = 0;
+    DEFiRet;
+
+    pthread_mutex_lock(&mutDhParams);
+    if (bDhParamsReady) {
+        FINALIZE;
+    }
+
+    dbgprintf("gtlsEnsureAnonDhParams: generating %d bit DH parameters for anon mode\n", dhBits);
+    CHKgnutls(gnutls_dh_params_init(&dh_params));
+    bParamsInited = 1;
+    CHKgnutls(gnutls_dh_params_generate2(dh_params, dhBits));
+    gnutls_anon_set_server_dh_params(anoncredSrv, dh_params);
+    bDhParamsReady = 1;
+
+finalize_it:
+    if (iRet != RS_RET_OK && bParamsInited) {
+        gnutls_dh_params_deinit(dh_params);
+    }
+    pthread_mutex_unlock(&mutDhParams);
     RETiRet;
 }
 
@@ -1000,6 +1044,7 @@ static rsRetVal gtlsInitSession(nsd_gtls_t *pThis) {
     /* check for anon authmode */
     if (pThis->authMode == GTLS_AUTH_CERTANON) {
         dbgprintf("gtlsInitSession: anon authmode, gnutls_credentials_set GNUTLS_CRD_ANON\n");
+        CHKiRet(gtlsEnsureAnonDhParams());
         CHKgnutls(gnutls_credentials_set(pThis->sess, GNUTLS_CRD_ANON, anoncredSrv));
         gnutls_dh_set_prime_bits(pThis->sess, dhMinBits);
     }
@@ -1537,7 +1582,12 @@ finalize_it:
 static rsRetVal gtlsGlblExit(void) {
     DEFiRet;
     gnutls_anon_free_server_credentials(anoncredSrv);
-    gnutls_dh_params_deinit(dh_params);
+    pthread_mutex_lock(&mutDhParams);
+    if (bDhParamsReady) {
+        gnutls_dh_params_deinit(dh_params);
+        bDhParamsReady = 0;
+    }
+    pthread_mutex_unlock(&mutDhParams);
     gnutls_global_deinit();
     RETiRet;
 }
