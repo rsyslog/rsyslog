@@ -340,6 +340,7 @@ struct ptcpsess_s {
     sbool bSPFramingFix;
     enum { eAtStrtFram, eInOctetCnt, eInMsg, eInMsgTruncation } inputState; /* our current state */
     sbool bFrameOversize; /* current frame exceeded maxMessageSize before submit */
+    sbool bFramingErrReported; /* octet-count framing errors were reported once for this session */
     int iOctetsRemain; /* Number of Octets remaining in message */
     TCPFRAMINGMODE eFraming;
     uchar *pMsg; /* message (fragment) received */
@@ -1266,7 +1267,14 @@ static rsRetVal ATTR_NONNULL(1, 2) processDataRcvd(ptcpsess_t *const __restrict_
             DBGPRINTF("TCP Message with octet-counter, size %d.\n", pThis->iOctetsRemain);
             prop.GetString(pThis->peerName, &propPeerName, &lenPeerName);
             prop.GetString(pThis->peerIP, &propPeerIP, &lenPeerIP);
-            if (c != ' ') {
+            /* After the first malformed octet count the stream usually is out of sync, so further
+             * reports carry no information. Report the first one of a session only.
+             */
+            const sbool bReportFramingErr = !pThis->bFramingErrReported;
+            if (c != ' ' || pThis->iOctetsRemain < 1 || pThis->iOctetsRemain > pThis->pLstn->pSrv->maxFrameSize) {
+                pThis->bFramingErrReported = 1;
+            }
+            if (c != ' ' && bReportFramingErr) {
                 LogError(0, NO_ERRCODE,
                          "imptcp: Framing Error in received TCP message "
                          "from peer: (hostname) %s, (ip) %s: delimiter is not "
@@ -1275,19 +1283,24 @@ static rsRetVal ATTR_NONNULL(1, 2) processDataRcvd(ptcpsess_t *const __restrict_
             }
             if (pThis->iOctetsRemain < 1) {
                 /* TODO: handle the case where the octet count is 0! */
-                LogError(0, NO_ERRCODE,
-                         "imptcp: Framing Error in received TCP message"
-                         " from peer: (hostname) %s, (ip) %s: invalid octet count %d.",
-                         propPeerName, propPeerIP, pThis->iOctetsRemain);
+                if (bReportFramingErr) {
+                    LogError(0, NO_ERRCODE,
+                             "imptcp: Framing Error in received TCP message"
+                             " from peer: (hostname) %s, (ip) %s: invalid octet count %d.",
+                             propPeerName, propPeerIP, pThis->iOctetsRemain);
+                }
                 pThis->eFraming = TCP_FRAMING_OCTET_STUFFING;
             } else if (pThis->iOctetsRemain > pThis->max_line) {
                 pThis->bFrameOversize = 1;
                 /* while we can not do anything against it, we can at least log an indication
                  * that something went wrong) -- rgerhards, 2008-03-14
+                 * A frame above maxFrameSize is not consumed as counted (see below), so for it
+                 * this message is limited like the framing errors.
                  */
                 DBGPRINTF("truncating message with %d octets - max msg size is %d\n", pThis->iOctetsRemain,
                           pThis->max_line);
-                if (oversizeOptsReport(&pThis->pLstn->pSrv->inst->oversize, 1)) {
+                if ((pThis->iOctetsRemain <= pThis->pLstn->pSrv->maxFrameSize || bReportFramingErr) &&
+                    oversizeOptsReport(&pThis->pLstn->pSrv->inst->oversize, 1)) {
                     LogError(0, NO_ERRCODE,
                              "imptcp: received oversize message from peer: "
                              "(hostname) %s, (ip) %s: size is %d bytes, max msg "
@@ -1296,11 +1309,13 @@ static rsRetVal ATTR_NONNULL(1, 2) processDataRcvd(ptcpsess_t *const __restrict_
                 }
             }
             if (pThis->iOctetsRemain > pThis->pLstn->pSrv->maxFrameSize) {
-                LogError(0, NO_ERRCODE,
-                         "imptcp: Framing Error in received TCP message "
-                         "from peer: (hostname) %s, (ip) %s: frame too large: %d, "
-                         "change to octet stuffing",
-                         propPeerName, propPeerIP, pThis->iOctetsRemain);
+                if (bReportFramingErr) {
+                    LogError(0, NO_ERRCODE,
+                             "imptcp: Framing Error in received TCP message "
+                             "from peer: (hostname) %s, (ip) %s: frame too large: %d, "
+                             "change to octet stuffing",
+                             propPeerName, propPeerIP, pThis->iOctetsRemain);
+                }
                 pThis->eFraming = TCP_FRAMING_OCTET_STUFFING;
             } else {
                 pThis->iMsg = 0;

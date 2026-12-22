@@ -117,6 +117,7 @@ struct data_parse_s {
     } inputState;
     size_t iOctetsRemain; /* Number of Octets remaining in message */
     enum { TCP_FRAMING_OCTET_STUFFING, TCP_FRAMING_OCTET_COUNTING } framingMode;
+    sbool bFramingErrReported; /* octet-count framing errors were reported once for this request */
 };
 
 struct modConfData_s {
@@ -607,8 +608,16 @@ static rsRetVal processOctetMsgLen(const instanceConf_t *const inst, struct conn
                 remoteAddr = (const char *)propGetSzStr(connWrkr->propRemoteAddr);
             }
 
+            /* After the first malformed octet count the body usually is out of sync, so further
+             * reports carry no information. Report the first one of a request only.
+             */
+            const sbool bReportFramingErr = !connWrkr->parseState.bFramingErrReported;
+            if (ch != ' ' || connWrkr->parseState.iOctetsRemain < 1) {
+                connWrkr->parseState.bFramingErrReported = 1;
+            }
+
             /* handle space delimeter */
-            if (ch != ' ') {
+            if (ch != ' ' && bReportFramingErr) {
                 LogError(0, NO_ERRCODE,
                          "Framing Error in received TCP message "
                          "from peer: (ip) %s: to input: %s, delimiter is not "
@@ -617,11 +626,13 @@ static rsRetVal processOctetMsgLen(const instanceConf_t *const inst, struct conn
             }
 
             if (connWrkr->parseState.iOctetsRemain < 1) {
-                LogError(0, NO_ERRCODE,
-                         "Framing Error in received TCP message"
-                         " from peer: (ip) %s: delimiter is not "
-                         "SP but has ASCII value %d.",
-                         remoteAddr, ch);
+                if (bReportFramingErr) {
+                    LogError(0, NO_ERRCODE,
+                             "Framing Error in received TCP message"
+                             " from peer: (ip) %s: delimiter is not "
+                             "SP but has ASCII value %d.",
+                             remoteAddr, ch);
+                }
             } else if (connWrkr->parseState.iOctetsRemain > s_iMaxLine) {
                 DBGPRINTF("truncating message with %zu octets - max msg size is %zu\n",
                           connWrkr->parseState.iOctetsRemain, s_iMaxLine);
