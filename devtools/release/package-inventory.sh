@@ -178,18 +178,34 @@ setup_rpm() {
 	fi
 	# shellcheck source=/dev/null
 	. /etc/os-release
+	el_addons=
 	case "${ID:-}:${VERSION_ID:-}" in
 	rocky:8* | almalinux:8* | centos:8* | rhel:8*)
-		dnf -y -q install dnf-plugins-core epel-release >/dev/null 2>&1 || true
-		dnf config-manager --set-enabled powertools >/dev/null 2>&1 || true
+		el_addons="epel powertools"
+		dnf -y -q install dnf-plugins-core epel-release >/dev/null 2>&1
+		dnf config-manager --set-enabled powertools >/dev/null 2>&1
 		;;
 	rocky:* | almalinux:* | centos:* | rhel:* | ol:*)
-		dnf -y -q install dnf-plugins-core epel-release >/dev/null 2>&1 || true
+		el_addons="epel crb"
+		dnf -y -q install dnf-plugins-core epel-release >/dev/null 2>&1
 		dnf config-manager --set-enabled crb >/dev/null 2>&1 ||
-			dnf config-manager setopt crb.enabled=1 >/dev/null 2>&1 || true
+			dnf config-manager setopt crb.enabled=1 >/dev/null 2>&1
 		;;
 	esac
 	retry dnf -q makecache
+}
+
+# The report claims EL targets include EPEL and CRB/PowerTools.  If one of
+# them could not be enabled, its packages would silently show as missing,
+# so record an explicit error instead.
+check_rpm_addons() {
+	[ -n "${el_addons:-}" ] || return 0
+	enabled="$(dnf -q repolist --enabled 2>/dev/null | awk 'NR > 1 {print tolower($1)}')"
+	for repo in $el_addons; do
+		if ! printf '%s\n' "$enabled" | grep -qx "$repo"; then
+			emit setup - error "add-on repository $repo is not enabled; its packages show as missing" -
+		fi
+	done
 }
 
 query_rpm() {
@@ -271,6 +287,10 @@ fi
 if ! "query_$family" make >/dev/null; then
 	emit setup - error "no usable repository metadata (sanity package make not found)" -
 	exit 1
+fi
+
+if [ "$family" = rpm ]; then
+	check_rpm_addons
 fi
 
 if [ -r /etc/os-release ]; then
