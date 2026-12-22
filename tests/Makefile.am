@@ -1256,6 +1256,7 @@ TESTS_IMTCP = \
 	imtcp-starvation-1.sh \
 	imtcp-starvation-1-single.sh \
 	imtcp-maxFrameSize.sh \
+	imtcp-framing-error-report-once.sh \
 	imtcp-msg-truncation-on-number.sh \
 	imtcp-msg-truncation-on-number2.sh \
 	imtcp-netns.sh \
@@ -1904,6 +1905,7 @@ TESTS_IMHTTP = \
 	imhttp-post-payload-invalid-gzip.sh \
 	imhttp-post-payload-compress-size-limit.sh \
 	imhttp-post-payload-octet-oversize.sh \
+	imhttp-post-payload-framing-error-report-once.sh \
 	imhttp-post-payload-basic-auth-challenge.sh \
 	imhttp-getrequest-file.sh \
 	imhttp-healthcheck.sh \
@@ -2113,6 +2115,7 @@ TESTS_IMPTCP = \
 	imptcp_addtlframedelim.sh \
 	imptcp_conndrop.sh \
 	imptcp_no_octet_counted.sh \
+	imptcp-framing-error-report-once.sh \
 	imptcp-oversize-errorfile-truncate.sh \
 	imptcp_multi_line.sh \
 	imptcp_spframingfix.sh \
