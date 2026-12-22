@@ -34,6 +34,18 @@ If the program does not send a response within this timeout, it will be restarte
 :ref:`param-omprog-killunresponsive` for details on the cleanup sequence).
 The value must be expressed in milliseconds and must be greater than zero.
 
+The same timeout also bounds writing a message to the program. If the
+program does not read its input and the pipe stays full for longer than
+this timeout, the program is terminated and the action is suspended, as
+for a missing confirmation. With
+:ref:`param-omprog-forcesingleinstance` and
+:ref:`param-omprog-usetransactions`, it also bounds how long a worker
+waits for another worker's transaction to finish.
+
+.. versionchanged:: 8.2702.0
+   The timeout also applies to writing to the program and, with a shared
+   single instance, to waiting for another worker's transaction.
+
 .. seealso::
 
    `Interface between rsyslog and external output plugins
