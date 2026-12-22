@@ -4,10 +4,11 @@
 # leaving a batch with no deliverable elements but one physical queue record.
 # Both memory queue types must retire that record before the worker goes idle.
 # After observing the expected enqueue/discard counts, a fresh impstats snapshot
-# with size=0 proves retirement before further input triggers another dequeue.
-# Waiting for a later snapshot avoids mixing a pre-enqueue size with newer
-# counters, since impstats reads individual counters separately. Critical
-# messages must then be delivered without restarting; exact output and repeated
+# with size=0 records the logical completion state. A one-slot queue then makes
+# admission of the next critical message the physical-capacity oracle: it must
+# not wait for another dequeue to retire the discard-only batch. Waiting for a
+# later snapshot avoids mixing a pre-enqueue size with newer counters, since
+# impstats reads individual counters separately. Exact output and repeated
 # cycles check that capacity is neither retained nor retired twice. Polling
 # waits for observable state; the testbench timeout only guards a stuck test.
 if [ -z "${RSYSLOG_TESTBENCH_DISCARD_QUEUE_TYPE:-}" ]; then
@@ -39,7 +40,7 @@ add_conf '
 global(processInternalMessages="off")
 module(load="../plugins/impstats/.libs/impstats" interval="1"
     log.syslog="off" log.file="'"$STATS_FILE"'")
-main_queue(queue.type="'"$RSYSLOG_TESTBENCH_DISCARD_QUEUE_TYPE"'" queue.size="8"
+main_queue(queue.type="'"$RSYSLOG_TESTBENCH_DISCARD_QUEUE_TYPE"'" queue.size="1"
     queue.workerThreads="1" queue.dequeueBatchSize="1"
     queue.discardMark="1" queue.discardSeverity="7")
 template(name="outfmt" type="string" string="%msg:F,58:2%\n")

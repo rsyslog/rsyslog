@@ -282,7 +282,7 @@ static void alignReadDeqToWrite(qqueue_t *pThis);
 static void recoverFromInvalidQi(qqueue_t *pThis, int wr_fd, int64_t wr_offs);
 static void qqueueDestroyDiskStreams(qqueue_t *pThis);
 static rsRetVal qqueueSwitchToInMemoryEmergency(qqueue_t *pThis);
-static rsRetVal qqueueResetDiskQueueAfterCorruption(qqueue_t *pThis);
+static rsRetVal qqueueResetDiskQueueAfterCorruption(qqueue_t *pThis, int *const pnDiscarded);
 static rsRetVal msgConstructFromVoid(void **ppThis);
 static rsRetVal msgDeserializeFromVoid(void *pObj, strm_t *pStrm);
 
@@ -1887,7 +1887,7 @@ finalize_it:
     RETiRet;
 }
 
-static rsRetVal qqueueResetDiskQueueAfterCorruption(qqueue_t *pThis) {
+static rsRetVal qqueueResetDiskQueueAfterCorruption(qqueue_t *pThis, int *const pnDiscarded) {
     char badDir[MAXFNAME];
     DEFiRet;
 
@@ -1896,6 +1896,9 @@ static rsRetVal qqueueResetDiskQueueAfterCorruption(qqueue_t *pThis) {
            "%s: disk queue corruption could not be resynchronized; quarantined unread queue tail into %s",
            obj.GetName((obj_t *)pThis), badDir);
 
+    /* The quarantined tail and the dequeued discards will not be retired by
+     * a batch. On failure, the emergency reset accounts for the old store. */
+    qqueueSubtractOverallQueueSize(getLogicalQueueSize(pThis) + *pnDiscarded);
     qqueueResetRecoveredQueueSize(pThis, 0);
     pThis->tVars.disk.sizeOnDisk = 0;
     pThis->tVars.disk.deqFileNumIn = 0;
@@ -1920,6 +1923,7 @@ finalize_it:
         }
         iRet = RS_RET_OK;
     }
+    *pnDiscarded = 0;
     RETiRet;
 }
 
@@ -2272,10 +2276,8 @@ static rsRetVal qDeqDisk(qqueue_t *pThis, smsg_t **ppMsg) {
     RETiRet;
 }
 
-static rsRetVal qDeqDiskRecoverAfterCorruption(qqueue_t *pThis,
-                                               smsg_t **ppMsg,
-                                               const rsRetVal corruptRet,
-                                               int *const pSkippedMsgs) {
+static rsRetVal qDeqDiskRecoverAfterCorruption(
+    qqueue_t *pThis, smsg_t **ppMsg, const rsRetVal corruptRet, int *const pSkippedMsgs, int *const pnDiscarded) {
     uchar c;
     int64_t startOffs;
     int startFile;
@@ -2341,7 +2343,7 @@ static rsRetVal qDeqDiskRecoverAfterCorruption(qqueue_t *pThis,
            "%s: disk queue corruption recovery failed after bounded scan of %u bytes; quarantining unread tail",
            obj.GetName((obj_t *)pThis), scanned);
     const int skippedTail = getLogicalQueueSize(pThis);
-    CHKiRet(qqueueResetDiskQueueAfterCorruption(pThis));
+    CHKiRet(qqueueResetDiskQueueAfterCorruption(pThis, pnDiscarded));
     *pSkippedMsgs = skippedTail;
     iRet = RS_RET_NO_DATA;
 
@@ -3657,11 +3659,8 @@ static rsRetVal ATTR_NONNULL() DequeueConsumableElements(qqueue_t *const pThis,
                            obj.GetName((obj_t *)pThis), iQueueSize);
                     pThis->tVars.disk.runtimeCorruptionSkip = 1;
                     *pSkippedMsgs += iQueueSize;
-                    qqueueSubtractOverallQueueSize(iQueueSize);
-                    pThis->iQueueSize -= iQueueSize;
-                    CHKiRet(qqueueResetDiskQueueAfterCorruption(pThis));
+                    CHKiRet(qqueueResetDiskQueueAfterCorruption(pThis, &nDiscarded));
                     pThis->tVars.disk.runtimeCorruptionSkip = 1;
-                    nDiscarded = 0;
                     iQueueSize = 0;
                     break;
                 }
@@ -3687,11 +3686,8 @@ static rsRetVal ATTR_NONNULL() DequeueConsumableElements(qqueue_t *const pThis,
                                obj.GetName((obj_t *)pThis), iQueueSize);
                         pThis->tVars.disk.runtimeCorruptionSkip = 1;
                         *pSkippedMsgs += iQueueSize;
-                        qqueueSubtractOverallQueueSize(iQueueSize);
-                        pThis->iQueueSize -= iQueueSize;
-                        CHKiRet(qqueueResetDiskQueueAfterCorruption(pThis));
+                        CHKiRet(qqueueResetDiskQueueAfterCorruption(pThis, &nDiscarded));
                         pThis->tVars.disk.runtimeCorruptionSkip = 1;
-                        nDiscarded = 0;
                         iQueueSize = 0;
                         break;
                     }
@@ -3714,11 +3710,8 @@ static rsRetVal ATTR_NONNULL() DequeueConsumableElements(qqueue_t *const pThis,
                            obj.GetName((obj_t *)pThis), iQueueSize);
                     pThis->tVars.disk.runtimeCorruptionSkip = 1;
                     *pSkippedMsgs += iQueueSize;
-                    qqueueSubtractOverallQueueSize(iQueueSize);
-                    pThis->iQueueSize -= iQueueSize;
-                    CHKiRet(qqueueResetDiskQueueAfterCorruption(pThis));
+                    CHKiRet(qqueueResetDiskQueueAfterCorruption(pThis, &nDiscarded));
                     pThis->tVars.disk.runtimeCorruptionSkip = 1;
-                    nDiscarded = 0;
                     iQueueSize = 0;
                     break;
                 }
@@ -3744,8 +3737,10 @@ static rsRetVal ATTR_NONNULL() DequeueConsumableElements(qqueue_t *const pThis,
                 iRet = RS_RET_OK;
                 break;
             }
-            localRet = qDeqDiskRecoverAfterCorruption(pThis, &pMsg, localRet, &nSkippedCorrupt);
-            if (localRet != RS_RET_OK && pThis->tVars.disk.pReadDeq != NULL && pThis->tVars.disk.pWrite != NULL &&
+            localRet = qDeqDiskRecoverAfterCorruption(pThis, &pMsg, localRet, &nSkippedCorrupt, &nDiscarded);
+            /* If resync already quarantined a tail, don't inspect the new streams for it. */
+            if (localRet != RS_RET_OK && nSkippedCorrupt == 0 && pThis->tVars.disk.pReadDeq != NULL &&
+                pThis->tVars.disk.pWrite != NULL &&
                 strmGetCurrFileNum(pThis->tVars.disk.pReadDeq) == strmGetCurrFileNum(pThis->tVars.disk.pWrite) &&
                 pThis->tVars.disk.pReadDeq->iCurrOffs >= pThis->tVars.disk.pWrite->iCurrOffs) {
                 if (iQueueSize > 1) {
@@ -3755,11 +3750,8 @@ static rsRetVal ATTR_NONNULL() DequeueConsumableElements(qqueue_t *const pThis,
                            obj.GetName((obj_t *)pThis), iQueueSize);
                     pThis->tVars.disk.runtimeCorruptionSkip = 1;
                     *pSkippedMsgs += iQueueSize;
-                    qqueueSubtractOverallQueueSize(iQueueSize);
-                    pThis->iQueueSize -= iQueueSize;
-                    CHKiRet(qqueueResetDiskQueueAfterCorruption(pThis));
+                    CHKiRet(qqueueResetDiskQueueAfterCorruption(pThis, &nDiscarded));
                     pThis->tVars.disk.runtimeCorruptionSkip = 1;
-                    nDiscarded = 0;
                     iQueueSize = 0;
                     break;
                 }
@@ -3774,7 +3766,6 @@ static rsRetVal ATTR_NONNULL() DequeueConsumableElements(qqueue_t *const pThis,
             if (localRet == RS_RET_NO_DATA) {
                 pThis->tVars.disk.runtimeCorruptionSkip = 1;
                 *pSkippedMsgs += nSkippedCorrupt;
-                qqueueSubtractOverallQueueSize(nSkippedCorrupt);
                 iQueueSize = 0;
                 break;
             }
@@ -3837,8 +3828,8 @@ static rsRetVal ATTR_NONNULL() DequeueConsumableElements(qqueue_t *const pThis,
     qqueueChkPersist(pThis, nDequeued + nDiscarded + nDeleted);
 
 #ifdef ENABLE_IMDIAG
-    /* Batch retirement decrements iOverallQueueSize for discarded records too.
-     * Keep them counted until then so the testbench observes completion once. */
+    /* Discards are counted until batch retirement, unless quarantine already
+     * dropped them along with the unread tail. */
     DBGOPRINT((obj_t *)pThis, "dequeued %d discarded %d QueueSize %d consumable elements, szlog %d sz phys %d\n",
               nDequeued, nDiscarded, iOverallQueueSize, getLogicalQueueSize(pThis), getPhysicalQueueSize(pThis));
 #else
