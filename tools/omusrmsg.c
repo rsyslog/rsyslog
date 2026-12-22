@@ -65,6 +65,13 @@
 #include <unistd.h>
 #include <sys/uio.h>
 #include <sys/stat.h>
+#ifdef __linux__
+    #include <sys/sysmacros.h>
+#endif
+#include <limits.h>
+#ifndef O_CLOEXEC
+    #define O_CLOEXEC 0
+#endif
 #include <errno.h>
 #if HAVE_FCNTL_H
     #include <fcntl.h>
@@ -270,11 +277,107 @@ void endutent(void) {
 
 
 /**
+ * Check that a terminal name from the login database is a plain name below /dev.
+ *
+ * The name comes from utmp or from logind's session TTY. Both can be influenced
+ * by local users: utmp is writable by group utmp, and logind records a path that
+ * the session owner can later point elsewhere (GHSA-2vfx-pj53-8x2c). So we
+ * accept only a relative name without "." or ".." components. This alone is not
+ * sufficient (a symlink in a world-writable directory below /dev can still lead
+ * anywhere), see ttyDevIsTerminal() for the checks on the path and device.
+ *
+ * @param tty  terminal name (e.g. "pts/0")
+ * @return 1 if the name is acceptable, 0 otherwise
+ */
+static int ttyNameIsPlain(const char *const tty) {
+    const char *comp = tty;
+
+    if (tty[0] == '\0' || tty[0] == '/') return 0;
+    while (1) {
+        const char *const slash = strchr(comp, '/');
+        const size_t len = (slash == NULL) ? strlen(comp) : (size_t)(slash - comp);
+        if (len == 0 || (len == 1 && comp[0] == '.') || (len == 2 && comp[0] == '.' && comp[1] == '.')) return 0;
+        if (slash == NULL) break;
+        comp = slash + 1;
+    }
+    return 1;
+}
+
+/**
+ * Check that no untrusted user can change where a device path leads.
+ *
+ * Every directory from /dev down to the node itself must be a real directory
+ * (not a symlink), owned by root and not writable by group or others. Then
+ * only root can have created the node, so a symlink there is system-managed
+ * (Solaris, for example, links /dev/term/ and /dev/console into /devices) and
+ * may be followed. A world-writable directory such as /dev/shm is refused.
+ *
+ * @param path  full device path below _PATH_DEV
+ * @return 1 if all directories are trusted, 0 otherwise
+ */
+static int ttyDirsAreTrusted(const char *const path) {
+    char dir[sizeof(_PATH_DEV) + UT_LINESIZE];
+    struct stat st;
+    const size_t len = strlen(path);
+    size_t i;
+
+    if (len >= sizeof(dir)) return 0;
+    memcpy(dir, path, len + 1);
+    for (i = len; i > 0; --i) {
+        if (dir[i] != '/') continue;
+        dir[i] = '\0';
+        if (lstat(dir, &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != 0 || (st.st_mode & (S_IWGRP | S_IWOTH)))
+            return 0;
+    }
+    return 1;
+}
+
+/**
+ * Check, before opening it, that a device path may name a terminal device.
+ *
+ * We run as root in many setups, and merely opening some character devices has
+ * side effects (a watchdog device, for example). So the path must lead through
+ * trusted directories only, its target must be a character device, and on
+ * Linux a device that sysfs lists must be in the tty class. The final decision
+ * is made on the opened descriptor in sendwallmsg().
+ *
+ * @param path  full device path
+ * @param st    receives the stat() result for a later comparison
+ * @return 1 if the path may name a terminal device, 0 otherwise
+ */
+static int ttyDevIsTerminal(const char *const path, struct stat *const st) {
+    if (!ttyDirsAreTrusted(path) || stat(path, st) != 0 || !S_ISCHR(st->st_mode)) return 0;
+#ifdef __linux__
+    {
+        char sysPath[64];
+        char target[PATH_MAX];
+        ssize_t lenTarget;
+        snprintf(sysPath, sizeof(sysPath), "/sys/dev/char/%u:%u/subsystem", (unsigned)major(st->st_rdev),
+                 (unsigned)minor(st->st_rdev));
+        lenTarget = readlink(sysPath, target, sizeof(target) - 1);
+        if (lenTarget >= 0) {
+            target[lenTarget] = '\0';
+            const char *const base = strrchr(target, '/');
+            if (strcmp(base == NULL ? target : base + 1, "tty") != 0) return 0;
+        }
+        /* If the kernel does not list the device (true for pseudo terminals,
+         * which have no sysfs entry), we rely on the checks after open(). */
+    }
+#endif
+    return 1;
+}
+
+/**
  * Send a message to a specific terminal device.
  *
  * The function builds the full device path from the supplied tty name
  * and writes the message using non-blocking I/O so that a blocked
  * terminal does not stall the caller.
+ *
+ * The name is not trusted (see ttyNameIsPlain()). We write only if the name is
+ * plain, the path leads through root-controlled directories only to a terminal
+ * character device, and the descriptor we opened is that same device and a tty. Checking the opened
+ * descriptor leaves no window to swap the target between check and write.
  *
  * @param tty  terminal name (e.g. "pts/0")
  * @param pMsg message text to send
@@ -284,6 +387,7 @@ static void sendwallmsg(const char *tty, uchar *pMsg) {
     int errnoSave;
     char p[sizeof(_PATH_DEV) + UT_LINESIZE];
     int ttyf;
+    struct stat statPath;
     struct stat statb;
     int wrRet;
 
@@ -295,6 +399,11 @@ static void sendwallmsg(const char *tty, uchar *pMsg) {
     memcpy(p + base_len, tty, ttylen);
     p[base_len + ttylen] = '\0';
 
+    if (!ttyNameIsPlain(p + base_len) || !ttyDevIsTerminal(p, &statPath)) {
+        DBGPRINTF("omusrmsg: '%s' is not a terminal device, message not sent to it\n", p);
+        return;
+    }
+
     /* we must be careful when writing to the terminal. A terminal may block
      * (for example, a user has pressed <ctl>-s). In that case, we can not
      * wait indefinitely. So we need to use non-blocking I/O. In case we would
@@ -303,8 +412,9 @@ static void sendwallmsg(const char *tty, uchar *pMsg) {
      */
 
     /* open the terminal */
-    if ((ttyf = open(p, O_WRONLY | O_NOCTTY | O_NONBLOCK)) >= 0) {
-        if (fstat(ttyf, &statb) == 0 && (statb.st_mode & S_IWRITE)) {
+    if ((ttyf = open(p, O_WRONLY | O_NOCTTY | O_NONBLOCK | O_CLOEXEC)) >= 0) {
+        if (fstat(ttyf, &statb) == 0 && S_ISCHR(statb.st_mode) && statb.st_rdev == statPath.st_rdev && isatty(ttyf) &&
+            (statb.st_mode & S_IWRITE)) {
             wrRet = write(ttyf, pMsg, strlen((char *)pMsg));
             if (Debug && wrRet == -1) {
                 /* we record the state to the debug log */
@@ -312,6 +422,8 @@ static void sendwallmsg(const char *tty, uchar *pMsg) {
                 rs_strerror_r(errno, (char *)szErr, sizeof(szErr));
                 dbgprintf("write to terminal '%s' failed with [%d]:%s\n", p, errnoSave, szErr);
             }
+        } else {
+            DBGPRINTF("omusrmsg: '%s' is not a writable terminal, message not sent to it\n", p);
         }
         close(ttyf);
     }

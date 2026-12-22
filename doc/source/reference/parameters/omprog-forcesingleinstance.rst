@@ -41,6 +41,17 @@ flag to "on". This is useful when the external program uses or accesses
 some kind of shared resource that does not allow concurrent access from
 multiple processes.
 
+When :ref:`param-omprog-usetransactions` is also "on", a transaction
+belongs to the worker that began it until it is committed or fails.
+Other workers wait for it, at most for
+:ref:`param-omprog-confirmtimeout` milliseconds; if the wait times out,
+the action is suspended and retried as usual, so transactions of
+different workers never interleave in the program's input.
+
+.. versionchanged:: 8.2702.0
+   Transactions of different workers no longer interleave when a single
+   instance is shared.
+
 .. note::
 
    Before version v8.38.0, this parameter had no effect.

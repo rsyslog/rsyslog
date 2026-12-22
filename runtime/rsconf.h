@@ -184,6 +184,8 @@ struct globals_s {
     uchar *stdlog_chanspec;
 #endif
     int iMaxLine; /* maximum length of a syslog message */
+    size_t prometheusMaxNameLength;
+    size_t prometheusMaxResponseSize;
 
     // TODO are the following ones defaults?
     int bReduceRepeatMsgs; /* reduce repeated message - 0 - no, 1 - yes */
@@ -308,6 +310,13 @@ struct rsconf_s {
         timezones_t timezones;
         qqueue_t *pMsgQueue; /* the main message queue */
         ratelimit_cfgs_t ratelimit_cfgs;
+        /* A detached config is loaded while another config may be running
+         * (config reload). It must not change process-wide state; settings
+         * that would, are not applied and only their names are recorded.
+         */
+        sbool bDetached;
+        char **skippedProcSettings; /* names of process-wide settings not applied */
+        int nSkippedProcSettings;
 };
 
 
@@ -328,6 +337,10 @@ PROTOTYPEObjFull(rsconf);
 extern rsconf_t *runConf; /* the currently running config */
 extern rsconf_t *loadConf; /* the config currently being loaded (no concurrent config load supported!) */
 void rsconfDevPrintSummary(rsconf_t *cnf, const char *label);
+rsRetVal rsconfLoadDetached(rsconf_t **ppThis, uchar *confFile);
+rsRetVal rsconfDiscard(rsconf_t **ppThis);
+int rsconfLoadIsDetached(void);
+void rsconfNoteSkippedProcSetting(const char *name);
 
 
 int rsconfNeedDropPriv(rsconf_t *const cnf);

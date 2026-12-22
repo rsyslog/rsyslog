@@ -30,6 +30,10 @@ Refs: https://github.com/rsyslog/rsyslog/issues/<id>
   and a one-line Before/After when behavior changed.
 - Used the Commit Assistant or mirrored its structure.
 - If AI tools helped: commit has `Assisted-by: AGENT:MODEL` (tool and model).
+- No private session/chat links in the commit message.
+- Security/hardening: this PR does not describe or hint at an unpublished
+  vulnerability; for hardening, chain analysis shows no link to a private
+  finding (see `SECURITY.md`, skill `rsyslog_commit` section 2b).
 
 ---
 

@@ -184,6 +184,7 @@ runtime_config_lifecycle:
   requires_serialization: true
   notes:
     - Legacy $ directives for settings that live in rsconf_t are registered once per process with regCfSysLineHdlrConf(name, ..., offsetof(rsconf_t, member), owner). The offset is resolved against loadConf each time the directive is processed, so the value lands in the config being loaded; processing such a directive while loadConf is NULL is an internal error. Plain regCfSysLineHdlr() keeps an absolute data pointer and is only for process-wide or module-static state.
+    - A detached load (rsconfLoadDetached, config reload) must not change process-wide state. Code that would (glbl statics, setrlimit, setenv, debug settings, $ModDir) checks rsconfLoadIsDetached() and calls rsconfNoteSkippedProcSetting(name) instead; statsobj objects built during it are not published. A never-activated config is freed with rsconfDiscard().
     - During a load, config-owned state is reached through loadConf. ourConf is the running config and is set by load() only when none exists yet (startup).
     - activate() runs once per process; runConf is set exactly once and there is no in-process config replacement on HUP yet.
     - lookupDestroyCnf, ochDeleteAll and perctileBucketsDestruct take the rsconf_t that owns the objects and free only that config's tables, outchannels and buckets; they never read runConf. Callers must ensure no worker can still reach that config.
@@ -273,6 +274,15 @@ omsnmp:
   notes:
     - Each worker owns its Net-SNMP single-session handle (snmp_sess_open/send/close); snmpsession is borrowed from that handle and cleared with it. Action configuration is immutable after newActInst().
 
+omtcl:
+  paths: ["contrib/omtcl/"]
+  requires_serialization: true
+  locks:
+    - type: mutex
+      field: tclLock (module-wide)
+  notes:
+    - Every Tcl call runs under tclLock because workers share an action's interpreter and Tcl may be built without thread support; doAction stays cancellable and a cleanup handler releases the lock.
+
 omazureeventhubs:
   paths: ["plugins/omazureeventhubs/"]
   requires_serialization: true
@@ -351,6 +361,32 @@ pmnormalize:
       field: instanceConf.debugFile
   notes:
     - When debugFile is configured, liblognorm callbacks share a parser-instance FILE and use flockfile to serialize writes.
+
+omprog:
+  paths: ["plugins/omprog/"]
+  requires_serialization: true
+  locks:
+    - type: mutex
+      field: pData.pSingleChildMut
+  notes:
+    - Default mode keeps one child process context per worker; no shared lock is needed.
+    - forceSingleInstance shares one child; pSingleChildMut serializes every interaction with it.
+    - With useTransactions, pData.transactionOwner holds the worker from beginTransaction until
+      commit, failure or worker teardown; other workers wait on pData.available (bounded by
+      confirmTimeout) and suspend on timeout.
+    - With confirmMessages, pipe writes are nonblocking and bounded by confirmTimeout.
+
+omdtls:
+  paths: ["plugins/omdtls/"]
+  requires_serialization: false
+  locks:
+    - type: rwlock
+      field: pWrkrData.pnLock
+  notes:
+    - Each worker owns its DTLS session; pnLock (write mode) is taken only by freeWrkrInstance.
+    - Session setup and the client handshake run without pnLock on the owning worker thread, so a
+      worker cancelled during the handshake holds no lock; the handshake is bounded by
+      handshakeTimeout (0 = unbounded) and dtls_close frees a half-built session.
 
 mmexternal:
   paths: ["plugins/mmexternal/"]

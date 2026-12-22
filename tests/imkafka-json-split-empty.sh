@@ -2,6 +2,12 @@
 # SPDX-License-Identifier: Apache-2.0
 # Test for imkafka JSON message splitting with empty records array
 # This file is part of the rsyslog project, released under ASL 2.0
+#
+# Oracle: kcat publishes the batch right after rsyslog startup. imkafka may
+# not have joined its consumer group yet; auto.offset.reset=smallest still
+# delivers the record once it has, but a bare shutdown_when_empty would see an
+# empty main queue and stop rsyslog first. So the test waits (wait_content,
+# bounded by TB_TEST_TIMEOUT) for the expected output before shutting down.
 . ${srcdir:=.}/diag.sh init
 check_command_available kcat
 export KEEP_KAFKA_RUNNING="YES"
@@ -50,6 +56,8 @@ startup
 # Inject a JSON batch message with empty records array
 printf '%s\n' '{"records":[]}' | kcat -P -b localhost:29092 -t $RANDTOPIC
 
+# wait until imkafka delivered the record(s), see oracle note above
+wait_content '{"records":\[\]}'
 shutdown_when_empty
 wait_shutdown
 
