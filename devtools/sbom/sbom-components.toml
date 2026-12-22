@@ -60,20 +60,6 @@ description = "SipHash reference implementation used by imfile."
 paths = ["plugins/imfile/siphash.c"]
 
 [[vendored]]
-name = "getifaddrs-compat"
-supplier = "Oracle and/or its affiliates"
-license = "CDDL-1.0"
-description = "getifaddrs() replacement for Solaris, built only there."
-paths = ["compat/getifaddrs.c", "compat/ifaddrs.h"]
-
-[[vendored]]
-name = "solaris-log-door"
-supplier = "Sun Microsystems, Inc."
-license = "CDDL-1.0"
-description = "Solaris log device and door handling used by imsolaris (Solaris only)."
-paths = ["plugins/imsolaris/sun_cddl.c"]
-
-[[vendored]]
 name = "wikibooks-base64-decode"
 supplier = "Wikibooks contributors"
 license_name = "Public Domain"

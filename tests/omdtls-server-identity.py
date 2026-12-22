@@ -24,7 +24,11 @@ YAML_MODE = "--yaml" in sys.argv
 
 def run_case(label, mode, peer, should_connect, config_error=False, cert=CERT, key=KEY,
              recover_after_config_error=False):
-    server = subprocess.Popen(["openssl", "s_server", "-dtls", "-accept", "0",
+    # Bind the IPv4 loopback explicitly. With a bare "0", OpenSSL may listen
+    # on the IPv6 wildcard only; 127.0.0.1 with the same ephemeral port then
+    # stays free for a concurrently running DTLS test, and omdtls (which
+    # targets 127.0.0.1) can end up talking to that unrelated server.
+    server = subprocess.Popen(["openssl", "s_server", "-dtls", "-accept", "127.0.0.1:0",
                                "-cert", str(cert), "-key", str(key), "-state"],
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     try:
