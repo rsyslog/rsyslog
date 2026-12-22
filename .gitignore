@@ -133,6 +133,7 @@ plugins/impstats/remote.pb-c.h
 plugins/impstats/remote.pb-c.stamp
 tests/runtime_unit_gss_token_util
 tests/runtime_unit_impcap_arp_parser
+tests/runtime_unit_impcap_dns
 tests/runtime_unit_linkedlist
 tests/runtime_unit_mmaitag_gemini_response
 tests/runtime_unit_msg_replace

@@ -26,6 +26,12 @@
  * limitations under the License.
  */
 
+/* Concurrency & Locking
+ *
+ * The parser has no locks and no mutable static data; the name tables are
+ * only read. Each impcap instance parses in its own capture thread, and the
+ * packet buffer and the JSON objects belong to that thread during the call.
+ */
 #include "config.h"
 #include "parsers.h"
 
@@ -278,9 +284,11 @@ data_ret_t *dns_parse(const uchar *packet, int pktSize, struct json_object *jpar
         RETURN_DATA_AFTER(0)
     }
 
-    // For each query of query_count
+    /* Keep the wire count but bound the number of expanded JSON objects.
+     * Real queries carry one question. */
+    const int max_questions = 16;
     int query_cpt = 0;
-    while (query_cpt < query_count && packet_ptr < end_packet) {
+    while (query_cpt < query_count && query_cpt < max_questions && packet_ptr < end_packet) {
         size_t query_size = strnlen((const char *)packet_ptr, (size_t)(end_packet - packet_ptr));
         // Check if query is valid (max 255 bytes, plus a '\0')
         if (query_size >= 256) {

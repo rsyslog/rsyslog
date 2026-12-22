@@ -267,6 +267,9 @@ fragments, so the fields of application protocols (``HTTP_*``, ``FTP_*``,
 
 * At most 128 HTTP header fields are recorded per packet. If there are more,
   ``HTTP_header_fields_truncated`` is ``true``.
+* At most 16 questions per packet are listed in ``DNS_Names``. ``DNS_QDCOUNT``
+  keeps the count from the DNS header, so a packet with more questions shows a
+  ``DNS_QDCOUNT`` larger than the length of ``DNS_Names``.
 * IPv4 fragments have ``IP_frag_offset`` (in units of 8 bytes), ``IP_frag_more``
   and ``IP_frag_id``, like ``IP6_frag_*`` for IPv6. Only the first fragment is
   decoded beyond the IP header. Later fragments have no ports; their bytes are

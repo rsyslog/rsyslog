@@ -72,6 +72,12 @@ deduplication preserves every encoded newline, including consecutive blank
 lines. Each dedup mode runs in a separate single-input daemon and compares
 exact message bytes against ordinary-space and dedup-off controls.
 
+## impcap DNS coverage
+
+`runtime_unit_impcap_dns` from `tests/unit/impcap_dns_test.c` checks that
+`DNS_Names` lists at most 16 questions while `DNS_QDCOUNT` keeps the header
+count, with 1, 16 and 17 questions.
+
 ## Focused coverage
 
 - `tests/imkubernetes-defaultfacility-unknown.sh` and
