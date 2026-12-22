@@ -132,6 +132,7 @@ jobs:
           find inventories -name '*.tsv' -print0 | sort -z |
             xargs -0 python3 devtools/release/package-inventory-report.py \
               --expected "$INVENTORY_TARGETS" \
+              --arches x86_64,aarch64 \
               --markdown report/package-inventory.md \
               --json report/package-inventory.json
           cat report/package-inventory.md >> "$GITHUB_STEP_SUMMARY"

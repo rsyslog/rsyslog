@@ -47,7 +47,7 @@ def load(paths: list[Path]) -> list[dict[str, str]]:
     return rows
 
 
-def cell(entries: dict[str, dict[str, str]]) -> str:
+def cell(entries: dict[str, dict[str, str]], arches: list[str]) -> str:
     def one(entry: dict[str, str]) -> str:
         if entry["status"] == "available":
             value = entry["version"]
@@ -59,13 +59,17 @@ def cell(entries: dict[str, dict[str, str]]) -> str:
         return "—" if entry["status"] == "missing" else "error"
 
     values = OrderedDict((arch, one(e)) for arch, e in sorted(entries.items()))
+    # An architecture without a result must stay visible; otherwise one
+    # architecture's value would read as valid for both.
+    for arch in arches:
+        values.setdefault(arch, "n/a")
     distinct = set(values.values())
     if len(distinct) == 1:
         return distinct.pop()
     return "<br>".join(f"{arch}: {v}" for arch, v in values.items())
 
 
-def build(rows: list[dict[str, str]], expected: list[str]) -> tuple[str, dict]:
+def build(rows: list[dict[str, str]], expected: list[str], arches: list[str]) -> tuple[str, dict]:
     targets: OrderedDict[str, None] = OrderedDict()
     items: OrderedDict[str, None] = OrderedDict()
     table: dict[str, dict[str, dict[str, dict[str, str]]]] = {}
@@ -81,6 +85,8 @@ def build(rows: list[dict[str, str]], expected: list[str]) -> tuple[str, dict]:
 
     ordered_targets = [t for t in expected if t in targets] + [t for t in targets if t not in expected]
     missing_targets = [t for t in expected if t not in targets]
+    present = {(row["target"], row["arch"]) for row in rows}
+    missing_pairs = [f"{t} {a}" for t in ordered_targets for a in arches if (t, a) not in present]
 
     lines = ["| Item | " + " | ".join(ordered_targets) + " |",
              "|---|" + "---|" * len(ordered_targets)]
@@ -90,7 +96,7 @@ def build(rows: list[dict[str, str]], expected: list[str]) -> tuple[str, dict]:
         cells = []
         for target in ordered_targets:
             entries = table.get(item, {}).get(target)
-            cells.append(cell(entries) if entries else "n/a")
+            cells.append(cell(entries, arches) if entries else "n/a")
         lines.append(f"| {item} | " + " | ".join(cells) + " |")
 
     md = ["## Package inventory", ""]
@@ -101,12 +107,15 @@ def build(rows: list[dict[str, str]], expected: list[str]) -> tuple[str, dict]:
     md.extend(lines)
     if missing_targets:
         md += ["", "**No inventory result for:** " + ", ".join(missing_targets)]
+    if missing_pairs:
+        md += ["", "**No inventory result for these architectures:** " + ", ".join(missing_pairs)]
     if errors:
         md += ["", "**Errors:**"]
         md += [f"- {e['target']} {e['arch']}: {e['item']} {e['version']}" for e in errors]
     data = {
         "targets": ordered_targets,
         "missing_targets": missing_targets,
+        "missing_target_arches": missing_pairs,
         "rows": rows,
     }
     return "\n".join(md) + "\n", data
@@ -115,13 +124,16 @@ def build(rows: list[dict[str, str]], expected: list[str]) -> tuple[str, dict]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--expected", default="", help="comma-separated target labels, in display order")
+    parser.add_argument("--arches", default="",
+                        help="comma-separated architectures (uname -m) every target must report")
     parser.add_argument("--markdown", type=Path, required=True)
     parser.add_argument("--json", type=Path, required=True)
     parser.add_argument("inputs", nargs="*", type=Path)
     args = parser.parse_args()
 
     expected = [t for t in args.expected.split(",") if t]
-    md, data = build(load(args.inputs), expected)
+    arches = [a for a in args.arches.split(",") if a]
+    md, data = build(load(args.inputs), expected, arches)
     args.markdown.write_text(md, encoding="utf-8")
     args.json.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     sys.stdout.write(md)
