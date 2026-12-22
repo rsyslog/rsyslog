@@ -97,6 +97,11 @@ class MyHandler(BaseHTTPRequestHandler):
             self.wfile.write(b'BAD REQUEST')
             return
 
+        if metadata['posts'] == 4 and metadata.get('redirect_fourth'):
+            self.send_response(307)
+            self.end_headers()
+            return
+
         if metadata['posts'] > 1 and metadata['fail_every'] != -1 and metadata['posts'] % metadata['fail_every'] == 0:
             if metadata['fail_with_delay_secs']:
                 print("sleeping for: {0}".format(metadata['fail_with_delay_secs']))
@@ -171,6 +176,7 @@ if __name__ == '__main__':
     parser.add_argument('--port-file', action='store', type=str, default='', help='file to store listen port number')
     parser.add_argument('--echo-get', action='store_true', help='echo the content query parameter for fmhttp tests')
     parser.add_argument('-i', '--interface', action='store', type=str, default='localhost', help='port')
+    parser.add_argument('--redirect-fourth', action='store_true', default=False)
     parser.add_argument('--fail-after', action='store', type=int, default=0, help='start failing after n posts')
     parser.add_argument('--fail-every', action='store', type=int, default=-1, help='fail every n posts')
     parser.add_argument('--fail-with', action='store', type=int, default=500, help='on failure, fail with this code')
@@ -207,6 +213,7 @@ if __name__ == '__main__':
     metadata['fail_interval_start'] = args.fail_interval_start
     metadata['fail_interval_stop'] = args.fail_interval_stop
     metadata['fail_interval_base_time'] = None
+    metadata['redirect_fourth'] = args.redirect_fourth
     metadata['decompress'] = args.decompress
     metadata['userpwd'] = args.userpwd
     server = HTTPServer((args.interface, args.port), MyHandler)
