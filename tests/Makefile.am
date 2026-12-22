@@ -126,11 +126,13 @@ FUZZING_CORPUS = \
 	fuzz/corpus/imtcp-session/zstd-valid.hex \
 	fuzz/corpus/imtcp-session/zstd-window-limit.hex \
 	fuzz/corpus/syslog-message/rfc3164-basic \
+	fuzz/corpus/syslog-message/rfc3164-long-secfrac \
 	fuzz/corpus/syslog-message/rfc3164-no-pri \
 	fuzz/corpus/syslog-message/rfc3164-rfc3339 \
 	fuzz/corpus/syslog-message/rfc3164-short \
 	fuzz/corpus/syslog-message/rfc5424-basic \
 	fuzz/corpus/syslog-message/rfc5424-escaped-sd \
+	fuzz/corpus/syslog-message/rfc5424-long-secfrac \
 	fuzz/corpus/syslog-message/rfc5424-nil \
 	fuzz/corpus/syslog-message/rfc5424-year-int-max
 EXTRA_DIST += $(TESTS_FUZZING) $(TESTS_RELEASE_PACKAGING) $(FUZZING_CORPUS) unit/qpid_generation_order.py
@@ -529,6 +531,7 @@ TESTS_DEFAULT = \
 	empty-hostname.sh \
 	timestamp-3164.sh \
 	timestamp-3339.sh \
+	timestamp-secfrac-long.sh \
 	timestamp-isoweek.sh \
 	template-fixedwidth-empty.sh \
 	timestamp-unixtimestamp-offset.sh \
