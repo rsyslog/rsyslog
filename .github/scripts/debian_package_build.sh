@@ -214,6 +214,27 @@ fetch_debian_release_packaging() {
   rm -rf "$source_root"
 }
 
+# Print the version of the target release's rsyslog source package that
+# fetch_debian_release_packaging would download now, without its epoch.
+# The daily stable preflight compares it with the published build inputs.
+native_source_version() {
+  local listing version
+
+  enable_debian_source_repositories >&2
+  listing="$(apt-get source --print-uris --only-source rsyslog)"
+  # Each URI line is: '<uri>' <file name> <size> <hash>.
+  version="$(
+    printf '%s\n' "$listing" |
+      awk '$2 ~ /^rsyslog_.*\.dsc$/ { name = $2; sub(/^rsyslog_/, "", name);
+        sub(/\.dsc$/, "", name); print name; exit }'
+  )"
+  if [ -z "$version" ]; then
+    echo "ERROR: could not determine the target release's rsyslog source version" >&2
+    return 1
+  fi
+  printf '%s\n' "$version"
+}
+
 apply_control_replacements() {
   local control_file="$1"
   local replacements_file="$2"
@@ -649,6 +670,7 @@ case "${1:-}" in
   install_prereqs) shift; install_prereqs "$@" ;;
   fetch_debian_packaging) shift; fetch_debian_packaging "$@" ;;
   fetch_debian_release_packaging) shift; fetch_debian_release_packaging "$@" ;;
+  native_source_version) shift; native_source_version "$@" ;;
   apply_control_replacements) shift; apply_control_replacements "$@" ;;
   apply_install_manifest_additions) shift; apply_install_manifest_additions "$@" ;;
   run_dist_build) shift; run_dist_build "$@" ;;
