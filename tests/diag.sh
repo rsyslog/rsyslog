@@ -2693,6 +2693,7 @@ do_cleanup() {
 #       extra diagnostics.
 error_exit() {
 	local expected_core_pid
+	release_closed_tcp_port # no-op unless reserve_closed_tcp_port was used
 	if [ $1 -eq $TB_ERR_TIMEOUT ]; then
 		printf '%s Test %s exceeded max runtime of %d seconds\n' "$(tb_timestamp)" "$0" $TB_TEST_MAX_RUNTIME
 	fi
@@ -3663,6 +3664,41 @@ exit_test() {
 # late as possible before the usage of the port.
 get_free_port() {
 $PYTHON -c 'import socket; s=socket.socket(); s.bind(("", 0)); print(s.getsockname()[1]); s.close()'
+}
+
+# reserve_closed_tcp_port: provide a loopback TCP port that is guaranteed to
+# refuse connections for the rest of the test. get_free_port releases its
+# socket, so a port obtained that way can later be handed out to an ephemeral
+# listener of the same test (e.g. imdiag's port="0" listener), and a sender
+# that is meant to hit a dead target then delivers successfully. Here a helper
+# process keeps the port bound WITHOUT listening: no other socket can bind it,
+# and connect() attempts get ECONNREFUSED. The helper exits on its own after
+# TB_TEST_TIMEOUT seconds; call release_closed_tcp_port to stop it earlier.
+# Sets RESERVED_CLOSED_TCP_PORT and RESERVED_CLOSED_TCP_PORT_PID.
+reserve_closed_tcp_port() {
+	local portfile="${RSYSLOG_DYNNAME}.closed_tcp_port"
+	rm -f "$portfile" "$portfile.tmp"
+	$PYTHON -c '
+import os, socket, sys, time
+s = socket.socket()
+s.bind(("127.0.0.1", 0))
+with open(sys.argv[1] + ".tmp", "w") as f:
+    f.write(str(s.getsockname()[1]))
+os.rename(sys.argv[1] + ".tmp", sys.argv[1])
+time.sleep(int(sys.argv[2]))
+' "$portfile" "${TB_TEST_TIMEOUT:-600}" </dev/null >/dev/null 2>&1 &
+	export RESERVED_CLOSED_TCP_PORT_PID=$!
+	wait_file_exists "$portfile"
+	export RESERVED_CLOSED_TCP_PORT="$(cat "$portfile")"
+	echo "reserved closed TCP port: $RESERVED_CLOSED_TCP_PORT (holder pid $RESERVED_CLOSED_TCP_PORT_PID)"
+}
+
+release_closed_tcp_port() {
+	if [ -n "$RESERVED_CLOSED_TCP_PORT_PID" ]; then
+		kill "$RESERVED_CLOSED_TCP_PORT_PID" 2>/dev/null
+		wait "$RESERVED_CLOSED_TCP_PORT_PID" 2>/dev/null
+		unset RESERVED_CLOSED_TCP_PORT_PID
+	fi
 }
 
 
