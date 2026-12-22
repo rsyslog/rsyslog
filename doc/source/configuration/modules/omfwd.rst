@@ -637,6 +637,13 @@ protocol evolved in such a way that users sometimes need to specify the framing.
 LF. If multi-line messages are received, they are split into multiple messages, 
 with all but the first segment usually incorrectly formatted.
 
+Some receivers automatically detect octet counts when a record starts with
+a digit. If a custom template begins with a timestamp, sequence number or
+other numeric text, configure ``TCP_Framing="octet-counted"`` on the sender
+and enable octet-counted framing on the receiver. For an LF-only receiver,
+keep traditional framing and start the template with the syslog priority
+in angle brackets, for example ``<%pri%>``.
+
 "Octet-counted" framing addresses this issue. Each message is prefixed with its 
 length, so the receiver knows exactly where the message ends. Multi-line 
 messages are handled correctly. This mode is similar to the method described in 
