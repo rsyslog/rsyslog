@@ -26,5 +26,13 @@ jobs:
           fail_level: any
       - name: Test calendar package versions
         run: python3 devtools/release/test-daily-version.py
+      - name: Test daily stable change detection
+        run: |
+          # The fixture builds a signed APT archive with apt-ftparchive.
+          if ! command -v apt-ftparchive >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends apt-utils
+          fi
+          python3 devtools/release/test-daily-build-inputs.py
       - name: Check flake-evidence coverage
         run: python3 devtools/check-flake-evidence-coverage.py
