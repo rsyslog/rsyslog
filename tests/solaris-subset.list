@@ -90,6 +90,9 @@ skip omhiredis-*
 # independent JSON reply parsing with no Solaris portability oracle.
 skip omhttpfs-*
 
+# omazuredce against a refused local proxy: platform-independent retry logic.
+skip omazuredce-offline.sh
+
 # mmjsonparse scan counters and the find-json scan budget are
 # platform-independent; both configuration
 # frontends remain covered on Linux without growing the reduced Solaris run.
