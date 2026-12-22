@@ -246,8 +246,9 @@ changes are built again by the next run.
   rsyslog source tree without agent and CI metadata (`.github/`, `.agent/`,
   `.claude/`, `.codex/`, `doc/ai/`, top-level `AGENTS.md`,
   `AGENTS.local.md`, `CLAUDE.md`; none of them reaches the dist tarball),
-  the content of the target's packaging files (workflow, target policy,
-  feature contract and the Debian packaging helpers), the native rsyslog
+  the content of the target's packaging files (workflow, target policy and
+  the files it references such as refreshed patches, feature contract and
+  the Debian packaging helpers), the native rsyslog
   source package version that `apt-get source` selects in the build image,
   and the build image name.  Updates of other distribution packages, such
   as libraries or the toolchain, do not trigger a build.  A changed native
@@ -260,7 +261,10 @@ changes are built again by the next run.
   from the signed index, and accepts that snapshot manifest only when its
   `.deb` checksum matches the index.  All architectures must match the
   current inputs to skip.
-- **States**: `unchanged` skips build and publication.  `changed`,
+- **States**: `unchanged` skips build and publication.  `metadata-refresh`
+  builds and publishes although the inputs are unchanged, because the
+  signed `Release` (7-day `Valid-Until`) expires within two days; in a quiet
+  period this means a new calendar version about every five days.  `changed`,
   `no-comparable-record` (package without a record, or a record that does
   not match the signed index) and `first-publication` (keyring, `InRelease`
   and `publication-status.json` all answer HTTP 404) build.  If the archive
@@ -274,8 +278,8 @@ changes are built again by the next run.
   date of the run that builds, the day without a leading zero.
   `configure.ac` is stamped only in the build checkout.
 
-Tests: `devtools/release/test-daily-build-inputs.py` (run by the workflow
-lint job) builds a signed archive fixture with the same commands and checks
+Tests: `devtools/release/test-daily-build-inputs.py` (run by the Workflow
+Lint job, with flake-evidence phase markers) builds a signed archive fixture with the same commands and checks
 each state, including failed runs and unavailable archives.
 
 ## CI and release rules

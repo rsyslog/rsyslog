@@ -21,6 +21,8 @@ published  Read the signed indexes that debian-daily-stable.sh
            exact package from its snapshot manifest.  The manifest is only
            accepted when its rsyslog .deb checksum matches the signed index.
 decide     Compare a record with the published state and print the decision.
+           Unchanged inputs still build when the signed metadata expires
+           within --refresh-before-seconds (default two days).
 summarize  Print a record as Markdown for the job summary.
 
 Exit status: 0 on success, 1 on usage or input errors, 3 when the published
@@ -29,6 +31,8 @@ not treat exit status 3 as "nothing published yet".
 """
 
 import argparse
+import datetime as dt
+import email.utils
 import hashlib
 import importlib.util
 import json
@@ -42,6 +46,11 @@ import urllib.error
 import urllib.request
 
 SCHEMA = 1
+
+# The publish jobs sign Release with a 7-day Valid-Until.  Publish again when
+# less than this remains, even with unchanged inputs, so APT clients never see
+# expired metadata; two days leave room for one failed nightly run.
+DEFAULT_REFRESH_BEFORE_SECONDS = 2 * 24 * 3600
 
 # Paths in the source checkout that never reach the dist tarball or the
 # package build.  Everything else counts, so an unknown new path triggers a
@@ -117,9 +126,40 @@ def source_inputs(source_dir):
     }
 
 
+def referenced_files(automation_dir, rel):
+    """Files a JSON policy references relative to its own directory.
+
+    Target policies name replacement patches and similar content this way;
+    the build reads them, so their content is a packaging input too.
+    """
+    root = Path(automation_dir).resolve()
+    policy = root / rel
+    try:
+        data = json.loads(policy.read_text(encoding="utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return set()
+    found = set()
+    stack = [data]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, dict):
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+        elif isinstance(item, str) and "/" in item and "\n" not in item:
+            candidate = (policy.parent / item).resolve()
+            if candidate.is_file() and root in candidate.parents:
+                found.add(candidate.relative_to(root).as_posix())
+    return found
+
+
 def packaging_inputs(automation_dir, extra_files):
     files = {}
-    for rel in sorted(set(PACKAGING_INPUTS) | set(extra_files)):
+    selected = set(PACKAGING_INPUTS) | set(extra_files)
+    for rel in sorted(selected):
+        if (Path(automation_dir) / rel).is_file():
+            selected |= referenced_files(automation_dir, rel)
+    for rel in sorted(selected):
         path = Path(automation_dir) / rel
         if path.is_symlink() or not path.is_file():
             raise ValueError(f"packaging input {rel} is missing or not a regular file")
@@ -205,12 +245,23 @@ def fetch(url):
         allowed += ("http://",)
     if not url.startswith(allowed):
         raise StateUnavailable(f"refusing non-HTTPS URL {url}")
+
+    class RedirectHandler(urllib.request.HTTPRedirectHandler):
+        # Like curl --proto-redir =https in debian-daily-stable.sh: never
+        # follow a redirect to another scheme.
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            if not newurl.startswith(allowed):
+                raise StateUnavailable(f"refusing redirect to {newurl}")
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+    opener = urllib.request.build_opener(RedirectHandler)
     retries = max(1, int(os.environ.get("ARCHIVE_FETCH_RETRIES", "3")))
     last_error = None
     for attempt in range(1, retries + 1):
         request = urllib.request.Request(url, headers={"Cache-Control": "no-cache"})
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
+            # Scheme checked above and on every redirect.
+            with opener.open(request, timeout=30) as response:  # nosec B310
                 return response.read()
         except urllib.error.HTTPError as error:
             if error.code == 404:
@@ -268,7 +319,17 @@ def published_arch_state(repo_url, stanzas, arch, target):
     return result
 
 
-def published_state(indexes_dir, repo_url, component, arches, target):
+def release_valid_until(release_file):
+    """Valid-Until of a verified Release text as an aware datetime, or None."""
+    for line in Path(release_file).read_text(encoding="utf-8").splitlines():
+        if not line:
+            break
+        if line.startswith("Valid-Until:"):
+            return email.utils.parsedate_to_datetime(line.split(":", 1)[1].strip())
+    return None
+
+
+def published_state(indexes_dir, repo_url, component, arches, target, release_file=None):
     indexes = {arch: Path(indexes_dir) / component / f"binary-{arch}" / "Packages.xz"
                for arch in arches}
     present = [arch for arch, path in indexes.items() if path.is_file()]
@@ -278,6 +339,9 @@ def published_state(indexes_dir, repo_url, component, arches, target):
         raise StateUnavailable("verified indexes are incomplete: "
                                + ", ".join(sorted(set(arches) - set(present))))
     result = {"state": "published", "target": target, "architectures": {}}
+    valid_until = release_valid_until(release_file) if release_file else None
+    if valid_until:
+        result["valid_until"] = valid_until.astimezone(dt.timezone.utc).isoformat()
     for arch in arches:
         result["architectures"][arch] = published_arch_state(
             repo_url, parse_packages(indexes[arch]), arch, target)
@@ -297,7 +361,8 @@ def changed_components(current, recorded):
     return [name for name, get in COMPONENTS if get(current) != get(recorded)]
 
 
-def decide(current, published):
+def decide(current, published, now=None,
+           refresh_before_seconds=DEFAULT_REFRESH_BEFORE_SECONDS):
     state = published.get("state")
     if state == "first-publication":
         return {"decision": "build", "change_state": "first-publication",
@@ -322,6 +387,13 @@ def decide(current, published):
         return {"decision": "build",
                 "change_state": "no-comparable-record" if unrecorded else "changed",
                 "reason": "; ".join(reasons)}
+    if published.get("valid_until"):
+        now = now or dt.datetime.now(dt.timezone.utc)
+        valid_until = dt.datetime.fromisoformat(published["valid_until"])
+        if valid_until - now < dt.timedelta(seconds=refresh_before_seconds):
+            return {"decision": "build", "change_state": "metadata-refresh",
+                    "reason": f"inputs unchanged, but the signed metadata expires "
+                              f"{published['valid_until']}"}
     return {"decision": "skip", "change_state": "unchanged",
             "reason": "build inputs match published " + ", ".join(sorted(versions))}
 
@@ -379,6 +451,7 @@ def main():
     published.add_argument("--component", required=True)
     published.add_argument("--target", required=True)
     published.add_argument("--arch", action="append", required=True)
+    published.add_argument("--release-file", help="verified Release text of the indexes")
     published.add_argument("--output", required=True)
 
     summary = commands.add_parser("summarize")
@@ -388,6 +461,9 @@ def main():
     dec.add_argument("--current", required=True)
     dec.add_argument("--published", required=True)
     dec.add_argument("--output", default="-")
+    dec.add_argument("--now", help="ISO 8601 time to evaluate Valid-Until against (tests)")
+    dec.add_argument("--refresh-before-seconds", type=int,
+                     default=DEFAULT_REFRESH_BEFORE_SECONDS)
 
     args = parser.parse_args()
     try:
@@ -401,11 +477,14 @@ def main():
             print(f"build inputs fingerprint {value['fingerprint']}")
         elif args.command == "published":
             write_json(args.output, published_state(
-                args.indexes_dir, args.repo_url, args.component, args.arch, args.target))
+                args.indexes_dir, args.repo_url, args.component, args.arch, args.target,
+                args.release_file))
         elif args.command == "summarize":
             print(summarize(read_json(args.record)))
         else:
-            value = decide(read_json(args.current), read_json(args.published))
+            now = dt.datetime.fromisoformat(args.now) if args.now else None
+            value = decide(read_json(args.current), read_json(args.published),
+                           now, args.refresh_before_seconds)
             write_json(args.output, value)
             github_output(value)
     except StateUnavailable as error:

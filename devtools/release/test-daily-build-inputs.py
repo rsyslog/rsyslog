@@ -10,6 +10,8 @@ same debian-daily-stable.sh commands (generate-repo, manifest) the workflows
 use and served over loopback HTTP, then read back with published-state:
 
 - unchanged inputs                      -> skip
+- unchanged inputs, signed metadata
+  expiring within two days              -> build (metadata refresh)
 - changed source, packaging or native   -> build, naming the changed part
 - a newer run that failed / never got   -> build again (published record is
   published                                still the old one)
@@ -124,7 +126,8 @@ class ArchiveFixture:
         self.server.shutdown()
         self.server.server_close()
 
-    def publish(self, version, build_inputs, arches=ARCHES, manifest_hook=None):
+    def publish(self, version, build_inputs, arches=ARCHES, manifest_hook=None,
+                valid_seconds="604800"):
         """Publish rsyslog <version> like the publish job does."""
         upstream = version.split("-")[0]
         day = dbi.load_daily_version().version_date(upstream).isoformat()
@@ -138,7 +141,7 @@ class ArchiveFixture:
                 "Description: synthetic daily inputs test package\n")
             run("dpkg-deb", "--build", pkg, artifacts / f"rsyslog_{version}_{arch}.deb")
             shutil.rmtree(pkg)
-            env = dict(self.env)
+            env = dict(self.env, ARCHIVE_RELEASE_VALID_SECONDS=valid_seconds)
             if build_inputs is not None:
                 inputs_file = self.root / "inputs.json"
                 inputs_file.write_text(json.dumps(build_inputs))
@@ -178,7 +181,8 @@ class Base(unittest.TestCase):
             path.write_text(text)
         self.commit("initial")
         self.automation = self.tmp / "automation"
-        for rel in (*dbi.PACKAGING_INPUTS, POLICY, WORKFLOWS[0]):
+        for rel in (*dbi.PACKAGING_INPUTS, POLICY, WORKFLOWS[0],
+                    *dbi.referenced_files(REPO, POLICY)):
             (self.automation / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(REPO / rel, self.automation / rel)
 
@@ -228,6 +232,14 @@ class RecordTest(Base):
         self.assertEqual(dbi.changed_components(after_native, after_policy),
                          ["native_baseline"])
 
+    def test_policy_referenced_patches_are_inputs(self):
+        referenced = dbi.referenced_files(self.automation, POLICY)
+        self.assertIn(".github/debian-patch-refreshes/dont-create-database.patch", referenced)
+        base = self.record()
+        patch = self.automation / ".github/debian-patch-refreshes/dont-create-database.patch"
+        patch.write_text(patch.read_text() + "\n")
+        self.assertEqual(dbi.changed_components(self.record(), base), ["packaging"])
+
     def test_epoch_is_not_part_of_the_native_version(self):
         self.assertEqual(self.record("1:8.2510.0-2")["fingerprint"],
                          self.record("8.2510.0-2")["fingerprint"])
@@ -256,6 +268,25 @@ class PublishedStateTest(Base):
         self.assertEqual(decision["decision"], "skip")
         self.assertEqual(decision["change_state"], "unchanged")
         self.assertIn("8.2612.21-1adiscon1", decision["reason"])
+
+    def test_expiring_metadata_is_refreshed_with_unchanged_inputs(self):
+        inputs = self.record()
+        # Valid for one more hour only: within the two-day refresh window.
+        self.archive.publish("8.2612.21-1adiscon1", inputs, valid_seconds="3600")
+        decision = self.decide(inputs)
+        self.assertEqual(decision["decision"], "build")
+        self.assertEqual(decision["change_state"], "metadata-refresh")
+
+    def test_refresh_window_boundary(self):
+        published = {"state": "published", "valid_until": "2026-12-28T12:00:00+00:00",
+                     "architectures": {"amd64": {"state": "recorded", "version": "v",
+                                                 "build_inputs": {"fingerprint": "f"}}}}
+        current = {"fingerprint": "f"}
+        day = dbi.dt.datetime.fromisoformat
+        self.assertEqual(dbi.decide(current, published, day("2026-12-26T11:59:00+00:00"))
+                         ["change_state"], "unchanged")
+        self.assertEqual(dbi.decide(current, published, day("2026-12-26T12:01:00+00:00"))
+                         ["change_state"], "metadata-refresh")
 
     def test_newest_published_package_is_the_reference(self):
         old = self.record()
@@ -381,6 +412,11 @@ class WorkflowCoverageTest(unittest.TestCase):
             # The recorded builder must be the image preflight and build use.
             images = set(re.findall(r"^      image: (\S+)$", text, re.MULTILINE))
             self.assertEqual(images, {env.get("PACKAGE_BUILDER_IMAGE")}, workflow)
+        for policy in (POLICY, ".github/ubuntu-daily-stable-26.04-policy.yml"):
+            data = json.loads((REPO / policy).read_text())
+            for entry in data.get("patch_refreshes", []):
+                rel = (Path(policy).parent / entry["replacement"]).as_posix()
+                self.assertIn(rel, dbi.referenced_files(REPO, policy))
         helper = (REPO / ".github/scripts/debian_package_build.sh").read_text()
         for rel in re.findall(r"devtools/release/[A-Za-z0-9_.-]+", helper):
             self.assertIn(rel, packaging)

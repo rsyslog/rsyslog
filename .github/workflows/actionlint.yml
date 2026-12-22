@@ -26,13 +26,22 @@ jobs:
           fail_level: any
       - name: Test calendar package versions
         run: python3 devtools/release/test-daily-version.py
-      - name: Test daily stable change detection
+      - name: Install daily stable change detection test tools
         run: |
           # The fixture builds a signed APT archive with apt-ftparchive.
           if ! command -v apt-ftparchive >/dev/null; then
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends apt-utils
           fi
-          python3 devtools/release/test-daily-build-inputs.py
+      - name: Test daily stable change detection
+        id: daily_build_inputs_test
+        run: |
+          devtools/ci-flake-phase.sh run daily-build-inputs custom -- \
+            python3 devtools/release/test-daily-build-inputs.py
       - name: Check flake-evidence coverage
         run: python3 devtools/check-flake-evidence-coverage.py
+      - name: Upload daily stable change detection failure evidence
+        if: ${{ failure() && steps.daily_build_inputs_test.outcome == 'failure' }}
+        uses: $/.github/actions/upload-flake-evidence
+        with:
+          job-name: daily stable change detection tests

@@ -26,6 +26,8 @@ Environment:
   ARCHIVE_REQUIRE_VALID_UNTIL    verify-repo: when "true", the signed
                                  InRelease must carry a future Valid-Until
   ARCHIVE_FETCH_ALLOW_HTTP       test hook: also accept plain HTTP URLs
+  ARCHIVE_VERIFIED_RELEASE_FILE  fetch-verified-indexes: also store the
+                                 verified Release text at this path
   ARCHIVE_ALLOW_EMPTY_INDEX      fetch-verified-indexes: when "true", an
                                  InRelease answered with HTTP 404 starts
                                  from empty indexes even though
@@ -684,6 +686,11 @@ cmd_fetch_verified_indexes() (
   for rel in "${index_paths[@]}"; do
     mv "$tmp_dir/verified/$rel" "$repo_dir/dists/$suite/$rel"
   done
+  # Optional copy of the verified Release text, kept outside <repo-dir> so a
+  # publication never picks it up.
+  if [ -n "${ARCHIVE_VERIFIED_RELEASE_FILE:-}" ]; then
+    cp "$tmp_dir/Release" "$ARCHIVE_VERIFIED_RELEASE_FILE"
+  fi
 )
 
 # Describe what is published for one target, for the daily stable preflight.
@@ -725,7 +732,8 @@ cmd_published_state() (
       # Accepts the archive only when its InRelease verifies with the
       # expected key; an InRelease and publication-status.json that are
       # both missing (HTTP 404) leave the indexes empty.
-      (cmd_fetch_verified_indexes "$repo_url" "$work_dir/repo" "$suite" \
+      (ARCHIVE_VERIFIED_RELEASE_FILE="$work_dir/Release" \
+        cmd_fetch_verified_indexes "$repo_url" "$work_dir/repo" "$suite" \
         "$component" "$expected_key_fpr" "$@") ||
         unavailable "cannot verify the published indexes of $repo_url"
       ;;
@@ -749,6 +757,9 @@ cmd_published_state() (
   for arch in "$@"; do
     arch_args+=(--arch "$arch")
   done
+  if [ -f "$work_dir/Release" ]; then
+    arch_args+=(--release-file "$work_dir/Release")
+  fi
   rc=0
   python3 "$script_dir/daily-build-inputs.py" published \
     --indexes-dir "$work_dir/repo/dists/$suite" \

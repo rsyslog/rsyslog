@@ -35,6 +35,7 @@ EXPECTED_UPLOADS = {
     "imbeats.yml": 1,
     "gssapi_interop.yml": 1,
     "doc_build.yml": 1,
+    "actionlint.yml": 1,
     "imhttp_prometheus_scrape.yml": 1,
     "impstats_push_victoriametrics.yml": 1,
     "debian_daily_stable.yml": 2,
@@ -46,6 +47,7 @@ TEST_COMMAND_RE = re.compile(
     r"|(?:node|python3)\s+tests/pr-coverage-(?:source\.cjs|artifact\.py)"
     r"|python3\s+devtools/test-gssapi-interop\.py\b"
     r"|python3\s+doc/tools/validate-doc-samples\.py\b"
+    r"|python3\s+devtools/release/test-daily-build-inputs\.py\b"
 )
 UPLOAD_RE = re.compile(
     r"^(?:      - |        )uses:\s+"
