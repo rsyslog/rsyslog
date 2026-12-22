@@ -1581,10 +1581,14 @@ TESTS_LIBDBI_VALGRIND = \
 
 TESTS_FMHTTP = \
 	rscript_http_request.sh \
+	rscript_http_request-replysize.sh \
 	rscript_http_request-protocols.sh
 
 TESTS_FMHTTP_VALGRIND = \
 	rscript_http_request-vg.sh
+
+TESTS_FMHTTP_YAML = \
+	yaml-rscript_http_request-replysize.sh
 
 TESTS_ROOT = \
 	sndrcv_udp.sh \
@@ -3173,6 +3177,7 @@ EXTRA_DIST += $(TESTS_LIBDBI)
 EXTRA_DIST += $(TESTS_LIBDBI_VALGRIND)
 EXTRA_DIST += $(TESTS_FMHTTP)
 EXTRA_DIST += $(TESTS_FMHTTP_VALGRIND)
+EXTRA_DIST += $(TESTS_FMHTTP_YAML)
 EXTRA_DIST += $(TESTS_ROOT)
 EXTRA_DIST += $(TESTS_ROOT_IP)
 EXTRA_DIST += $(TESTS_ROOT_VALGRIND)
@@ -4439,6 +4444,9 @@ endif #  MYSQL_TESTS
 
 if ENABLE_FMHTTP
 TESTS += $(TESTS_FMHTTP)
+if HAVE_LIBYAML
+TESTS += $(TESTS_FMHTTP_YAML)
+endif # HAVE_LIBYAML
 if HAVE_VALGRIND
 TESTS += $(TESTS_FMHTTP_VALGRIND)
 endif # HAVE_VALGRIND
