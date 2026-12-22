@@ -231,6 +231,7 @@ EXTRA_DIST = \
     source/configuration/modules/mmtaghostname.rst \
     source/configuration/modules/mmutf8fix.rst \
     source/configuration/modules/module_workflow.png \
+    source/reference/parameters/fmhttp-maxreplysize.rst \
     source/reference/parameters/imbeats-address.rst \
     source/reference/parameters/imbeats-frametimeout.rst \
     source/reference/parameters/imbeats-gnutlsprioritystring.rst \

@@ -153,7 +153,8 @@ TESTS_JSON_OMITIFZERO = json-omitifzero.sh json-omitifzero-subtree.sh json-white
 EXTRA_DIST += $(TESTS_JSON_OMITIFZERO)
 
 TESTS_JSONF_AUTO = jsonf-auto-leading-zero.sh
-TESTS_JSONF_AUTO_YAML = yaml-jsonf-auto-leading-zero.sh
+TESTS_JSONF_AUTO_YAML = yaml-jsonf-auto-leading-zero.sh \
+	yaml-template-json-control-chars.sh
 TESTS_CONFIG_LOAD_ABORT_YAML = yaml-config-load-abort.sh
 EXTRA_DIST += $(TESTS_CONFIG_LOAD_ABORT_YAML) config-load-abort-common.sh
 EXTRA_DIST += $(TESTS_JSONF_AUTO) $(TESTS_JSONF_AUTO_YAML)
@@ -640,6 +641,7 @@ TESTS_DEFAULT = \
 	rscript_privdropuserid.sh \
 	rscript_privdropgroup.sh \
 	rscript_privdropgroupid.sh \
+	rscript_privdropuserid-groupid0.sh \
 	privdropuser.sh \
 	privdropuserid.sh \
 	privdrop-setuid-fail.sh \
@@ -650,6 +652,7 @@ TESTS_DEFAULT = \
 	json-nonstring.sh \
 	json-onempty-at-end.sh \
 	template-json.sh \
+	template-json-control-chars.sh \
 	$(TESTS_RSCRIPT_OBJECT_STRINGS) \
 	template-property-transformations.sh \
 	template-property-chained-transformations.sh \
@@ -1197,7 +1200,8 @@ TESTS_LIBYAML = \
 	yaml-action-copymsg.sh \
 	yaml-mmexternal-errorfile.sh \
 	yaml-action-writeallmark-off.sh \
-	yaml-omfwd-errfile-maxsize.sh
+	yaml-omfwd-errfile-maxsize.sh \
+	yaml-privdropuserid-groupid0.sh
 
 TESTS_RATELIMIT_WATCH = \
 	ratelimit_policy_watch.sh \
@@ -1240,6 +1244,7 @@ TESTS_IMTCP = \
 	imtcp-impstats-single-thread.sh \
 	imtcp-starvation-0.sh \
 	imtcp-starvation-1.sh \
+	imtcp-starvation-1-single.sh \
 	imtcp-maxFrameSize.sh \
 	imtcp-msg-truncation-on-number.sh \
 	imtcp-msg-truncation-on-number2.sh \
@@ -1325,6 +1330,7 @@ TESTS_IMTCP_YAML = \
 	yaml-imtcp-stream-always-zlib-basic.sh \
 	yaml-imtcp-spacelf-escape.sh \
 	yaml-imtcp-maxmessagesize.sh \
+	yaml-imtcp-starvation-1-single.sh \
 	yaml-omfile-dynafile-traversal-list-template.sh \
 	yaml-allowed-sender-modern.sh \
 	imtcp-persource-ratelimit.sh \
@@ -1480,6 +1486,7 @@ TESTS_CLICKHOUSE_VALGRIND = \
 # HTTP stub tests. They do not need a live ClickHouse server. Run them
 # whenever the module itself is built.
 TESTS_CLICKHOUSE_HTTP = \
+	clickhouse-http-timeout-config.sh \
 	clickhouse-http-status-error.sh \
 	clickhouse-http-status-error-404.sh \
 	clickhouse-http-poison-row.sh \
@@ -1501,7 +1508,8 @@ CLICKHOUSE_HTTP_STUB = clickhouse_http_stub.py
 
 TESTS_CLICKHOUSE_HTTP_LIBYAML = \
 	yaml-omclickhouse-maxconsecutiverejects.sh \
-	yaml-omclickhouse-jsoneachrow.sh
+	yaml-omclickhouse-jsoneachrow.sh \
+	yaml-omclickhouse-timeout-config.sh
 
 TESTS_LIBFAKETIME = \
 	action-retry-clock-jump.sh \
@@ -1579,10 +1587,14 @@ TESTS_LIBDBI_VALGRIND = \
 
 TESTS_FMHTTP = \
 	rscript_http_request.sh \
+	rscript_http_request-replysize.sh \
 	rscript_http_request-protocols.sh
 
 TESTS_FMHTTP_VALGRIND = \
 	rscript_http_request-vg.sh
+
+TESTS_FMHTTP_YAML = \
+	yaml-rscript_http_request-replysize.sh
 
 TESTS_ROOT = \
 	sndrcv_udp.sh \
@@ -1884,6 +1896,7 @@ TESTS_IMHTTP = \
 	imhttp-getrequest-file.sh \
 	imhttp-healthcheck.sh \
 	imhttp-metrics.sh \
+	imhttp-metrics-limit.sh \
 	imhttp-healthcheck-api-key-auth.sh \
 	imhttp-metrics-api-key-auth.sh \
 	imhttp_ratelimit_name.sh
@@ -2941,7 +2954,8 @@ imtcp-basic-hup.log: imtcp-multiline.log
 imtcp-impstats-single-thread.log: imtcp-basic-hup.log
 imtcp-starvation-0.log: imtcp-impstats-single-thread.log
 imtcp-starvation-1.log: imtcp-starvation-0.log
-imtcp-maxFrameSize.log: imtcp-starvation-1.log
+imtcp-starvation-1-single.log: imtcp-starvation-1.log
+imtcp-maxFrameSize.log: imtcp-starvation-1-single.log
 imtcp-msg-truncation-on-number.log: imtcp-maxFrameSize.log
 imtcp-msg-truncation-on-number2.log: imtcp-msg-truncation-on-number.log
 imtcp-netns.log: imtcp-msg-truncation-on-number2.log
@@ -3173,6 +3187,7 @@ EXTRA_DIST += $(TESTS_LIBDBI)
 EXTRA_DIST += $(TESTS_LIBDBI_VALGRIND)
 EXTRA_DIST += $(TESTS_FMHTTP)
 EXTRA_DIST += $(TESTS_FMHTTP_VALGRIND)
+EXTRA_DIST += $(TESTS_FMHTTP_YAML)
 EXTRA_DIST += $(TESTS_ROOT)
 EXTRA_DIST += $(TESTS_ROOT_IP)
 EXTRA_DIST += $(TESTS_ROOT_VALGRIND)
@@ -4440,6 +4455,9 @@ endif #  MYSQL_TESTS
 
 if ENABLE_FMHTTP
 TESTS += $(TESTS_FMHTTP)
+if HAVE_LIBYAML
+TESTS += $(TESTS_FMHTTP_YAML)
+endif # HAVE_LIBYAML
 if HAVE_VALGRIND
 TESTS += $(TESTS_FMHTTP_VALGRIND)
 endif # HAVE_VALGRIND

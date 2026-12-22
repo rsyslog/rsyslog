@@ -735,6 +735,12 @@ static rsRetVal doModInit(pModInit_t modInit, uchar *name, void *pModHdlr, modIn
                     CHKiRet(localRet);
                 }
                 CHKiRet((*pNew->modQueryEtryPt)((uchar *)"freeParserInst", &pNew->mod.pm.freeParserInst));
+                localRet = (*pNew->modQueryEtryPt)((uchar *)"doHUP", &pNew->doHUP);
+                if (localRet == RS_RET_MODULE_ENTRY_POINT_NOT_FOUND) {
+                    pNew->doHUP = NULL;
+                } else {
+                    CHKiRet(localRet);
+                }
             } else if (localRet == RS_RET_MODULE_ENTRY_POINT_NOT_FOUND) {
                 pNew->mod.pm.parse2 = NULL;
                 pNew->mod.pm.newParserInst = NULL;
@@ -934,11 +940,19 @@ void modDoHUP(void) {
     pthread_mutex_lock(&mutObjGlobalOp);
     pMod = GetNxt(NULL);
     while (pMod != NULL) {
-        if (pMod->eType != eMOD_OUT && pMod->doHUP != NULL) {
+        if (pMod->eType != eMOD_OUT && pMod->eType != eMOD_PARSER && pMod->doHUP != NULL) {
             DBGPRINTF("HUPing module %s\n", (char *)modGetName(pMod));
             pMod->doHUP(NULL);
         }
         pMod = GetNxt(pMod); /* done, go next */
+    }
+    /* The master list owns each parser instance once, even when multiple
+     * rulesets use it. A parser callback needs its configured instance. */
+    if (runConf != NULL) {
+        for (parserList_t *node = runConf->parsers.pParsLstRoot; node; node = node->pNext) {
+            parser_t *const inst = node->pParser;
+            if (inst->pInst && inst->pModule->doHUP) inst->pModule->doHUP(inst->pInst);
+        }
     }
     pthread_mutex_unlock(&mutObjGlobalOp);
 }
