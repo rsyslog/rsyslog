@@ -72,6 +72,23 @@
         "opensuse": "rsyslog-module-omazuredce",
         "apk": "rsyslog-omazuredce"
       }
+    },
+    {
+      "module": "mmnormalize",
+      "configure_flag": "--enable-mmnormalize",
+      "module_file": "mmnormalize.so",
+      "summary": "Log normalization module for rsyslog",
+      "description": "This package provides the mmnormalize message modification module, which parses messages with liblognorm rule bases.",
+      "families": ["deb"],
+      "build_dependencies": {
+        "deb": "liblognorm-dev"
+      },
+      "package_names": {
+        "deb": "rsyslog-mmnormalize",
+        "rpm": "rsyslog-mmnormalize",
+        "opensuse": "rsyslog-module-mmnormalize",
+        "apk": "rsyslog-mmnormalize"
+      }
     }
   ],
   "profiles": [
