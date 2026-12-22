@@ -1760,7 +1760,7 @@ jobs:
             case "$dir" in
               packaging/docker/dev_env/alpine|packaging/docker/dev_env/ubuntu/devel)
                 rm -rf "$dir/common"
-                cp -r packaging/docker/dev_env/common "$dir/common"
+                cp -R packaging/docker/dev_env/common "$dir/common"
                 ;;
             esac
           }
