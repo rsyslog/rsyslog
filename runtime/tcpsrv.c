@@ -1103,7 +1103,7 @@ finalize_it:
  *
  * Flow:
  *  - Read via pThis->pRcvData(), forward to tcps_sess.DataRcvd().
- *  - Starvation: after `starvationMaxReads`, enqueue `pioDescr` (handoff) and return (no re-arm).
+ *  - Starvation: at the read cap, rearm a single worker or hand off to the worker pool.
  *  - Would-block (RS_RET_RETRY): re-arm EPOLLONESHOT and return.
  *  - Close/error: exit the loop and close the session after unlocking.
  *
@@ -1173,6 +1173,10 @@ static rsRetVal ATTR_NONNULL(1)
             case RS_READING:
                 /* maxReads==0 is intentional and documented: it disables starvation protection. */
                 while (state == RS_READING && (maxReads == 0 || read_calls < maxReads)) {
+                    if (glbl.GetGlobalInputTermState()) {
+                        state = RS_DONE_REARM;
+                        break;
+                    }
                     iRet = pThis->pRcvData(pSess, buf, sizeof(buf), &iRcvd, &oserr, &pioDescr->ioDirection);
 
                     switch (iRet) {
@@ -1197,9 +1201,7 @@ static rsRetVal ATTR_NONNULL(1)
 
                         case RS_RET_OK:
                             /* Successful read counts toward starvation cap */
-                            if (pThis->workQueue.numWrkr > 1) {
-                                ++read_calls;
-                            }
+                            ++read_calls;
                             localRet = tcps_sess.DataRcvd(pSess, buf, iRcvd);
                             if (localRet != RS_RET_OK && localRet != RS_RET_QUEUE_FULL) {
                                 LogError(oserr, localRet, "Tearing down TCP Session from %s:%s", peerIP, peerPort);
@@ -1222,7 +1224,10 @@ static rsRetVal ATTR_NONNULL(1)
 
             case RS_STARVATION:
                 dbgprintf("starvation avoidance triggered, ctr=%u, maxReads=%u\n", read_calls, maxReads);
-                assert(pThis->workQueue.numWrkr > 1);
+                if (pThis->workQueue.numWrkr == 1) {
+                    state = RS_DONE_REARM;
+                    break;
+                }
 #if defined(ENABLE_IMTCP_EPOLL)
                 STATSCOUNTER_INC(wrkrData->ctrStarvation, wrkrData->mutCtrStarvation);
 #endif
@@ -1365,7 +1370,7 @@ static rsRetVal ATTR_NONNULL(1)
     int nAccept = 0;
 #endif
 
-    while (bRun) {
+    while (bRun && !glbl.GetGlobalInputTermState()) {
         iRet = doSingleAccept(pioDescr);
         if (iRet != RS_RET_OK) {
             bRun = 0;
@@ -1555,7 +1560,7 @@ static tcpsrv_io_descr_t ATTR_NONNULL() * dequeueWork(tcpsrv_t *pSrv) {
         pthread_cond_wait(&queue->workRdy, &queue->mut);
     }
 
-    if (queue->head == NULL) {
+    if (queue->head == NULL || glbl.GetGlobalInputTermState()) {
         pioDescr = NULL;
         goto finalize_it;
     }

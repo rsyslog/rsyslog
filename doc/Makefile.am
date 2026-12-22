@@ -231,6 +231,7 @@ EXTRA_DIST = \
     source/configuration/modules/mmtaghostname.rst \
     source/configuration/modules/mmutf8fix.rst \
     source/configuration/modules/module_workflow.png \
+    source/reference/parameters/fmhttp-maxreplysize.rst \
     source/reference/parameters/imbeats-address.rst \
     source/reference/parameters/imbeats-frametimeout.rst \
     source/reference/parameters/imbeats-gnutlsprioritystring.rst \
@@ -1026,6 +1027,7 @@ EXTRA_DIST = \
     source/reference/parameters/omclickhouse-timeout.rst \
     source/reference/parameters/omclickhouse-usehttps.rst \
     source/reference/parameters/omclickhouse-user.rst \
+    source/reference/parameters/omdtls-handshaketimeout.rst \
     source/reference/parameters/omdtls-port.rst \
     source/reference/parameters/omdtls-statsname.rst \
     source/reference/parameters/omdtls-target.rst \

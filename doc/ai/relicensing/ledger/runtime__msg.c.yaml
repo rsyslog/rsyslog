@@ -1,14 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 # Provenance ledger entry; see doc/ai/relicensing/README.md for the format.
 file: runtime/msg.c
-spdx: LGPL-3.0-or-later
-status: partially_cleared
+spdx: Apache-2.0
+former_spdx: LGPL-3.0-or-later
+status: relicensed
 history_reviewed_at: a5f540344 # main after PR 8142
 method: "git blame -w -M -C -C; git log --follow; commit texts of Adiscon-authored commits searched for patch/contribution credits; whitespace-independent token and comment comparison against sysklogd 1.4.1 syslogd.c (commit 8c0a18588)"
 note: >-
-  Work in progress: msg.c is moved to Apache-2.0 in a series of
-  single-commit pull requests, each replacing one group of outside
-  contributions, followed by the header change. The goal (Rainer
+  msg.c was moved to Apache-2.0 in a series of single-commit pull
+  requests, each replacing one group of outside contributions,
+  followed by the header change. The goal (Rainer
   Gerhards, 2026-12-01) is that everything except Jérémie Jourdin's code
   is Adiscon code or reimplemented. Jérémie Jourdin agreed on 2026-11-30
   to relicense all his contributions under Apache-2.0, and Advens legal
@@ -25,7 +26,7 @@ note: >-
   Status after the sixth pull request (main a5f540344 plus that change):
   every remaining line from outside contributors is either Advens code
   (covered by the grant above) or listed below as non_protectable with a
-  reason. What is left is the header change by Jérémie Jourdin.
+  reason. Jérémie Jourdin committed the header change.
 upstream_comparison:
   - library: libfastjson
     ref: master fdc42c0 (2026-12-01, after v1.2609.0)
@@ -38,6 +39,10 @@ upstream_comparison:
     result: >-
       API use only (uuid_generate, uuid_t). No library code copied.
 contributors:
+  - name: Advens and Jérémie Jourdin
+    basis: consent
+    note: >-
+      Covered by the grants recorded above.
   - name: Matthew Gabeler-Lee
     commits: [daf132d82]
     lines_before: 1

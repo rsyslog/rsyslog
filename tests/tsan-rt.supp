@@ -11,3 +11,9 @@ race:libfaketime
 # coverage and suppress only reports that include the external libcrypto frame.
 race:libcrypto.so.3
 race:libmysqlclient
+# libzmq is not TSan-instrumented. It hands messages and pipes from the
+# application thread to its own I/O and reaper threads through lock-free
+# queues and eventfd signalling that TSan cannot see, so frees in ZMQbg/Reaper
+# of objects allocated during omczmq sends are reported as races. Suppress only
+# reports with a libzmq frame; the czmq tests keep running under TSan.
+race:libzmq.so

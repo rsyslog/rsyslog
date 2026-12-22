@@ -5,7 +5,8 @@
 # they must reach the headerless error file but not the ruleset action, while
 # regular messages pass. The parser reports the drop via its return code, so
 # this also checks that the main queue consumer does not execute messages it
-# marked as discarded.
+# marked as discarded. Wait for the first file to open before rotating it.
+# A completed HUP must redirect the second dropped line to a new file.
 . ${srcdir:=.}/diag.sh init
 
 generate_conf
@@ -24,6 +25,14 @@ ruleset(name="input" parser="p3164") {
 startup
 
 tcpflood -p $TCPFLOOD_PORT -m1 -M "\"this is not syslog\""
+# The stream is buffered until HUP closes it. Bound the wait for creation.
+for ((i = 0; i < TB_TIMEOUT_STARTSTOP; ++i)); do
+    [ -f "$RSYSLOG_OUT_LOG.err" ] && break
+    "$TESTTOOL_DIR/msleep" 100
+done
+mv "$RSYSLOG_OUT_LOG.err" "$RSYSLOG_OUT_LOG.old" || error_exit 1
+issue_HUP
+tcpflood -p $TCPFLOOD_PORT -m1 -M "\"second headerless line\""
 tcpflood -p $TCPFLOOD_PORT -m1 -M "\"<13>Oct 11 22:14:15 host tag: normal\""
 
 shutdown_when_empty
@@ -31,6 +40,7 @@ wait_shutdown
 
 check_not_present 'this is not syslog'
 content_check 'normal'
-content_check 'this is not syslog' "${RSYSLOG_OUT_LOG}.err"
-
+content_check 'this is not syslog' "$RSYSLOG_OUT_LOG.old"
+check_not_present 'second headerless line'
+content_check 'second headerless line' "$RSYSLOG_OUT_LOG.err"
 exit_test

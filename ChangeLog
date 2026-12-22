@@ -1,6 +1,14 @@
 --------------------------------------------------------------------------------------
 Scheduled Release 8.2702.0 (aka 2027.02) 2027-02-16
 
+- 2026-12-22: imsolaris, compat: replace CDDL Solaris helpers with ASL 2.0 code
+  The Solaris STREAMS/door backend of imsolaris and the getifaddrs()
+  fallback for Solaris and AIX were reimplemented under Apache-2.0, and
+  solaris/cddllicense.txt was removed. Behavior change: if another syslogd
+  already owns the syslog door, imsolaris now reports an error and stops
+  its input instead of terminating rsyslogd. A stale door is recovered.
+  See https://github.com/rsyslog/rsyslog/issues/8309
+
 --------------------------------------------------------------------------------------
 Scheduled Release 8.2612.1 (aka 2026.12) 2026-12-08
 

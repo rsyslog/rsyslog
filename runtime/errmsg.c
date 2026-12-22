@@ -128,6 +128,7 @@ static rsRetVal oversizeJsonAddMsg(struct json_object *const json, const smsg_t 
 
 static rsRetVal oversizeJsonFromMsg(struct json_object **const json, const smsg_t *const pMsg) {
     struct templateEntry dateTpe;
+    smsg_t *snapshot = NULL;
     uchar *value = NULL;
     int valueLen = 0;
     DEFiRet;
@@ -135,27 +136,29 @@ static rsRetVal oversizeJsonFromMsg(struct json_object **const json, const smsg_
     memset(&dateTpe, 0, sizeof(dateTpe));
     dateTpe.data.field.eDateFormat = tplFmtRFC3339Date;
 
+    /* Property access may cache values before normal parsing runs. */
+    CHKmalloc(snapshot = MsgDup((smsg_t *)pMsg));
     CHKmalloc(*json = json_object_new_object());
     CHKiRet(oversizeJsonAddMsg(*json, pMsg));
     getRawMsg(pMsg, &value, &valueLen);
     CHKiRet(oversizeJsonAddStringLen(*json, "rawmsg", value, valueLen));
-    CHKiRet(oversizeJsonAddProp(*json, (smsg_t *)pMsg, "timereported", PROP_TIMESTAMP, &dateTpe));
-    CHKiRet(oversizeJsonAddProp(*json, (smsg_t *)pMsg, "hostname", PROP_HOSTNAME, NULL));
-    CHKiRet(oversizeJsonAddProp(*json, (smsg_t *)pMsg, "syslogtag", PROP_SYSLOGTAG, NULL));
-    CHKiRet(oversizeJsonAddProp(*json, (smsg_t *)pMsg, "inputname", PROP_INPUTNAME, NULL));
-    CHKiRet(oversizeJsonAddProp(*json, (smsg_t *)pMsg, "fromhost", PROP_FROMHOST, NULL));
-    CHKiRet(oversizeJsonAddProp(*json, (smsg_t *)pMsg, "fromhost-ip", PROP_FROMHOST_IP, NULL));
-    CHKiRet(oversizeJsonAddProp(*json, (smsg_t *)pMsg, "fromhost-port", PROP_FROMHOST_PORT, NULL));
-    CHKiRet(oversizeJsonAddProp(*json, (smsg_t *)pMsg, "pri", PROP_PRI, NULL));
-    CHKiRet(oversizeJsonAddProp(*json, (smsg_t *)pMsg, "syslogfacility", PROP_SYSLOGFACILITY, NULL));
-    CHKiRet(oversizeJsonAddProp(*json, (smsg_t *)pMsg, "syslogseverity", PROP_SYSLOGSEVERITY, NULL));
-    CHKiRet(oversizeJsonAddProp(*json, (smsg_t *)pMsg, "timegenerated", PROP_TIMEGENERATED, &dateTpe));
-    CHKiRet(oversizeJsonAddProp(*json, (smsg_t *)pMsg, "programname", PROP_PROGRAMNAME, NULL));
-    CHKiRet(oversizeJsonAddProp(*json, (smsg_t *)pMsg, "protocol-version", PROP_PROTOCOL_VERSION, NULL));
-    CHKiRet(oversizeJsonAddProp(*json, (smsg_t *)pMsg, "structured-data", PROP_STRUCTURED_DATA, NULL));
-    CHKiRet(oversizeJsonAddProp(*json, (smsg_t *)pMsg, "app-name", PROP_APP_NAME, NULL));
-    CHKiRet(oversizeJsonAddProp(*json, (smsg_t *)pMsg, "procid", PROP_PROCID, NULL));
-    CHKiRet(oversizeJsonAddProp(*json, (smsg_t *)pMsg, "msgid", PROP_MSGID, NULL));
+    CHKiRet(oversizeJsonAddProp(*json, snapshot, "timereported", PROP_TIMESTAMP, &dateTpe));
+    CHKiRet(oversizeJsonAddProp(*json, snapshot, "hostname", PROP_HOSTNAME, NULL));
+    CHKiRet(oversizeJsonAddProp(*json, snapshot, "syslogtag", PROP_SYSLOGTAG, NULL));
+    CHKiRet(oversizeJsonAddProp(*json, snapshot, "inputname", PROP_INPUTNAME, NULL));
+    CHKiRet(oversizeJsonAddProp(*json, snapshot, "fromhost", PROP_FROMHOST, NULL));
+    CHKiRet(oversizeJsonAddProp(*json, snapshot, "fromhost-ip", PROP_FROMHOST_IP, NULL));
+    CHKiRet(oversizeJsonAddProp(*json, snapshot, "fromhost-port", PROP_FROMHOST_PORT, NULL));
+    CHKiRet(oversizeJsonAddProp(*json, snapshot, "pri", PROP_PRI, NULL));
+    CHKiRet(oversizeJsonAddProp(*json, snapshot, "syslogfacility", PROP_SYSLOGFACILITY, NULL));
+    CHKiRet(oversizeJsonAddProp(*json, snapshot, "syslogseverity", PROP_SYSLOGSEVERITY, NULL));
+    CHKiRet(oversizeJsonAddProp(*json, snapshot, "timegenerated", PROP_TIMEGENERATED, &dateTpe));
+    CHKiRet(oversizeJsonAddProp(*json, snapshot, "programname", PROP_PROGRAMNAME, NULL));
+    CHKiRet(oversizeJsonAddProp(*json, snapshot, "protocol-version", PROP_PROTOCOL_VERSION, NULL));
+    CHKiRet(oversizeJsonAddProp(*json, snapshot, "structured-data", PROP_STRUCTURED_DATA, NULL));
+    CHKiRet(oversizeJsonAddProp(*json, snapshot, "app-name", PROP_APP_NAME, NULL));
+    CHKiRet(oversizeJsonAddProp(*json, snapshot, "procid", PROP_PROCID, NULL));
+    CHKiRet(oversizeJsonAddProp(*json, snapshot, "msgid", PROP_MSGID, NULL));
 #ifdef USE_LIBUUID
     if (pMsg->pszUUID == NULL) {
         json_object_object_add(*json, "uuid", NULL);
@@ -168,6 +171,7 @@ static rsRetVal oversizeJsonFromMsg(struct json_object **const json, const smsg_
     }
 
 finalize_it:
+    if (snapshot != NULL) msgDestruct(&snapshot);
     RETiRet;
 }
 

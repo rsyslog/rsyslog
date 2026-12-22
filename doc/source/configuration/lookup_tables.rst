@@ -159,6 +159,15 @@ Parameters:
 
     **file** <string literal, file path, mandatory> : Path to external json database file.
 
+    **regex.maxKeyLength** <size, default: 1024> : Maximum key length, in
+    bytes, that a ``regex`` table evaluates. Longer keys return the table's
+    ``nomatch`` value without evaluating any pattern, which bounds the cost of
+    unanchored patterns on very long keys. Set it to ``0`` to allow keys of any
+    length (the behavior before 8.2702.0). Other table types ignore the
+    setting. The value is kept across reloads.
+
+    .. versionadded:: 8.2702.0
+
     **reloadOnHUP** <on|off, default: on> : Whether or not table should be reloaded when process receives HUP signal.
 
 A definition setting all the parameters looks like:
