@@ -1,17 +1,22 @@
 # SPDX-License-Identifier: Apache-2.0
 # Provenance ledger entry; see doc/ai/relicensing/README.md for the format.
 file: runtime/msg.h
-spdx: LGPL-3.0-or-later
-status: partially_cleared
+spdx: Apache-2.0
+former_spdx: LGPL-3.0-or-later
+status: relicensed
 history_reviewed_at: a5f540344 # main after PR 8142
 method: "git blame -w -M -C -C; git log --follow; commit texts searched for contribution credits"
 note: >-
   Companion of runtime/msg.c, handled in the same series. Of 372 lines,
   all but the entries below are Adiscon (Rainer Gerhards and Adiscon
   staff) or Advens code. Advens contributions are covered by the grant
-  recorded in runtime__msg.c.yaml; as agreed, Jérémie Jourdin commits the
-  final header change himself. The file has no sysklogd ancestry.
+  recorded in runtime__msg.c.yaml; as agreed, Jérémie Jourdin committed
+  the header change himself. The file has no sysklogd ancestry.
 contributors:
+  - name: Advens and Jérémie Jourdin
+    basis: consent
+    note: >-
+      Covered by the grants recorded in runtime__msg.c.yaml.
   - name: Tim Gates
     commits: [e3247d455]
     lines_before: 6

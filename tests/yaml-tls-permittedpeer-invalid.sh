@@ -27,7 +27,7 @@ modules:
     StreamDriver.CAFile: "'$srcdir'/tls-certs/ca.pem"
     StreamDriver.CertFile: "'$srcdir'/tls-certs/cert.pem"
     StreamDriver.KeyFile: "'$srcdir'/tls-certs/key.pem"
-    PermittedPeer: ["*.com"]
+    PermittedPeer: ["*.rsyslog.com"]
 inputs:
   - type: imtcp
     address: "127.0.0.1"

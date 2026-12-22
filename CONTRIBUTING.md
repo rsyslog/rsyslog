@@ -97,18 +97,24 @@ To speed up reviews and keep history consistent, please follow these rules for c
 - **Base prompt (canonical, in-repo; for agents/offline):**
   `ai/rsyslog_commit_assistant/base_prompt.txt`
 
-**Rules (must):**
+**Rules (must)** (canonical text: `.agent/skills/rsyslog_commit/SKILL.md`):
 - ASCII only.
-- Title ≤ **62** characters; body lines ≤ **72** characters.
-- Title format: `<component>: <concise action>`
+- Title <= **62** characters; body lines <= **72** characters.
+- Title format: `<component>: <imperative action>`
   Examples: `omhttp: migrate to OMODTX`, `docs: clarify imfile wildcards`.
-- Lead with a brief **non-technical “why”** (modernization, maintainability, performance, security, Docker/CI readiness, user value).
-- Include **Impact:** one line when tests or user-visible behavior change.
-- Add a one-line **Before/After** behavior summary.
-- Provide a **technical overview** (conceptual, not line-by-line) in 4–12 lines.
-- Footer with full-URL reference(s):
+- Bugfixes, behavior changes and security fixes: lead with a brief
+  **non-technical "why"**, add **Impact:** (one line), a one-line
+  **Before/After**, a **technical overview** (conceptual, 4-12 lines) and the
+  test that covers the change. Docs, tests, CI and refactors may use a short
+  why plus description.
+- Trailer block at the end: full-URL reference(s), credits, then the AI trailer:
   - `Fixes: https://github.com/rsyslog/rsyslog/issues/<id>` (only if conclusively fixed)
   - otherwise `Refs: https://github.com/rsyslog/rsyslog/issues/<id>`
+  - `Assisted-by: AGENT:MODEL` when AI helped (see above)
+- Do not put private session or chat links into commits.
+- Security and hardening fixes have extra rules (neutral wording for hardening,
+  advisory fields for published fixes, never a public commit for an
+  unpublished vulnerability); see section 2b of the skill and `SECURITY.md`.
 
 Do **not** include secrets/tokens or paste sensitive data from diffs.
 

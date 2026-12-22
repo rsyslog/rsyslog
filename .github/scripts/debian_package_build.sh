@@ -161,7 +161,20 @@ PY
       > /etc/apt/sources.list.d/rsyslog-deb-src.list
   fi
 
-  apt-get update
+  # A mirror may briefly serve an index inconsistent with its signed Release
+  # file while syncing. Retry the complete update, never accepting stale lists.
+  local attempt
+  for attempt in 1 2 3; do
+    if apt-get update -o APT::Update::Error-Mode=any; then
+      break
+    fi
+    if [ "$attempt" -eq 3 ]; then
+      echo "ERROR: source package index update failed after $attempt attempts" >&2
+      return 1
+    fi
+    echo "WARNING: source package index update failed; retrying ($attempt/3)" >&2
+    sleep 15
+  done
   apt-cache showsrc rsyslog >/dev/null 2>&1 || {
     echo "ERROR: target Debian release does not provide rsyslog source metadata" >&2
     return 1
@@ -199,6 +212,27 @@ fetch_debian_release_packaging() {
   cp -r "$source_dir/debian" "$target_dir"
   printf '%s\n' "$packaging_version" > "$version_file"
   rm -rf "$source_root"
+}
+
+# Print the version of the target release's rsyslog source package that
+# fetch_debian_release_packaging would download now, without its epoch.
+# The daily stable preflight compares it with the published build inputs.
+native_source_version() {
+  local listing version
+
+  enable_debian_source_repositories >&2
+  listing="$(apt-get source --print-uris --only-source rsyslog)"
+  # Each URI line is: '<uri>' <file name> <size> <hash>.
+  version="$(
+    printf '%s\n' "$listing" |
+      awk '$2 ~ /^rsyslog_.*\.dsc$/ { name = $2; sub(/^rsyslog_/, "", name);
+        sub(/\.dsc$/, "", name); print name; exit }'
+  )"
+  if [ -z "$version" ]; then
+    echo "ERROR: could not determine the target release's rsyslog source version" >&2
+    return 1
+  fi
+  printf '%s\n' "$version"
 }
 
 apply_control_replacements() {
@@ -636,6 +670,7 @@ case "${1:-}" in
   install_prereqs) shift; install_prereqs "$@" ;;
   fetch_debian_packaging) shift; fetch_debian_packaging "$@" ;;
   fetch_debian_release_packaging) shift; fetch_debian_release_packaging "$@" ;;
+  native_source_version) shift; native_source_version "$@" ;;
   apply_control_replacements) shift; apply_control_replacements "$@" ;;
   apply_install_manifest_additions) shift; apply_install_manifest_additions "$@" ;;
   run_dist_build) shift; run_dist_build "$@" ;;

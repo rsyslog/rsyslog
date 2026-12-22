@@ -219,9 +219,8 @@ static rsRetVal addListener(instanceConf_t *iconf) {
                 LogError(0, NO_ERRCODE, "could not load cert %s", runModConf->serverCertPath);
                 ABORT_FINALIZE(RS_RET_ERR);
             }
-            const char *server_key = zcert_public_txt(serverCert);
+            zsock_set_curve_serverkey(pData->sock, zcert_public_txt(serverCert));
             zcert_destroy(&serverCert);
-            zsock_set_curve_serverkey(pData->sock, server_key);
 
             zcert_t *clientCert = zcert_load(runModConf->clientCertPath);
             if (!clientCert) {

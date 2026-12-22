@@ -14,13 +14,20 @@ Commands:
   generate-repo <artifact-dir> <repo-dir> <suite> <component> <arch>
   fetch-verified-indexes <repo-url> <repo-dir> <suite> <component> <expected-key-fingerprint> <arch>...
   verify-repo <repo-url> <suite> <component> <arch> <version> <expected-key-fingerprint> [require-source-package]
+  published-state <repo-url> <work-dir> <suite> <component> <expected-key-fingerprint> <target> <output-json> <arch>...
   self-test
 
 Environment:
+  BUILD_INPUTS_FILE              manifest: embed this build-input record
+                                 (daily-build-inputs.py record) as
+                                 "build_inputs"
   ARCHIVE_RELEASE_VALID_SECONDS  generate-repo: add Valid-Until (now + seconds)
                                  to Release and InRelease; unset adds none
   ARCHIVE_REQUIRE_VALID_UNTIL    verify-repo: when "true", the signed
                                  InRelease must carry a future Valid-Until
+  ARCHIVE_FETCH_ALLOW_HTTP       test hook: also accept plain HTTP URLs
+  ARCHIVE_VERIFIED_RELEASE_FILE  fetch-verified-indexes: also store the
+                                 verified Release text at this path
   ARCHIVE_ALLOW_EMPTY_INDEX      fetch-verified-indexes: when "true", an
                                  InRelease answered with HTTP 404 starts
                                  from empty indexes even though
@@ -268,6 +275,12 @@ manifest = {
     "github_run_number": os.environ.get("GITHUB_RUN_NUMBER", ""),
     "files": files,
 }
+# The preflight of later runs compares its build inputs with this record of
+# the published package (devtools/release/daily-build-inputs.py).
+build_inputs_file = os.environ.get("BUILD_INPUTS_FILE", "")
+if build_inputs_file:
+    with open(build_inputs_file, encoding="utf-8") as fh:
+        manifest["build_inputs"] = json.load(fh)
 with open(os.path.join(artifact_dir, "manifest.json"), "w", encoding="utf-8") as fh:
     json.dump(manifest, fh, indent=2, sort_keys=True)
     fh.write("\n")
@@ -673,6 +686,93 @@ cmd_fetch_verified_indexes() (
   for rel in "${index_paths[@]}"; do
     mv "$tmp_dir/verified/$rel" "$repo_dir/dists/$suite/$rel"
   done
+  # Optional copy of the verified Release text, kept outside <repo-dir> so a
+  # publication never picks it up.
+  if [ -n "${ARCHIVE_VERIFIED_RELEASE_FILE:-}" ]; then
+    cp "$tmp_dir/Release" "$ARCHIVE_VERIFIED_RELEASE_FILE"
+  fi
+)
+
+# Describe what is published for one target, for the daily stable preflight.
+# Writes <output-json> (daily-build-inputs.py published) and exits 0 when the
+# signed archive state was read, including the verified "nothing published
+# yet" case.  Exits 3 when the state cannot be read or verified: callers must
+# not mistake a temporarily unreachable archive for a first publication.
+cmd_published_state() (
+  [ "$#" -ge 8 ] ||
+    die "usage: published-state <repo-url> <work-dir> <suite> <component> <expected-key-fingerprint> <target> <output-json> <arch>..."
+  local repo_url="${1%/}"
+  local work_dir="$2"
+  local suite="$3"
+  local component="$4"
+  local expected_key_fpr="$5"
+  local target="$6"
+  local output="$7"
+  local script_dir rc
+  shift 7
+
+  unavailable() {
+    echo "ERROR: published archive state unavailable: $*" >&2
+    exit 3
+  }
+
+  [ -n "$expected_key_fpr" ] || unavailable "no expected archive signing key fingerprint"
+  script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  rm -rf "$work_dir"
+  mkdir -p "$work_dir/repo"
+  export GNUPGHOME="$work_dir/gnupg"
+  install -m 700 -d "$GNUPGHOME"
+
+  rc=0
+  http_fetch "$repo_url/rsyslog-archive-keyring.asc" "$work_dir/keyring.asc" || rc=$?
+  case "$rc" in
+    0)
+      gpg --batch --quiet --import "$work_dir/keyring.asc" ||
+        unavailable "cannot import $repo_url/rsyslog-archive-keyring.asc"
+      # Accepts the archive only when its InRelease verifies with the
+      # expected key; an InRelease and publication-status.json that are
+      # both missing (HTTP 404) leave the indexes empty.
+      (ARCHIVE_VERIFIED_RELEASE_FILE="$work_dir/Release" \
+        cmd_fetch_verified_indexes "$repo_url" "$work_dir/repo" "$suite" \
+        "$component" "$expected_key_fpr" "$@") ||
+        unavailable "cannot verify the published indexes of $repo_url"
+      ;;
+    4)
+      # A prefix that was never published has no keyring either.  Only a
+      # missing InRelease and publication-status.json confirm that.
+      rc=0
+      http_fetch "$repo_url/dists/$suite/InRelease" "$work_dir/InRelease" || rc=$?
+      [ "$rc" -eq 4 ] ||
+        unavailable "$repo_url has an InRelease but no rsyslog-archive-keyring.asc"
+      rc=0
+      http_fetch "$repo_url/publication-status.json" "$work_dir/status" || rc=$?
+      [ "$rc" -eq 4 ] ||
+        unavailable "$repo_url was published before but serves no keyring or InRelease"
+      ;;
+    *) unavailable "cannot download $repo_url/rsyslog-archive-keyring.asc" ;;
+  esac
+
+  local -a arch_args=()
+  local arch
+  for arch in "$@"; do
+    arch_args+=(--arch "$arch")
+  done
+  if [ -f "$work_dir/Release" ]; then
+    arch_args+=(--release-file "$work_dir/Release")
+  fi
+  rc=0
+  python3 "$script_dir/daily-build-inputs.py" published \
+    --indexes-dir "$work_dir/repo/dists/$suite" \
+    --repo-url "$repo_url" \
+    --component "$component" \
+    --target "$target" \
+    "${arch_args[@]}" \
+    --output "$output" || rc=$?
+  case "$rc" in
+    0) ;;
+    3) exit 3 ;;
+    *) die "could not evaluate the published archive state" ;;
+  esac
 )
 
 # Fail unless a verified Release text carries a Valid-Until in the future.
@@ -1005,6 +1105,7 @@ case "$command" in
   stamp-changelog) shift; cmd_stamp_changelog "$@" ;;
   build-package) shift; cmd_build_package "$@" ;;
   manifest) shift; cmd_manifest "$@" ;;
+  published-state) shift; cmd_published_state "$@" ;;
   generate-repo) shift; cmd_generate_repo "$@" ;;
   fetch-verified-indexes) shift; cmd_fetch_verified_indexes "$@" ;;
   verify-repo) shift; cmd_verify_repo "$@" ;;

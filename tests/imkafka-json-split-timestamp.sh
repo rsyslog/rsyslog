@@ -2,6 +2,12 @@
 # SPDX-License-Identifier: Apache-2.0
 # Test for imkafka JSON message splitting with timestamp edge cases
 # This file is part of the rsyslog project, released under ASL 2.0
+#
+# Oracle: kcat publishes the batch right after rsyslog startup. imkafka may
+# not have joined its consumer group yet; auto.offset.reset=smallest still
+# delivers the record once it has, but a bare shutdown_when_empty would see an
+# empty main queue and stop rsyslog first. So the test waits (wait_content,
+# bounded by TB_TEST_TIMEOUT) for the expected output before shutting down.
 . ${srcdir:=.}/diag.sh init
 check_command_available kcat
 export KEEP_KAFKA_RUNNING="YES"
@@ -53,6 +59,10 @@ startup
 # 3. Record with invalid timestamp format (should use current time)
 printf '%s\n' '{"records":[{"time":"2025-02-20T03:19:34.655Z","msg":"with-timestamp"},{"msg":"no-timestamp"},{"time":"invalid-format","msg":"bad-timestamp"}]}' | kcat -P -b localhost:29092 -t $RANDTOPIC
 
+# wait until imkafka delivered the record(s), see oracle note above
+wait_content '"msg":"with-timestamp"'
+wait_content '"msg":"no-timestamp"'
+wait_content '"msg":"bad-timestamp"'
 shutdown_when_empty
 wait_shutdown
 
@@ -64,6 +74,6 @@ content_count_check '"msg":"no-timestamp"' 1
 content_count_check '"msg":"bad-timestamp"' 1
 
 # Verify that splitting occurred - the "records" wrapper should NOT be present
-content_check --regex '^[^"]*"records":' --invert
+check_not_present '^[^"]*"records":'
 
 exit_test

@@ -204,6 +204,16 @@ arithmetic in the receive path.
   unsuccessful searches. They also assert exact message bytes, parse outcomes,
   and lengths for final-brace, boundary, ordinary-miss, and valid-object cases.
 
+## mmexternal skip-path coverage
+
+- `tests/mmexternal-errorfile.sh` and its YAML companion
+  `tests/yaml-mmexternal-errorfile.sh` check that messages the helper cannot
+  process continue unmodified and get one `errorFile` JSON Lines record each
+  (helper exits without reply; helper answers with non-JSON). Shell helpers
+  only, no external services.
+- `runtime_unit_mmexternal_retry` (`tests/unit/mmexternal_retry_test.c`)
+  checks that a broken pipe allows at most one helper restart per request.
+
 ## imuxsock timestamp rewrite coverage
 
 `tests/imuxsock-timestamp-rewrite.sh`, its `-vg.sh` wrapper, and the YAML
@@ -247,3 +257,11 @@ coverage requires libyaml.
 `tests/imklog-internalmsgfacility.sh` and its YAML companion
 `tests/yaml-imklog-internalmsgfacility.sh` check that an imklog diagnostic
 uses the configured facility and retains its error severity.
+
+## omdtls handshake timeout coverage
+
+- `tests/omdtls-handshake-timeout.sh` and its YAML companion
+  `tests/yaml-omdtls-handshake-timeout.sh` point omdtls at a loopback UDP
+  port that never answers and expect the handshake timeout error (default
+  10000 ms, 2000 ms via `handshakeTimeout` in the YAML variant). They need
+  only OpenSSL and python3, no external services.
