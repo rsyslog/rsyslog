@@ -973,6 +973,7 @@ TESTS_DEFAULT = \
 	incltest_dir_wildcard.sh \
 	incltest_dir_empty_wildcard.sh \
 	linkedlistqueue.sh \
+	lookup-regex-limit.sh \
 	lookup_table.sh \
 	lookup_table-daemon-shutdown.sh \
 	lookup_table-hup-backgrounded.sh \
@@ -1201,6 +1202,7 @@ TESTS_LIBYAML = \
 	yaml-imudp-timerequery-negative.sh \
 	yaml-statements-reload-lookup.sh \
 	yaml-lookup-table-duplicate.sh \
+	yaml-lookup-regex-limit.sh \
 	yaml-action-duplicate-name.sh \
 	yaml-action-copymsg.sh \
 	yaml-mmexternal-errorfile.sh \
