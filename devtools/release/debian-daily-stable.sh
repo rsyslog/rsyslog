@@ -94,8 +94,9 @@ cmd_version() {
     die "RSYSLOG_BUILD_DATE must use YYYYMMDD"
 
   case "${PACKAGE_DISTRO:-}:${PACKAGE_DISTRO_VERSION:-}" in
-  ubuntu:26.04 | debian:13)
-    # The pilot publishes at most one immutable source/package set for a build date.
+  ubuntu:?* | debian:?*)
+    # Every APT archive target publishes at most one immutable source/package
+    # set for a build date, versioned 8.YYMM.D by that date.
     # Run, attempt and Git provenance remain in the publication and package manifests.
     base="$(calendar_upstream_version "$date")"
     version="$base-1adiscon1"
@@ -935,6 +936,9 @@ cmd_self_test() (
   [ "$(PACKAGE_DISTRO=debian PACKAGE_DISTRO_VERSION=13 \
     RSYSLOG_BUILD_DATE=20261209 GITHUB_OUTPUT= cmd_version)" = 8.2612.9-1adiscon1 ] ||
     die "Debian 13 did not select the calendar package version"
+  [ "$(PACKAGE_DISTRO=debian PACKAGE_DISTRO_VERSION=12 \
+    RSYSLOG_BUILD_DATE=20261209 GITHUB_OUTPUT='' cmd_version)" = 8.2612.9-1adiscon1 ] ||
+    die "a further APT target did not select the calendar package version"
   dpkg --compare-versions 8.2612.9-1adiscon1 \
     gt '8.2612.1+daily20261208.154.1+gite5572218e97e-1adiscon1' ||
     die "Debian calendar version must upgrade its pre-cutover baseline"

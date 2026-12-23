@@ -1,5 +1,10 @@
 {
-  "allowed_patch_skips": [],
+  "allowed_patch_skips": [
+    {
+      "patch": "Increase-timeouts-in-imfile-basic-2GB-file-and-imfile-tru.patch",
+      "reason": "Debian 12 carries the 2 GiB imfile timeout increase that current upstream already includes with later test updates."
+    }
+  ],
   "supplemental_build_deps": [],
   "control_replacements": [
     {
@@ -31,5 +36,12 @@
       "reason": "Current upstream auto-enables omkinesis when libcurl supports it, but the native Debian 12 packaging has no package for this optional module."
     }
   ],
-  "patch_refreshes": []
+  "patch_refreshes": [
+    {
+      "patch": "Don-t-create-a-database.patch",
+      "sha256": "6fc7df99a2620abd7e99890bac6fa47a0953ddbe8f6215217d2ad27ad79b1062",
+      "replacement": "debian-patch-refreshes/dont-create-database.patch",
+      "reason": "Debian 12 8.2302.0 lets dbconfig-common create the database and makes MySQL table creation idempotent (the same semantics as Debian 13); refresh only context for upstream c3491993 BIGINT IDs."
+    }
+  ]
 }
