@@ -44,6 +44,7 @@ DEB_POLICIES = [
     ".github/debian-daily-stable-12-policy.yml",
     ".github/ubuntu-daily-stable-26.04-policy.yml",
     ".github/ubuntu-daily-stable-24.04-policy.yml",
+    ".github/ubuntu-daily-stable-22.04-policy.yml",
 ]
 FEATURE_CONTRACT = ".github/daily-stable-package-features.yml"
 

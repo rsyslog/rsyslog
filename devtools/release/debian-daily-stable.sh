@@ -257,7 +257,11 @@ for name in sorted(os.listdir(artifact_dir)):
     if not os.path.isfile(path) or not name.endswith(release_suffixes):
         continue
     with open(path, "rb") as fh:
-        digest = hashlib.file_digest(fh, "sha256").hexdigest()
+        # hashlib.file_digest needs Python 3.11; older targets run 3.8-3.10.
+        hasher = hashlib.sha256()
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            hasher.update(chunk)
+        digest = hasher.hexdigest()
     files.append({"name": name, "sha256": digest, "size": os.path.getsize(path)})
 
 manifest = {
