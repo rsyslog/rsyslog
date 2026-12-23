@@ -74,8 +74,6 @@ static rsRetVal finishCompressedStream(tcps_sess_t *pThis);
 
 /* Standard-Constructor */
 BEGINobjConstruct(tcps_sess) /* be sure to specify the object type also in END macro! */
-    size_t bufSize;
-
     pThis->iMsg = 0; /* just make sure... */
     pThis->iMaxLine = glbl.GetMaxLine(runConf);
     pThis->inputState = eAtStrtFram; /* indicate frame header expected */
@@ -103,10 +101,8 @@ BEGINobjConstruct(tcps_sess) /* be sure to specify the object type also in END m
     pThis->zstd_window_reservation = 0;
     memset(&pThis->zstrm, 0, sizeof(pThis->zstrm));
     memset(pThis->tlsProbeBuf, 0, sizeof(pThis->tlsProbeBuf));
-    /* now allocate the message reception buffer */
-    bufSize = (size_t)pThis->iMaxLine + 1;
-    CHKmalloc(pThis->pMsg = (uchar *)malloc(bufSize));
-finalize_it:
+    /* The message reception buffer is allocated in tcps_sessConstructFinalize():
+     * an error in here would not be reported to the caller of Construct(). */
 ENDobjConstruct(tcps_sess)
 
 
@@ -115,8 +111,10 @@ ENDobjConstruct(tcps_sess)
 static rsRetVal tcps_sessConstructFinalize(tcps_sess_t *pThis) {
     DEFiRet;
     ISOBJ_TYPE_assert(pThis, tcps_sess);
+    /* now allocate the message reception buffer */
+    CHKmalloc(pThis->pMsg = (uchar *)malloc((size_t)pThis->iMaxLine + 1));
     /* a per-listener maxMessageSize may only lower the global limit; the receive buffer
-     * allocated in the constructor stays sized for the global limit, which is safe. */
+     * allocated above stays sized for the global limit, which is safe. */
     if (pThis->pSrv->max_message_size > 0 && pThis->pSrv->max_message_size < pThis->iMaxLine) {
         pThis->iMaxLine = pThis->pSrv->max_message_size;
     }
