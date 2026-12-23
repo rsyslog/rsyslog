@@ -35,7 +35,7 @@ BUILT_SOURCES = remote.pb-c.c remote.pb-c.h
 remote.pb-c.c remote.pb-c.h: remote.pb-c.stamp
 
 remote.pb-c.stamp: remote.proto
-	$(PROTOC_C) --proto_path=$(srcdir) --c_out=. $<
+	$(PROTOC_C) --proto_path=$(srcdir) --c_out=. $(srcdir)/remote.proto
 	{ \
 		echo '#if defined(__GNUC__)'; \
 		echo '#pragma GCC diagnostic push'; \
