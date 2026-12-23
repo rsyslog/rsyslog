@@ -41,6 +41,7 @@ RPM_POLICIES = [
 ]
 DEB_POLICIES = [
     ".github/debian-daily-stable-13-policy.yml",
+    ".github/debian-daily-stable-12-policy.yml",
     ".github/ubuntu-daily-stable-26.04-policy.yml",
 ]
 FEATURE_CONTRACT = ".github/daily-stable-package-features.yml"
