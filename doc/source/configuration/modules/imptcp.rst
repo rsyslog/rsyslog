@@ -26,6 +26,13 @@ can be used.
    Reverse DNS lookups for remote senders are cached. Set the TTL via
    :ref:`reverse_dns_cache`.
 
+.. note::
+   imptcp has no ``AllowedSender`` parameter of its own. Its TCP listeners
+   honor the TCP list of the legacy
+   :doc:`../input_directives/rsconf1_allowedsender` directive: connections
+   from senders that are not on that list are refused. The list is not
+   applied to Unix socket listeners.
+
 Notable Features
 ================
 
