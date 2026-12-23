@@ -70,8 +70,8 @@ jobs:
       schedule_enabled_variable: DEBIAN12_DAILY_STABLE_ENABLED
       distro: debian
       distro_label: Debian
-      distro_version: '12'
-      suite: bookworm
-      builder_image: 'debian:bookworm'
-      policy_file: .github/debian-daily-stable-12-policy.yml
+      distro_version: '11'
+      suite: bullseye
+      builder_image: 'debian:bullseye'
+      policy_file: .github/debian-daily-stable-11-policy.yml
       failure_issue_labels: '["release", "packaging", "debian", "daily-stable", "automated"]'
