@@ -329,6 +329,11 @@ jobs:
       # Callers pass a tagged distribution image (checked by test-daily-build-inputs.py).
       image: ${{ inputs.builder_image }} # zizmor: ignore[unpinned-images]
       options: --user root
+    # Container steps otherwise run under sh; older dash releases (Debian 12)
+    # reject 'set -o pipefail'.
+    defaults:
+      run:
+        shell: bash
     permissions:
       contents: read
     env:
