@@ -17,11 +17,11 @@ documentation, and service unit remain unchanged. If Fedora adds a downstream
 patch, the build stops for review instead of silently dropping it.
 
 Package construction does not run for pull requests. The workflow is
-currently disabled in GitHub (status 2026-12-08) and nothing has been
-published to `rpm/daily-stable/fedora/44` yet; once it is enabled again,
-scheduled publishing is gated by `FEDORA44_DAILY_STABLE_ENABLED`, and manual
-dispatch remains available for recovery and controlled end-to-end
-verification.
+dispatch-only for now, like every new target: it has no `schedule:` trigger
+until the maintainer approves one, so enabling it in GitHub starts no daily
+runs. Once the schedule is back, scheduled publishing is gated by
+`FEDORA44_DAILY_STABLE_ENABLED`, and manual dispatch remains available for
+recovery and controlled end-to-end verification.
 
 ## Archive layout and retention
 
@@ -109,14 +109,15 @@ No new private key or server credential is required.
 
 ## Provisioning and recovery
 
-1. Leave the schedule flag unset or false.
+1. Keep the workflow dispatch-only (no `schedule:`) and the schedule flag unset or false.
 2. Run the workflow manually with publication disabled and inspect the RPMs.
 3. Run it manually with publication enabled.
 4. Confirm the published metadata signature and clean-install the exact new
    EVR from `packages.rsyslog.com` in native `fedora:44` containers for both architectures;
    verify all installed EVRs,
    `rsyslogd -v`, and `rsyslogd -N1`.
-5. Set `FEDORA44_DAILY_STABLE_ENABLED=true`.
+5. With the maintainer's go, restore the `schedule:` trigger and set
+   `FEDORA44_DAILY_STABLE_ENABLED=true`.
 
 The scheduled workflow opens or updates an issue if its build, publication,
 or installation verification fails.
