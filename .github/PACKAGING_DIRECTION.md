@@ -26,6 +26,15 @@ per distribution, and distributions and releases can be added or dropped.
 Ubuntu packages will no longer be built on Launchpad.  Libraries closely tied
 to rsyslog (for example librelp) are expected to use the same pipeline later.
 
+What users should get from it (maintainer statement, 2026-12-23): a
+best-practice rsyslog distribution that stays close to each distribution's
+own packaging and can still cover unusual needs through add-on packages.  A
+secondary goal is that the project's container images
+(`packaging/docker/rsyslog`) can be built from this archive more easily.
+How add-on modules are grouped into packages and what the `rsyslog-standard`
+and `rsyslog-full` profiles contain is not decided yet; a concept is under
+maintainer review.
+
 ## Packaging model
 
 - **Native rebase everywhere.**  Each target starts from the distribution's
