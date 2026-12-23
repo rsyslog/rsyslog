@@ -31,9 +31,10 @@ best-practice rsyslog distribution that stays close to each distribution's
 own packaging and can still cover unusual needs through add-on packages.  A
 secondary goal is that the project's container images
 (`packaging/docker/rsyslog`) can be built from this archive more easily.
-How add-on modules are grouped into packages and what the `rsyslog-standard`
-and `rsyslog-full` profiles contain is not decided yet; a concept is under
-maintainer review.
+How add-on modules are grouped into packages and what the
+`rsyslog-standard` and `rsyslog-full` profiles contain is described in
+[`DAILY_STABLE_PACKAGE_FEATURES.md`](DAILY_STABLE_PACKAGE_FEATURES.md); it
+applies to Debian and Ubuntu first.
 
 ## Packaging model
 

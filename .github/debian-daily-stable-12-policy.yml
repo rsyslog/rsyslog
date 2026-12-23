@@ -30,12 +30,7 @@
       "reason": "Current upstream adds the GSSAPI network stream driver after Debian 12's rsyslog install manifest; ship it with the other GSSAPI plugins."
     }
   ],
-  "not_installed_paths": [
-    {
-      "path": "usr/lib/*/rsyslog/omkinesis.so",
-      "reason": "Current upstream auto-enables omkinesis when libcurl supports it, but the native Debian 12 packaging has no package for this optional module."
-    }
-  ],
+  "not_installed_paths": [],
   "patch_refreshes": [
     {
       "patch": "Don-t-create-a-database.patch",
