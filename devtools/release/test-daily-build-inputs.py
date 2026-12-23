@@ -56,7 +56,8 @@ ARCHES = ("amd64", "arm64")
 WORKFLOWS = (".github/workflows/apt_daily_stable.yml",)
 CALLERS = (".github/workflows/debian_daily_stable.yml",
            ".github/workflows/debian12_daily_stable.yml",
-           ".github/workflows/ubuntu_daily_stable.yml")
+           ".github/workflows/ubuntu_daily_stable.yml",
+           ".github/workflows/ubuntu2404_daily_stable.yml")
 POLICY = ".github/debian-daily-stable-13-policy.yml"
 
 # Files used by the workflows that cannot change the built packages: test,
@@ -431,7 +432,8 @@ class WorkflowCoverageTest(unittest.TestCase):
             self.assertIsNotNone(policy, caller)
             self.assertTrue((REPO / policy.group(1)).is_file(), caller)
         for policy in (POLICY, ".github/debian-daily-stable-12-policy.yml",
-                       ".github/ubuntu-daily-stable-26.04-policy.yml"):
+                       ".github/ubuntu-daily-stable-26.04-policy.yml",
+                       ".github/ubuntu-daily-stable-24.04-policy.yml"):
             data = json.loads((REPO / policy).read_text())
             for entry in data.get("patch_refreshes", []):
                 rel = (Path(policy).parent / entry["replacement"]).as_posix()

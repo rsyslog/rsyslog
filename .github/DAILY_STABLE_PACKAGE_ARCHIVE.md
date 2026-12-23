@@ -21,6 +21,7 @@ requires a current-upstream delta.
 | --- | --- | --- | --- | --- |
 | Debian | 13 (trixie) | amd64, arm64 | `apt/daily-stable/debian/13` | `debian_daily_stable.yml` |
 | Debian | 12 (bookworm) | amd64, arm64 | `apt/daily-stable/debian/12` | `debian12_daily_stable.yml` |
+| Ubuntu | 24.04 (noble) | amd64, arm64 | `apt/daily-stable/ubuntu/24.04` | `ubuntu2404_daily_stable.yml` |
 | Ubuntu | 26.04 (resolute) | amd64, arm64 | `apt/daily-stable/ubuntu/26.04` | `ubuntu_daily_stable.yml` |
 | Enterprise Linux | 10 | x86_64, aarch64 | `rpm/daily-stable/el/10` | `el10_daily_stable.yml` |
 | Fedora | 44 | x86_64, aarch64 | `rpm/daily-stable/fedora/44` | `fedora44_daily_stable.yml` |
@@ -44,7 +45,25 @@ A further APT target is a new caller file plus its policy.
 A new target starts dispatch-only: its caller has no `schedule:` trigger and
 no schedule switch variable until the maintainer approves the schedule.
 Debian 12 (`debian12_daily_stable.yml`, native bookworm packaging as baseline,
-`apt/daily-stable/debian/12`) is in this state.
+`apt/daily-stable/debian/12`) and Ubuntu 24.04 (`ubuntu2404_daily_stable.yml`,
+`apt/daily-stable/ubuntu/24.04`) are in this state.  Each new prefix also
+needs its publication artifact in the server poller configuration before a
+publishing dispatch can be applied.
+
+Existing Ubuntu releases keep the package names and split of the legacy
+Adiscon PPA, so their users can switch channels without renames.  Their
+policy names that packaging instead of the distribution's source package:
+`packaging_baseline` (`git` repository under `https://github.com/rsyslog/`,
+branch `ref`, `path` of the debian directory, `reason`).  The build fetches
+the branch's current commit, and the change detection records it as the
+baseline version (`git:<repo>@<commit>`), so a packaging change there
+triggers a rebuild like a new distribution source package does.
+`packaging_replacements` (`file` in debian/, regex `pattern`,
+`replacement`, `reason`) adapts such a baseline to the target; a pattern
+that no longer matches fails the build for review.  Ubuntu 24.04 uses it to
+move the systemd unit to `/usr/lib/systemd/system`, because noble's
+debhelper installs it there as well and dpkg rejects the doubled file on
+merged-/usr systems.
 
 The agreed target direction for all packaging, including building on
 private builders and the version scheme `8.YYMM.D`, is described in

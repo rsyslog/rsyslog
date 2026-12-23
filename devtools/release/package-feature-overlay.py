@@ -145,8 +145,13 @@ def debian_profile_stanza(profile, modules_by_name):
 
 
 def normalize_debian_install_path(path):
-    """Normalize Debian multiarch spellings used in baseline install manifests."""
-    return path.replace("${DEB_HOST_MULTIARCH}", "*")
+    """Normalize Debian multiarch spellings used in baseline install manifests.
+
+    The legacy PPA manifests also name their files below debian/tmp/, which
+    dh_install treats like the plain path.
+    """
+    path = path.replace("${DEB_HOST_MULTIARCH}", "*")
+    return path.removeprefix("debian/tmp/")
 
 
 def apply_debian(packaging_dir, contract_path):
@@ -167,9 +172,16 @@ def apply_debian(packaging_dir, contract_path):
     if "--disable-libyaml" in rules:
         fail("Debian rules explicitly disable required YAML support")
 
+    # Native packaging installs modules below the multiarch libdir.  The
+    # legacy Adiscon PPA layout, kept for existing Ubuntu releases, configures
+    # --libdir=/usr/lib and installs them in usr/lib/rsyslog.
+    if re.search(r"--libdir=/usr/lib(\s|\\|$)", rules):
+        module_dir = "usr/lib/rsyslog"
+    else:
+        module_dir = "usr/lib/${DEB_HOST_MULTIARCH}/rsyslog"
     for module in modules_for(modules, "deb"):
         package_name = module["package_names"]["deb"]
-        expected_path = f"usr/lib/${{DEB_HOST_MULTIARCH}}/rsyslog/{module['module_file']}"
+        expected_path = f"{module_dir}/{module['module_file']}"
         normalized_expected_path = normalize_debian_install_path(expected_path)
         own_manifest = root / f"{package_name}.install"
         # A module the native packaging already ships in another package
