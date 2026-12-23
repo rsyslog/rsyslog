@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: Apache-2.0 */
 /* mmsnmptrapd.c
  * This is a message modification module. It takes messages generated
  * from snmptrapd and modifies them so that the look like they
@@ -8,24 +8,23 @@
  *
  * File begun on 2011-05-05 by RGerhards
  *
- * Copyright 2011-2017 Rainer Gerhards and Adiscon GmbH.
+ * Copyright 2011-2026 Rainer Gerhards and Adiscon GmbH.
  *
  * This file is part of rsyslog.
  *
- * Rsyslog is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
  *
- * Rsyslog is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
+ *       http://www.apache.org/licenses/LICENSE-2.0
+ *       -or-
+ *       see COPYING.ASL20 in the source distribution
  *
- * You should have received a copy of the GNU General Public License
- * along with Rsyslog.  If not, see <http://www.gnu.org/licenses/>.
- *
- * A copy of the GPL can be found in the file "COPYING" in this distribution.
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
  */
 #include "config.h"
 #include "rsyslog.h"
@@ -138,6 +137,7 @@ ENDtryResume
 static int isNumeric(uchar *str) {
     int r = 1;
     if (*str == '-' || *str == '+') ++str;
+    if (*str == '\0') return 0;
     while (*str) {
         if (!isdigit(*str)) {
             r = 0;
@@ -253,6 +253,25 @@ finalize_it:
 ENDdoAction
 
 
+/* Add one entry to the severity mapping table. New entries go to the
+ * front of the list. Nothing is changed if memory runs out.
+ */
+static rsRetVal ATTR_NONNULL() addSeverityMapping(instanceData *const pData, const uchar *const name, const int code) {
+    struct severMap_s *const entry = calloc(1, sizeof(*entry));
+    uchar *const nameCopy = ustrdup(name);
+    if (entry == NULL || nameCopy == NULL) {
+        free(entry);
+        free(nameCopy);
+        return RS_RET_OUT_OF_MEMORY;
+    }
+    entry->name = nameCopy;
+    entry->code = code;
+    entry->next = pData->severMap;
+    pData->severMap = entry;
+    return RS_RET_OK;
+}
+
+
 /* Build the severity mapping table based on user-provided configuration
  * settings.
  */
@@ -261,7 +280,6 @@ static rsRetVal ATTR_NONNULL() buildSeverityMapping(instanceData *const pData) {
     uchar pszSevCode[512];
     int sevCode;
     uchar *mapping;
-    struct severMap_s *node = NULL;
     DEFiRet;
 
     mapping = cs.pszSeverityMapping;
@@ -286,20 +304,11 @@ static rsRetVal ATTR_NONNULL() buildSeverityMapping(instanceData *const pData) {
                      sevCode, pszSevCode);
             ABORT_FINALIZE(RS_RET_ERR);
         }
-        CHKmalloc(node = malloc(sizeof(struct severMap_s)));
-        CHKmalloc(node->name = ustrdup(pszSev));
-        node->code = sevCode;
-        /* we enqueue at the top, so the two lines below do all we need! */
-        node->next = pData->severMap;
-        pData->severMap = node;
-        node = NULL;
+        CHKiRet(addSeverityMapping(pData, pszSev, sevCode));
         DBGPRINTF("mmsnmptrapd: severity string '%s' mapped to code %d\n", pszSev, sevCode);
     }
 
 finalize_it:
-    if (iRet != RS_RET_OK) {
-        free(node);
-    }
     RETiRet;
 }
 

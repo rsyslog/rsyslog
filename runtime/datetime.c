@@ -228,6 +228,43 @@ dateTimeFormat_t getDateTimeFormatFromStr(const char *const __restrict__ s) {
     return DATE_INVALID;
 }
 
+/* number of fractional second digits that are evaluated: nanoseconds, which still fit into an int */
+#define SECFRAC_MAX_PRECISION 9
+
+/**
+ * Parse the digits of a fractional second (the part after the dot).
+ * At most SECFRAC_MAX_PRECISION digits are evaluated, any further digits
+ * are skipped. This keeps the precision within the range of the (tiny)
+ * secfracPrecision member of struct syslogTime and guarantees that the
+ * value returned is below 10^precision. The timestamp formatters and
+ * other users of struct syslogTime depend on both.
+ *
+ * \param ppsz Pointer to the Pointer to the string being parsed. It
+ *             must be positioned right after the dot. Will be updated
+ *             so that on return it points to the first character AFTER
+ *             the digits.
+ * \param pLenStr pointer to string length, decremented on exit by
+ *                characters processed
+ * \param pPrecision receives the number of digits that were evaluated
+ * \retval The fraction parsed.
+ */
+static int parseSecFrac(uchar **ppsz, int *pLenStr, int *pPrecision) {
+    int secfrac = 0;
+    int precision = 0;
+
+    while (*pLenStr > 0 && **ppsz >= '0' && **ppsz <= '9') {
+        if (precision < SECFRAC_MAX_PRECISION) {
+            secfrac = secfrac * 10 + **ppsz - '0';
+            ++precision;
+        }
+        ++(*ppsz);
+        --(*pLenStr);
+    }
+
+    *pPrecision = precision;
+    return secfrac;
+}
+
 /*******************************************************************
  * BEGIN CODE-LIBLOGGING                                           *
  *******************************************************************
@@ -262,7 +299,9 @@ static int srSLMGParseInt32(uchar **ppsz, int *pLenStr) {
 
     i = 0;
     while (*pLenStr > 0 && **ppsz >= '0' && **ppsz <= '9' && i < INT_MAX / 10 - 1) {
-        i = i * 10 + **ppsz - '0';
+        /* convert the digit first: i * 10 + '9' can exceed INT_MAX before
+         * '0' is subtracted, even though the final value fits. */
+        i = i * 10 + (**ppsz - '0');
         ++(*ppsz);
         --(*pLenStr);
     }
@@ -343,9 +382,8 @@ static rsRetVal ParseTIMESTAMP3339(struct syslogTime *pTime, uchar **ppszTS, int
     /* Now let's see if we have secfrac */
     if (lenStr > 0 && *pszTS == '.') {
         --lenStr;
-        uchar *pszStart = ++pszTS;
-        secfrac = srSLMGParseInt32(&pszTS, &lenStr);
-        secfracPrecision = (int)(pszTS - pszStart);
+        ++pszTS;
+        secfrac = parseSecFrac(&pszTS, &lenStr, &secfracPrecision);
     } else {
         secfracPrecision = 0;
         secfrac = 0;
@@ -675,9 +713,8 @@ static rsRetVal ParseTIMESTAMP3164(
      */
     if (lenStr > 0 && *pszTS == '.') {
         --lenStr;
-        uchar *pszStart = ++pszTS;
-        secfrac = srSLMGParseInt32(&pszTS, &lenStr);
-        secfracPrecision = (int)(pszTS - pszStart);
+        ++pszTS;
+        secfrac = parseSecFrac(&pszTS, &lenStr, &secfracPrecision);
     } else {
         secfracPrecision = 0;
         secfrac = 0;
@@ -835,6 +872,7 @@ static int formatTimestampToPgSQL(struct syslogTime *ts, char *pBuf) {
 
 static int getNormalizedSecFracPower(const struct syslogTime *ts, int *secfrac) {
     int precision;
+    int power;
 
     assert(ts != NULL);
     assert(secfrac != NULL);
@@ -846,8 +884,19 @@ static int getNormalizedSecFracPower(const struct syslogTime *ts, int *secfrac) 
         *secfrac /= 10;
         --precision;
     }
+    power = tenPowers[precision - 1];
 
-    return tenPowers[precision - 1];
+    /* The callers emit one character per decimal position and need each of
+     * them to be a digit. So make sure the value has no more digits than its
+     * precision, even if the pair is inconsistent (it may for example have
+     * been restored from a queue file).
+     */
+    if (*secfrac < 0) {
+        *secfrac = 0;
+    }
+    *secfrac %= power * 10;
+
+    return power;
 }
 
 
@@ -1163,6 +1212,18 @@ done:
  * rgerhards, 2012-03-29
  */
 static int formatTimestampUnix(struct syslogTime *ts, char *pBuf) {
+    /* A valid local 1970 timestamp can precede the UTC epoch. Compute this
+     * bounded case from fields so it also works with unsigned time_t, while
+     * preserving the existing unsigned conversion for all other dates.
+     */
+    if (ts->year == 1970 && ts->month == 1 && ts->day == 1 && ts->OffsetMode == '+') {
+        const long seconds =
+            ts->hour * 3600L + ts->minute * 60L + ts->second - ts->OffsetHour * 3600L - ts->OffsetMinute * 60L;
+        if (seconds < 0) {
+            snprintf(pBuf, 11, "%ld", seconds);
+            return 11;
+        }
+    }
     snprintf(pBuf, 11, "%u", (unsigned)syslogTime2time_t(ts));
     return 11;
 }
@@ -1187,6 +1248,7 @@ int getWeekdayNbr(struct syslogTime *ts) {
     }
     wday = ((36525 * g) / 100) + ((306 * f) / 10) + ts->day - 621049;
     wday %= 7;
+    if (wday < 0) wday += 7;
     return wday;
 }
 
@@ -1211,11 +1273,15 @@ int getOrdinal(struct syslogTime *ts) {
 
     thistime = syslogTime2time_t(ts);
 
-    previousyears = (time_t)yearInSecs[ts->year - yearInSec_startYear - 1];
+    /* yearInSecs[] holds the last second of each year (Dec 31 23:59:59 UTC).
+     * Add one so previousyears is 00:00:00 of the requested year. Without
+     * this, the last second of every day was counted as the next day.
+     */
+    previousyears = (time_t)yearInSecs[ts->year - yearInSec_startYear - 1] + 1;
 
     /* adjust previous years to match UTC offset */
     utcOffset = ts->OffsetHour * 3600 + ts->OffsetMinute * 60;
-    if (ts->OffsetMode == '+') utcOffset += -1; /* if timestamp is ahead, we need to "go back" to UTC */
+    if (ts->OffsetMode == '+') utcOffset *= -1; /* if timestamp is ahead, we need to "go back" to UTC */
     previousyears += utcOffset;
 
     /* subtract seconds from previous years */
@@ -1299,8 +1365,16 @@ int getISOWeek(struct syslogTime *ts, int *year) {
 
 void timeConvertToUTC(const struct syslogTime *const __restrict__ local, struct syslogTime *const __restrict__ utc) {
     struct timeval tp;
+    int secfrac;
+    int power;
+
     tp.tv_sec = syslogTime2time_t(local);
-    tp.tv_usec = local->secfrac;
+    tp.tv_usec = 0;
+    if (local->secfracPrecision > 0) {
+        /* tv_usec is in microseconds, so secfrac must be scaled to six digits */
+        power = getNormalizedSecFracPower(local, &secfrac);
+        tp.tv_usec = secfrac * (tenPowers[5] / power);
+    }
     timeval2syslogTime(&tp, utc, 1);
 }
 

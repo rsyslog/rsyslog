@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+# Provenance ledger entry; see doc/ai/relicensing/README.md for the format.
+file: runtime/var.c
+spdx: Apache-2.0
+former_spdx: LGPL-3.0-or-later
+status: relicensed
+history_reviewed_at: edb5e5cbb # main
+method: "git blame -w -M -C -C; git log --follow; credit scan of commit texts"
+note: >-
+  Module begun 2008-02-20 by Rainer Gerhards. 127 of 128 lines at the
+  reviewed revision were Rainer Gerhards (Adiscon). No credits in
+  Adiscon-authored commit texts.
+contributors:
+  - name: Michael Biebl
+    commits: [6569133c7]
+    lines_surviving: 1
+    basis: non_protectable
+    note: >-
+      "Typo fixes (#4801)" (2022-02-17): changed "suppored" to "supported"
+      in one dbgoprint() message in var.c. Single-word spelling correction.

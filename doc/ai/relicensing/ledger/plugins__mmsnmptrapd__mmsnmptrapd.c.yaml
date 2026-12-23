@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: Apache-2.0
+# Provenance ledger entry; see doc/ai/relicensing/README.md for the format.
+file: plugins/mmsnmptrapd/mmsnmptrapd.c
+spdx: Apache-2.0
+former_spdx: GPL-3.0-or-later
+status: relicensed
+history_reviewed_at: 6c6449ecb # main
+method: "git blame -w -M -C -C; git log --follow; credit scan of commit texts"
+note: >-
+  Created 2011-05-05 by Rainer Gerhards (d0b5d64c2). 419 of 423 lines
+  were Adiscon when the history was reviewed (blame -w -M -C -C also
+  attributes one #include line to Michael Meckelein via ommysql.c, the
+  2007 template the module was copied from inside the project). No
+  credits in Adiscon-authored commit texts. The file postdates the
+  sysklogd import by years and holds no sysklogd code.
+contributors:
+  - name: Tomas Heinrich (Red Hat)
+    commits: [866ef901d]
+    lines_surviving: 0
+    lines_removed: 4
+    basis: replaced
+    note: >-
+      Memory leak fix in buildSeverityMapping() (free the list node on
+      error). Replaced by the new helper addSeverityMapping(), which
+      allocates entry and name together and only links the entry once
+      both succeeded, so no error path in the caller owns memory.
+  - name: purnima
+    commits: [d45daa2af]
+    lines_surviving: 0
+    basis: non_protectable
+    note: smsg_t type rename; no lines left under blame -w -M -C -C.
+  - name: Michael Meckelein
+    lines_surviving: 1
+    basis: non_protectable
+    note: '#include "rsyslog.h"'

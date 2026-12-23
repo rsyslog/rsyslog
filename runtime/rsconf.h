@@ -143,6 +143,7 @@ struct globals_s {
     int bActionReportSuspension;
     int bActionReportSuspensionCont;
     short janitorInterval; /* interval (in minutes) at which the janitor runs */
+    int reloadOnHUP; /* config.reloadOnHUP: 0 = off (default), 1 = report (experimental) */
     int reportNewSenders;
     int reportGoneAwaySenders;
     int senderStatsTimeout;
@@ -183,6 +184,8 @@ struct globals_s {
     uchar *stdlog_chanspec;
 #endif
     int iMaxLine; /* maximum length of a syslog message */
+    size_t prometheusMaxNameLength;
+    size_t prometheusMaxResponseSize;
 
     // TODO are the following ones defaults?
     int bReduceRepeatMsgs; /* reduce repeated message - 0 - no, 1 - yes */
@@ -281,6 +284,12 @@ struct rsconf_s {
         sbool local_legacy_numeric_error; /* whole-config local qualification only */
         sbool local_custom_parser; /* explicit parser instances are outside S2 */
         struct local_queue_graph_s *local_queue_graph; /* immutable S4 queue dependency inventory */
+        /* Set by load-time code where the config itself asks to abort, e.g. an
+         * include() with mode="abort-if-missing" or a failed ID lookup with
+         * security.abortOnIDResolutionFail. The load then fails with
+         * RS_RET_CONF_LOAD_ABORTED instead of the process calling exit(); the
+         * startup caller keeps exiting with code 1. */
+        sbool load_abort_requested;
         cfgmodules_t modules;
         globals_t globals;
         defaults_t defaults;
@@ -301,6 +310,13 @@ struct rsconf_s {
         timezones_t timezones;
         qqueue_t *pMsgQueue; /* the main message queue */
         ratelimit_cfgs_t ratelimit_cfgs;
+        /* A detached config is loaded while another config may be running
+         * (config reload). It must not change process-wide state; settings
+         * that would, are not applied and only their names are recorded.
+         */
+        sbool bDetached;
+        char **skippedProcSettings; /* names of process-wide settings not applied */
+        int nSkippedProcSettings;
 };
 
 
@@ -320,6 +336,11 @@ PROTOTYPEObjFull(rsconf);
 /* globally-visible external data */
 extern rsconf_t *runConf; /* the currently running config */
 extern rsconf_t *loadConf; /* the config currently being loaded (no concurrent config load supported!) */
+void rsconfDevPrintSummary(rsconf_t *cnf, const char *label);
+rsRetVal rsconfLoadDetached(rsconf_t **ppThis, uchar *confFile);
+rsRetVal rsconfDiscard(rsconf_t **ppThis);
+int rsconfLoadIsDetached(void);
+void rsconfNoteSkippedProcSetting(const char *name);
 
 
 int rsconfNeedDropPriv(rsconf_t *const cnf);

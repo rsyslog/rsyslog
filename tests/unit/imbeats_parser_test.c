@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
 /*
  * Exercise imbeats' transport-independent Lumberjack parser resource and
  * framing invariants. The deterministic oracle is the parser return code,

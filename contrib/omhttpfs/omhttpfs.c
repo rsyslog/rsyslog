@@ -66,7 +66,6 @@ DEFobjCurrIf(glbl) DEFobjCurrIf(datetime)
 #define HTTPFS_CONTENT_TYPE "Content-Type: application/octet-stream"
 #define HTTPFS_USER_AGENT "omhttpfs by sskaje/" OMHTTPFS_VERSION
 
-#define HTTPFS_CONTENT_TYPE_JSON "application/json"
 #define HTTPFS_JSON_BOOLEAN_TRUE "{\"boolean\":true}"
 
 #define HTTPFS_FILEALREADYEXISTSEXCEPTION "FileAlreadyExistsException"
@@ -88,18 +87,7 @@ template="hdfs_tmp_filecontent")
 
 #define DPP(x) DBGPRINTF("OMHTTPFS: %s:%d %s(): %s\n", __FILE__, __LINE__, __FUNCTION__, x)
 
-    /**
-     * Exception object
-     *
-     */
-    typedef struct _HTTPFS_JSON_REMOTE_EXCEPTION {
-    char message[1024];
-    char exception[256];
-    char class[256];
-} httpfs_json_remote_exception;
-
-
-typedef struct _instanceData {
+    typedef struct _instanceData {
     sbool https;
     uchar* host;
     uchar* ip;
@@ -356,8 +344,7 @@ static size_t httpfs_curl_result_callback(void* contents, size_t size, size_t nm
 #define HTTPFS_CURL_VARS_INIT          \
     struct curl_slist* headers = NULL; \
     long response_code;                \
-    CURLcode res;                      \
-    char* content_type;
+    CURLcode res;
 
 /**
  * Resource release
@@ -376,9 +363,6 @@ static size_t httpfs_curl_result_callback(void* contents, size_t size, size_t nm
     curl_easy_setopt(pWrkrData->curl, CURLOPT_WRITEFUNCTION, httpfs_curl_result_callback);                      \
     res = curl_easy_perform(pWrkrData->curl);                                                                   \
     if (res == CURLE_OK) {                                                                                      \
-        curl_easy_getinfo(pWrkrData->curl, CURLINFO_CONTENT_TYPE, &content_type);                               \
-        if (strncmp(content_type, HTTPFS_CONTENT_TYPE_JSON, strlen(HTTPFS_CONTENT_TYPE_JSON))) {                \
-        }                                                                                                       \
         curl_easy_getinfo(pWrkrData->curl, CURLINFO_RESPONSE_CODE, &response_code);                             \
         if (pWrkrData->reply != NULL) {                                                                         \
             pWrkrData->reply[pWrkrData->replyLen] = '\0';                                                       \
@@ -388,56 +372,25 @@ static size_t httpfs_curl_result_callback(void* contents, size_t size, size_t nm
         return -1;                                                                                              \
     }
 
-/**
- * Parse remote exception json string
- *
- * @param char* buf
- * @param int   length
- * @param httpfs_json_remote_exception* jre
- * @return rsRetVal
- */
-static rsRetVal httpfs_parse_exception(char* buf, int length, httpfs_json_remote_exception* jre) {
-    DEFiRet;
-
-    if (!length) {
-        return RS_RET_JSON_PARSE_ERR;
+/* Only the exception name determines whether it makes sense to retry
+ * APPEND. Other fields, including message and javaClassName, are optional. */
+static sbool httpfs_file_already_exists(const char* reply) {
+    if (reply == NULL || *reply == '\0') {
+        return 0;
     }
-
-    struct json_tokener* jt = json_tokener_new();
-    json_tokener_reset(jt);
-
-    struct json_object* json;
-    json = json_tokener_parse_ex(jt, buf, length);
-    if (!json_object_is_type(json, json_type_object)) {
-        ABORT_FINALIZE(RS_RET_JSON_PARSE_ERR);
+    struct json_object* root = json_tokener_parse(reply);
+    struct json_object* remote = NULL;
+    struct json_object* exception = NULL;
+    sbool exists = 0;
+    if (root && json_object_is_type(root, json_type_object) &&
+        json_object_object_get_ex(root, "RemoteException", &remote) && remote &&
+        json_object_is_type(remote, json_type_object) && json_object_object_get_ex(remote, "exception", &exception) &&
+        exception && json_object_is_type(exception, json_type_string)) {
+        const char* name = json_object_get_string(exception);
+        exists = name && strcmp(name, HTTPFS_FILEALREADYEXISTSEXCEPTION) == 0;
     }
-
-    if (!json_object_object_get_ex(json, "RemoteException", &json)) {
-        ABORT_FINALIZE(RS_RET_JSON_PARSE_ERR);
-    }
-
-    struct json_object* jobj;
-
-    memset(jre, 0, sizeof(*jre));
-
-    const char* str;
-
-    json_object_object_get_ex(json, "javaClassName", &jobj);
-    str = json_object_get_string(jobj);
-    rs_cstr_copy(jre->class, str, sizeof(jre->class));
-
-    json_object_object_get_ex(json, "exception", &jobj);
-    str = json_object_get_string(jobj);
-    rs_cstr_copy(jre->exception, str, sizeof(jre->exception));
-
-    json_object_object_get_ex(json, "message", &jobj);
-    str = json_object_get_string(jobj);
-    rs_cstr_copy(jre->message, str, sizeof(jre->message));
-
-finalize_it:
-    if (jt != NULL) json_tokener_free(jt);
-    if (json != NULL) json_object_put(json);
-    RETiRet;
+    if (root) json_object_put(root);
+    return exists;
 }
 
 
@@ -554,7 +507,6 @@ static rsRetVal httpfs_log(wrkrInstanceData_t* pWrkrData, uchar* buf) {
     DEFiRet;
 
     long response_code;
-    httpfs_json_remote_exception jre;
 
     iRet = httpfs_append_file(pWrkrData, buf);
     if (iRet == RS_RET_OK) {
@@ -581,28 +533,13 @@ static rsRetVal httpfs_log(wrkrInstanceData_t* pWrkrData, uchar* buf) {
         return RS_RET_OK;
     }
 
-    if (response_code == 500) {
-        DBGPRINTF("omhttpfs: Create file failed HTTP %ld: %s\n", response_code, pWrkrData->file);
-        httpfs_parse_exception(pWrkrData->reply, pWrkrData->replyLen, &jre);
-        if (!strncmp(jre.exception, HTTPFS_FILEALREADYEXISTSEXCEPTION, strlen(HTTPFS_FILEALREADYEXISTSEXCEPTION))) {
-            /* file exists, go to append */
-            DBGPRINTF("omhttpfs: File already exists, append again: %s\n", pWrkrData->file);
-
-            iRet = httpfs_append_file(pWrkrData, buf);
-            if (iRet == RS_RET_OK) {
-                DBGPRINTF("omhttpfs: Re-Append success: %s\n", pWrkrData->file);
-                return RS_RET_OK;
-            } else {
-                DBGPRINTF("omhttpfs: Re-Append failed: %s\n", pWrkrData->file);
-                /* error
-                   exit */
-            }
-
-        } else {
-            DBGPRINTF("omhttpfs: Create file failed: %s %s\n", pWrkrData->file, pWrkrData->reply);
+    if (response_code == 500 && httpfs_file_already_exists(pWrkrData->reply)) {
+        DBGPRINTF("omhttpfs: File already exists, append again: %s\n", pWrkrData->file);
+        if (httpfs_append_file(pWrkrData, buf) == RS_RET_OK) {
+            return RS_RET_OK;
         }
     } else {
-        DBGPRINTF("omhttpfs: Create file failed: %s %s\n", pWrkrData->file, pWrkrData->reply);
+        LogError(0, RS_RET_ERR_HDFS_OPEN, "omhttpfs: Create failed HTTP %ld: %s", response_code, pWrkrData->file);
     }
 
     return RS_RET_ERR;

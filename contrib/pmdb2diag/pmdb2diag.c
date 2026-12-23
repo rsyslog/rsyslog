@@ -209,6 +209,12 @@ BEGINparse2
 
     /* the original raw msg if not altered by the parser */
 finalize_it:
+    if (iRet == RS_RET_OK) {
+        /* the whole record after PRI is the MSG part; an accepting
+         * parser must set the MSG offset.
+         */
+        MsgSetMSGoffs(pMsg, pMsg->offAfterPRI);
+    }
 ENDparse2
 
 

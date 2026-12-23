@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Apply the daily-stable feature and package-profile contract."""
 
 import argparse
@@ -27,9 +28,9 @@ def load_contract(path):
 
     modules = contract.get("module_packages", [])
     module_names = {module.get("module") for module in modules}
-    required_modules = {"openssl", "gnutls", "omotel"}
+    required_modules = {"openssl", "gnutls", "omhttp", "omotel"}
     if not required_modules.issubset(module_names):
-        fail("feature contract must define openssl, gnutls, and omotel module packages")
+        fail("feature contract must define openssl, gnutls, omhttp, and omotel module packages")
     if len(module_names) != len(modules):
         fail("feature contract contains duplicate module names")
 
@@ -46,10 +47,27 @@ def load_contract(path):
     return yaml_feature, modules, profiles
 
 
-def require_dependency(declarations, dependency, source_name):
+def require_dependency(declarations, dependency, source_name, what="YAML"):
     dependency_pattern = rf"(?<![A-Za-z0-9_.+-]){re.escape(dependency)}(?![A-Za-z0-9_.+-])"
     if not re.search(dependency_pattern, "\n".join(declarations)):
-        fail(f"{source_name} does not declare required YAML dependency {dependency}")
+        fail(f"{source_name} does not declare required {what} dependency {dependency}")
+
+
+def modules_for(modules, family):
+    """Return the module packages that apply to a package family.
+
+    A module entry may list ``families`` (deb, rpm, apk) to limit where it is
+    added; without it the entry applies everywhere.  Limiting keeps an
+    add-on for one family from changing the packaging of targets where it
+    was never validated.
+    """
+    return [module for module in modules if family in module.get("families", (family,))]
+
+
+def require_module_build_dependency(module, family, declarations, source_name):
+    dependency = module.get("build_dependencies", {}).get(family)
+    if dependency:
+        require_dependency(declarations, dependency, source_name, module["module"])
 
 
 def debian_build_dependencies(control):
@@ -127,8 +145,13 @@ def debian_profile_stanza(profile, modules_by_name):
 
 
 def normalize_debian_install_path(path):
-    """Normalize Debian multiarch spellings used in baseline install manifests."""
-    return path.replace("${DEB_HOST_MULTIARCH}", "*")
+    """Normalize Debian multiarch spellings used in baseline install manifests.
+
+    The legacy PPA manifests also name their files below debian/tmp/, which
+    dh_install treats like the plain path.
+    """
+    path = path.replace("${DEB_HOST_MULTIARCH}", "*")
+    return path.removeprefix("debian/tmp/")
 
 
 def apply_debian(packaging_dir, contract_path):
@@ -149,8 +172,36 @@ def apply_debian(packaging_dir, contract_path):
     if "--disable-libyaml" in rules:
         fail("Debian rules explicitly disable required YAML support")
 
-    for module in modules:
+    # Native packaging installs modules below the multiarch libdir.  The
+    # legacy Adiscon PPA layout, kept for existing Ubuntu releases, configures
+    # --libdir=/usr/lib and installs them in usr/lib/rsyslog.
+    if re.search(r"--libdir=/usr/lib(\s|\\|$)", rules):
+        module_dir = "usr/lib/rsyslog"
+    else:
+        module_dir = "usr/lib/${DEB_HOST_MULTIARCH}/rsyslog"
+    for module in modules_for(modules, "deb"):
         package_name = module["package_names"]["deb"]
+        expected_path = f"{module_dir}/{module['module_file']}"
+        normalized_expected_path = normalize_debian_install_path(expected_path)
+        own_manifest = root / f"{package_name}.install"
+        # A module the native packaging already ships in another package
+        # (for example Debian's rsyslog package) stays where it is.
+        native_owner = next(
+            (
+                other.name
+                for other in sorted(root.glob("*.install"))
+                if other != own_manifest
+                and normalized_expected_path
+                in {normalize_debian_install_path(entry.strip())
+                    for entry in other.read_text(encoding="utf-8").splitlines()}
+            ),
+            None,
+        )
+        if native_owner:
+            print(f"{module['module']}: already shipped natively by {native_owner}, no add-on package")
+            continue
+        require_module_build_dependency(
+            module, "deb", debian_build_dependencies(control), "Debian Build-Depends")
         if not re.search(rf"(?m)^Package: {re.escape(package_name)}$", control):
             control = control.rstrip() + "\n" + debian_module_stanza(module)
 
@@ -161,11 +212,9 @@ def apply_debian(packaging_dir, contract_path):
             "Debian configure option anchor",
         )
 
-        manifest = root / f"{package_name}.install"
-        expected_path = f"usr/lib/${{DEB_HOST_MULTIARCH}}/rsyslog/{module['module_file']}"
+        manifest = own_manifest
         if manifest.exists():
             entries = manifest.read_text(encoding="utf-8").splitlines()
-            normalized_expected_path = normalize_debian_install_path(expected_path)
             if normalized_expected_path not in {
                 normalize_debian_install_path(entry) for entry in entries
             }:
@@ -238,7 +287,7 @@ def apply_rpm(spec_path, contract_path, flavor):
     if "--disable-libyaml" in text:
         fail("RPM spec explicitly disables required YAML support")
 
-    for module in modules:
+    for module in modules_for(modules, "rpm"):
         package_name = module["package_names"][flavor]
         suffix = package_name.removeprefix("rsyslog-")
         if not re.search(rf"(?m)^%package\s+{re.escape(suffix)}$", text):
@@ -315,18 +364,25 @@ def apply_alpine(apkbuild_path, contract_path):
     plugins_match = re.search(r'(?ms)^_plugins="\n(?P<body>.*?)\n\s*"$', text)
     if not plugins_match:
         fail("could not find Alpine _plugins block")
-    plugin_entries = [line.strip().split(":", 1)[0] for line in plugins_match.group("body").splitlines()]
-    for module in modules:
+    plugin_entries = {}
+    for line in plugins_match.group("body").splitlines():
+        if line.strip():
+            group, *files = line.strip().split(":")
+            plugin_entries[group] = files or [group]
+    for module in modules_for(modules, "apk"):
         package_name = module["package_names"]["apk"]
         plugin_name = package_name.removeprefix("rsyslog-")
-        if plugin_name not in plugin_entries:
+        native_owners = {group for group, files in plugin_entries.items() if module["module"] in files}
+        if len(native_owners) > 1:
+            fail(f"Alpine has multiple native package owners for {module['module']}: {sorted(native_owners)}")
+        if not native_owners and plugin_name not in plugin_entries:
             text = replace_once(
                 text,
                 r"(?m)^(\s*omotel(?:\s*:[^\n]+)?\s*)$",
                 rf"\1\n\t{plugin_name}",
                 "Alpine plugin package anchor",
             )
-            plugin_entries.append(plugin_name)
+            plugin_entries[plugin_name] = [module["module"]]
 
         text = add_configure_flag(
             text,

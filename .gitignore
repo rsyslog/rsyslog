@@ -87,7 +87,6 @@ tests/inputfilegen
 tests/minitcpsrv
 tests/msleep
 tests/nettester
-tests/ourtail
 tests/randomgen
 tests/set-envvars
 tests/syslog_caller
@@ -157,3 +156,6 @@ AGENTS.local.md
 
 # Reviewed container outcome and source/log identity audit
 .codex/container_validation.json
+
+# Original Automake logs retained across local validation cleanup
+.codex/local-validation-logs/

@@ -1,0 +1,158 @@
+# Test subset for the Solaris 11 buildbot builder (best-effort CI).
+#
+# The Solaris builder is slow and its "gmake -j2 check" runs into the builder's
+# 3300 s limit, so only important core components are covered there. Tests
+# matching a "skip" glob are skipped (exit 77) on SunOS before they do any
+# work; a matching "keep" glob wins over "skip". Globs are matched against the
+# test script's basename. See tests/diag.sh (solaris_subset_skip).
+#
+# Run everything regardless: RSYSLOG_TESTBENCH_FORCE_SOLARIS_FULL=1
+# Test the filter on another OS: RSYSLOG_TESTBENCH_SOLARIS_SUBSET=1
+#
+# Format: "skip <glob>" or "keep <glob>"; "#" starts a comment.
+
+# Disk-assisted, disk, segmented and local queues, worker thread pool:
+# new, Linux-driven code that dominates the run time (about 940 s measured).
+skip daqueue-*
+skip diskqueue-*
+skip segmented-*
+skip classic-da-*
+skip local-queue-*
+skip wtp-*
+# Shared drivers run by the wrapper scripts above (the driver, not the wrapper,
+# calls "diag.sh init" and therefore needs its own entry):
+skip da-engine-*
+skip pure-disk-queue-*
+
+# TLS (gtls, openssl, wolfssl): library logic, covered on Linux (about 650 s).
+skip *tls*
+skip *gtls*
+skip *ossl*
+# TLS malformed-peer input coverage has no TLS token in its basename.
+skip imtcp-permittedpeer-invalid-input.sh
+
+# zlib/zstd writers (about 320 s) and sender/receiver round trips (about 300 s).
+skip gzipwr_*
+skip sndrcv_*
+# omudpspoof raw-socket round trip and config checks: not portability-relevant.
+skip omudpspoof-invalid-source.sh
+skip omudpspoof-mtu-range.sh
+skip yaml-omudpspoof-*
+
+# fmhttp reply-size limit against a loopback HTTP fixture: platform-independent
+# byte counting, covered on Linux in both configuration frontends.
+skip rscript_http_request-replysize.sh
+skip yaml-rscript_http_request-replysize.sh
+
+# imfile: keep a handful of basic tests, skip the rest (about 450 s in total).
+skip imfile-*
+keep imfile-basic.sh
+keep imfile-basic-legacy.sh
+keep imfile-readmode2.sh
+keep imfile-endregex.sh
+keep imfile-truncate.sh
+keep imfile-rename.sh
+
+# imbeats timeout regression: platform-independent timer semantics, includes a
+# deliberate 3 s pause, no Solaris-specific need.
+skip imbeats-idle-between-windows.sh
+
+# imbeats session-close diagnostics: the message text and its rate limiter are
+# platform-independent, and both tests wait for an idleTimeout. Covered on
+# Linux for both config frontends; no Solaris portability oracle.
+skip imbeats-session-close-logging.sh
+skip yaml-imbeats-session-close-logging.sh
+
+# imbeats non-object metadata regression: platform-independent JSON handling in
+# the module, one loopback window; no Solaris-specific oracle.
+skip imbeats-metadata-non-object.sh
+
+# imbeats work-queue wait: the forgiveness only exists on the epoll
+# dispatcher, which SunOS does not have, and the test needs several seconds of
+# omtesting sleeps plus timing margins. Covered on Linux.
+skip imbeats-timeout-queue-wait.sh
+
+# mmcount counter tests (collision counters, cardinality limit):
+# platform-independent contrib-module behavior. Both frontends stay covered on
+# Linux; none adds a Solaris portability oracle.
+skip mmcount-*
+skip yaml-mmcount-*
+
+# mmfields numbered-field naming: platform-independent string split, covered
+# on Linux.
+skip mmfields-numbered.sh
+skip yaml-mmfields-numbered.sh
+
+# Redis output: needs a redis-server, no portability relevance.
+skip omhiredis-*
+
+# omhttpfs exception handling against a local HttpFS fixture: platform-
+# independent JSON reply parsing with no Solaris portability oracle.
+skip omhttpfs-*
+
+# omazuredce against a refused local proxy: platform-independent retry logic.
+skip omazuredce-offline.sh
+
+# mmjsonparse scan counters and the find-json scan budget are
+# platform-independent; both configuration
+# frontends remain covered on Linux without growing the reduced Solaris run.
+skip mmjsonparse-find-json-scan-stats.sh
+skip yaml-mmjsonparse-find-json-scan-stats-yamlonly.sh
+skip mmjsonparse-find-json-budget.sh
+skip yaml-mmjsonparse-find-json-budget.sh
+
+# Debian archive publication is covered in the package test lane.
+skip daily-stable-archive-publication.sh
+skip daily-stable-rpm-metadata-fetch.sh
+
+# mmanon simple IPv4 at message start: platform-independent string walk whose
+# real oracle is the sanitizer lane on Linux; both frontends covered there.
+skip mmanon_simple_32_ipv4_msgstart.sh
+skip yaml-mmanon-simple-32-msgstart.sh
+
+# pmdb2diag behind imtcp with mmanon: platform-independent MSG offset and
+# anonymization oracle; the sanitizer lane on Linux is the real check.
+skip pmdb2diag-mmanon-msgoffset.sh
+
+# Sender-tracking expiry: needs a one-minute janitor wait; platform-independent
+# hash table walk whose real oracle is the valgrind lane on Linux.
+skip senders-gone-away*
+skip yaml-senders-gone-away.sh
+
+# mmleefparse field-limit tests: platform-independent parser decisions;
+# both frontends stay covered on Linux.
+skip mmleefparse-field-limit.sh
+skip mmleefparse-maxfields.sh
+skip yaml-mmleefparse-maxfields.sh
+
+# lookup regex.maxKeyLength YAML companion: same backend as
+# lookup-regex-limit.sh, which keeps covering the limit on Solaris.
+skip yaml-lookup-regex-limit.sh
+# privdrop.group.id=0 YAML companion: the RainerScript variant already
+# skips SunOS (privdrop testuser setup does not work there).
+skip yaml-privdropuserid-groupid0.sh
+
+# mmexternal errorFile YAML companion: same backend as mmexternal-errorfile.sh,
+# which keeps covering the record format on Solaris.
+skip yaml-mmexternal-errorfile.sh
+
+# imkafka JSON record splitting: needs a Kafka broker and covers no
+# Solaris-specific behavior; both frontends stay covered on Linux.
+skip imkafka-json-split-*
+skip yaml-imkafka-json-split-*
+
+# omczmq template ownership at teardown: needs CZMQ and is a memory-ownership
+# check whose real oracle is the sanitizer lane on Linux.
+skip omczmq-template-teardown.sh
+skip yaml-omczmq-template-teardown.sh
+skip czmq-curveclient-setup.sh
+skip yaml-czmq-curveclient-setup.sh
+
+# percentile_stats YAML frontend companion: same backend as perctile-simple.sh,
+# which keeps covering the cardinality limit on Solaris.
+skip yaml-perctile-simple.sh
+
+# preserveFQDN HUP refresh uses an LD_PRELOAD gethostname() override;
+# both frontends stay covered on Linux.
+skip preservefqdn-hup.sh
+skip yaml-preservefqdn-hup.sh

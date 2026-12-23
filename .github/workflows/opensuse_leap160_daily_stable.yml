@@ -49,6 +49,7 @@ jobs:
     permissions:
       contents: read
     outputs:
+      build_date: ${{ steps.decision.outputs.build_date }}
       should_run: ${{ steps.decision.outputs.should_run }}
       should_publish: ${{ steps.decision.outputs.should_publish }}
       source_ref: ${{ steps.decision.outputs.source_ref }}
@@ -89,6 +90,7 @@ jobs:
               ;;
           esac
           {
+            echo "build_date=$(date -u +%Y%m%d)"
             echo "should_run=$should_run"
             echo "should_publish=$should_publish"
             echo "source_ref=$source_ref"
@@ -149,7 +151,16 @@ jobs:
 
       - name: Generate daily package version
         id: version
+        env:
+          RSYSLOG_BUILD_DATE: ${{ needs.preflight.outputs.build_date }}
         run: "$OPENSUSE_DAILY_STABLE_HELPER version"
+
+      - name: Stamp the source checkout for the Daily build
+        env:
+          UPSTREAM_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          python3 devtools/release/daily-version.py stamp-configure \
+            "$UPSTREAM_VERSION" rsyslog-source/configure.ac
 
       - name: Generate rsyslog dist tarball
         run: |
@@ -162,8 +173,11 @@ jobs:
                   /rsyslog
               ;;
             aarch64)
-              sudo apt-get update
-              sudo apt-get install -y --no-install-recommends \
+              # The hosted ARM runner can temporarily lose DNS to Ubuntu Ports.
+              # Fail a partial index update and retry mirror requests before building.
+              apt_network=(-o Acquire::Retries=3 -o Acquire::http::Timeout=20)
+              sudo apt-get "${apt_network[@]}" -o APT::Update::Error-Mode=any update
+              sudo apt-get "${apt_network[@]}" install -y --no-install-recommends \
                 autoconf autoconf-archive automake bison build-essential \
                 flex gawk git libestr-dev libfastjson-dev libsystemd-dev \
                 libtool libyaml-dev pkg-config python3-docutils zlib1g-dev
@@ -212,7 +226,10 @@ jobs:
             -w /workspace \
             opensuse/leap:16.0 bash -lc '
               set -euo pipefail
-              zypper -n install findutils gzip python3 rpm-build tar
+              # Install OpenSSL first: pkgconfig(openssl) otherwise resolves
+              # to libressl-devel, which imdtls/omdtls do not build against.
+              zypper -n install findutils gzip python3 rpm-build tar \
+                libopenssl-3-devel
               zypper -n modifyrepo --enable openSUSE:repo-oss-source
               zypper -n refresh openSUSE:repo-oss-source
               # Keep the official source RPM for provenance and extraction;
@@ -410,6 +427,11 @@ jobs:
           install -m 600 /dev/null "$passphrase_file"
           printf '%s' "$ARCHIVE_GPG_PASSPHRASE" > "$passphrase_file"
           echo "GPG_PASSPHRASE_FILE=$passphrase_file" >> "$GITHUB_ENV"
+
+      - name: Check archive signing key expiry
+        run: >-
+          devtools/release/check-signing-key-expiry.sh
+          "$ARCHIVE_GPG_FINGERPRINT" 60
 
       - name: Sign binary and source RPMs
         run: |
@@ -641,9 +663,10 @@ jobs:
             zypper -n install --oldpackage \
               "rsyslog=$EXPECTED_EVR" \
               "rsyslog-standard=$EXPECTED_EVR" \
+              "rsyslog-module-omhttp=$EXPECTED_EVR" \
               "rsyslog-doc=$EXPECTED_EVR"
             for package in rsyslog rsyslog-module-ossl rsyslog-module-gtls \
-              rsyslog-module-omotel rsyslog-standard rsyslog-doc; do
+              rsyslog-module-omhttp rsyslog-module-omotel rsyslog-standard rsyslog-doc; do
               installed_evr="$(
                 rpm -q --qf '%{VERSION}-%{RELEASE}\n' "$package"
               )"
@@ -674,6 +697,7 @@ jobs:
             for package_file in \
               rsyslog-module-ossl:lmnsd_ossl.so \
               rsyslog-module-gtls:lmnsd_gtls.so \
+              rsyslog-module-omhttp:omhttp.so \
               rsyslog-module-omotel:omotel.so \
               rsyslog-module-omazuredce:omazuredce.so; do
               package="${package_file%%:*}"

@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # Verify shutdown cancels a blocked FE callback safely and routes an imdiag
 # diagnostic injection to BE as an unclassified submission.  The test waits for
 # the FIFO-enter marker, injects a distinct unclassified payload, then requests immediate shutdown without

@@ -1,0 +1,145 @@
+# Copyright 2026 Rainer Gerhards and Others
+#
+# https://github.com/rsyslog/rsyslog
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+---
+# Package inventory for the daily-stable archive rollout.
+#
+# For every planned target and architecture, report which versions of the
+# libraries rsyslog and its optional modules build against are offered by
+# the distribution itself, and whether a native rsyslog source package
+# exists.  The rollout uses this to decide per target which modules can be
+# built from distribution packages alone (third-party libraries are never
+# built by us) and where our own sister libraries would replace an older
+# distribution version.
+#
+# This is a read-only probe: it installs nothing outside the pristine target
+# container, uses no secrets and publishes nothing.  It runs on demand and on
+# pull requests that change the probe itself.
+name: package inventory
+
+'on':
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/package_inventory.yml'
+      - 'devtools/release/package-inventory.sh'
+      - 'devtools/release/package-inventory-report.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  INVENTORY_TARGETS: >-
+    ubuntu-20.04,ubuntu-22.04,ubuntu-24.04,ubuntu-26.04,debian-11,debian-12,debian-13,el8,el9,el10,fedora-44,leap-16.0,amazonlinux-2023,alpine-3.24
+
+jobs:
+  probe:
+    name: inventory ${{ matrix.target.label }} ${{ matrix.arch.name }}
+    runs-on: ${{ matrix.arch.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        arch:
+          - name: amd64
+            runner: ubuntu-24.04
+          - name: arm64
+            runner: ubuntu-24.04-arm
+        target:
+          - {label: ubuntu-20.04, image: 'ubuntu:20.04'}
+          - {label: ubuntu-22.04, image: 'ubuntu:22.04'}
+          - {label: ubuntu-24.04, image: 'ubuntu:24.04'}
+          - {label: ubuntu-26.04, image: 'ubuntu:26.04'}
+          - {label: debian-11, image: 'debian:bullseye'}
+          - {label: debian-12, image: 'debian:bookworm'}
+          - {label: debian-13, image: 'debian:trixie'}
+          - {label: el8, image: 'quay.io/rockylinux/rockylinux:8'}
+          - {label: el9, image: 'quay.io/rockylinux/rockylinux:9'}
+          - {label: el10, image: 'quay.io/rockylinux/rockylinux:10'}
+          - {label: fedora-44, image: 'fedora:44'}
+          - {label: leap-16.0, image: 'opensuse/leap:16.0'}
+          - {label: amazonlinux-2023, image: 'amazonlinux:2023'}
+          - {label: alpine-3.24, image: 'alpine:3.24'}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The probe runs in a pristine target container started from the host,
+      # not as a container job: JavaScript actions cannot run inside every
+      # target image (for example musl-based Alpine on arm64).
+      - name: Probe distribution packages
+        env:
+          TARGET_LABEL: ${{ matrix.target.label }}
+          TARGET_IMAGE: ${{ matrix.target.image }}
+        run: |
+          mkdir -p out
+          docker run --rm \
+            -v "$PWD/devtools/release/package-inventory.sh:/probe/package-inventory.sh:ro" \
+            -v "$PWD/out:/out" \
+            "$TARGET_IMAGE" \
+            sh /probe/package-inventory.sh "$TARGET_LABEL" "/out/inventory-${TARGET_LABEL}.tsv"
+
+      - name: Upload inventory
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: inventory-${{ matrix.target.label }}-${{ matrix.arch.name }}
+          path: out/inventory-${{ matrix.target.label }}.tsv
+          if-no-files-found: ignore
+          retention-days: 30
+
+  report:
+    name: inventory report
+    needs: probe
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download inventories
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: inventory-*
+          path: inventories
+
+      - name: Build report
+        run: |
+          mkdir -p report
+          # Each artifact directory holds one TSV; a failed probe leaves none.
+          find inventories -name '*.tsv' -print0 | sort -z |
+            xargs -0 python3 devtools/release/package-inventory-report.py \
+              --expected "$INVENTORY_TARGETS" \
+              --arches x86_64,aarch64 \
+              --markdown report/package-inventory.md \
+              --json report/package-inventory.json
+          cat report/package-inventory.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-inventory-report
+          path: report/
+          retention-days: 90

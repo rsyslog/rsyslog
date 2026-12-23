@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: Apache-2.0
+modules:
+  - load: "../plugins/imtcp/.libs/imtcp"
+  - load: "../plugins/omudpspoof/.libs/omudpspoof"
+
+templates:
+  - name: badsrc
+    type: string
+    string: "not-an-ip"
+  - name: goodsrc
+    type: string
+    string: "127.0.0.1"
+
+inputs:
+  - type: imtcp
+    port: "@TCPFLOOD_PORT@"
+    ruleset: spoof_test
+
+rulesets:
+  - name: spoof_test
+    actions:
+      - type: omudpspoof
+        target: "127.0.0.1"
+        port: "@PORT_UDP@"
+        sourceTemplate: badsrc
+      - type: omudpspoof
+        target: "127.0.0.1"
+        port: "@PORT_UDP@"
+        sourceTemplate: goodsrc

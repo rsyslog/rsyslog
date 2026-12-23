@@ -6,22 +6,29 @@ name: collect flake evidence
   workflow_run: # zizmor: ignore[dangerous-triggers]
     workflows:
       - check
+      - documentation build
+      - Workflow Lint
       - daily focused tests
       - daily full distro CI
       - weekly_cross_arch
       - weekly_run_macos
+      - GSSAPI interoperability
       - imbeats tests
       - imhttp Prometheus scrape
       - impstats push to VictoriaMetrics
       - syslog parser fuzzing
       - imtcp session fuzzing
       - debian daily stable
+      - debian 12 daily stable
       - ubuntu daily stable
+      - ubuntu 24.04 daily stable
+      - ubuntu 22.04 daily stable
       - el10 daily stable
       - alpine 3.24 daily stable
       - amazon linux 2023 daily stable
       - fedora 44 daily stable
       - opensuse leap 16.0 daily stable
+      - distro security data
     types: [completed]
   workflow_dispatch:
     inputs:

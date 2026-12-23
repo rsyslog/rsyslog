@@ -93,6 +93,10 @@ jobs:
             grammar/lexer.l
             grammar/grammar.y
             tests/*.sh
+            devtools/pr-coverage-source.cjs
+            devtools/validate-pr-coverage.py
+            tests/pr-coverage-source.cjs
+            tests/pr-coverage-artifact.py
             diag.sh
             **/Makefile.am
             configure.ac
@@ -318,8 +322,15 @@ jobs:
 
   compile:
     name: compile (${{ matrix.config }})
-    runs-on: ${{ github.event.repository.private && (vars.RSYSLOG_CI_LINUX_RUNNER || 'private-runner-unconfigured') || 'ubuntu-latest' }}
-    timeout-minutes: 30
+    runs-on: >-
+      ${{ github.event.repository.private &&
+      ((github.event_name != 'pull_request' && github.event_name != 'pull_request_target') ||
+       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (vars.RSYSLOG_CI_LINUX_RUNNER || 'private-runner-unconfigured') || 'ubuntu-latest' }}
+    timeout-minutes: >-
+      ${{ github.event.repository.private &&
+      ((github.event_name != 'pull_request' && github.event_name != 'pull_request_target') ||
+       github.event.pull_request.head.repo.full_name == github.repository) && 180 || 30 }}
     permissions:
       contents: read
       pull-requests: read
@@ -389,8 +400,15 @@ jobs:
     name: extended compile (${{ matrix.config }})
     needs: [compile, changes]
     if: ${{ needs.compile.result == 'success' && needs.changes.outputs.c_headers == 'true' }}
-    runs-on: ${{ github.event.repository.private && (vars.RSYSLOG_CI_LINUX_RUNNER || 'private-runner-unconfigured') || 'ubuntu-latest' }}
-    timeout-minutes: 30
+    runs-on: >-
+      ${{ github.event.repository.private &&
+      ((github.event_name != 'pull_request' && github.event_name != 'pull_request_target') ||
+       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (vars.RSYSLOG_CI_LINUX_RUNNER || 'private-runner-unconfigured') || 'ubuntu-latest' }}
+    timeout-minutes: >-
+      ${{ github.event.repository.private &&
+      ((github.event_name != 'pull_request' && github.event_name != 'pull_request_target') ||
+       github.event.pull_request.head.repo.full_name == github.repository) && 180 || 30 }}
     permissions:
       contents: read
     strategy:
@@ -451,8 +469,15 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    runs-on: ${{ github.event.repository.private && (vars.RSYSLOG_CI_LINUX_RUNNER || 'private-runner-unconfigured') || 'ubuntu-latest' }}
-    timeout-minutes: 50
+    runs-on: >-
+      ${{ github.event.repository.private &&
+      ((github.event_name != 'pull_request' && github.event_name != 'pull_request_target') ||
+       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (vars.RSYSLOG_CI_LINUX_RUNNER || 'private-runner-unconfigured') || 'ubuntu-latest' }}
+    timeout-minutes: >-
+      ${{ github.event.repository.private &&
+      ((github.event_name != 'pull_request' && github.event_name != 'pull_request_target') ||
+       github.event.pull_request.head.repo.full_name == github.repository) && 180 || 50 }}
     strategy:
       # When set to true, cancel all in-progress jobs if any matrix job fails.
       fail-fast: false
@@ -492,6 +517,10 @@ jobs:
             grammar/lexer.l
             grammar/grammar.y
             tests/*.sh
+            devtools/pr-coverage-source.cjs
+            devtools/validate-pr-coverage.py
+            tests/pr-coverage-source.cjs
+            tests/pr-coverage-artifact.py
             diag.sh
             **/Makefile.am
             configure.ac
@@ -507,6 +536,27 @@ jobs:
           key: >
             cfgcache-ci-${{ matrix.config }}
             -cfg-${{ hashFiles('configure.ac','m4/*.m4','Makefile.am','.github/workflows/run_checks.yml','devtools/apply-service-relevance.sh','devtools/run-configure.sh','devtools/run-ci.sh') }}
+
+      # The dev containers need not include Node. Execute both trust-boundary
+      # regressions on the host, without the optional-tool skip wrappers.
+      - name: Set up pinned Node for coverage contracts
+        if: matrix.config == 'ubuntu_24' && steps.code_changes.outputs.any_changed == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.22.1'
+          package-manager-cache: false
+
+      - name: Verify coverage contract interpreters
+        if: matrix.config == 'ubuntu_24' && steps.code_changes.outputs.any_changed == 'true'
+        run: |
+          test "$(node --version)" = v24.22.1
+          python3 --version
+
+      - name: Test coverage trust boundaries on the host
+        if: matrix.config == 'ubuntu_24' && steps.code_changes.outputs.any_changed == 'true'
+        run: |
+          devtools/ci-flake-phase.sh run pr-coverage-source custom -- node tests/pr-coverage-source.cjs
+          devtools/ci-flake-phase.sh run pr-coverage-artifact custom -- python3 tests/pr-coverage-artifact.py
 
       - name: run container CI pipeline
         if: steps.code_changes.outputs.any_changed == 'true'
@@ -570,6 +620,11 @@ jobs:
               export CI_VALGRIND_SUPPRESSIONS="ubuntu20.04.supp"
               ;;
           'ubuntu_24')
+              # Reuse this representative runtime lane for PR coverage. No token
+              # enters PR execution; the trusted workflow_run job uploads later.
+              export CFLAGS='-g --coverage'
+              export LDFLAGS='--coverage'
+              export DOCKER_RUN_EXTRA_OPTS='-e LDFLAGS'
               export RSYSLOG_DEV_CONTAINER='rsyslog/rsyslog_dev_base_ubuntu:24.04'
               export CI_VALGRIND_SUPPRESSIONS="ubuntu22.04.supp"
               # TODO: enable disabled components when the issues are fixed
@@ -672,6 +727,31 @@ jobs:
           esac
           devtools/devcontainer.sh --rm devtools/run-ci.sh
 
+      - name: Capture representative PR coverage
+        if: matrix.config == 'ubuntu_24' && steps.code_changes.outputs.any_changed == 'true'
+        env:
+          RSYSLOG_DEV_CONTAINER: rsyslog/rsyslog_dev_base_ubuntu:24.04
+        run: |
+          # Expand the report-size command inside the container.
+          # shellcheck disable=SC2016
+          devtools/devcontainer.sh --rm bash -euc '
+            lcov --capture --directory . --output-file coverage.raw.info \
+              --gcov-tool gcov --ignore-errors mismatch,negative --filter range
+            lcov --remove coverage.raw.info "/usr/*" "*/tests/*" -o coverage.info
+            rm coverage.raw.info
+            test -s coverage.info
+            test "$(wc -c < coverage.info)" -le 33554432
+          '
+
+      - name: Preserve coverage for the trusted uploader
+        if: matrix.config == 'ubuntu_24' && steps.code_changes.outputs.any_changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-ubuntu-24-pr-${{ github.run_id }}-${{ github.run_attempt }}
+          path: coverage.info
+          retention-days: 7
+          if-no-files-found: error
+
       - name: Upload test failure evidence
         if: >-
           ${{ failure()
@@ -691,8 +771,15 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    runs-on: ${{ github.event.repository.private && (vars.RSYSLOG_CI_LINUX_RUNNER || 'private-runner-unconfigured') || 'ubuntu-24.04' }}
-    timeout-minutes: 35
+    runs-on: >-
+      ${{ github.event.repository.private &&
+      ((github.event_name != 'pull_request' && github.event_name != 'pull_request_target') ||
+       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (vars.RSYSLOG_CI_LINUX_RUNNER || 'private-runner-unconfigured') || 'ubuntu-24.04' }}
+    timeout-minutes: >-
+      ${{ github.event.repository.private &&
+      ((github.event_name != 'pull_request' && github.event_name != 'pull_request_target') ||
+       github.event.pull_request.head.repo.full_name == github.repository) && 180 || 35 }}
     strategy:
       fail-fast: true
       matrix:
@@ -781,8 +868,15 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    runs-on: ${{ github.event.repository.private && (vars.RSYSLOG_CI_LINUX_RUNNER || 'private-runner-unconfigured') || 'ubuntu-22.04' }}
-    timeout-minutes: 45
+    runs-on: >-
+      ${{ github.event.repository.private &&
+      ((github.event_name != 'pull_request' && github.event_name != 'pull_request_target') ||
+       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (vars.RSYSLOG_CI_LINUX_RUNNER || 'private-runner-unconfigured') || 'ubuntu-22.04' }}
+    timeout-minutes: >-
+      ${{ github.event.repository.private &&
+      ((github.event_name != 'pull_request' && github.event_name != 'pull_request_target') ||
+       github.event.pull_request.head.repo.full_name == github.repository) && 180 || 45 }}
     strategy:
       fail-fast: false
       matrix:
@@ -867,7 +961,17 @@ jobs:
           echo "== Install build tools for autoreconf/configure/make dist =="
           dnf_retry install -y autoconf autoconf-archive automake libtool gcc make flex bison
           echo "== Add Adiscon repo and install configure deps (libestr, libfastjson for make dist) =="
-          curl -fsSL -o /etc/pki/rpm-gpg/RPM-GPG-KEY-Adiscon https://download.adiscon.com/rpms/RPM-GPG-KEY-Adiscon
+          # Retry the idempotent key GET on all curl errors: mixed IPv4/IPv6
+          # failures can hide connection refusal from --retry-connrefused.
+          # Keep incomplete downloads away from the key path consumed by dnf.
+          key_tmp=$(mktemp /etc/pki/rpm-gpg/RPM-GPG-KEY-Adiscon.XXXXXX)
+          if curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 --retry-max-time 180 --connect-timeout 15 --max-time 60 -o "$key_tmp" https://download.adiscon.com/rpms/RPM-GPG-KEY-Adiscon; then
+            mv "$key_tmp" /etc/pki/rpm-gpg/RPM-GPG-KEY-Adiscon
+          else
+            status=$?
+            rm -f "$key_tmp"
+            exit "$status"
+          fi
           {
             echo '[adiscon]'
             echo 'name=adiscon'
@@ -896,7 +1000,8 @@ jobs:
         run: echo "No relevant changes detected; skipping RPM build."
 
       - name: Upload RPM artifacts
-        if: steps.code_changes.outputs.any_changed == 'true'
+        # Preserve mock build.log/root.log when the RPM build fails.
+        if: ${{ !cancelled() && steps.code_changes.outputs.any_changed == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rpms-${{ matrix.mock_config }}
@@ -905,7 +1010,11 @@ jobs:
 
   macos_CI:
     needs: [compile, changes]
-    if: ${{ !github.event.repository.private && needs.compile.result == 'success' && needs.changes.outputs.code == 'true' }}
+    # TEMPORARILY DISABLED (2026-12-13): the hosted macOS runners are too
+    # slow and unreliable right now (Homebrew tier 3 on Intel, download
+    # timeouts, queueing) and block PR merges. The weekly macOS workflow
+    # (run_macos_weekly.yml) still runs. Re-enable by removing "false &&".
+    if: ${{ false && !github.event.repository.private && needs.compile.result == 'success' && needs.changes.outputs.code == 'true' }}
     permissions:
       contents: read
       pull-requests: read
@@ -914,19 +1023,20 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          # 1 x from macos-14 (x64 NONE)
-          - os: macos-14
+          # Pin Intel labels for both x64 lanes; generic macos-15 is arm64.
+          # macos-14 is retiring and scheduled brownouts prevent jobs starting.
+          - os: macos-15-intel
             arch: x64
             sanitizer: none
-          # 2 x from macos-15 (x64 ASAN and arm64 TSAN)
-          - os: macos-15
+          - os: macos-15-intel
             arch: x64
             sanitizer: asan
           - os: macos-15
             arch: arm64
             sanitizer: tsan
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    # Leave time for setup and failure evidence after the test watchdog fires.
+    timeout-minutes: ${{ matrix.sanitizer == 'tsan' && 60 || 25 }}
     name: macOS CI (${{ matrix.os }}, ${{ matrix.arch }}, ${{ matrix.sanitizer }})
     env:
       USE_AUTO_DEBUG: true
@@ -961,15 +1071,51 @@ jobs:
       - name: add extra dependencies
         if: ${{ runner.os == 'macOS' && steps.code_changes.outputs.any_changed == 'true' }}
         run: |
-          brew install pkgconf \
-            gnutls \
-            libestr \
-            libfastjson \
-            docutils \
-            autoconf \
-            autoconf-archive \
-            automake \
-            libtool
+          # Download hosts (GNU mirrors, Homebrew CDN, PyPI) time out now
+          # and then. brew retries only briefly on its own, so repeat the
+          # whole install with a pause; already installed formulae are
+          # skipped on the next attempt.
+          retry() {
+            for attempt in 1 2 3; do
+              if "$@"; then
+                return 0
+              fi
+              if [ "$attempt" -lt 3 ]; then
+                echo "attempt $attempt failed: $*; retrying in $((attempt * 60))s"
+                sleep $((attempt * 60))
+              fi
+            done
+            echo "giving up after 3 attempts: $*"
+            return 1
+          }
+          if [ "$(uname -m)" = "x86_64" ]; then
+            # Homebrew 7 builds no new bottles for Intel macOS. Upgrading
+            # the image's gnutls/pkgconf or installing docutils (Python)
+            # then compiles a dozen formulae from source and runs into the
+            # job timeout. Keep the preinstalled formulae, do not refresh
+            # the formula index, install only the small missing ones and
+            # take docutils (rst2man) from PyPI.
+            export HOMEBREW_NO_AUTO_UPDATE=1
+            export HOMEBREW_NO_INSTALL_UPGRADE=1
+            export HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
+            retry brew install libestr \
+              libfastjson \
+              autoconf-archive \
+              automake
+            python3 -m venv "$RUNNER_TEMP/docutils-venv"
+            retry "$RUNNER_TEMP/docutils-venv/bin/python" -m pip install --quiet docutils
+            echo "$RUNNER_TEMP/docutils-venv/bin" >> "$GITHUB_PATH"
+          else
+            retry brew install pkgconf \
+              gnutls \
+              libestr \
+              libfastjson \
+              docutils \
+              autoconf \
+              autoconf-archive \
+              automake \
+              libtool
+          fi
 
       - name: add extra dependencies (Linux for act)
         if: ${{ runner.os == 'Linux' && steps.code_changes.outputs.any_changed == 'true' }}
@@ -1063,6 +1209,8 @@ jobs:
         id: run_tests
         if: steps.code_changes.outputs.any_changed == 'true'
         env:
+          # arm64 TSan can still be completing tests at the old 25-minute cutoff.
+          MAKE_CHECK_TIMEOUT_SECONDS: ${{ matrix.sanitizer == 'tsan' && 2700 || 1200 }}
           RSYSLOG_FLAKE_PHASE_NAME: >-
             macos-${{ matrix.os }}-${{ matrix.arch }}-${{ matrix.sanitizer }}
         run: |
@@ -1084,7 +1232,6 @@ jobs:
             echo "Running without sanitizers"
           fi
 
-          export MAKE_CHECK_TIMEOUT_SECONDS=1200
           devtools/ci-flake-phase.sh begin "$RSYSLOG_FLAKE_PHASE_NAME" automake
 
           set +e
@@ -1123,6 +1270,12 @@ jobs:
           STATUS=success
           if [ "$EXIT_CODE" -eq 124 ]; then
             STATUS=timed_out
+            {
+              printf '### macOS test suite timed out\n\n'
+              printf '%s exceeded its %s-second make check budget.\n' \
+                "$RSYSLOG_FLAKE_PHASE_NAME" "$MAKE_CHECK_TIMEOUT_SECONDS"
+              echo 'A suite timeout alone does not identify a failed test. See the failure evidence when available.'
+            } >> "$GITHUB_STEP_SUMMARY"
           elif [ "$EXIT_CODE" -ne 0 ]; then
             STATUS=failure
           fi
@@ -1212,8 +1365,15 @@ jobs:
     if: ${{ needs.compile.result == 'success' && needs.changes.outputs.elasticsearch == 'true' }}
     permissions:
       contents: read
-    runs-on: ${{ github.event.repository.private && (vars.RSYSLOG_CI_LINUX_RUNNER || 'private-runner-unconfigured') || 'ubuntu-latest' }}
-    timeout-minutes: 45
+    runs-on: >-
+      ${{ github.event.repository.private &&
+      ((github.event_name != 'pull_request' && github.event_name != 'pull_request_target') ||
+       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (vars.RSYSLOG_CI_LINUX_RUNNER || 'private-runner-unconfigured') || 'ubuntu-latest' }}
+    timeout-minutes: >-
+      ${{ github.event.repository.private &&
+      ((github.event_name != 'pull_request' && github.event_name != 'pull_request_target') ||
+       github.event.pull_request.head.repo.full_name == github.repository) && 180 || 45 }}
     name: elasticsearch-8-tests
     env:
       RSYSLOG_TESTBENCH_EXTERNAL_ES_URL: http://127.0.0.1:19200
@@ -1284,8 +1444,15 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    runs-on: ${{ github.event.repository.private && (vars.RSYSLOG_CI_LINUX_RUNNER || 'private-runner-unconfigured') || 'ubuntu-latest' }}
-    timeout-minutes: 25
+    runs-on: >-
+      ${{ github.event.repository.private &&
+      ((github.event_name != 'pull_request' && github.event_name != 'pull_request_target') ||
+       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (vars.RSYSLOG_CI_LINUX_RUNNER || 'private-runner-unconfigured') || 'ubuntu-latest' }}
+    timeout-minutes: >-
+      ${{ github.event.repository.private &&
+      ((github.event_name != 'pull_request' && github.event_name != 'pull_request_target') ||
+       github.event.pull_request.head.repo.full_name == github.repository) && 180 || 25 }}
     name: victorialogs-tests
     env:
       DOCKER_RUN_EXTRA_OPTS: --network host
@@ -1470,8 +1637,15 @@ jobs:
     if: ${{ needs.compile.result == 'success' && needs.changes.outputs.kafka == 'true' }}
     permissions:
       contents: read
-    runs-on: ${{ github.event.repository.private && (vars.RSYSLOG_CI_LINUX_RUNNER || 'private-runner-unconfigured') || 'ubuntu-latest' }}
-    timeout-minutes: 50
+    runs-on: >-
+      ${{ github.event.repository.private &&
+      ((github.event_name != 'pull_request' && github.event_name != 'pull_request_target') ||
+       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (vars.RSYSLOG_CI_LINUX_RUNNER || 'private-runner-unconfigured') || 'ubuntu-latest' }}
+    timeout-minutes: >-
+      ${{ github.event.repository.private &&
+      ((github.event_name != 'pull_request' && github.event_name != 'pull_request_target') ||
+       github.event.pull_request.head.repo.full_name == github.repository) && 180 || 50 }}
     name: kafka distcheck CI
     steps:
       - name: git checkout project
@@ -1586,7 +1760,7 @@ jobs:
             case "$dir" in
               packaging/docker/dev_env/alpine|packaging/docker/dev_env/ubuntu/devel)
                 rm -rf "$dir/common"
-                cp -r packaging/docker/dev_env/common "$dir/common"
+                cp -R packaging/docker/dev_env/common "$dir/common"
                 ;;
             esac
           }
@@ -1803,8 +1977,15 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    runs-on: ${{ github.event.repository.private && (vars.RSYSLOG_CI_LINUX_RUNNER || 'private-runner-unconfigured') || 'ubuntu-24.04' }}
-    timeout-minutes: 75
+    runs-on: >-
+      ${{ github.event.repository.private &&
+      ((github.event_name != 'pull_request' && github.event_name != 'pull_request_target') ||
+       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (vars.RSYSLOG_CI_LINUX_RUNNER || 'private-runner-unconfigured') || 'ubuntu-24.04' }}
+    timeout-minutes: >-
+      ${{ github.event.repository.private &&
+      ((github.event_name != 'pull_request' && github.event_name != 'pull_request_target') ||
+       github.event.pull_request.head.repo.full_name == github.repository) && 180 || 75 }}
     name: i386 CI (Debian 13, linux/386)
     steps:
       - name: git checkout project
@@ -1843,10 +2024,16 @@ jobs:
 
       - name: Run i386 build and regular testbench
         if: steps.code_changes.outputs.any_changed == 'true'
+        env:
+          RSYSLOG_I386_CHECK_TIMEOUT: >-
+            ${{ github.event.repository.private &&
+            ((github.event_name != 'pull_request' && github.event_name != 'pull_request_target') ||
+             github.event.pull_request.head.repo.full_name == github.repository) && '150m' || '45m' }}
         run: |
           chmod -R go+rw .
           docker run --rm --platform linux/386 \
             -e ARCH=i386 \
+            -e RSYSLOG_I386_CHECK_TIMEOUT \
             --cap-add SYS_ADMIN \
             --cap-add SYS_PTRACE \
             --security-opt seccomp=unconfined \
@@ -1935,7 +2122,7 @@ jobs:
               time_su_phase "config sanity" "grep -q \"^#define HAVE_LIBYAML 1\" config.h"
               time_su_phase build "make -j8"
               time_su_phase check "devtools/ci-flake-phase.sh run i386-check automake -- \
-                timeout 45m make -j10 check VERBOSE=1"
+                timeout ${RSYSLOG_I386_CHECK_TIMEOUT} make -j10 check VERBOSE=1"
             '
 
       - name: Upload test failure evidence

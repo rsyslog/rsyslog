@@ -25,6 +25,15 @@
 
 #include "obj-types.h"
 
+/* Per-input overrides of the global oversizemsg.* settings. A field that is
+ * unset (NULL / -1) inherits the global value.
+ */
+typedef struct oversize_opts_s {
+    uchar *error_file; /* oversizemsg.errorfile; NULL = use global */
+    int report; /* oversizemsg.report; -1 = use global */
+    int mode; /* oversizemsg.input.mode (glblOversizeMsgInputMode_*); -1 = use global */
+} oversize_opts_t;
+
 #define NO_ERRCODE -1
 
 /* prototypes */
@@ -125,5 +134,14 @@ void __attribute__((format(printf, 4, 5))) LogMsg(
  * @note Output is newline-terminated JSON (not NUL-terminated).
  */
 rsRetVal ATTR_NONNULL() writeOversizeMessageLog(const smsg_t *const pMsg);
+
+/**
+ * @brief Like writeOversizeMessageLog(), but honours a per-input errorfile override.
+ *
+ * If opts is NULL or has no error_file, the global oversizemsg.errorfile is used.
+ * Otherwise the record is appended to opts->error_file (opened lazily, one
+ * descriptor per distinct path, closed on HUP).
+ */
+rsRetVal ATTR_NONNULL(2) writeOversizeMessageLogOpts(const oversize_opts_t *opts, const smsg_t *const pMsg);
 
 #endif /* #ifndef INCLUDED_ERRMSG_H */

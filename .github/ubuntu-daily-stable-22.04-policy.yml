@@ -1,0 +1,33 @@
+{
+  "packaging_baseline": {
+    "git": "https://github.com/rsyslog/rsyslog-pkg-ubuntu",
+    "ref": "master",
+    "path": "rsyslog/jammy/master/debian",
+    "reason": "Ubuntu 22.04 keeps the legacy Adiscon PPA package names and split for existing users (maintainer decision 2026-11-30 and 2026-12-22); the distro-native layout starts with Ubuntu 26.04."
+  },
+  "allowed_patch_skips": [],
+  "supplemental_build_deps": [],
+  "control_replacements": [
+    {
+      "pattern": "Build-Depends: debhelper \\(>= 12\\),",
+      "replacement": "Build-Depends: debhelper (>= 12),\\n               libyaml-dev,\\n               libprotobuf-c-dev,\\n               protobuf-c-compiler,\\n               libsnappy-dev,",
+      "reason": "Current upstream adds YAML configuration and native impstats push support whose build dependencies postdate the PPA packaging."
+    }
+  ],
+  "packaging_replacements": [],
+  "install_manifest_additions": [],
+  "not_installed_paths": [
+    {
+      "path": "usr/lib/rsyslog/omkinesis.so",
+      "reason": "Current upstream auto-enables omkinesis when libcurl supports it, but the PPA packaging has no package for this optional module."
+    }
+  ],
+  "patch_refreshes": [
+    {
+      "patch": "01-dont_create_db.patch",
+      "sha256": "23f872237614ceb73e0ddc5fe803292a315cd3c7dcb62cfebf355f361f862a4c",
+      "replacement": "debian-patch-refreshes/dont-create-database.patch",
+      "reason": "The PPA's copy of Debian's dont-create-database patch has the same semantics (dbconfig-common creates the database, idempotent MySQL tables); reuse Debian's reviewed context refresh for upstream c3491993 BIGINT IDs."
+    }
+  ]
+}

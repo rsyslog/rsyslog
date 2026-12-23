@@ -967,7 +967,8 @@ static rsRetVal net_ossl_matchpeeridentity(net_ossl_t *pThis,
                                            X509 *certpeer,
                                            const uchar *pszPeerID,
                                            int *pbFoundPositiveMatch,
-                                           const sbool allowX509CheckHost) {
+                                           const sbool allowX509CheckHost,
+                                           const sbool isSubjectDN) {
     permittedPeers_t *pPeer;
 #if OPENSSL_VERSION_NUMBER >= 0x10002000L || defined(ENABLE_WOLFSSL)
     int osslRet;
@@ -986,6 +987,10 @@ static rsRetVal net_ossl_matchpeeridentity(net_ossl_t *pThis,
 
     if (pThis->pPermPeers) { /* do we have configured peer IDs? */
         for (pPeer = pThis->pPermPeers; pPeer != NULL; pPeer = pPeer->pNext) {
+            /* The full subject DN (e.g. "/O=x/CN=y/emailAddress=u@host.example.net")
+             * is not a host name. Only an exact permitted peer may name it; a
+             * wildcard would match on its last dot-separated components. */
+            if (isSubjectDN && pPeer->etryType == PERM_PEER_TYPE_WILDCARD) continue;
             CHKiRet(net.PermittedPeerWildcardMatch(pPeer, pszPeerID, pbFoundPositiveMatch));
             if (*pbFoundPositiveMatch) break;
 
@@ -1048,7 +1053,7 @@ static rsRetVal net_ossl_chkonepeername(net_ossl_t *pThis,
                                         int *pbFoundPositiveMatch) {
     DEFiRet;
 
-    CHKiRet(net_ossl_matchpeeridentity(pThis, certpeer, pszPeerID, pbFoundPositiveMatch, 1));
+    CHKiRet(net_ossl_matchpeeridentity(pThis, certpeer, pszPeerID, pbFoundPositiveMatch, 1, 1));
 
 finalize_it:
     RETiRet;
@@ -1097,7 +1102,7 @@ static rsRetVal net_ossl_match_sans(
             }
             dbgprintf("net_ossl_match_sans: subject alt dnsName: '%s'\n", dnsName);
             CHKiRet(ossl_append_identity(pStr, "DNSname: ", dnsName));
-            CHKiRet(net_ossl_matchpeeridentity(pThis, certpeer, dnsName, bFoundPositiveMatch, 0));
+            CHKiRet(net_ossl_matchpeeridentity(pThis, certpeer, dnsName, bFoundPositiveMatch, 0, 0));
             free(dnsName);
             dnsName = NULL;
         } else if (name->type == GEN_IPADD) {
@@ -1118,7 +1123,7 @@ static rsRetVal net_ossl_match_sans(
             }
             dbgprintf("net_ossl_match_sans: subject alt ipAddr: '%s'\n", ipAddress);
             CHKiRet(ossl_append_identity(pStr, "IPaddress: ", (const uchar *)ipAddress));
-            CHKiRet(net_ossl_matchpeeridentity(pThis, certpeer, (const uchar *)ipAddress, bFoundPositiveMatch, 0));
+            CHKiRet(net_ossl_matchpeeridentity(pThis, certpeer, (const uchar *)ipAddress, bFoundPositiveMatch, 0, 0));
         }
     }
 
@@ -1173,7 +1178,7 @@ static rsRetVal net_ossl_match_cn(net_ossl_t *pThis, X509 *certpeer, cstr_t *pSt
 
     dbgprintf("net_ossl_match_cn: now checking auth for CN '%s'\n", cnName);
     CHKiRet(ossl_append_identity(pStr, "CN: ", cnName));
-    CHKiRet(net_ossl_matchpeeridentity(pThis, certpeer, cnName, bFoundPositiveMatch, 0));
+    CHKiRet(net_ossl_matchpeeridentity(pThis, certpeer, cnName, bFoundPositiveMatch, 0, 0));
 
 finalize_it:
     free(cnName);
@@ -2725,25 +2730,43 @@ finalize_it:
 #endif
 ENDobjConstruct(net_ossl)
 
-/* destructor for the net_ossl object */
+/* destructor for the net_ossl object
+ * Concurrency & Locking: the SSL and SSL_CTX objects are owned by this
+ * instance. They are detached from pThis before being freed, with thread
+ * cancellation disabled for the whole teardown, so that a cancelled input
+ * thread can never leave a pointer to a half-freed object behind (see the
+ * matching note in nsd_ossl.c).
+ */
 BEGINobjDestruct(net_ossl) /* be sure to specify the object type also in END and CODESTART macros! */
     CODESTARTobjDestruct(net_ossl);
+    int state;
+    SSL *ssl;
+    SSL_CTX *ctx;
+
     DBGPRINTF("net_ossl_destruct: [%p]\n", pThis);
+
+    /*
+     * Avoid double free, and ensure a clean free of cancellation.
+     */
+    pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &state);
+
     /* Free SSL obj also if we do not have a session - or are NOT in TLS mode! */
-    if (pThis->ssl != NULL) {
+    if ((ssl = pThis->ssl) != NULL) {
         DBGPRINTF("net_ossl_destruct: [%p] FREE pThis->ssl \n", pThis);
-        SSL_free(pThis->ssl);
         pThis->ssl = NULL;
+        SSL_free(ssl);
     }
-    if (pThis->ctx != NULL && !pThis->ctx_is_copy) {
-        SSL_CTX_free(pThis->ctx);
+    if ((ctx = pThis->ctx) != NULL && !pThis->ctx_is_copy) {
         pThis->ctx = NULL;
+        SSL_CTX_free(ctx);
     }
     free((void *)pThis->pszCAFile);
     free((void *)pThis->pszCRLFile);
     free((void *)pThis->pszKeyFile);
     free((void *)pThis->pszCertFile);
     free((void *)pThis->pszExtraCAFiles);
+
+    pthread_setcancelstate(state, NULL);
 ENDobjDestruct(net_ossl)
 
 /* queryInterface function */

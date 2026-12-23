@@ -1,6 +1,10 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # part of the rsyslog project, released under ASL 2.0
+# Checks action.errorfile.maxsize: omfwd cannot reach its target (invalid
+# network namespace), so every message ends up in the error file. The file
+# must stay within the limit and only hold complete JSON records; the record
+# that would cross the limit is dropped, not cut.
 . ${srcdir:=.}/diag.sh init
 
 export MAX_ERROR_SIZE=1999
@@ -14,5 +18,5 @@ startup
 shutdown_when_empty
 wait_shutdown
 check_file_exists ${RSYSLOG2_OUT_LOG}
-file_size_check ${RSYSLOG2_OUT_LOG} ${MAX_ERROR_SIZE}
+errfile_records_check ${RSYSLOG2_OUT_LOG} ${MAX_ERROR_SIZE}
 exit_test

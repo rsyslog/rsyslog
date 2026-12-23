@@ -6,6 +6,16 @@
  *
  * NOTE: read comments in module-template.h for more specifics!
  *
+ * Concurrency & Locking:
+ * - By default each worker owns its own child process context.
+ * - With forceSingleInstance, all workers share pData->pSingleChildCtx and
+ *   serialize access with pData->pSingleChildMut. With useTransactions,
+ *   pData->transactionOwner keeps a transaction with its worker from
+ *   beginTransaction to commit/failure; others wait on pData->available
+ *   (bounded by confirmTimeout).
+ * - With confirmMessages, pipe writes are nonblocking and bounded by
+ *   confirmTimeout, like the wait for the confirmation.
+ *
  * File begun on 2009-04-01 by RGerhards
  *
  * Copyright 2009-2020 Adiscon GmbH.
@@ -40,6 +50,7 @@
 #include <sys/wait.h>
 #include <pthread.h>
 #include <poll.h>
+#include <limits.h>
 
 #include "rsyslog.h"
 #include "conf.h"
@@ -107,6 +118,9 @@ typedef struct _instanceData {
     int bKillUnresponsive; /* should send SIGKILL if closeTimeout is reached? */
     int bForceSingleInst; /* start only one instance of program, even with multiple workers? */
     childProcessCtx_t *pSingleChildCtx; /* child process context when bForceSingleInst=true */
+    struct wrkrInstanceData *transactionOwner;
+    pthread_cond_t available;
+    int availableInitialized;
     pthread_mutex_t *pSingleChildMut; /* mutex for interacting with single child process */
     outputCaptureCtx_t *pOutputCaptureCtx; /* settings and state for the output capture thread */
     time_t block_if_err; /* time until which interface error is not to be shown */
@@ -373,11 +387,7 @@ static void terminateChild(instanceData *pData, childProcessCtx_t *pChildCtx) {
     cleanupChild(pData, pChildCtx);
 }
 
-/* write message to pipe
- * note that we do not try to run block-free. If the user fears something
- * may block (and this is not acceptable), the action should be run on its
- * own action queue.
- */
+/* Bound pipe backpressure when the caller configured a reply deadline. */
 static rsRetVal sendMessage(instanceData *pData, childProcessCtx_t *pChildCtx, const uchar *szMsg) {
     ssize_t written;
     size_t offset = 0;
@@ -385,11 +395,31 @@ static rsRetVal sendMessage(instanceData *pData, childProcessCtx_t *pChildCtx, c
 
     const size_t len = strlen((char *)szMsg);
 
+    const int timed = pData->bConfirmMessages && pData->lConfirmTimeout > 0;
+    struct timespec deadline = {0};
+    if (timed) {
+        const int flags = fcntl(pChildCtx->fdPipeOut, F_GETFL);
+        if (flags < 0 || fcntl(pChildCtx->fdPipeOut, F_SETFL, flags | O_NONBLOCK) < 0) ABORT_FINALIZE(RS_RET_SUSPENDED);
+        timeoutComp(&deadline, pData->lConfirmTimeout);
+    }
     do {
         written = write(pChildCtx->fdPipeOut, ((char *)szMsg) + offset, len - offset);
         if (written == -1) {
             if (errno == EINTR) {
-                continue; /* call interrupted: retry write */
+                continue;
+            }
+            if (timed && errno == EAGAIN) {
+                /* pipe is full: wait for room, but only until the deadline */
+                struct pollfd out = {.fd = pChildCtx->fdPipeOut, .events = POLLOUT};
+                const long left = timeoutVal(&deadline);
+                const int rc = left > 0 ? poll(&out, 1, left > INT_MAX ? INT_MAX : (int)left) : 0;
+                if (rc < 0 && errno == EINTR) continue;
+                if (rc <= 0) {
+                    LogError(0, RS_RET_TIMED_OUT, "omprog: cannot write to program within confirmTimeout");
+                    terminateChild(pData, pChildCtx);
+                    ABORT_FINALIZE(RS_RET_SUSPENDED);
+                }
+                continue;
             }
             if (errno == EPIPE) {
                 LogMsg(0, RS_RET_ERR_WRITE_PIPE, LOG_WARNING,
@@ -873,6 +903,8 @@ static rsRetVal postInitInstance(instanceData *pData) {
     if (pData->bForceSingleInst) {
         CHKmalloc(pData->pSingleChildMut = calloc(1, sizeof(pthread_mutex_t)));
         CHKiConcCtrl(pthread_mutex_init(pData->pSingleChildMut, NULL));
+        CHKiConcCtrl(pthread_cond_init(&pData->available, NULL));
+        pData->availableInitialized = 1;
         CHKiRet(allocChildCtx(&pData->pSingleChildCtx));
         /* do not start the child here. The config is still being parsed, and the daemon
            has not been forked yet. When the daemon is forked, all fds will be closed! */
@@ -933,10 +965,35 @@ finalize_it:
 ENDtryResume
 
 
+/* Callback boundaries release the mutex, yet the transaction still belongs
+ * to its initiating worker until commit, automatic commit, or failure. */
+static void releaseTransaction(wrkrInstanceData_t *worker) {
+    instanceData *data = worker->pData;
+    if (data->transactionOwner == worker) {
+        data->transactionOwner = NULL;
+        pthread_cond_broadcast(&data->available);
+    }
+}
+
+static int awaitTransaction(instanceData *data, wrkrInstanceData_t *worker) {
+    volatile int rc = 0;
+    struct timespec until;
+    timeoutComp(&until, data->lConfirmTimeout > 0 ? data->lConfirmTimeout : DEFAULT_CONFIRM_TIMEOUT_MS);
+    pthread_cleanup_push(mutexCancelCleanup, data->pSingleChildMut);
+    while (data->transactionOwner && data->transactionOwner != worker && rc == 0)
+        rc = pthread_cond_timedwait(&data->available, data->pSingleChildMut, &until);
+    pthread_cleanup_pop(0);
+    return rc;
+}
+
 BEGINbeginTransaction
     CODESTARTbeginTransaction;
     if (pWrkrData->pData->bForceSingleInst) {
         CHKiConcCtrl(pthread_mutex_lock(pWrkrData->pData->pSingleChildMut));
+        if (pWrkrData->pData->bUseTransactions) {
+            if (awaitTransaction(pWrkrData->pData, pWrkrData) != 0) ABORT_FINALIZE(RS_RET_SUSPENDED);
+            pWrkrData->pData->transactionOwner = pWrkrData;
+        }
     }
     if (!pWrkrData->pData->bUseTransactions) {
         FINALIZE;
@@ -951,6 +1008,7 @@ BEGINbeginTransaction
 
 finalize_it:
     if (pWrkrData->pData->bForceSingleInst) {
+        if (iRet != RS_RET_OK) releaseTransaction(pWrkrData);
         pthread_mutex_unlock(pWrkrData->pData->pSingleChildMut);
     }
 ENDbeginTransaction
@@ -960,6 +1018,8 @@ BEGINdoAction
     CODESTARTdoAction;
     if (pWrkrData->pData->bForceSingleInst) {
         CHKiConcCtrl(pthread_mutex_lock(pWrkrData->pData->pSingleChildMut));
+        if (pWrkrData->pData->bUseTransactions && pWrkrData->pData->transactionOwner != pWrkrData)
+            ABORT_FINALIZE(RS_RET_SUSPENDED);
     }
     if (!pWrkrData->pChildCtx->bIsRunning) { /* should not occur */
         ABORT_FINALIZE(RS_RET_SUSPENDED);
@@ -992,6 +1052,7 @@ BEGINdoAction
 
 finalize_it:
     if (pWrkrData->pData->bForceSingleInst) {
+        if (iRet != RS_RET_DEFER_COMMIT && iRet != RS_RET_PREVIOUS_COMMITTED) releaseTransaction(pWrkrData);
         pthread_mutex_unlock(pWrkrData->pData->pSingleChildMut);
     }
 ENDdoAction
@@ -1001,6 +1062,8 @@ BEGINendTransaction
     CODESTARTendTransaction;
     if (pWrkrData->pData->bForceSingleInst) {
         CHKiConcCtrl(pthread_mutex_lock(pWrkrData->pData->pSingleChildMut));
+        if (pWrkrData->pData->bUseTransactions && pWrkrData->pData->transactionOwner != pWrkrData)
+            ABORT_FINALIZE(RS_RET_SUSPENDED);
     }
     if (!pWrkrData->pData->bUseTransactions) {
         FINALIZE;
@@ -1015,6 +1078,7 @@ BEGINendTransaction
 
 finalize_it:
     if (pWrkrData->pData->bForceSingleInst) {
+        releaseTransaction(pWrkrData);
         pthread_mutex_unlock(pWrkrData->pData->pSingleChildMut);
     }
 ENDendTransaction
@@ -1022,6 +1086,11 @@ ENDendTransaction
 
 BEGINfreeWrkrInstance
     CODESTARTfreeWrkrInstance;
+    if (pWrkrData->pData->bForceSingleInst && pWrkrData->pData->bUseTransactions) {
+        pthread_mutex_lock(pWrkrData->pData->pSingleChildMut);
+        releaseTransaction(pWrkrData);
+        pthread_mutex_unlock(pWrkrData->pData->pSingleChildMut);
+    }
     if (!pWrkrData->pData->bForceSingleInst) {
         if (pWrkrData->pChildCtx->bIsRunning) {
             terminateChild(pWrkrData->pData, pWrkrData->pChildCtx);
@@ -1041,6 +1110,7 @@ BEGINfreeInstance
         free(pData->pSingleChildCtx);
     }
 
+    if (pData->availableInitialized) pthread_cond_destroy(&pData->available);
     if (pData->pSingleChildMut != NULL) {
         pthread_mutex_destroy(pData->pSingleChildMut);
         free(pData->pSingleChildMut);

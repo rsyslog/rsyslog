@@ -26,6 +26,21 @@
 
 #include <pthread.h>
 #include <stddef.h>
+#include <string.h>
+
+/* A partial payload borrows two live bytes from the next record. */
+static inline void omazuredceClosePrefix(char *batch, size_t len, int partial, char saved[2]) {
+    if (partial) memcpy(saved, batch + len - 1, 2);
+    batch[len - 1] = ']';
+    batch[len] = 0;
+}
+
+static inline void omazuredceRestorePrefix(char *batch, size_t len, int partial, const char saved[2]) {
+    if (partial)
+        memcpy(batch + len - 1, saved, 2);
+    else
+        batch[len - 1] = 0;
+}
 
 typedef enum { OMAZUREDCE_REQUEST_FITS = 0, OMAZUREDCE_REQUEST_RETRY } omazuredce_request_size_result_t;
 

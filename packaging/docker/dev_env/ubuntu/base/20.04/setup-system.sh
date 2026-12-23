@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
 export DEBIAN_FRONTEND=noninteractive
 set -v
 

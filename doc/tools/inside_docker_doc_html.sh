@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # Build rsyslog documentation inside the rsyslog/rsyslog_dev_doc_base_ubuntu container.
 # Expects GOOGLE_ANALYTICS_ID in env when GA tracking is desired.
 # Run with: docker run -e GOOGLE_ANALYTICS_ID -v "$(pwd)":/rsyslog --entrypoint /rsyslog/doc/tools/inside_docker_doc_html.sh rsyslog/rsyslog_dev_doc_base_ubuntu:22.04

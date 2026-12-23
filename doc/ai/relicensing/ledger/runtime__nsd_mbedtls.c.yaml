@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: Apache-2.0
+file: runtime/nsd_mbedtls.c
+spdx: Apache-2.0
+former_spdx: LGPL-3.0-or-later
+status: reimplemented
+history_reviewed_at: 4580fa010b8ad5b8ac47759ebd79e8bd9ff07c18
+predecessor_blob: 638120e80f6d813e1f82aea0f328a0703d979fba
+method: >-
+  Checked the original import, file history, commit credits and copy-aware
+  blame (-w -C -C -C). Compared the replacement and its four new private
+  headers/policy source against the original and last LGPL implementations,
+  nsd_gtls.c, nsd_ossl.c, nsd_ptcp.c and net_ossl.c. Inspected runs of
+  common C tokens and comment words, including matches in the upstream
+  Mbed TLS simple client/server examples and net_sockets.c at 2.28.8 and 4.2.0.
+predecessor:
+  import: e4f64a4fc53775ea768fc243189366ddea9e16ae
+  source: https://github.com/rsyslog/rsyslog/pull/5386
+  author: Stéphane Adenot
+  original_notices:
+    - Copyright (C) 2007-2023 Rainer Gerhards and Adiscon GmbH.
+    - Copyright (C) 2023 CS Group.
+  note: >-
+    The author identified the GnuTLS driver as the basis. The C file entered
+    with an LGPL-3.0-or-later grant. Commit 6687608f5 added its matching SPDX
+    identifier. This entry records replacement of that implementation.
+  later_contributions:
+    - {name: Daniel Gollub, commit: 8b590e001, area: OCSP option and rejection}
+    - {name: Billie R Alsup, commit: 2a45fb831, area: extra CA file rejection}
+    - {name: Galaxy Roaming, commit: 49f2771de, area: disconnect and descriptor ownership}
+    - {name: Rainer Gerhards, commit: 4b835ea42, area: Mbed TLS 4.2 API support with analysis credited to jm-casaubon}
+  inherited_contributions:
+    - {name: Jiri Vymazal, commit: 937e278fd, area: EKU and SAN options}
+    - {name: Darren J Moffat, commit: 844d1795a, area: CRL configuration}
+    - {name: Reed Morrison, commit: e301ed53d, area: TCP keepalive options}
+    - {name: cody, commit: 8a52bf055, area: SHA-256 fingerprints}
+    - {name: John Cantu, commit: 9d404af9d, area: SNI and socket interface}
+    - {name: Corey Siltala, commit: 5260d432e, area: SAN priority}
+    - {name: alakatos, commit: 321fc76f0, area: credential defaults}
+    - {name: David Ahern, commit: 19e5d06f6, area: device argument to connect}
+replacement:
+  specification: https://github.com/rsyslog/rsyslog/issues/8089
+  files:
+    - runtime/nsd_mbedtls.c
+    - runtime/nsd_mbedtls_io.h
+    - runtime/nsd_mbedtls_policy.c
+    - runtime/nsd_mbedtls_policy.h
+    - runtime/nsd_tls_auth.h
+  note: >-
+    The replacement implements the nsd interface with its own transport
+    state machine, setup, certificate policy and configuration ownership.
+    Matches reviewed include NSD registration macros and API signatures,
+    version-dependent includes, release of named struct members, the ASN.1
+    DNS name tag and Mbed TLS expiry flags. These explain recurring source
+    tokens. The sample comparison did not identify a copied sample body.
+    The scope is these source files; the linked libraries and other drivers
+    have their own licensing histories.
+retained_header:
+  file: runtime/nsd_mbedtls.h
+  spdx: Apache-2.0
+  original_blob: 5ff110ee020704fdf085b1e9afad6ba1c1ce19ef
+  note: >-
+    The original header in e4f64a4fc already included the full Apache-2.0
+    grant. Its Adiscon and CS Group notices remain in the updated header.
+    Commit 585713df2 added the matching SPDX identifier.

@@ -31,7 +31,9 @@
 #include <strings.h>
 #include <assert.h>
 #include <errno.h>
+#include <ctype.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <pthread.h>
 #include <sys/uio.h>
 #include "compat_queue.h"
@@ -39,6 +41,7 @@
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
+#include <arpa/inet.h>
 #include <math.h>
 #ifdef HAVE_SYS_STAT_H
     #include <sys/stat.h>
@@ -72,6 +75,7 @@
 #include "unicode-helper.h"
 #include "datetime.h"
 #include "net_ossl.h"
+#include "dtls_authmode.h"
 
 MODULE_TYPE_OUTPUT;
 MODULE_TYPE_NOKEEP;
@@ -91,6 +95,7 @@ STATSCOUNTER_DEF(ctrDtlsFail, mutCtrDtlsFail);
           *  message fragmentation (Ethernet MTU of ~ 1500 bytes) can occur.*/
 #define SETUP_DTLS_NONE 0
 #define SETUP_DTLS_AUTOCLOSE 1
+#define OMDTLS_DFLT_HANDSHAKE_TIMEOUT_MS 10000 /* default client handshake budget */
 
 enum DTLSState { DTLS_CONNECTED, DTLS_CONNECTING, DTLS_DISCONNECTED };
 
@@ -100,10 +105,13 @@ typedef struct _instanceData {
 
     uchar *target;
     uchar *port;
+    uchar *permittedPeer; /* expected server name or SHA-256 certificate pin */
+    unsigned char fingerprint[32];
 
     uchar *tlscfgcmd; /* OpenSSL Config Command used to override any OpenSSL Settings */
     int bHaveSess; /* True if DTLS session is established */
     int CertVerifyDepth; /* Verify Depth for certificate chains */
+    int handshakeTimeout; /* max ms for the client handshake; 0 = wait without limit */
 
     /* OpenSSL and Config Cert vars inside net_ossl_t now */
     net_ossl_t *pNetOssl; /* OSSL shared Config and object vars are here */
@@ -149,13 +157,62 @@ static rsRetVal dtls_send(wrkrInstanceData_t *pWrkrData,
                           const actWrkrIParams_t *__restrict__ const pParam,
                           const int iMsg);
 
+/* A pin is a complete SHA-256 digest, never a string prefix. */
+static int parseSHA256Pin(const char *pin, unsigned char digest[32]) {
+    if (pin == NULL || strncasecmp(pin, "SHA256:", 7) != 0) return 0;
+    const char *hex = pin + 7;
+    if (strlen(hex) != 95) return 0;
+    for (size_t i = 0; i < 32; ++i) {
+        unsigned int byte;
+        if (i != 0 && hex[i * 3 - 1] != ':') return 0;
+        if (!isxdigit((unsigned char)hex[i * 3]) || !isxdigit((unsigned char)hex[i * 3 + 1])) return 0;
+        if (sscanf(hex + i * 3, "%2x", &byte) != 1) return 0;
+        digest[i] = (unsigned char)byte;
+    }
+    return 1;
+}
+
+static int verifyServerIdentity(const instanceData *pData, SSL *ssl) {
+    X509 *cert = SSL_get_peer_certificate(ssl);
+    int matched = 0;
+    if (cert == NULL) return 0;
+    if (SSL_get_verify_result(ssl) != X509_V_OK) goto done;
+
+    if (pData->pNetOssl->authMode == OSSL_AUTH_CERTNAME) {
+        const char *expected = (const char *)(pData->permittedPeer != NULL ? pData->permittedPeer : pData->target);
+        struct in_addr ipv4;
+        struct in6_addr ipv6;
+        if (inet_pton(AF_INET, expected, &ipv4) == 1 || inet_pton(AF_INET6, expected, &ipv6) == 1)
+            matched = X509_check_ip_asc(cert, expected, 0) == 1;
+        else
+            matched = X509_check_host(cert, expected, 0, 0, NULL) == 1;
+    } else if (pData->pNetOssl->authMode == OSSL_AUTH_CERTFINGERPRINT) {
+        unsigned char actual[EVP_MAX_MD_SIZE];
+        unsigned int length = 0;
+        matched = X509_digest(cert, EVP_sha256(), actual, &length) == 1 && length == sizeof(pData->fingerprint) &&
+                  CRYPTO_memcmp(actual, pData->fingerprint, sizeof(pData->fingerprint)) == 0;
+    } else {
+        matched = 1; /* certvalid checks only the trusted chain. */
+    }
+done:
+    X509_free(cert);
+    return matched;
+}
+
 
 /* tables for interfacing with the v6 config system */
 /* action (instance) parameters */
-static struct cnfparamdescr actpdescr[] = {
-    {"target", eCmdHdlrGetWord, 0},       {"port", eCmdHdlrGetWord, 0},      {"tls.authmode", eCmdHdlrString, 0},
-    {"tls.cacert", eCmdHdlrString, 0},    {"tls.mycert", eCmdHdlrString, 0}, {"tls.myprivkey", eCmdHdlrString, 0},
-    {"tls.tlscfgcmd", eCmdHdlrString, 0}, {"template", eCmdHdlrGetWord, 0},  {"statsname", eCmdHdlrGetWord, 0}};
+static struct cnfparamdescr actpdescr[] = {{"target", eCmdHdlrGetWord, 0},
+                                           {"port", eCmdHdlrGetWord, 0},
+                                           {"tls.authmode", eCmdHdlrString, 0},
+                                           {"tls.cacert", eCmdHdlrString, 0},
+                                           {"tls.mycert", eCmdHdlrString, 0},
+                                           {"tls.myprivkey", eCmdHdlrString, 0},
+                                           {"tls.tlscfgcmd", eCmdHdlrString, 0},
+                                           {"tls.permittedpeer", eCmdHdlrString, 0},
+                                           {"template", eCmdHdlrGetWord, 0},
+                                           {"statsname", eCmdHdlrGetWord, 0},
+                                           {"handshaketimeout", eCmdHdlrNonNegInt, 0}};
 static struct cnfparamblk actpblk = {CNFPARAMBLK_VERSION, sizeof(actpdescr) / sizeof(struct cnfparamdescr), actpdescr};
 
 /* module-global parameters */
@@ -177,10 +234,15 @@ BEGINinitConfVars /* (re)set config variables to default values */
     CODESTARTinitConfVars;
 ENDinitConfVars
 
+/* Runs only on the worker thread that owns pWrkrData and deliberately does
+ * not take pnLock: the handshake can block in poll() and the worker may be
+ * cancelled there on shutdown. A lock held at that point would either block
+ * freeWrkrInstance or need a cancellation cleanup handler whose unlock is not
+ * reliably visible to sanitizers. freeWrkrInstance runs only after the worker
+ * stopped and dtls_close copes with a half-built (DTLS_CONNECTING) session. */
 static rsRetVal dtls_create_socket(wrkrInstanceData_t *const __restrict__ pWrkrData, int autoclose) {
     DEFiRet;
     DBGPRINTF("omdtls[%p]: dtls_create_socket ENTER\n", pWrkrData);
-    pthread_rwlock_wrlock(&pWrkrData->pnLock);
 
     if (autoclose == SETUP_DTLS_AUTOCLOSE) {
         // Close Existing Connection
@@ -200,7 +262,6 @@ finalize_it:
                      pWrkrData);
         }
     }
-    pthread_rwlock_unlock(&pWrkrData->pnLock);
     RETiRet;
 }
 
@@ -279,16 +340,10 @@ BEGINcreateInstance
     pData->tplName = NULL;
     pData->target = NULL;
     pData->port = NULL;
+    pData->permittedPeer = NULL;
     pData->tlscfgcmd = NULL;
     pData->statsName = NULL;
-
-    /* node created, let's add to config */
-    if (loadModConf->tail == NULL) {
-        loadModConf->tail = loadModConf->root = pData;
-    } else {
-        loadModConf->tail->next = pData;
-        loadModConf->tail = pData;
-    }
+    pData->handshakeTimeout = OMDTLS_DFLT_HANDSHAKE_TIMEOUT_MS;
 
     // Construct pNetOssl helper
     CHKiRet(net_ossl.Construct(&pData->pNetOssl));
@@ -327,6 +382,7 @@ BEGINfreeInstance
     /* Free other mem */
     free(pData->target);
     free(pData->port);
+    free(pData->permittedPeer);
     free(pData->tlscfgcmd);
 
     free(pData->tplName);
@@ -383,6 +439,12 @@ BEGINcommitTransaction
 #endif
     do {
         for (i = 0; i < nParams; ++i) {
+            const size_t length = actParam(pParams, 1, i, 0).lenStr;
+            if (length == 0 || length > SSL3_RT_MAX_PLAIN_LENGTH) {
+                LogMsg(0, RS_RET_OK, LOG_WARNING, "omdtls: skipping rendered message of %zu bytes (expected 1 to %d)",
+                       length, SSL3_RT_MAX_PLAIN_LENGTH);
+                continue;
+            }
             CHKiRet(dtls_send(pWrkrData, pParams, i));
         }
         bDone = 1;
@@ -423,15 +485,9 @@ BEGINnewActInst
         } else if (!strcmp(actpblk.descr[i].name, "tls.authmode")) {
             char *pszAuthMode;
             CHKmalloc(pszAuthMode = es_str2cstr(pvals[i].val.d.estr, NULL));
-            if (!strcasecmp(pszAuthMode, "fingerprint"))
-                pData->pNetOssl->authMode = OSSL_AUTH_CERTFINGERPRINT;
-            else if (!strcasecmp(pszAuthMode, "name"))
-                pData->pNetOssl->authMode = OSSL_AUTH_CERTNAME;
-            else if (!strcasecmp(pszAuthMode, "certvalid"))
-                pData->pNetOssl->authMode = OSSL_AUTH_CERTVALID;
-            else
-                pData->pNetOssl->authMode = OSSL_AUTH_CERTANON;
+            const rsRetVal auth_ret = dtls_parse_auth_mode("omdtls", pszAuthMode, &pData->pNetOssl->authMode);
             free(pszAuthMode);
+            CHKiRet(auth_ret);
         } else if (!strcmp(actpblk.descr[i].name, "tls.cacert")) {
             CHKmalloc(pData->pNetOssl->pszCAFile = (uchar *)es_str2cstr(pvals[i].val.d.estr, NULL));
             fp = fopen((const char *)pData->pNetOssl->pszCAFile, "r");
@@ -467,6 +523,10 @@ BEGINnewActInst
             }
         } else if (!strcmp(actpblk.descr[i].name, "tls.tlscfgcmd")) {
             CHKmalloc(pData->tlscfgcmd = (uchar *)es_str2cstr(pvals[i].val.d.estr, NULL));
+        } else if (!strcmp(actpblk.descr[i].name, "tls.permittedpeer")) {
+            CHKmalloc(pData->permittedPeer = (uchar *)es_str2cstr(pvals[i].val.d.estr, NULL));
+        } else if (!strcmp(actpblk.descr[i].name, "handshaketimeout")) {
+            pData->handshakeTimeout = (int)pvals[i].val.d.n;
         } else {
             LogError(0, RS_RET_INTERNAL_ERROR, "omdtls: program error, non-handled param '%s'\n",
                      actpblk.descr[i].name);
@@ -476,6 +536,19 @@ BEGINnewActInst
     /* check if no port is set. If so, we use DEFAULT of 433 */
     if (pData->port == NULL) {
         CHKmalloc(pData->port = (uchar *)strdup("443"));
+    }
+
+    if (pData->pNetOssl->authMode == OSSL_AUTH_CERTNAME &&
+        ((pData->permittedPeer != NULL && pData->permittedPeer[0] == '\0') ||
+         (pData->permittedPeer == NULL && (pData->target == NULL || pData->target[0] == '\0')))) {
+        LogError(0, RS_RET_PARAM_ERROR, "omdtls: name authentication requires a target or tls.permittedpeer");
+        ABORT_FINALIZE(RS_RET_PARAM_ERROR);
+    }
+    if (pData->pNetOssl->authMode == OSSL_AUTH_CERTFINGERPRINT &&
+        !parseSHA256Pin((const char *)pData->permittedPeer, pData->fingerprint)) {
+        LogError(0, RS_RET_PARAM_ERROR,
+                 "omdtls: fingerprint authentication requires a complete SHA256 tls.permittedpeer");
+        ABORT_FINALIZE(RS_RET_PARAM_ERROR);
     }
 
     iNumTpls = 1;
@@ -498,6 +571,13 @@ BEGINnewActInst
         CHKiRet(statsobj.AddCounter(pData->stats, (uchar *)"failures", ctrType_IntCtr, CTR_FLAG_RESETTABLE,
                                     &pData->ctrDtlsFail));
         CHKiRet(statsobj.ConstructFinalize(pData->stats));
+    }
+    /* Publish only fully validated instances; the failure finalizer frees pData. */
+    if (loadModConf->tail == NULL) {
+        loadModConf->tail = loadModConf->root = pData;
+    } else {
+        loadModConf->tail->next = pData;
+        loadModConf->tail = pData;
     }
     CODE_STD_FINALIZERnewActInst;
     cnfparamvalsDestruct(pvals, &actpblk);
@@ -604,12 +684,48 @@ finalize_it:
     RETiRet;
 }
 
+/* Keep retransmissions within one handshake budget of timeoutMs. On failure
+ * dtls_close releases the socket without attempting a connected shutdown.
+ * timeoutMs == 0 keeps the historic blocking SSL_connect(). */
+static rsRetVal dtlsHandshake(SSL *ssl, int fd, const long timeoutMs) {
+    struct timespec start, now;
+    if (timeoutMs == 0) {
+        return SSL_connect(ssl) == 1 ? RS_RET_OK : RS_RET_ERR;
+    }
+    const int flags = fcntl(fd, F_GETFL);
+    if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0 || clock_gettime(CLOCK_MONOTONIC, &start) != 0)
+        return RS_RET_IO_ERROR;
+    for (;;) {
+        ERR_clear_error();
+        const int rc = SSL_connect(ssl);
+        if (rc == 1) return fcntl(fd, F_SETFL, flags) == 0 ? RS_RET_OK : RS_RET_IO_ERROR;
+        const int err = SSL_get_error(ssl, rc);
+        if (err != SSL_ERROR_WANT_READ && err != SSL_ERROR_WANT_WRITE) return RS_RET_ERR;
+        if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return RS_RET_IO_ERROR;
+        const long left =
+            timeoutMs - (long)(now.tv_sec - start.tv_sec) * 1000 - (now.tv_nsec - start.tv_nsec) / 1000000;
+        if (left <= 0) return RS_RET_TIMED_OUT;
+        struct timeval timer;
+        long waitms = left;
+        if (DTLSv1_get_timeout(ssl, &timer)) {
+            const long retry = timer.tv_sec * 1000 + (timer.tv_usec + 999) / 1000;
+            if (retry < waitms) waitms = retry;
+        }
+        struct pollfd event = {.fd = fd, .events = err == SSL_ERROR_WANT_READ ? POLLIN : POLLOUT};
+        const int ready = poll(&event, 1, (int)waitms);
+        if (ready < 0 && errno != EINTR) return RS_RET_IO_ERROR;
+        if (ready == 0) {
+            if (waitms == left) return RS_RET_TIMED_OUT;
+            if (DTLSv1_handle_timeout(ssl) < 0) return RS_RET_ERR;
+        }
+    }
+}
+
 /*
  *	Setup socket and establish virtual Connect on a SOCKET Level for DTLS
  */
 static rsRetVal dtls_connect(wrkrInstanceData_t *pWrkrData) {
     DEFiRet;
-    int iErr;
     instanceData *const pData = (instanceData *const)pWrkrData->pData;
     BIO *bio_client;
     const SSL_CIPHER *sslCipher;
@@ -654,10 +770,24 @@ static rsRetVal dtls_connect(wrkrInstanceData_t *pWrkrData) {
 
     dbgprintf("dtls_connect[%p]: Starting DTLS session ...\n", pWrkrData);
     /* Perform handshake */
-    iErr = SSL_connect(pWrkrData->sslClient);
-    if (iErr <= 0) {
-        net_ossl.osslLastOpenSSLErrorMsg(pData->target, iErr, pWrkrData->sslClient, LOG_INFO, "dtls_connect",
-                                         "SSL_connect");
+    iRet = dtlsHandshake(pWrkrData->sslClient, pWrkrData->sockout, pData->handshakeTimeout);
+    if (iRet != RS_RET_OK) {
+        if (iRet == RS_RET_TIMED_OUT) {
+            LogError(0, iRet, "omdtls: handshake with %s:%s timed out after %d ms", pData->target, pData->port,
+                     pData->handshakeTimeout);
+        } else {
+            net_ossl.osslLastOpenSSLErrorMsg(pData->target, 0, pWrkrData->sslClient, LOG_INFO, "dtls_connect",
+                                             "SSL_connect");
+        }
+        FINALIZE;
+    }
+
+    if (pData->pNetOssl->authMode != OSSL_AUTH_CERTANON && !verifyServerIdentity(pData, pWrkrData->sslClient)) {
+        LogError(0, RS_RET_ERR, "omdtls: server certificate failed %s identity verification for %s:%s",
+                 pData->pNetOssl->authMode == OSSL_AUTH_CERTFINGERPRINT ? "fingerprint"
+                 : pData->pNetOssl->authMode == OSSL_AUTH_CERTNAME      ? "name"
+                                                                        : "chain",
+                 pData->target, pData->port);
         ABORT_FINALIZE(RS_RET_ERR);
     }
 
@@ -698,7 +828,8 @@ static rsRetVal dtls_connect(wrkrInstanceData_t *pWrkrData) {
 finalize_it:
     DBGPRINTF("dtls_connect[%p]: Exit with %d for %s:%s\n", pWrkrData, iRet, pData->target, pData->port);
     if (iRet != RS_RET_OK) {
-        pWrkrData->ConnectState = DTLS_DISCONNECTED;
+        /* A rejected peer must not retain an established SSL object. */
+        dtls_close(pWrkrData);
     }
     RETiRet;
 }
@@ -787,9 +918,9 @@ static rsRetVal dtls_close(wrkrInstanceData_t *pWrkrData) {
     DEFiRet;
     int iErr;
     instanceData *const pData = (instanceData *const)pWrkrData->pData;
-    if (pWrkrData->ConnectState == DTLS_CONNECTED) {
+    if (pWrkrData->sslClient != NULL) {
         DBGPRINTF("dtls_close[%p]: close session for %s:%s\n", pWrkrData, pData->target, pData->port);
-        if (pWrkrData->sslClient != NULL && pWrkrData->ConnectState == DTLS_CONNECTED) {
+        if (pWrkrData->ConnectState == DTLS_CONNECTED) {
             iErr = SSL_shutdown(pWrkrData->sslClient);
             if (iErr <= 0) {
                 /* Shutdown not finished, call SSL_read to do a bidirectional shutdown, see doc:
@@ -800,9 +931,9 @@ static rsRetVal dtls_close(wrkrInstanceData_t *pWrkrData) {
                 char rcvBuf[DTLS_MAX_RCVBUF];
                 SSL_read(pWrkrData->sslClient, rcvBuf, DTLS_MAX_RCVBUF);
             }
-            SSL_free(pWrkrData->sslClient);
-            pWrkrData->sslClient = NULL;
         }
+        SSL_free(pWrkrData->sslClient);
+        pWrkrData->sslClient = NULL;
     }
 
     // Close Sockets

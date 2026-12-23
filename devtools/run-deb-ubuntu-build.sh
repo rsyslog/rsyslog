@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # CI helper: build Ubuntu .deb packages from current source.
 # Re-exec with CRLF stripped when run from Windows/WSL bind mount (avoids "syntax error near fi")
 if grep -q $'\r' "$0" 2>/dev/null; then

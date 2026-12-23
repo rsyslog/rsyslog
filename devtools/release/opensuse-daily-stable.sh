@@ -21,53 +21,8 @@ die() {
 	exit 1
 }
 
-base_version() {
-	local configure_file script_dir
-
-	script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-	configure_file="${RSYSLOG_SOURCE_DIR:-$script_dir/../..}/configure.ac"
-	sed -n 's/AC_INIT(\[rsyslog\],\[\([^]]*\)\].*/\1/p' "$configure_file" |
-		sed 's/\.daily$//'
-}
-
-short_commit_sha() {
-	local candidate="${SOURCE_GIT_SHA:-${GITHUB_SHA:-}}"
-
-	if [ -n "$candidate" ] &&
-		printf '%s\n' "$candidate" | grep -Eq '^[0-9a-fA-F]{12,64}$'; then
-		printf '%.12s\n' "$candidate" | tr '[:upper:]' '[:lower:]'
-		return
-	fi
-
-	git rev-parse --verify HEAD >/dev/null 2>&1 ||
-		die "could not determine git commit"
-	git rev-parse --short=12 HEAD
-}
-
 cmd_version() {
-	local version date run attempt short_sha release expected_evr
-
-	version="$(base_version)"
-	[ -n "$version" ] || die "could not determine base version"
-	date="${RSYSLOG_BUILD_DATE:-$(date -u +%Y%m%d)}"
-	printf '%s\n' "$date" | grep -Eq '^[0-9]{8}$' ||
-		die "RSYSLOG_BUILD_DATE must use YYYYMMDD"
-	run="${GITHUB_RUN_NUMBER:-0}"
-	attempt="${GITHUB_RUN_ATTEMPT:-1}"
-	short_sha="$(short_commit_sha)"
-	release="0.daily${date}.${run}.${attempt}.git${short_sha}.adiscon1.lp160"
-	expected_evr="${version}-${release}"
-
-	printf '%s\n' "$expected_evr"
-	if [ -n "${GITHUB_OUTPUT:-}" ]; then
-		{
-			printf 'version=%s\n' "$version"
-			printf 'release=%s\n' "$release"
-			printf 'expected_evr=%s\n' "$expected_evr"
-			printf 'archive_date=%s-%s-%s\n' \
-				"${date:0:4}" "${date:4:2}" "${date:6:2}"
-		} >> "$GITHUB_OUTPUT"
-	fi
+	"$(dirname "${BASH_SOURCE[0]}")/daily-rpm-version.sh" '.lp160' ''
 }
 
 cmd_prepare_sources() {
@@ -172,8 +127,21 @@ for package in packages:
 core_files = policy.get("supplemental_core_files", [])
 if any(not path.strip() for path in core_files):
     raise SystemExit("policy contains an empty supplemental core file")
+module_dir = re.compile(r"^%\{rsyslog_module_dir_(?:no|with)deps\}/")
 for path in core_files:
     if has_manifest_path(path):
+        continue
+    # Newer native specs may package the module in a subpackage instead
+    # (8.2608.0 ships mmleefparse.so in module-mmnormalize).  Both module
+    # directory macros expand to the same path, so do not list it twice.
+    module = module_dir.sub("", path)
+    # Allow RPM directives such as %attr(...) before the path, but not
+    # %exclude, which means the file is not shipped there.
+    if module != path and re.search(
+        r"(?m)^(?:%(?!exclude\b)[A-Za-z]+(?:\([^)]*\))?\s+)*"
+        rf"%\{{rsyslog_module_dir_(?:no|with)deps\}}/{re.escape(module)}\s*$",
+        spec,
+    ):
         continue
     spec, count = re.subn(
         r"(?m)^(%\{rsyslog_module_dir_nodeps\}/lmzlibw\.so\s*)$",
@@ -240,7 +208,11 @@ spec, source_count = re.subn(
 spec, doc_source_count = re.subn(
     r"(?m)^Source14:\s*.*$", "Source14:       rsyslog-doc-%{version}.tar.gz", spec
 )
-if (macro_count, version_count, release_count, source_count, doc_source_count) != (1, 1, 1, 1, 1):
+# Since 8.2608.0 the native spec takes its documentation from the release
+# tarball's doc/source tree; older specs used a separate doc tarball
+# (Source14) and a version macro workaround.  Accept both layouts.
+if (version_count, release_count, source_count) != (1, 1, 1) or \
+        macro_count > 1 or doc_source_count > 1:
     raise SystemExit("openSUSE spec version/source fields did not match exactly once")
 
 stamp = datetime.now(timezone.utc).strftime("%a %b %d %Y")
@@ -308,7 +280,7 @@ cmd_build_package() {
 	[ "$actual_evr" = "$expected_evr" ] ||
 		die "built RPM EVR $actual_evr does not match $expected_evr"
 	local package
-	for package in module-ossl module-gtls module-omotel module-omazuredce \
+	for package in module-ossl module-gtls module-omhttp module-omotel module-omazuredce \
 		standard full; do
 		find "$artifact_dir/rpms" -maxdepth 1 -type f \
 			-name "rsyslog-${package}-[0-9]*.rpm" -print -quit | grep -q . ||

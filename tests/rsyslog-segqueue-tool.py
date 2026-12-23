@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Exercise segmented queue inspection, export, and offline repair.
 
 The test builds a small deterministic format-v2 store without starting

@@ -20,6 +20,9 @@ requires a current-upstream delta.
 | Distribution | Version | Architectures | Archive prefix | Workflow |
 | --- | --- | --- | --- | --- |
 | Debian | 13 (trixie) | amd64, arm64 | `apt/daily-stable/debian/13` | `debian_daily_stable.yml` |
+| Debian | 12 (bookworm) | amd64, arm64 | `apt/daily-stable/debian/12` | `debian12_daily_stable.yml` |
+| Ubuntu | 22.04 (jammy) | amd64, arm64 | `apt/daily-stable/ubuntu/22.04` | `ubuntu2204_daily_stable.yml` |
+| Ubuntu | 24.04 (noble) | amd64, arm64 | `apt/daily-stable/ubuntu/24.04` | `ubuntu2404_daily_stable.yml` |
 | Ubuntu | 26.04 (resolute) | amd64, arm64 | `apt/daily-stable/ubuntu/26.04` | `ubuntu_daily_stable.yml` |
 | Enterprise Linux | 10 | x86_64, aarch64 | `rpm/daily-stable/el/10` | `el10_daily_stable.yml` |
 | Fedora | 44 | x86_64, aarch64 | `rpm/daily-stable/fedora/44` | `fedora44_daily_stable.yml` |
@@ -27,23 +30,175 @@ requires a current-upstream delta.
 | openSUSE Leap | 16.0 | x86_64, aarch64 | `rpm/daily-stable/opensuse/leap/16.0` | `opensuse_leap160_daily_stable.yml` |
 | Alpine | 3.24 | x86_64, aarch64 | `apk/daily-stable/alpine/3.24` | `alpine324_daily_stable.yml` |
 
+Only Debian 13 and Ubuntu 26.04 are scheduled at the moment; Debian 12,
+Ubuntu 22.04 and Ubuntu 24.04 are published by manual dispatches. The
+[legacy RPM migration matrix](DAILY_STABLE_RPM_MIGRATION.md) lists the separate
+RHEL and EPEL candidates; the EL10 build (legacy Adiscon layout on AlmaLinux
+10 + EPEL) covers only the EPEL 10 row.
+The other workflows are disabled until each target has moved to
+`packages.rsyslog.com` (see below).
+
+The APT targets share one pipeline, `apt_daily_stable.yml` (a reusable
+workflow).  `debian_daily_stable.yml` and `ubuntu_daily_stable.yml` hold only
+the target's parameters (suite, image, policy, schedule switch variable,
+failure-issue labels), its schedule, manual inputs and concurrency group.
+Artifact names, archive prefixes and run names are unchanged by this split.
+A further APT target is a new caller file plus its policy.
+
+A new target starts dispatch-only: its caller has no `schedule:` trigger and
+no schedule switch variable until the maintainer approves the schedule.
+Debian 12 (`debian12_daily_stable.yml`, native bookworm packaging as baseline,
+`apt/daily-stable/debian/12`), Ubuntu 24.04 (`ubuntu2404_daily_stable.yml`,
+`apt/daily-stable/ubuntu/24.04`) and Ubuntu 22.04
+(`ubuntu2204_daily_stable.yml`, `apt/daily-stable/ubuntu/22.04`) are in this
+state.  Each new prefix also
+needs its publication artifact in the server poller configuration before a
+publishing dispatch can be applied.
+
+Existing Ubuntu releases keep the package names and split of the legacy
+Adiscon PPA, so their users can switch channels without renames.  Their
+policy names that packaging instead of the distribution's source package:
+`packaging_baseline` (`git` repository under `https://github.com/rsyslog/`,
+branch `ref`, `path` of the debian directory, `reason`).  The build fetches
+the branch's current commit, and the change detection records it as the
+baseline version (`git:<repo>@<commit>`), so a packaging change there
+triggers a rebuild like a new distribution source package does.
+`packaging_replacements` (`file` in debian/, regex `pattern`,
+`replacement`, `reason`) adapts such a baseline to the target; a pattern
+that no longer matches fails the build for review.  Ubuntu 24.04 uses it to
+move the systemd unit to `/usr/lib/systemd/system`, because noble's
+debhelper installs it there as well and dpkg rejects the doubled file on
+merged-/usr systems.
+
+The agreed target direction for all packaging, including building on
+private builders and the version scheme `8.YYMM.D`, is described in
+[PACKAGING_DIRECTION.md](PACKAGING_DIRECTION.md).
+
 Extend support to further non-EOL versions and distributions by adding a
 target-specific policy and a conservative workflow overlay.  Do not replace
 the target's packaging layout with a one-size-fits-all package definition.
 
 ## Archive architecture
 
-GitHub Actions builds, signs, publishes, and verifies packages.  DigitalOcean
-Spaces is passive S3-compatible storage behind its CDN; it does not build
-packages.  Workflows use the AWS CLI against the configured Spaces endpoint.
-The shared `debian-daily-stable` GitHub Environment holds the archive signing
-material and bucket-scoped Spaces credentials.
+GitHub Actions builds, signs and verifies packages.  The archive is served
+from `packages.rsyslog.com` (see below); publish jobs never write to a
+server.  They upload a signed publication bundle as an Actions artifact, and
+a poller on the web server pulls, verifies and applies it.  The shared
+`debian-daily-stable` GitHub Environment holds the archive signing material
+and the publication signing key.
 
-The archive uses the `rsyslog-packages` Spaces bucket in the `fra1` region.
-Repository URL and endpoint values are GitHub repository variables so a target
-workflow never hard-codes credentials or an account API token.  A bucket-scoped
-read/write Spaces key is sufficient; do not require a DigitalOcean account API
-token for regular publication.
+The former DigitalOcean Spaces bucket `rsyslog-packages` (fra1) was deleted
+on 2026-11-21, when the DigitalOcean sponsorship ended.  Workflows of
+targets that have not moved yet are disabled until their switch is merged;
+they must not be re-enabled while they still contain Spaces upload code.
+
+The APT and RPM targets share one archive signing key; Alpine uses its own
+RSA key.  Every APT and RPM publish job runs
+`devtools/release/check-signing-key-expiry.sh` right after importing the key.
+The job fails with a clear error when no usable signing key or subkey is left.
+It warns when the key expires within 60 days.  Extend the key or replace it
+before that, then update the private key secret and, for a new key, the
+`DEBIAN_DAILY_STABLE_GPG_FINGERPRINT` variable.
+
+## Move to packages.rsyslog.com
+
+The archive lives on `packages.rsyslog.com`, a read-only nginx tenant on
+the shared Docker edge of vserverweb5.adiscon.com.  The hosting side is
+maintained in the private `Adiscon/infrastructure` repository
+(`deploy/vserverweb5/`, runbook
+`docs/runbooks/rsyslog-packages-onboarding.md`).
+
+Debian 13 (`apt/daily-stable/debian/13`) and Ubuntu 26.04
+(`apt/daily-stable/ubuntu/26.04`) are live.  Fedora 44's pull-model switch is
+merged (see [FEDORA_DAILY_STABLE.md](FEDORA_DAILY_STABLE.md)) and its
+prefix is in the poller configuration; the workflow is now dispatch-only
+(no `schedule:`) so that it can be enabled for manual publishing.  EL 10
+is dispatch-only in the same way, now in the legacy Adiscon layout.  The
+remaining targets (Amazon Linux 2023, openSUSE Leap 16.0, Alpine 3.24) are
+disabled and move one at a time by a
+reviewed PR, each adding its
+artifact to the poller configuration in `Adiscon/infrastructure`.  Each
+target starts from an empty prefix; history from Spaces is not carried
+over.
+
+### Pull model
+
+GitHub Actions never writes to the web server.  A migrated publish job
+builds one signed *publication* and uploads it as a GitHub Actions artifact
+(`archive-publication-<distro>-<version>`, kept 7 days).  A poller on the
+server, owned by the infrastructure project, downloads it, verifies it and
+applies it; afterwards it writes `<prefix>/publication-status.json`
+(`run`, `attempt`, `created`, `manifest_sha256`).  The verify job polls that
+file for up to 30 minutes until it names its own run, attempt and manifest
+hash, then runs the usual public-metadata, install and smoke-test checks.
+
+Publication format v1, built and checked by
+`devtools/release/archive-publication.sh` (`init`, `add`, `sign`,
+`verify`; `verify` is the reference for the poller):
+
+- `manifest` (UTF-8, LF): `rsyslog-archive-publication v1`,
+  `prefix <prefix>`, `run <run_id> <run_attempt>`,
+  `created <YYYY-MM-DDTHH:MM:SSZ>`, then one
+  `immutable|metadata <sha256> <size> <path>` line per file.  Paths are
+  relative to the archive root, start with `<prefix>/` and follow the path
+  rules of `archive-store-server.sh`.  Immutable entries come first (pool,
+  snapshots, by-hash), then metadata, with `Release`, `Release.gpg` and
+  `InRelease` last and `InRelease` the very last entry.
+- `manifest.sig`: `ssh-keygen -Y sign -n rsyslog-archive-publication`.
+  The server trusts principal `rsyslog-archive-publication` for namespace
+  `rsyslog-archive-publication` with the public key
+  `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICavKojThGK0MaNgezhI6qnU8dlrjC9d+Pqv8nQ60QnB`.
+  The private key is the `ARCHIVE_PUBLICATION_SIGNING_KEY` secret in the
+  `debian-daily-stable` environment; the job writes it to a 0600 file only
+  for signing. This publication key is a proof-of-concept key. Before
+  declaring the archive production, replace the secret, the workflow's
+  public key, and the server poller's trusted key in coordination with
+  infrastructure.
+- `files/<path>`: one file per manifest line.
+
+A publication contains only what its run produced: new pool files, the
+snapshot, new by-hash files and all current metadata.  To merge, the
+publisher reads the current indexes over HTTPS from the public URL.  It
+first verifies `InRelease` with `gpgv` against the archive key from its
+own keyring, then checks every downloaded index against the SHA-256 and
+size in that verified `InRelease`.  Any failure stops the run; only an
+`InRelease` answered with HTTP 404 (first publication into an empty
+prefix) starts from empty indexes.  APT metadata of migrated targets
+carries `Valid-Until` (7 days), so clients reject metadata that is not
+refreshed.
+
+A 404 for `InRelease` is believed only if `<prefix>/publication-status.json`
+(written by the server-side poller after each applied publication) is 404
+too.  If that file exists, the prefix was published before and the missing
+index is an error, so the run fails instead of signing an index that holds
+only the newest build.  For manual recovery the operator may set
+`ARCHIVE_ALLOW_EMPTY_INDEX=true` for the helper; it logs a warning and
+starts from empty indexes.  Reading `publication-status.json` must still
+succeed or return HTTP 404.  Workflows do not set the override.
+
+The ssh push backend of `devtools/release/archive-store.sh` and its
+server-side `archive-store-server.sh` remain in the tree but are not used
+by the pull model.  The server script needs bash, coreutils and awk.  Its
+installed copy is pinned at rsyslog commit
+`3969e63d080bcdd7cc7a7fd9ccb95cb64c3831a1` (SHA-256
+`98230496b1265b453ac3b8f97cbb666d02aaf58424f8c282e910e147ec5ed1f1`); a
+change to the script needs a new pin on the infrastructure side.
+
+### Host-side garbage collection
+
+The host only collects garbage.  A planned
+`devtools/release/archive-prune.sh <archive-root>`, run from a host timer
+and pinned like the server-side tooling, will delete pool files that no
+current index references and that are older than a grace period (default
+3 days).  It must parse APT `Packages`/`Sources` (including `by-hash`), RPM
+`repomd.xml` and the files it references, `APKINDEX.tar.gz`, and the dated
+snapshot indexes, so that no file a retained snapshot references is
+removed.  It offers a dry-run mode, logs every deletion and never touches
+metadata.  Until it exists, nothing is pruned.
+
+Verification per target stays with this project: signed metadata from a
+clean container, exact-version install and smoke test against
+`https://packages.rsyslog.com/<prefix>`, reported in issue 17.
 
 ## Publication invariants
 
@@ -55,8 +210,13 @@ token for regular publication.
 - Metadata receives a short cache lifetime; immutable packages and snapshots
   receive a long lifetime.  CDN metadata refresh is expected and must not be
   blocked by an object policy that prevents required updates or deletes.
-- Keep all published package versions and snapshots for at least five years
-  from the first successful publication.  GitHub Actions artifacts are only a
+- Retention is the publisher's job and is expressed in the signed indexes:
+  daily-stable package versions and snapshots are kept for 7 days while the
+  archive is a proof of concept and for 90 days once it is declared
+  production (which also requires replacing the PoC signing key);
+  scheduled-stable releases are kept indefinitely.  The per-target documents
+  refer to this rule instead of repeating a period.  Pruning (not automated yet) must drop old versions
+  from the indexes before their pool files and snapshots are removed.  GitHub Actions artifacts are only a
   short-lived transport between jobs, not the archive of record.
 - A package build alone is not success.  Every published target must verify
   public signed metadata from a clean matching environment, install the exact
@@ -113,6 +273,54 @@ installable OpenSSL, GnuTLS, `omotel`, and `omazuredce` packages.  The
 `rsyslog-standard` and `rsyslog-full` profiles express the common rsyslog
 product offering while retaining native package names and layouts.
 
+## Change detection (Debian 13 and Ubuntu 26.04)
+
+A scheduled APT run builds and publishes only when its build inputs differ
+from those of the package that is published for the same target.  The
+reference is the archive, not the last started or green CI run: a run that
+failed or never reached the archive leaves the old record in place, so its
+changes are built again by the next run.
+
+- **Inputs** (`devtools/release/daily-build-inputs.py record`): the tracked
+  rsyslog source tree without agent and CI metadata (`.github/`, `.agent/`,
+  `.claude/`, `.codex/`, `doc/ai/`, top-level `AGENTS.md`,
+  `AGENTS.local.md`, `CLAUDE.md`; none of them reaches the dist tarball),
+  the content of the target's packaging files (workflow, target policy and
+  the files it references such as refreshed patches, feature contract and
+  the Debian packaging helpers), the native rsyslog
+  source package version that `apt-get source` selects in the build image,
+  and the build image name.  Updates of other distribution packages, such
+  as libraries or the toolchain, do not trigger a build.  A changed native
+  rsyslog source package does.
+- **Record**: the build job writes the inputs it actually used into
+  `build_inputs` of each architecture's `manifest.json`.  Publication copies
+  it to `snapshots/<date>/<version>/<arch>/manifest.json`.
+- **Reference**: the preflight verifies `InRelease` with the archive key
+  (`published-state`), takes the newest `rsyslog` binary per architecture
+  from the signed index, and accepts that snapshot manifest only when its
+  `.deb` checksum matches the index.  All architectures must match the
+  current inputs to skip.
+- **States**: `unchanged` skips build and publication.  `metadata-refresh`
+  builds and publishes although the inputs are unchanged, because the
+  signed `Release` (7-day `Valid-Until`) expires within two days; in a quiet
+  period this means a new calendar version about every five days.  `changed`,
+  `no-comparable-record` (package without a record, or a record that does
+  not match the signed index) and `first-publication` (keyring, `InRelease`
+  and `publication-status.json` all answer HTTP 404) build.  If the archive
+  cannot be read or verified, the preflight fails with "published archive
+  state unavailable" and the scheduled failure report opens an issue; this
+  is never treated as a first publication.
+- **Manual runs** always build and publish only with `publish_to_archive`.
+  With `skip_unchanged: true` they apply the same comparison, which tests
+  the detection without publishing.
+- **Version**: unchanged.  The calendar version `8.YYMM.D` comes from the
+  date of the run that builds, the day without a leading zero.
+  `configure.ac` is stamped only in the build checkout.
+
+Tests: `devtools/release/test-daily-build-inputs.py` (run by the Workflow
+Lint job, with flake-evidence phase markers) builds a signed archive fixture with the same commands and checks
+each state, including failed runs and unavailable archives.
+
 ## CI and release rules
 
 Ordinary pull requests do not run expensive daily package builds.  They retain
@@ -133,13 +341,47 @@ Do not claim a target is operational from a local or build-only result.  Check
 both configured architectures, investigate current workflow failures from their
 logs, and treat a changed native package baseline as a review event.
 
+## Approval rules during development
+
+While the archive is in development and not announced for production use,
+the maintainer has given the packaging agent a standing approval to merge its
+own packaging pull requests and to publish to packages.rsyslog.com without
+asking per step.  Schedule changes, host changes, signing keys and the legacy
+channels (Launchpad PPAs, Adiscon RPM repositories) are not covered and still
+need an explicit maintainer go.
+
+This standing approval ends automatically when the archive is declared
+production-ready (production signing key in place, users pointed at it).
+From then on every merge and publication needs an explicit maintainer
+approval again, and the agent must remind the maintainer of that switch.
+
+## Package inventory
+
+`package_inventory.yml` is a manual, read-only probe.  For each planned target
+and architecture it runs `devtools/release/package-inventory.sh` in a pristine
+distribution container and reports which versions of rsyslog's own sister
+libraries and of the third-party libraries used by optional modules the
+distribution offers (EL targets include EPEL and CRB/PowerTools), and the
+native rsyslog source package.  The rollout uses it to decide per target which
+modules can be built from distribution packages alone: third-party libraries
+are not built by this program, so a module whose library is missing or too
+old on a target is left out there.
+
 ## Detailed operational references
 
 - [Debian 13](DEBIAN_DAILY_STABLE.md)
+- Ubuntu 26.04: same pull-model design as Debian 13, with
+  `ubuntu_daily_stable.yml`, prefix `apt/daily-stable/ubuntu/26.04` and the
+  artifact `archive-publication-ubuntu-26.04`, which must be listed in the
+  poller configuration in `Adiscon/infrastructure`.  Its verify job has no
+  environment, so `DEBIAN_DAILY_STABLE_GPG_FINGERPRINT` must stay a
+  repository variable.  Scheduled runs need the repository variable
+  `UBUNTU_DAILY_STABLE_ENABLED=true`; a manual dispatch with
+  `publish_to_archive: true` publishes and verifies once.
 - [Fedora 44](FEDORA_DAILY_STABLE.md)
 - [Amazon Linux 2023](AMAZONLINUX_DAILY_STABLE.md)
 - [openSUSE Leap 16.0](OPENSUSE_DAILY_STABLE.md)
 - [Alpine 3.24](ALPINE_DAILY_STABLE.md)
-- Ubuntu and Enterprise Linux follow their named workflow and policy files;
+- Enterprise Linux follows its named workflow and policy files;
   add comparable operational documents when introducing material new setup or
   recovery requirements.

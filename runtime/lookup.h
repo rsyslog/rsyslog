@@ -96,6 +96,7 @@ struct lookup_ref_s {
     /* Set after do_reload is consumed until the table swap is complete. */
     uint8_t is_reloading;
     uint8_t do_stop;
+    size_t maxRegexKey;
     uint8_t reload_on_hup;
 };
 
@@ -114,6 +115,7 @@ struct lookup_s {
     } table;
     uint32_t interned_val_count;
     uchar **interned_vals;
+    size_t maxRegexKey;
     uchar *nomatch;
     lookup_fn_t *lookup;
 };
@@ -129,7 +131,7 @@ rsRetVal lookupTableDefProcessCnf(struct cnfobj *o);
 lookup_ref_t *lookupFindTable(uchar *name);
 es_str_t *lookupKey(lookup_ref_t *pThis, lookup_key_t key);
 es_str_t *lookupKeyLocked(lookup_ref_t *pThis, lookup_key_t key);
-void lookupDestroyCnf(void);
+void lookupDestroyCnf(rsconf_t *cnf);
 void lookupClassExit(void);
 void lookupDoHUP(void);
 rsRetVal lookupReload(lookup_ref_t *pThis, const uchar *stub_value_if_reload_fails);

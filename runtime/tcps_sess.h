@@ -62,6 +62,7 @@ struct tcps_sess_s {
         } inputState; /* our current state */
         sbool bFrameOversize; /* current frame exceeded maxMessageSize before submit */
         sbool bFrameOversizeReported; /* delimiter-framed overflow was reported once for this frame */
+        sbool bFramingErrReported; /* octet-count framing errors were reported once for this session */
         int iOctetsRemain; /* Number of Octets remaining in message */
         TCPFRAMINGMODE eFraming;
         uchar *pMsg; /* message (fragment) received */

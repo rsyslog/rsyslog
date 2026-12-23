@@ -31,6 +31,10 @@ This parameter specifies the name of the field in the message that
 contains the IP address to be looked up. This is typically a JSON
 property obtained from a parsed message or structured log.
 
+The value of this field must be an IPv4 address in dotted-decimal
+notation or an IPv6 address. Other forms, such as ``10.1`` or an
+address with a zone id (``fe80::1%eth0``), are not looked up.
+
 Input usage
 -----------
 .. _mmdblookup.parameter.input.key-usage:

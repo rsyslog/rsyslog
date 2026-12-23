@@ -1,10 +1,12 @@
-# call this via "python[3] script name"
+# Provide deterministic retry bodies and a reserved, unavailable primary port
+# so the batch tests can distinguish response truncation and failover routing.
 import argparse
 import json
 import os
 import zlib
 import base64
 import random
+import socket
 import time
 
 try:
@@ -95,6 +97,11 @@ class MyHandler(BaseHTTPRequestHandler):
             self.wfile.write(b'BAD REQUEST')
             return
 
+        if metadata['posts'] == 4 and metadata.get('redirect_fourth'):
+            self.send_response(307)
+            self.end_headers()
+            return
+
         if metadata['posts'] > 1 and metadata['fail_every'] != -1 and metadata['posts'] % metadata['fail_every'] == 0:
             if metadata['fail_with_delay_secs']:
                 print("sleeping for: {0}".format(metadata['fail_with_delay_secs']))
@@ -102,7 +109,7 @@ class MyHandler(BaseHTTPRequestHandler):
             code = metadata['fail_with'] if metadata['fail_with'] else 500
             self.send_response(code)
             self.end_headers()
-            self.wfile.write(b'INTERNAL ERROR')
+            self.wfile.write(metadata['fail_body'])
             return
 
         content_length = int(self.headers['Content-Length'] or 0)
@@ -169,6 +176,7 @@ if __name__ == '__main__':
     parser.add_argument('--port-file', action='store', type=str, default='', help='file to store listen port number')
     parser.add_argument('--echo-get', action='store_true', help='echo the content query parameter for fmhttp tests')
     parser.add_argument('-i', '--interface', action='store', type=str, default='localhost', help='port')
+    parser.add_argument('--redirect-fourth', action='store_true', default=False)
     parser.add_argument('--fail-after', action='store', type=int, default=0, help='start failing after n posts')
     parser.add_argument('--fail-every', action='store', type=int, default=-1, help='fail every n posts')
     parser.add_argument('--fail-with', action='store', type=int, default=500, help='on failure, fail with this code')
@@ -185,7 +193,15 @@ if __name__ == '__main__':
                         default=-1, help='stop failing after n seconds from the first POST')
     parser.add_argument('--decompress', action='store_true', default=False, help='decompress posted data')
     parser.add_argument('--userpwd', action='store', default='', help='only accept this user:password combination')
+    parser.add_argument('--large-failure', action='store_true', help='return a long retry response')
+    parser.add_argument('--offline-port-file', default='', help='reserve an unavailable primary server port')
     args = parser.parse_args()
+    metadata['fail_body'] = b'X' * 8192 if args.large_failure else b'INTERNAL ERROR'
+    if args.offline_port_file:
+        offline = socket.socket()
+        offline.bind(('127.0.0.1', 0))
+        with open(args.offline_port_file, 'w') as port_file:
+            port_file.write(str(offline.getsockname()[1]))
     metadata['echo_get'] = args.echo_get
     metadata['fail_after'] = args.fail_after
     metadata['fail_every'] = args.fail_every
@@ -197,6 +213,7 @@ if __name__ == '__main__':
     metadata['fail_interval_start'] = args.fail_interval_start
     metadata['fail_interval_stop'] = args.fail_interval_stop
     metadata['fail_interval_base_time'] = None
+    metadata['redirect_fourth'] = args.redirect_fourth
     metadata['decompress'] = args.decompress
     metadata['userpwd'] = args.userpwd
     server = HTTPServer((args.interface, args.port), MyHandler)

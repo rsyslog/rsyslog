@@ -1,3 +1,9 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* LD_PRELOAD test shim replacing getaddrinfo() entirely: a NULL/"**UNSPECIFIED**"
+ * node yields a fixed passive IPv4 result, the node "nonfqdn" appends to
+ * RSYSLOG_GETADDRINFO_MARKER (so the test can prove the lookup happened) and
+ * fails with EAI_MEMORY, and every other name fails with EAI_NONAME. */
+
 #include "config.h"
 #include <fcntl.h>
 #include <netdb.h>

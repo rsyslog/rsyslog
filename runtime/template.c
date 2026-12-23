@@ -1112,8 +1112,8 @@ finalize_it:
  * if mode = SQL_ESCAPE, then backslashes are changed to slashes.
  * rgerhards 2005-09-22
  */
-static void doEmergencyEscape(register uchar *p, int mode) {
-    while (*p) {
+static void doEmergencyEscape(uchar *p, const rs_size_t len, int mode) {
+    for (rs_size_t i = 0; i < len; ++i, ++p) {
         if ((mode == SQL_ESCAPE || mode == STDSQL_ESCAPE) && *p == '\'') {
             *p = '"';
         } else if (mode == JSON_ESCAPE) {
@@ -1121,11 +1121,12 @@ static void doEmergencyEscape(register uchar *p, int mode) {
                 *p = '\'';
             } else if (*p == '\\') {
                 *p = '/';
+            } else if (*p < 0x20) {
+                *p = ' ';
             }
         } else if ((mode == SQL_ESCAPE) && *p == '\\') {
             *p = '/';
         }
-        ++p;
     }
 }
 
@@ -1153,10 +1154,72 @@ static void doEmergencyEscape(register uchar *p, int mode) {
  * JSON_ESCAPE for everyone requiring escaped JSON (e.g. ElasticSearch).
  * 2005-09-22 rgerhards
  */
+/* Returns true if byte c must be rewritten in escape mode "mode". The value
+ * is processed by its byte length, so a NUL byte inside the value is a byte
+ * like any other: for JSON it is encoded as \u0000 (a raw NUL is not valid
+ * inside a JSON string), for the MySQL-style SQL mode as \0. Standard SQL
+ * has no escape for it, so it is passed through unchanged there.
+ * JSON (RFC 8259, section 7) does not permit any character below 0x20 inside
+ * a string, so all of them are escaped in JSON mode.
+ */
+static int escNeeded(const uchar c, const int mode) {
+    switch (mode) {
+        case STDSQL_ESCAPE:
+            return c == '\'';
+        case SQL_ESCAPE:
+            return c == '\'' || c == '\\' || c == '\0';
+        case JSON_ESCAPE:
+            return c == '"' || c == '\\' || c < 0x20;
+        default:
+            return 0;
+    }
+}
+
+
+/* Append control character c (below 0x20) in JSON notation: the short
+ * forms of RFC 8259 where one exists, \u00XX otherwise (uppercase hex
+ * digits), the same encoding the "json" property option uses.
+ */
+static rsRetVal json_escape_ctl_char(cstr_t *const pStrB, const uchar c) {
+    static const char hex[] = "0123456789ABCDEF";
+    char buf[6];
+    DEFiRet;
+
+    switch (c) {
+        case '\b':
+            iRet = rsCStrAppendStrWithLen(pStrB, (uchar *)"\\b", 2);
+            break;
+        case '\f':
+            iRet = rsCStrAppendStrWithLen(pStrB, (uchar *)"\\f", 2);
+            break;
+        case '\n':
+            iRet = rsCStrAppendStrWithLen(pStrB, (uchar *)"\\n", 2);
+            break;
+        case '\r':
+            iRet = rsCStrAppendStrWithLen(pStrB, (uchar *)"\\r", 2);
+            break;
+        case '\t':
+            iRet = rsCStrAppendStrWithLen(pStrB, (uchar *)"\\t", 2);
+            break;
+        default:
+            buf[0] = '\\';
+            buf[1] = 'u';
+            buf[2] = '0';
+            buf[3] = '0';
+            buf[4] = hex[(c >> 4) & 0x0f];
+            buf[5] = hex[c & 0x0f];
+            iRet = rsCStrAppendStrWithLen(pStrB, (uchar *)buf, sizeof(buf));
+            break;
+    }
+    RETiRet;
+}
+
+
 rsRetVal doEscape(uchar **pp, rs_size_t *pLen, unsigned short *pbMustBeFreed, int mode) {
     DEFiRet;
-    uchar *p = NULL;
-    int iLen;
+    uchar *p;
+    rs_size_t i;
+    rs_size_t iLen;
     cstr_t *pStrB = NULL;
     uchar *pszGenerated;
 
@@ -1165,36 +1228,39 @@ rsRetVal doEscape(uchar **pp, rs_size_t *pLen, unsigned short *pbMustBeFreed, in
     assert(pLen != NULL);
     assert(pbMustBeFreed != NULL);
 
-    /* first check if we need to do anything at all... */
-    if (mode == STDSQL_ESCAPE)
-        for (p = *pp; *p && *p != '\''; ++p);
-    else if (mode == SQL_ESCAPE)
-        for (p = *pp; *p && *p != '\'' && *p != '\\'; ++p);
-    else if (mode == JSON_ESCAPE)
-        for (p = *pp; *p && (*p == '"' || *p == '\\'); ++p);
-    /* when we get out of the loop, we are either at the
-     * string terminator or the first character to escape */
-    if (p && *p == '\0') FINALIZE; /* nothing to do in this case! */
-
     p = *pp;
     iLen = *pLen;
+
+    /* first check if we need to do anything at all. The value is scanned by
+     * its length, not as C string: it may contain NUL bytes (e.g. from
+     * inputs that do not run the parser), and the caller copies *pLen bytes.
+     */
+    for (i = 0; i < iLen && !escNeeded(p[i], mode); ++i);
+    if (i == iLen) FINALIZE; /* nothing to do in this case! */
+
     CHKiRet(cstrConstruct(&pStrB));
 
-    while (*p) {
-        if ((mode == SQL_ESCAPE || mode == STDSQL_ESCAPE) && *p == '\'') {
+    for (i = 0; i < iLen; ++i) {
+        const uchar c = p[i];
+        if (mode == JSON_ESCAPE && c < 0x20) {
+            CHKiRet(json_escape_ctl_char(pStrB, c));
+            continue;
+        } else if (c == '\0') {
+            if (mode == SQL_ESCAPE) {
+                CHKiRet(rsCStrAppendStrWithLen(pStrB, (uchar *)"\\0", 2));
+                continue;
+            }
+        } else if ((mode == SQL_ESCAPE || mode == STDSQL_ESCAPE) && c == '\'') {
             CHKiRet(cstrAppendChar(pStrB, (mode == STDSQL_ESCAPE) ? '\'' : '\\'));
-            iLen++; /* reflect the extra character */
-        } else if ((mode == SQL_ESCAPE) && *p == '\\') {
+        } else if ((mode == SQL_ESCAPE) && c == '\\') {
             CHKiRet(cstrAppendChar(pStrB, '\\'));
-            iLen++; /* reflect the extra character */
-        } else if ((mode == JSON_ESCAPE) && (*p == '"' || *p == '\\')) {
+        } else if ((mode == JSON_ESCAPE) && (c == '"' || c == '\\')) {
             CHKiRet(cstrAppendChar(pStrB, '\\'));
-            iLen++; /* reflect the extra character */
         }
-        CHKiRet(cstrAppendChar(pStrB, *p));
-        ++p;
+        CHKiRet(cstrAppendChar(pStrB, c));
     }
     cstrFinalize(pStrB);
+    iLen = (rs_size_t)cstrLen(pStrB);
     CHKiRet(cstrConvSzStrAndDestruct(&pStrB, &pszGenerated, 0));
 
     if (*pbMustBeFreed) free(*pp); /* discard previous value */
@@ -1205,7 +1271,7 @@ rsRetVal doEscape(uchar **pp, rs_size_t *pLen, unsigned short *pbMustBeFreed, in
 
 finalize_it:
     if (iRet != RS_RET_OK) {
-        doEmergencyEscape(*pp, mode);
+        doEmergencyEscape(*pp, *pLen, mode);
         if (pStrB != NULL) cstrDestruct(&pStrB);
     }
 
@@ -1916,9 +1982,17 @@ static rsRetVal do_Parameter(uchar **pp, struct template *pTpl) {
     /* save field name - if none was given, use the property name instead */
     if (pStrField == NULL) {
         if (pTpe->data.field.msgProp.id == PROP_CEE || pTpe->data.field.msgProp.id == PROP_LOCAL_VAR) {
-            /* in CEE case, we remove "$!"/"$." from the fieldname - it's just our indicator */
-            pTpe->fieldName = ustrdup(cstrGetSzStrNoNULL(pStrProp) + 2);
-            pTpe->lenFieldName = cstrLen(pStrProp) - 2;
+            /* in CEE case, we remove the "$!"/"$." or short "!"/"." indicator from
+             * the fieldname. The short form has a one-byte prefix, and a name may
+             * consist of the indicator alone (e.g. "%!%"), so never skip past the
+             * end of the property name.
+             */
+            uchar *const prop_name = cstrGetSzStrNoNULL(pStrProp);
+            size_t prefix_len = (prop_name[0] == '$') ? 2 : 1;
+            const size_t prop_len = cstrLen(pStrProp);
+            if (prefix_len > prop_len) prefix_len = prop_len;
+            pTpe->fieldName = ustrdup(prop_name + prefix_len);
+            pTpe->lenFieldName = (int)(prop_len - prefix_len);
         } else {
             pTpe->fieldName = ustrdup(cstrGetSzStrNoNULL(pStrProp));
             pTpe->lenFieldName = cstrLen(pStrProp);

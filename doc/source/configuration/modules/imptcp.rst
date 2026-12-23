@@ -26,6 +26,13 @@ can be used.
    Reverse DNS lookups for remote senders are cached. Set the TTL via
    :ref:`reverse_dns_cache`.
 
+.. note::
+   imptcp has no ``AllowedSender`` parameter of its own. Its TCP listeners
+   honor the TCP list of the legacy
+   :doc:`../input_directives/rsconf1_allowedsender` directive: connections
+   from senders that are not on that list are refused. The list is not
+   applied to Unix socket listeners.
+
 Notable Features
 ================
 
@@ -128,6 +135,22 @@ the input they are specified with.
      - .. include:: ../../reference/parameters/imptcp-maxframesize.rst
         :start-after: .. summary-start
         :end-before: .. summary-end
+   * - :ref:`param-imptcp-maxmessagesize`
+     - .. include:: ../../reference/parameters/imptcp-maxmessagesize.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
+   * - :ref:`param-imptcp-oversizemsg-errorfile`
+     - .. include:: ../../reference/parameters/imptcp-oversizemsg-errorfile.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
+   * - :ref:`param-imptcp-oversizemsg-report`
+     - .. include:: ../../reference/parameters/imptcp-oversizemsg-report.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
+   * - :ref:`param-imptcp-oversizemsg-input-mode`
+     - .. include:: ../../reference/parameters/imptcp-oversizemsg-input-mode.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
    * - :ref:`param-imptcp-maxsessions`
      - .. include:: ../../reference/parameters/imptcp-maxsessions.rst
         :start-after: .. summary-start
@@ -182,6 +205,14 @@ the input they are specified with.
         :end-before: .. summary-end
    * - :ref:`param-imptcp-compression-mode`
      - .. include:: ../../reference/parameters/imptcp-compression-mode.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
+   * - :ref:`param-imptcp-compression-maxexpansionratio`
+     - .. include:: ../../reference/parameters/imptcp-compression-maxexpansionratio.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
+   * - :ref:`param-imptcp-compression-maxdecompressedbytesperreceive`
+     - .. include:: ../../reference/parameters/imptcp-compression-maxdecompressedbytesperreceive.rst
         :start-after: .. summary-start
         :end-before: .. summary-end
    * - :ref:`param-imptcp-flowcontrol`
@@ -240,12 +271,17 @@ Error Messages
 
 When a message is to long it will be truncated and an error will show the remaining length of the message and the beginning of it. It will be easier to comprehend the truncation.
 
-If ``compression.mode="stream:always"`` is enabled, ``imptcp`` also logs:
+When stream decompression is active (``compression.mode="stream:always"``, or
+``"stream:auto"`` once a session is detected as compressed), ``imptcp`` also
+logs:
 
 - invalid compressed streams
 - trailing bytes after the end of a compressed stream
 - truncated compressed streams detected when the peer disconnects before the
   stream is cleanly finished
+- compressed streams rejected because they exceeded
+  ``compression.maxExpansionRatio`` or
+  ``compression.maxDecompressedBytesPerReceive``
 
 
 Caveats/Known Bugs
@@ -310,6 +346,10 @@ Create a unix domain socket:
    ../../reference/parameters/imptcp-name
    ../../reference/parameters/imptcp-ruleset
    ../../reference/parameters/imptcp-maxframesize
+   ../../reference/parameters/imptcp-maxmessagesize
+   ../../reference/parameters/imptcp-oversizemsg-errorfile
+   ../../reference/parameters/imptcp-oversizemsg-report
+   ../../reference/parameters/imptcp-oversizemsg-input-mode
    ../../reference/parameters/imptcp-address
    ../../reference/parameters/imptcp-addtlframedelimiter
    ../../reference/parameters/imptcp-supportoctetcountedframing
@@ -323,6 +363,8 @@ Create a unix domain socket:
    ../../reference/parameters/imptcp-ratelimit-interval
    ../../reference/parameters/imptcp-ratelimit-burst
    ../../reference/parameters/imptcp-compression-mode
+   ../../reference/parameters/imptcp-compression-maxexpansionratio
+   ../../reference/parameters/imptcp-compression-maxdecompressedbytesperreceive
    ../../reference/parameters/imptcp-flowcontrol
    ../../reference/parameters/imptcp-multiline
    ../../reference/parameters/imptcp-framing-delimiter-regex

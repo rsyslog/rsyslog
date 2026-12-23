@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # Verify a live Prometheus container can scrape an imhttp endpoint from a
 # separately networked rsyslog container. Target health and a queryable encoded
 # metric are the oracle; all containers and temporary state are owned here.

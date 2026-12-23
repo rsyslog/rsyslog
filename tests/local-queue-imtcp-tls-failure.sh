@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # Force the selected local-registration allocation/start failure in an actual
 # initialized daemon. One real imtcp worker submits exact IDs; all must reach BE
 # with the registration-fallback reason and no FE publication or FE worker.

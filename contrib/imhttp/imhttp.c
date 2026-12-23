@@ -44,6 +44,7 @@
 #include "rsyslog.h"
 #include "errmsg.h"
 #include "statsobj.h"
+#include "rsconf.h"
 #include "ratelimit.h"
 #include "dirty.h"
 
@@ -116,6 +117,7 @@ struct data_parse_s {
     } inputState;
     size_t iOctetsRemain; /* Number of Octets remaining in message */
     enum { TCP_FRAMING_OCTET_STUFFING, TCP_FRAMING_OCTET_COUNTING } framingMode;
+    sbool bFramingErrReported; /* octet-count framing errors were reported once for this request */
 };
 
 struct modConfData_s {
@@ -606,8 +608,16 @@ static rsRetVal processOctetMsgLen(const instanceConf_t *const inst, struct conn
                 remoteAddr = (const char *)propGetSzStr(connWrkr->propRemoteAddr);
             }
 
+            /* After the first malformed octet count the body usually is out of sync, so further
+             * reports carry no information. Report the first one of a request only.
+             */
+            const sbool bReportFramingErr = !connWrkr->parseState.bFramingErrReported;
+            if (ch != ' ' || connWrkr->parseState.iOctetsRemain < 1) {
+                connWrkr->parseState.bFramingErrReported = 1;
+            }
+
             /* handle space delimeter */
-            if (ch != ' ') {
+            if (ch != ' ' && bReportFramingErr) {
                 LogError(0, NO_ERRCODE,
                          "Framing Error in received TCP message "
                          "from peer: (ip) %s: to input: %s, delimiter is not "
@@ -616,11 +626,13 @@ static rsRetVal processOctetMsgLen(const instanceConf_t *const inst, struct conn
             }
 
             if (connWrkr->parseState.iOctetsRemain < 1) {
-                LogError(0, NO_ERRCODE,
-                         "Framing Error in received TCP message"
-                         " from peer: (ip) %s: delimiter is not "
-                         "SP but has ASCII value %d.",
-                         remoteAddr, ch);
+                if (bReportFramingErr) {
+                    LogError(0, NO_ERRCODE,
+                             "Framing Error in received TCP message"
+                             " from peer: (ip) %s: delimiter is not "
+                             "SP but has ASCII value %d.",
+                             remoteAddr, ch);
+                }
             } else if (connWrkr->parseState.iOctetsRemain > s_iMaxLine) {
                 DBGPRINTF("truncating message with %zu octets - max msg size is %zu\n",
                           connWrkr->parseState.iOctetsRemain, s_iMaxLine);
@@ -1046,6 +1058,29 @@ static sbool read_auth_file(FILE *filep, struct auth_s *auth) {
 }
 
 /**
+ * Compare a presented API key with a stored token in time that does not
+ * depend on where the first differing byte is.
+ *
+ * @param presented key from the request, NUL-terminated
+ * @param stored token from the file
+ * @param storedLen length of stored
+ * @return 1 if equal, else 0
+ *
+ * @note The loop always runs over the stored token; only the stored length
+ *       (not secret per request) and the presented length affect timing.
+ */
+static int apiKeyEquals(const char *presented, const char *stored, size_t storedLen) {
+    const size_t presentedLen = strlen(presented);
+    unsigned char diff = (unsigned char)(presentedLen != storedLen);
+    size_t i;
+    for (i = 0; i < storedLen; ++i) {
+        const unsigned char p = (i < presentedLen) ? (unsigned char)presented[i] : 0;
+        diff |= (unsigned char)(p ^ (unsigned char)stored[i]);
+    }
+    return diff == 0;
+}
+
+/**
  * Validate an API key against a token file.
  *
  * @param filep open token file
@@ -1077,7 +1112,7 @@ static sbool read_api_key_file(FILE *filep, const char *presentedApiKey) {
             continue;
         }
 
-        if (strcmp(presentedApiKey, workbuf) == 0) {
+        if (apiKeyEquals(presentedApiKey, workbuf, l)) {
             return 1;
         }
     }
@@ -1450,9 +1485,14 @@ struct stats_buf {
     size_t cap;
 };
 
+/* Stop before the configured scrape allocation would be exceeded. */
 static rsRetVal prom_stats_collect(void *usrptr, const char *line) {
     struct stats_buf *sb = (struct stats_buf *)usrptr;
     const size_t line_len = strlen(line);
+    const size_t maxResponseSize = runModConf->pConf->globals.prometheusMaxResponseSize;
+    if (sb->len >= maxResponseSize || line_len >= maxResponseSize - sb->len) {
+        return RS_RET_FILE_TOO_LARGE;
+    }
     if (line_len > ((size_t)-1) - sb->len - 1) {
         return RS_RET_OUT_OF_MEMORY;
     }
@@ -1465,6 +1505,7 @@ static rsRetVal prom_stats_collect(void *usrptr, const char *line) {
             }
             newcap *= 2;
         }
+        if (newcap > maxResponseSize) newcap = maxResponseSize;
         char *tmp = realloc(sb->buf, newcap);
         if (tmp == NULL) {
             return RS_RET_OUT_OF_MEMORY;
@@ -1489,7 +1530,7 @@ static int prometheus_metrics_handler(struct mg_connection *conn, ATTR_UNUSED vo
 
     ret = prom_stats_collect(&sb, imhttp_up_metric);
     if (ret != RS_RET_OK) {
-        LogError(0, RS_RET_OUT_OF_MEMORY, "imhttp: failed to allocate initial buffer for statistics");
+        LogError(0, ret, "imhttp: failed to initialize statistics response");
         http_status = 500;
         goto finalize;
     }

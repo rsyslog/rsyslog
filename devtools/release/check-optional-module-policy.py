@@ -41,7 +41,10 @@ RPM_POLICIES = [
 ]
 DEB_POLICIES = [
     ".github/debian-daily-stable-13-policy.yml",
+    ".github/debian-daily-stable-12-policy.yml",
     ".github/ubuntu-daily-stable-26.04-policy.yml",
+    ".github/ubuntu-daily-stable-24.04-policy.yml",
+    ".github/ubuntu-daily-stable-22.04-policy.yml",
 ]
 FEATURE_CONTRACT = ".github/daily-stable-package-features.yml"
 
@@ -77,6 +80,8 @@ def main():
         for path in RPM_POLICIES:
             policy = json.loads((root / path).read_text(encoding="utf-8"))
             disabled = {e.get("module") for e in policy.get("disabled_optional_modules", [])}
+            # A legacy Adiscon spec can package the module itself.
+            disabled |= {e.get("module") for e in policy.get("baseline_packaged_modules", [])}
             if module not in disabled:
                 problems.append(f"{path}: add {module} to disabled_optional_modules")
         for path in DEB_POLICIES:

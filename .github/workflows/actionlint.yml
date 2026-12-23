@@ -7,6 +7,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   lint:
     runs-on: ${{ github.event.repository.private && (vars.RSYSLOG_CI_LINUX_RUNNER || 'private-runner-unconfigured') || 'ubuntu-latest' }}
@@ -15,10 +19,29 @@ jobs:
         with:
           persist-credentials: false
       - name: Lint GitHub Actions workflows
-        uses: reviewdog/action-actionlint@b76d06f8570118465db3190c9a08f1b29d341aa1 # v1
+        uses: reviewdog/action-actionlint@ae857e78c1b42b3d0a49637181b09d3d56d402b4 # v1
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           filter_mode: file
           fail_level: any
+      - name: Test calendar package versions
+        run: python3 devtools/release/test-daily-version.py
+      - name: Install daily stable change detection test tools
+        run: |
+          # The fixture builds a signed APT archive with apt-ftparchive.
+          if ! command -v apt-ftparchive >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends apt-utils
+          fi
+      - name: Test daily stable change detection
+        id: daily_build_inputs_test
+        run: |
+          devtools/ci-flake-phase.sh run daily-build-inputs custom -- \
+            python3 devtools/release/test-daily-build-inputs.py
       - name: Check flake-evidence coverage
         run: python3 devtools/check-flake-evidence-coverage.py
+      - name: Upload daily stable change detection failure evidence
+        if: ${{ failure() && steps.daily_build_inputs_test.outcome == 'failure' }}
+        uses: $/.github/actions/upload-flake-evidence
+        with:
+          job-name: daily stable change detection tests

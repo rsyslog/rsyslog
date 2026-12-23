@@ -43,6 +43,7 @@
 #include "cfsysline.h"
 #include "parserif.h"
 #include "dirty.h"
+#include "atomic.h"
 
 MODULE_TYPE_OUTPUT;
 MODULE_TYPE_NOKEEP;
@@ -56,6 +57,8 @@ static rsRetVal resetConfigVariables(uchar __attribute__((unused)) * pp, void __
  */
 DEF_OMOD_STATIC_DATA;
 
+#define MMLEEFPARSE_DFLT_MAX_FIELDS 256
+
 typedef struct _instanceData {
     sbool bUseRawMsg; /**< use %rawmsg% instead of %msg% */
     sbool bSearchCookie; /**< search for the cookie within a window */
@@ -64,6 +67,9 @@ typedef struct _instanceData {
     int lenCookie;
     char delimiter;
     int searchWindow; /**< maximum number of characters to search */
+    int maxFields; /**< maximum distinct extension fields per record, 0 = no limit */
+    int bWarnedMaxFields; /**< set once the maxFields warning was emitted */
+    DEF_ATOMIC_HELPER_MUT(mutWarnedMaxFields);
 } instanceData;
 
 typedef struct wrkrInstanceData {
@@ -80,7 +86,8 @@ static modConfData_t *runModConf = NULL; /* modConf ptr to use for the current e
 /* action (instance) parameters */
 static struct cnfparamdescr actpdescr[] = {{"cookie", eCmdHdlrString, 0},       {"container", eCmdHdlrString, 0},
                                            {"userawmsg", eCmdHdlrBinary, 0},    {"delimiter", eCmdHdlrString, 0},
-                                           {"searchcookie", eCmdHdlrBinary, 0}, {"searchwindow", eCmdHdlrInt, 0}};
+                                           {"searchcookie", eCmdHdlrBinary, 0}, {"searchwindow", eCmdHdlrInt, 0},
+                                           {"maxfields", eCmdHdlrNonNegInt, 0}};
 static struct cnfparamblk actpblk = {CNFPARAMBLK_VERSION, sizeof(actpdescr) / sizeof(struct cnfparamdescr), actpdescr};
 
 BEGINbeginCnfLoad
@@ -115,6 +122,8 @@ BEGINcreateInstance
     pData->bUseRawMsg = 1;
     pData->bSearchCookie = 1;
     pData->searchWindow = 64;
+    pData->maxFields = MMLEEFPARSE_DFLT_MAX_FIELDS;
+    INIT_ATOMIC_HELPER_MUT(pData->mutWarnedMaxFields);
 finalize_it:
 ENDcreateInstance
 
@@ -130,6 +139,7 @@ BEGINfreeInstance
     CODESTARTfreeInstance;
     free(pData->cookie);
     free(pData->container);
+    DESTROY_ATOMIC_HELPER_MUT(pData->mutWarnedMaxFields);
 ENDfreeInstance
 
 BEGINfreeWrkrInstance
@@ -159,7 +169,10 @@ static inline const char *find_next_segment(const char *start, char delim, size_
     sbool escaped = 0;
 
     while (*p != '\0') {
-        if (!escaped && *p == '\\') {
+        /* If backslash is the delimiter, retain only the escape pairs that
+         * leef_unescape_copy() recognizes; other backslashes separate fields.
+         */
+        if (!escaped && *p == '\\' && (delim != '\\' || p[1] == '\\' || p[1] == '=' || p[1] == '|')) {
             escaped = 1;
             ++p;
             continue;
@@ -352,6 +365,16 @@ static rsRetVal parse_leef_extensions(const instanceData *pData, const char *pay
         free(key);
         free(value);
 
+        if (pData->maxFields > 0 && json_object_object_length(fields) > pData->maxFields) {
+            if (ATOMIC_CAS(&((instanceData *)pData)->bWarnedMaxFields, 0, 1,
+                           &((instanceData *)pData)->mutWarnedMaxFields)) {
+                LogMsg(0, RS_RET_NO_CEE_MSG, LOG_WARNING,
+                       "mmleefparse: record has more than %d extension fields (maxFields); "
+                       "parsing of such records fails. This warning is shown only once.",
+                       pData->maxFields);
+            }
+            ABORT_FINALIZE(RS_RET_NO_CEE_MSG);
+        }
         cursor = hasDelim ? segmentEnd + 1 : segmentEnd;
     }
 
@@ -512,6 +535,7 @@ static inline void setInstParamDefaults(instanceData *pData) {
     pData->delimiter = '\t';
     pData->bSearchCookie = 1;
     pData->searchWindow = 64;
+    pData->maxFields = MMLEEFPARSE_DFLT_MAX_FIELDS;
 }
 
 BEGINnewActInst
@@ -588,6 +612,8 @@ BEGINnewActInst
                 ABORT_FINALIZE(RS_RET_INVALID_VALUE);
             }
             pData->searchWindow = window;
+        } else if (!strcmp(actpblk.descr[i].name, "maxfields")) {
+            pData->maxFields = (int)pvals[i].val.d.n;
         } else {
             dbgprintf("mmleefparse: program error, non-handled param '%s'\n", actpblk.descr[i].name);
         }

@@ -125,10 +125,15 @@ runtime_queue:
       make tentative ruleset COMM uncertain even when the outer callback returns
       OK. Interrupted and non-OK callbacks retain at-least-once replay, which may
       repeat earlier script mutations or successful action effects.
-    - Completed message references move to a bounded worker buffer after store completion and are destroyed outside the queue mutex, before callbacks or waits; cancellation is disabled during this transfer and disposal.
+    - Classic queues destroy completed messages under the queue mutex (unlocked disposal was reverted, issue #7884). Local queue backends move completed references to a bounded worker buffer and destroy them outside the mutex, before callbacks or waits, with cancellation disabled.
+    - >-
+      For terminal workers, publish the exiting state under the queue mutex before
+      local-backend deferred-message disposal releases it. Producer start advice
+      during disposal is retained as a restart request for that exiting slot.
     - RAM retirement releases completed counts independently of batch order; segmentedDisk retains its ordered persistent frontier.
     - queue_da resolves the durable disk-child engine at startup and atomically publishes its marker before first persistent data; engines never switch while a process is running.
     - The segmented store is lazy only for a disk-assisted child, and dematerialization requires an empty store with no recovery, batch, retry, or completion work pending.
+    - qqueueStart() must be called exactly once per constructed queue; there is no already-running guard. It takes the spool directory default from runConf, so it may only run after activation set runConf. Queue timeout defaults come from loadConf while a config load runs, otherwise from runConf; a config reload keeps reused queues running instead of restarting them.
 
 runtime_ratelimit:
   paths: ["runtime/ratelimit.c", "runtime/ratelimit.h"]
@@ -153,6 +158,16 @@ runtime_ratelimit:
     - perSourceMaxStates is enforced approximately through shard-local caps; values below the shard count keep one active state per shard, and per_source_evicted reports source-state evictions.
     - HUP snapshots named configs under shard read locks, then reloads policy files without holding registry locks.
 
+runtime_glbl_localname:
+  paths: ["runtime/glbl.c", "runtime/glbl.h"]
+  requires_serialization: false
+  locks:
+    - type: mutex
+      field: mutLocalName (only without atomic builtins)
+  notes:
+    - Local host name, FQDN, domain and hostname property are written only on the main thread (startup, HUP) and published by atomic pointer swap.
+    - Readers may keep the returned pointers; every distinct name is interned in the writer-only localNames list and freed only at ObjClassExit.
+
 runtime_tcpsrv:
   paths:
     - "runtime/tcpsrv.c"
@@ -164,6 +179,28 @@ runtime_tcpsrv:
     - imtcp sessions own independent decompressor state.
     - A finite zstd aggregate-window limit uses a listener-local 64-bit atomic reservation counter; only platforms without 64-bit atomics use the helper-mutex fallback.
 
+runtime_config_lifecycle:
+  paths:
+    - "runtime/rsconf.c"
+    - "runtime/rsconf.h"
+    - "runtime/lookup.c"
+    - "runtime/lookup.h"
+    - "runtime/outchannel.c"
+    - "runtime/outchannel.h"
+    - "runtime/perctile_stats.c"
+    - "runtime/perctile_stats.h"
+    - "runtime/cfsysline.c"
+    - "runtime/cfsysline.h"
+  requires_serialization: true
+  notes:
+    - Legacy $ directives for settings that live in rsconf_t are registered once per process with regCfSysLineHdlrConf(name, ..., offsetof(rsconf_t, member), owner). The offset is resolved against loadConf each time the directive is processed, so the value lands in the config being loaded; processing such a directive while loadConf is NULL is an internal error. Plain regCfSysLineHdlr() keeps an absolute data pointer and is only for process-wide or module-static state.
+    - A detached load (rsconfLoadDetached, config reload) must not change process-wide state. Code that would (glbl statics, setrlimit, setenv, debug settings, $ModDir) checks rsconfLoadIsDetached() and calls rsconfNoteSkippedProcSetting(name) instead; statsobj objects built during it are not published. A never-activated config is freed with rsconfDiscard().
+    - During a load, config-owned state is reached through loadConf. ourConf is the running config and is set by load() only when none exists yet (startup).
+    - activate() runs once per process; runConf is set exactly once and there is no in-process config replacement on HUP yet.
+    - lookupDestroyCnf, ochDeleteAll and perctileBucketsDestruct take the rsconf_t that owns the objects and free only that config's tables, outchannels and buckets; they never read runConf. Callers must ensure no worker can still reach that config.
+    - lookup_ref_t.rwlock is writer-preferred and non-recursive for readers where HAVE_PTHREAD_RWLOCKATTR_SETKIND_NP is available (glibc), so a pending reload is not starved by a continuous stream of lookups; elsewhere it falls back to the default rwlock. Callers must never take the read lock recursively (a waiting writer would deadlock a nested rdlock); lookupKey and lookupDoStub each take it once and release it before any reload.
+    - A worker's actWrkrInfo array is sized at worker creation; every scan must stay below wti->n_act_wrkr_info, not the current global action count.
+
 runtime_msg:
   paths: ["runtime/msg.c", "runtime/msg.h"]
   requires_serialization: true
@@ -172,6 +209,7 @@ runtime_msg:
     - Turbo snapshots are write-once at attach and immutable afterwards. Attach, overwrite, release and every snapshot getter (msgTurboGetStr, and the expression path in msgGetJSONPropSVar) take the message mutex, including on a sole holder. Materialize is an idempotent one-way projection into pMsg->json under the message mutex and does not clear turbo callbacks; jsonFind and msgGetJSONMESG materialize too, as does a leaf-level msgDelJSON; unset $! releases the snapshot without materializing it.
     - MsgDup locks the source message to publish the lazy turbo_result_refs counter, copy turbo slots against a concurrent overwrite, and jsonDeepCopy the legacy tree. Counter malloc failure fails the duplicate; it does not materialize.
     - Each owner releases only through MsgReleaseTurboResult while holding the message lock or exclusive access.
+    - The uuid property is created on first use by getUUID() under the message mutex (check and creation together); the returned pointer is owned by the message and stays valid for the message's lifetime. Out of memory yields "" with length 0 and nothing is stored, so a later call retries.
 
 runtime_stream:
   paths: ["runtime/stream.c", "runtime/stream.h"]
@@ -227,9 +265,34 @@ omfwd:
   paths: ["plugins/omfwd/"]
   requires_serialization: false
 
+omclickhouse:
+  paths: ["plugins/omclickhouse/"]
+  requires_serialization: false
+  locks:
+    - type: mutex
+      field: pData.mutErrFile
+  notes:
+    - Each worker owns its CURL handles, header lists, reply buffer, batch buffer, and maxConsecutiveRejects count; action configuration is immutable after newActInst().
+    - The error file descriptor is shared by the workers of an action and is opened, written, and closed on HUP under mutErrFile.
+
 omelasticsearch:
   paths: ["plugins/omelasticsearch/"]
   requires_serialization: false
+
+omsnmp:
+  paths: ["plugins/omsnmp/"]
+  requires_serialization: false
+  notes:
+    - Each worker owns its Net-SNMP single-session handle (snmp_sess_open/send/close); snmpsession is borrowed from that handle and cleared with it. Action configuration is immutable after newActInst().
+
+omtcl:
+  paths: ["contrib/omtcl/"]
+  requires_serialization: true
+  locks:
+    - type: mutex
+      field: tclLock (module-wide)
+  notes:
+    - Every Tcl call runs under tclLock because workers share an action's interpreter and Tcl may be built without thread support; doAction stays cancellable and a cleanup handler releases the lock.
 
 omazureeventhubs:
   paths: ["plugins/omazureeventhubs/"]
@@ -310,15 +373,46 @@ pmnormalize:
   notes:
     - When debugFile is configured, liblognorm callbacks share a parser-instance FILE and use flockfile to serialize writes.
 
+omprog:
+  paths: ["plugins/omprog/"]
+  requires_serialization: true
+  locks:
+    - type: mutex
+      field: pData.pSingleChildMut
+  notes:
+    - Default mode keeps one child process context per worker; no shared lock is needed.
+    - forceSingleInstance shares one child; pSingleChildMut serializes every interaction with it.
+    - With useTransactions, pData.transactionOwner holds the worker from beginTransaction until
+      commit, failure or worker teardown; other workers wait on pData.available (bounded by
+      confirmTimeout) and suspend on timeout.
+    - With confirmMessages, pipe writes are nonblocking and bounded by confirmTimeout.
+
+omdtls:
+  paths: ["plugins/omdtls/"]
+  requires_serialization: false
+  locks:
+    - type: rwlock
+      field: pWrkrData.pnLock
+  notes:
+    - Each worker owns its DTLS session; pnLock (write mode) is taken only by freeWrkrInstance.
+    - Session setup and the client handshake run without pnLock on the owning worker thread, so a
+      worker cancelled during the handshake holds no lock; the handshake is bounded by
+      handshakeTimeout (0 = unbounded) and dtls_close frees a half-built session.
+
 mmexternal:
   paths: ["plugins/mmexternal/"]
   requires_serialization: true
   locks:
     - type: mutex
       field: pData.mut
+    - type: mutex
+      field: pData.mutErrFile
   notes:
     - Default mode keeps one child process context per worker.
     - forceSingleInstance shares one child context in pData and serializes helper access with pData.mut.
+    - errorFile uses one action-wide fd (pData.fdErrFile) guarded by pData.mutErrFile; workers take it
+      only around open/writev of one skip record, and the HUP callback takes it to close the fd.
+      mutErrFile is a leaf lock; it may be taken while pData.mut is held, never the other way round.
 
 omotel:
   paths: ["plugins/omotel/"]
@@ -339,9 +433,9 @@ imbeats:
     - Use starvationProtection.maxReads to keep one busy sender from monopolizing imbeats worker time.
     - maxInFlightBytes accounts incomplete receive buffers, inflate scratch space, event copies, and lazy window descriptors exactly across each input instance.
     - maxCompressionRatio and maxDecompressedSize jointly bound compressed-frame expansion.
-    - idleTimeout closes sessions with no byte progress; frameTimeout bounds one frame and windowTimeout bounds one advertised window with absolute deadlines that trickle traffic cannot extend. These network deadlines pause while a complete batch is submitted and resume for its ACK. A value of 0 disables the corresponding timeout.
+    - idleTimeout closes sessions with no byte progress; frameTimeout bounds one frame and windowTimeout bounds one advertised window with absolute deadlines that trickle traffic cannot extend. These network deadlines pause while a complete batch is submitted and resume for its ACK. On epoll builds, time a ready session waits in the work queue for a free worker is not charged against these deadlines; the same applies after a starvation-protection requeue of a session that had already made progress. On the poll fallback, sessions are queued without readiness information, so its accept and re-arm hand-offs are charged and idle peers still time out. A value of 0 disables the corresponding timeout.
     - JSON event payloads must be exactly one object, apart from surrounding whitespace. Malformed, non-object, trailing-content, resource-limited, or timed-out traffic is not acknowledged.
-    - Valid Lumberjack v2 W, J, and C flows retain cumulative A acknowledgement behavior.
+    - Lumberjack v2 sequence numbers are per window (1..n as sent by Beats, or continuing from the last ACK for cumulative senders) and must be consecutive; each completed window is ACKed with the sequence number of its last event.
     - TLS deployments require an installed rsyslog TLS stream-driver package or module, such as rsyslog-gnutls or rsyslog-openssl.
     - The common Elastic Agent TLS setup validates the rsyslog server certificate but does not present a client certificate; use streamDriver.authMode=anon for that pattern and stricter auth modes only with sender client certificates.
     - Compressed Lumberjack v2 frames are supported and should be tested with Beats compression enabled.
@@ -354,3 +448,25 @@ imfifo:
     - Reads log messages line-by-line from local POSIX named pipes (FIFOs).
     - Utilizes non-blocking poll() loops with a 100ms timeout to ensure clean and immediate shutdown.
     - Uses O_RDWR opening technique to keep a dummy writer in the daemon itself to avoid startup hangs and EOF reopening loops.
+
+imjournal:
+  paths: ["plugins/imjournal/"]
+  requires_serialization: false
+  notes:
+    - The framework input thread runs the head journal input (main="on", else the default input); each further input runs in its own worker thread.
+    - Each list entry owns its journal context and state file; willRun opens all contexts and afterRun persists, closes and frees them.
+    - runInput stops and joins all started workers before returning, also when the head input fails; it then waits for shutdown or until no worker is left in doRun().
+    - Worker thread creation failures and a failing head input are reported via thrd_report_fatal_input_failure(), which only stops rsyslogd under inputStartupPolicy="require-all".
+    - Module-global state shared by the threads includes the cs settings, input name props, stats counters, the ratelimiter, and pidFieldName/bPidFallBack/cs.dfltTag assigned in doRun().
+
+runtime_permitted_peers:
+  paths:
+    - "runtime/net.c"
+    - "runtime/net.h"
+  requires_serialization: false
+  notes:
+    - >-
+      AddPermittedPeer fully compiles plain/wildcard classification and domain
+      components before publishing an entry. TLS workers may concurrently match
+      the immutable list; configuration owns construction and destruction and
+      must retain entries until all session users have stopped.

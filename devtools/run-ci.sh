@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 ## run-ci.sh
 ## Run generic CI tasks inside a container.
 ##

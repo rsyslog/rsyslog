@@ -8,8 +8,8 @@ layout.
 The prototype contract requires:
 
 - libyaml-backed YAML configuration support in the base `rsyslog` package;
-- separately installable OpenSSL, GnuTLS, `omotel`, and `omazuredce` module
-  packages;
+- separately installable OpenSSL, GnuTLS, `omhttp`, `omotel`, and `omazuredce`
+  module packages;
 - an `rsyslog-standard` profile that pulls in the TLS drivers and `omotel`;
 - an `rsyslog-full` profile that extends `standard` with `omazuredce`; and
 - published-package smoke tests that parse YAML and load every profile module.
@@ -21,12 +21,23 @@ a different package.
 
 The module package names follow native conventions:
 
-| Packaging family | OpenSSL | GnuTLS | omotel | omazuredce |
-| --- | --- | --- | --- | --- |
-| Debian, Ubuntu | `rsyslog-openssl` | `rsyslog-gnutls` | `rsyslog-omotel` | `rsyslog-omazuredce` |
-| Fedora, EL, Amazon Linux | `rsyslog-openssl` | `rsyslog-gnutls` | `rsyslog-omotel` | `rsyslog-omazuredce` |
-| openSUSE | `rsyslog-module-ossl` | `rsyslog-module-gtls` | `rsyslog-module-omotel` | `rsyslog-module-omazuredce` |
-| Alpine | `rsyslog-openssl` | `rsyslog-gnutls` | `rsyslog-omotel` | `rsyslog-omazuredce` |
+| Packaging family | OpenSSL | GnuTLS | omhttp | omotel | omazuredce |
+| --- | --- | --- | --- | --- | --- |
+| Debian, Ubuntu | `rsyslog-openssl` | `rsyslog-gnutls` | `rsyslog-omhttp` | `rsyslog-omotel` | `rsyslog-omazuredce` |
+| Fedora, EL, Amazon Linux | `rsyslog-openssl` | `rsyslog-gnutls` | `rsyslog-omhttp` | `rsyslog-omotel` | `rsyslog-omazuredce` |
+| openSUSE | `rsyslog-module-ossl` | `rsyslog-module-gtls` | `rsyslog-module-omhttp` | `rsyslog-module-omotel` | `rsyslog-module-omazuredce` |
+| Alpine | `rsyslog-openssl` | `rsyslog-gnutls` | `rsyslog-omhttp` | `rsyslog-omotel` | `rsyslog-omazuredce` |
+
+A module entry may limit itself to packaging families with `families`
+(`deb`, `rpm`, `apk`) and may name a required `build_dependencies` package per
+family; the overlay fails when the native baseline does not declare it.  On
+Debian and Ubuntu, a module that the native packaging already installs in
+another package is left there and gets no add-on package.
+
+`mmnormalize` is such an entry, limited to `deb`.  Debian ships it natively;
+Ubuntu 26.04 drops it because liblognorm is in universe, so the archive
+offers it there as the add-on package `rsyslog-mmnormalize`, the same name
+the legacy Ubuntu PPA uses.  It is not part of a profile.
 
 Both profiles depend on the exact build version of the base and their selected
 modules. Published verification installs `standard` before `full`, then checks

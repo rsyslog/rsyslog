@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # Verify cooperative transactional Direct shutdown retention and replay. One
 # message increments its message-local value, then commits named omfile A and
 # named omfile B. The test-only action dispatch hook blocks B and later returns

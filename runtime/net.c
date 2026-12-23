@@ -247,10 +247,11 @@ static rsRetVal DestructPermittedPeerWildcards(permittedPeers_t *pPeer) {
 }
 
 
+static rsRetVal PermittedPeerWildcardCompile(permittedPeers_t *pPeer);
+
 /* add a permitted peer. PermittedPeers is an interim solution until we can provide
  * access control via enhanced RainerScript methods.
- * Note: the provided string is handed over to this function, caller must
- * no longer access it. -- rgerhards, 2008-05-19
+ * The ID is copied; the caller retains ownership of the provided string.
  */
 static rsRetVal AddPermittedPeer(permittedPeers_t **ppRootPeer, uchar *pszID) {
     permittedPeers_t *pNew = NULL;
@@ -261,6 +262,10 @@ static rsRetVal AddPermittedPeer(permittedPeers_t **ppRootPeer, uchar *pszID) {
 
     CHKmalloc(pNew = calloc(1, sizeof(permittedPeers_t))); /* we use calloc() for consistency with "real" objects */
     CHKmalloc(pNew->pszID = (uchar *)strdup((char *)pszID));
+    /* Concurrency & Locking: compile before publishing the entry. TLS sessions
+     * share this list, so matching must never mutate its type or wildcard nodes.
+     */
+    CHKiRet(PermittedPeerWildcardCompile(pNew));
 
     if (*ppRootPeer != NULL) {
         pNew->pNext = *ppRootPeer;
@@ -269,7 +274,11 @@ static rsRetVal AddPermittedPeer(permittedPeers_t **ppRootPeer, uchar *pszID) {
 
 finalize_it:
     if (iRet != RS_RET_OK) {
-        if (pNew != NULL) free(pNew);
+        if (pNew != NULL) {
+            DestructPermittedPeerWildcards(pNew);
+            free(pNew->pszID);
+            free(pNew);
+        }
     }
     RETiRet;
 }
@@ -350,9 +359,9 @@ finalize_it:
 }
 
 
-/* Do a (potential) wildcard match. The function first checks if the wildcard
- * has already been compiled and, if not, compiles it. If the peer entry in
- * question does NOT contain a wildcard, a simple strcmp() is done.
+/* Match an entry compiled by AddPermittedPeer before publication. The entry
+ * and its wildcard nodes stay immutable until all users have stopped. If the
+ * peer entry does NOT contain a wildcard, a simple strcmp() is done.
  * *pbIsMatching is set to 0 if there is no match and something else otherwise.
  * rgerhards, 2008-05-27 */
 static rsRetVal PermittedPeerWildcardMatch(permittedPeers_t *const pPeer,
@@ -366,10 +375,6 @@ static rsRetVal PermittedPeerWildcardMatch(permittedPeers_t *const pPeer,
     assert(pPeer != NULL);
     assert(pszNameToMatch != NULL);
     assert(pbIsMatching != NULL);
-
-    if (pPeer->etryType == PERM_PEER_TYPE_UNDECIDED) {
-        PermittedPeerWildcardCompile(pPeer);
-    }
 
     if (pPeer->etryType == PERM_PEER_TYPE_PLAIN) {
         *pbIsMatching = !strcmp((char *)pPeer->pszID, (char *)pszNameToMatch);
@@ -1263,6 +1268,23 @@ static void closeUDPListenSockets(int *pSockArr) {
 }
 
 
+/* Return 1 if r asks for a kernel-assigned (port 0) UDP port. */
+static int udpAddrIsEphemeral(const struct addrinfo *const r) {
+    /* copy into aligned locals: ai_addr is a struct sockaddr *, and a direct
+     * cast trips -Wcast-align on strict-alignment builds */
+    if (r->ai_family == AF_INET && r->ai_addrlen >= sizeof(struct sockaddr_in)) {
+        struct sockaddr_in sin;
+        memcpy(&sin, r->ai_addr, sizeof(sin));
+        return sin.sin_port == 0;
+    }
+    if (r->ai_family == AF_INET6 && r->ai_addrlen >= sizeof(struct sockaddr_in6)) {
+        struct sockaddr_in6 sin6;
+        memcpy(&sin6, r->ai_addr, sizeof(sin6));
+        return sin6.sin6_port == 0;
+    }
+    return 0;
+}
+
 /* create a single UDP socket and bail out if an error occurs.
  * This is called from a loop inside create_udp_socket which
  * iterates through potentially multiple sockets. NOT to be
@@ -1323,7 +1345,12 @@ static rsRetVal ATTR_NONNULL(1, 2) create_single_udp_socket(int *const s, /* soc
         }
     }
 
-    if (setsockopt(*s, SOL_SOCKET, SO_REUSEADDR, (char *)&on, sizeof(on)) < 0) {
+    /* SO_REUSEADDR lets a restarted instance rebind its fixed port. For an
+     * ephemeral port (port 0) it is not needed, and it would let the kernel
+     * hand out a port another reuse socket of the same user already holds, so
+     * two listeners could silently share traffic.
+     */
+    if (!udpAddrIsEphemeral(r) && setsockopt(*s, SOL_SOCKET, SO_REUSEADDR, (char *)&on, sizeof(on)) < 0) {
         LogError(errno, RS_RET_ERR, "create UDP socket failed to set REUSEADDR");
         ABORT_FINALIZE(RS_RET_ERR);
     }
@@ -1437,6 +1464,7 @@ static rsRetVal ATTR_NONNULL(1, 2) create_single_udp_socket(int *const s, /* soc
 #endif
         ) {
             if (errno == EADDRNOTAVAIL && ipfreebind != IPFREEBIND_DISABLED) {
+#ifdef IP_FREEBIND
                 if (setsockopt(*s, IPPROTO_IP, IP_FREEBIND, &on, sizeof(on)) < 0) {
                     LogError(errno, RS_RET_ERR, "setsockopt(IP_FREEBIND)");
                 } else if (bind(*s, r->ai_addr, r->ai_addrlen) < 0) {
@@ -1446,6 +1474,10 @@ static rsRetVal ATTR_NONNULL(1, 2) create_single_udp_socket(int *const s, /* soc
                         LogMsg(0, RS_RET_OK_WARN, LOG_WARNING, "bound address %s IP free", hostname);
                     FINALIZE;
                 }
+#else
+                LogError(0, RS_RET_ERR, "cannot bind to %s: address is not local and IP_FREEBIND is not supported here",
+                         hostname);
+#endif
             }
             ABORT_FINALIZE(RS_RET_ERR);
         }

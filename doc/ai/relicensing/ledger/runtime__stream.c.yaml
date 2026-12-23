@@ -1,0 +1,162 @@
+# SPDX-License-Identifier: Apache-2.0
+# Provenance ledger entry; see doc/ai/relicensing/README.md for the format.
+file: runtime/stream.c
+spdx: Apache-2.0
+former_spdx: LGPL-3.0-or-later
+status: relicensed
+history_reviewed_at: 6c6449ecb # main after PR 8112
+method: "git blame -w -M -C -C; git log --follow; git log -S; commit texts of Adiscon-authored commits searched for patch/contribution credits; whitespace-independent token and comment comparison against sysklogd 1.4.1 syslogd.c (commit 8c0a18588)"
+note: >-
+  2,411 of 2,533 lines were Adiscon (Rainer Gerhards, Andre Lorbach, Pascal
+  Withopf, Jan Gerhards, AI commits for Adiscon). The 122 external lines,
+  a patch committed under an Adiscon name and one passage inherited from
+  sysklogd are handled below. The multi-line read code, the close path, the
+  write error handling and the empty-buffer truncation check were rewritten
+  in the commit that added this entry; before/after runs of imfile readMode
+  0/1/2 and start/endmsg.regex over escapeLF variants confirmed identical
+  output except for three bugs fixed there. What remains attributed are
+  braces, blank lines, one log message text and interface lines.
+contributors:
+  - name: David Lang
+    commits: [9813a1278]
+    lines_before: 39
+    basis: replaced
+    note: >-
+      readMode 1 and 2 of strmReadLine() were reimplemented as
+      readLineParagraph() and readLineIndented() with a shared separator
+      description (readLineSepInit()); the structure and the comments are
+      new. Remaining: braces and one strmUnreadChar() call.
+  - name: owen-rote
+    commits: [04e74c646, ec279c74a]
+    lines_before: 27
+    basis: replaced
+    note: >-
+      strmCloseFileInternal() with its stop/keep flag was replaced by
+      strmDrainWrites() and strmReleaseFile(); strmCloseFile() composes
+      them and ends the writer, size-limit rotation uses them without
+      ending it. Comments are new. Remaining: braces, blank lines and a
+      comment terminator.
+  - name: Rich Megginson (Red Hat)
+    commits: [c902a0938]
+    lines_before: 10
+    basis: replaced
+    note: >-
+      The endmsg.regex handling in strmReadMultiLine() was restructured
+      (multiLineEmit(), multiLineAppend(), new end-of-message rules for
+      split and discarded messages); the function comment was rewritten.
+      Remaining: one blank line and a brace.
+  - name: Chen Jindong
+    commits: [7da93520c]
+    lines_before: 10
+    basis: replaced
+    note: >-
+      The two copies of the trimLineOverBytes cut were replaced by
+      readLineApplyLimit(). Remaining: two braces.
+  - name: Jérémie Jourdin (Advens)
+    commits: [612512c0b]
+    lines_before: 9
+    basis: replaced
+    note: >-
+      The empty-buffer truncation check was moved into the new helper
+      fileShorterThanOffset(); the comment was rewritten. One brace remains.
+  - name: midnya
+    commits: [3b7a07933]
+    lines_before: 4
+    basis: replaced_and_non_protectable
+    note: >-
+      Code replaced by fileShorterThanOffset(). The log message text
+      "cannot fstat() for truncation check, ignored" is kept because a test
+      waits for it; a short factual message.
+  - name: Milan Bartos (Red Hat)
+    commits: [03c2dbc7c]
+    lines_before: 4
+    basis: replaced
+    note: >-
+      Taking over a partial line was moved into strmTakeLineSegment(), used
+      by both read functions. One brace remains. The core of this 2012 patch
+      had already been rewritten by Rainer Gerhards in 3475caa39.
+  - name: Ankit Jain (VMware)
+    commits: [ea96f4c99]
+    lines_before: 4
+    basis: replaced
+    note: >-
+      The oversized-message split was reimplemented in multiLineAppend()
+      (room computed once, bulk append instead of a byte loop).
+  - name: Damien Fleuriot
+    commits: [ee136aa58]
+    lines_before: 4
+    basis: replaced
+    note: >-
+      Terminal hang-up detection rewritten as ttyWasHungUp(); the FreeBSD
+      errno values (ENXIO, EIO) are facts.
+  - name: Alexandre Fenyo
+    commits: [059477884]
+    lines_before: 3
+    basis: replaced
+    note: see the FreeBSD console entry under credited_in_adiscon_commits.
+  - name: hese10 (Nokia)
+    commits: [6d051247e]
+    lines_before: 2
+    basis: replaced
+    note: >-
+      The reopen on ENOTCONN/EIO for non-terminal files is now part of
+      strmHandleWriteError(); the rule itself is an idea.
+  - name: Ciprian Hacman, kordex
+    commits: [c651a3514, 4af7e0616]
+    lines_before: 2
+    basis: replaced
+    note: one brace each in strmReadMultiLine(); the code around them was rewritten.
+  - name: Michael Biebl
+    commits: [6569133c7]
+    lines_before: 1
+    basis: replaced
+    note: typo fix in a doWriteCall() comment; the comment was rewritten.
+  - name: alakatos (Red Hat)
+    commits: [321fc76f0]
+    lines_surviving: 1
+    basis: non_protectable
+    note: '#include "rsconf.h"'
+  - name: Rupert
+    commits: [a6a24abf1]
+    lines_surviving: 1
+    basis: non_protectable
+    note: 'platform guard "#if defined(HAVE_FDATASYNC) && !defined(__APPLE__)"'
+  - name: Matthew Wang
+    commits: [ca79a68f0]
+    lines_surviving: 1
+    basis: non_protectable
+    note: interface table entry for SetbReopenOnTruncate (fixed object API).
+credited_in_adiscon_commits:
+  - commit: aed4f6bba
+    credit: Alexandre Fenyo (FreeBSD console patch, committed by Andre Lorbach, 2015)
+    basis: replaced
+    note: >-
+      The CR-before-LF handling for FreeBSD terminals was reimplemented as
+      ttyWriteCRLF() with a bounded memchr() search; it now sends a CR for
+      every LF of a buffer, not only for the first one, and no longer uses
+      strchr() on a buffer that is not NUL-terminated.
+  - commit: 3475caa39
+    credit: Milan Bartos (core idea of the 2012 imfile patch)
+    basis: adiscon
+    note: Rainer Gerhards' rewrite of the patch "based on its core idea".
+  - commit: 62fbef7f7
+    credit: Duy Nguyen (bug report and suggested solution, 2019)
+    basis: idea_only
+    note: One surviving line, a function signature.
+  - commit: e0dde79a8
+    credit: Aaron (help tracking down a bug, 2009)
+    basis: adiscon
+    note: No contributed code; the surviving comment is Rainer Gerhards' text.
+inherited_code:
+  - origin: sysklogd 1.4.1 syslogd.c (imported unmodified in 8c0a18588, 2004; package licence GPL-2.0, file header Berkeley syslogd 5.27, 1988)
+    basis: replaced
+    note: >-
+      stream.c was created in 2008 (fd8c6452c) as a new class and contains
+      no sysklogd text (no exact 6/8-token window beyond generic C idioms,
+      no identifier-normalised 25-token window, no comment phrase). One
+      passage descends from sysklogd through omfile (e3d9843c8, 2009): the
+      recovery of a terminal after vhangup() by reopening it, with the
+      "#ifdef linux EIO else EBADF" distinction and its comment. It was
+      reimplemented as ttyWasHungUp() and strmReopenFd(); the rule that a
+      hung-up terminal can be reopened, and which errno values signal it,
+      are facts.

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: Apache-2.0 */
 /* generates random data for later use in test cases. Of course,
  * we could generate random data during the testcase itself, but
  * the core idea is that we record the random data so that we have
@@ -16,22 +16,7 @@
  *
  * Copyright 2010-2016 Rainer Gerhards and Adiscon GmbH.
  *
- * This file is part of rsyslog.
- *
- * Rsyslog is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- *
- * Rsyslog is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with Rsyslog.  If not, see <http://www.gnu.org/licenses/>.
- *
- * A copy of the GPL can be found in the file "COPYING" in this distribution.
+ * Licensed under the Apache License, Version 2.0. See COPYING.ASL20.
  */
 #include "config.h"
 #include <stdio.h>
@@ -56,16 +41,18 @@ static long long fileSize = 1024 * 1024; /* file size in K, 1MB default */
 /* generate the random file. This code really can be improved (e.g. read /dev/urandom
  * when available)
  */
-static void genFile(void) {
+static int genFile(void) {
     long i;
-    FILE *fp;
+    FILE *fp = NULL;
     FILE *rfp = NULL;
+    int ret = 0;
 
     if (fileName == NULL) {
         fp = stdout;
     } else {
         if ((fp = fopen(fileName, "w")) == NULL) {
             perror(fileName);
+            return 1;
         }
     }
 
@@ -77,7 +64,8 @@ static void genFile(void) {
         for (i = 0; i < fileSize; ++i) {
             if (fputc((char)rand(), fp) == EOF) {
                 perror(fileName);
-                exit(1);
+                ret = 1;
+                break;
             }
         }
     } else {
@@ -86,12 +74,22 @@ static void genFile(void) {
         for (i = 0; i < fileSize; ++i) {
             if (fputc(fgetc(rfp), fp) == EOF) {
                 perror(fileName);
-                exit(1);
+                ret = 1;
+                break;
             }
         }
     }
 
-    if (fileName != NULL) fclose(fp);
+    if (rfp != NULL) fclose(rfp);
+    if (fileName != NULL && fclose(fp) != 0) {
+        perror(fileName);
+        ret = 1;
+    }
+    if (fileName == NULL && fflush(fp) != 0) {
+        perror("stdout");
+        ret = 1;
+    }
+    return ret;
 }
 
 
@@ -117,14 +115,12 @@ int main(int argc, char *argv[]) {
                 break;
             default:
                 printf("invalid option '%c' or value missing - terminating...\n", opt);
-                exit(1);
-                break;
+                return 1;
         }
     }
 
     printf("generating random data file '%s' of %ldkb - may take a short while...\n", fileName,
            (long)(fileSize / 1024));
-    genFile();
-
-    exit(ret);
+    ret = genFile();
+    return ret;
 }

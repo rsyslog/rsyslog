@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Build a focused repo-policy review package from a pull-request diff."""
 
 from __future__ import annotations

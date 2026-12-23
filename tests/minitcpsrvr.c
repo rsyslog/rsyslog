@@ -21,6 +21,7 @@
  * limitations under the License.
  */
 #include "config.h"
+#include "minitcp_listener.h"
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -59,6 +60,7 @@ int dropConnection_MaxTimes = 0;
 int opt;
 int sleepStartup = 0;
 int useReusePort = 0;
+int exclusiveOffline = 0;
 int receiveBufferSize = 0;
 char *targetIP = NULL;
 int targetPort = -1;
@@ -71,7 +73,6 @@ char *acceptReadyFileName = NULL;
 char *fixedResponse = NULL;
 size_t totalWritten = 0;
 int listen_fd, conn_fd, fd, file_fd, nfds, port = 8080;
-struct sockaddr_in server_addr;
 struct pollfd fds[MAX_CONNECTIONS + 1];  // +1 for the listen socket
 char buffer[MAX_CONNECTIONS + 1][BUFFER_SIZE];
 int buffer_offs[MAX_CONNECTIONS + 1];
@@ -84,9 +85,10 @@ static void errout(char *reason) {
 
 static void usage(void) {
     fprintf(stderr,
-            "usage: minitcpsrv [-R] [-b receiveBufferBytes] [-r response] [-w listenFile] [-L listenReadyFile] "
+            "usage: minitcpsrv [-E] [-R] [-b receiveBufferBytes] [-r response] [-w listenFile] [-L listenReadyFile] "
             "[-A acceptReadyFile] "
-            "[-Q readReleaseFile] [-K keepRunningFile] -t ip-addr -p port -P portFile -f outfile\n");
+            "[-Q readReleaseFile] [-K keepRunningFile] -t ip-addr -p port -P portFile -f outfile\n"
+            "-E reserves an exclusive offline port; requires -w and cannot be combined with -R\n");
     exit(1);
 }
 
@@ -182,69 +184,51 @@ static void setReceiveBuffer(int socket_fd) {
     }
 }
 
-static void createListenSocket(void) {
-    struct sockaddr_in srvAddr;
-    unsigned int srvAddrLen;
-    int r;
+/* With -a, the listener is closed and recreated to simulate a dead server.
+ * Closing an ephemeral-port listener returns its port to the kernel, and a
+ * concurrently running test could get the same port for its own receiver
+ * while this helper sleeps. Its sender would then deliver into the wrong
+ * receiver, and both tests fail. To keep the port owned while offline, the
+ * listener also sets SO_REUSEPORT, and a non-listening SO_REUSEPORT socket
+ * (without SO_REUSEADDR) holds the port from just before the shutdown until
+ * the new listener is bound. Connects are still refused while offline.
+ * This relies on Linux SO_REUSEPORT semantics; elsewhere -a behaves as
+ * before. */
+static int reserveListenPort(void) {
+#if defined(SO_REUSEPORT) && defined(__linux__)
+    struct sockaddr_in holdAddr;
+    const int one = 1;
+    const int holdFd = socket(AF_INET, SOCK_STREAM, 0);
 
-    listen_fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (listen_fd < 0) {
-        errout("Failed to create listen socket");
+    if (holdFd < 0) {
+        errout("port reservation socket");
     }
-    /* Set before listen() for TCP window negotiation, then repeat on accepted
-     * sockets so the helper does not rely on platform-specific inheritance. */
-    setReceiveBuffer(listen_fd);
-    /* SO_REUSEADDR is enough for the test helper's restart use cases. */
-    int opt = 1;
-    if (setsockopt(listen_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt)) < 0) {
-        errout("setsockopt failed for SO_REUSEADDR");
+    if (setsockopt(holdFd, SOL_SOCKET, SO_REUSEPORT, &one, sizeof(one)) < 0) {
+        errout("setsockopt SO_REUSEPORT for port reservation");
     }
-    if (useReusePort) {
-#ifdef SO_REUSEPORT
-        if (setsockopt(listen_fd, SOL_SOCKET, SO_REUSEPORT, &opt, sizeof(opt)) < 0) {
-            errout("setsockopt failed for SO_REUSEPORT");
-        }
+    memset(&holdAddr, 0, sizeof(holdAddr));
+    holdAddr.sin_family = AF_INET;
+    holdAddr.sin_addr.s_addr = inet_addr(targetIP);
+    holdAddr.sin_port = htons(targetPort);
+    if (bind(holdFd, (struct sockaddr *)&holdAddr, sizeof(holdAddr)) < 0) {
+        errout("bind port reservation");
+    }
+    return holdFd;
 #else
-        fprintf(stderr, "SO_REUSEPORT requested but not supported on this platform\n");
-        exit(1);
+    return -1;
 #endif
-    }
+}
 
+static void createListenSocket(void) {
     fprintf(stderr, "listen on target port %d\n", targetPort);
-    memset(&server_addr, 0, sizeof(server_addr));
-    server_addr.sin_family = AF_INET;
-    server_addr.sin_addr.s_addr = inet_addr(targetIP);  // htonl(INADDR_ANY);
-    server_addr.sin_port = htons(targetPort);
-    srvAddrLen = sizeof(server_addr);
-
-
-    int sockBound = 0;
-    int try = 0;
-    do {
-        r = bind(listen_fd, (struct sockaddr *)&server_addr, sizeof(server_addr));
-        if (r < 0) {
-            if (errno == EADDRINUSE) {
-                perror("minitcpsrv bind listen socket");
-                if (try++ < 10) {
-                    sleep(1);
-                } else {
-                    fprintf(stderr,
-                            "minitcpsrv could not bind socket "
-                            "after trying hard - terminating\n\n");
-                    exit(2);
-                }
-            } else {
-                errout("bind");
-            }
-        } else {
-            sockBound = 1;
+    listen_fd = minitcp_listener_open(targetIP, &targetPort, exclusiveOffline, useReusePort, receiveBufferSize, 10);
+    if (listen_fd < 0) {
+        if (errno == EADDRINUSE) {
+            perror("minitcpsrv bind listen socket");
+            exit(2);
         }
-    } while (!sockBound);
-
-    if (getsockname(listen_fd, (struct sockaddr *)&srvAddr, &srvAddrLen) == -1) {
-        errout("getsockname");
+        errout("minitcpsrv listener setup");
     }
-    targetPort = ntohs(srvAddr.sin_port);
 
     /* The socket is bound but not listening while this waits. TCP connects fail
      * with connection refused, while the selected port remains reserved.
@@ -274,7 +258,7 @@ int main(int argc, char *argv[]) {
     memset(fds, 0, sizeof(fds));
     memset(buffer_offs, 0, sizeof(buffer_offs));
 
-    while ((opt = getopt(argc, argv, "aA:b:B:D:K:L:Q:Rr:t:p:P:f:s:S:w:")) != -1) {
+    while ((opt = getopt(argc, argv, "aA:b:B:D:EK:L:Q:Rr:t:p:P:f:s:S:w:")) != -1) {
         switch (opt) {
             case 'a':  // abort listener: act like the server has died (shutdown and re-open listen socket)
                 abortListener = 1;
@@ -290,6 +274,9 @@ int main(int argc, char *argv[]) {
                 receiveBufferSize = (int)value;
                 break;
             }
+            case 'E':
+                exclusiveOffline = 1;
+                break;
             case 'R':
                 useReusePort = 1;
                 break;
@@ -345,6 +332,15 @@ int main(int argc, char *argv[]) {
         }
     }
 
+    if (exclusiveOffline && (waitListenFileName == NULL || useReusePort)) {
+        fprintf(stderr, "-E requires -w and cannot be combined with -R\n");
+        usage();
+    }
+#if defined(SO_REUSEPORT) && defined(__linux__)
+    /* -a keeps the port reserved while the listener is down, which needs
+     * SO_REUSEPORT on the listener; see reserveListenPort(). */
+    if (abortListener) useReusePort = 1;
+#endif
     if (targetIP == NULL) {
         fprintf(stderr, "-t parameter missing -- terminating\n");
         usage();
@@ -473,8 +469,10 @@ int main(int argc, char *argv[]) {
                     (dropConnection_MaxTimes > 0) && (nConnDrop < dropConnection_MaxTimes)) {
                     nConnDrop++;
                     nRcv = 0;
+                    int holdFd = -1;
                     if (abortListener) {
                         fprintf(stderr, "minitcpsrv: simulating died client\n");
+                        holdFd = reserveListenPort();
                         shutdown(listen_fd, SHUT_RDWR);
                     }
                     close(fd);
@@ -484,11 +482,12 @@ int main(int argc, char *argv[]) {
                         sleep(sleepAfterConnDrop);
                     }
                     if (abortListener) {
-                        /* we hope that when we close and immediately re-open, we will
-                         * can use the some port again.
+                        /* holdFd still owns the port, so the new listener
+                         * gets the same port and no other test can take it.
                          */
                         close(listen_fd);
                         createListenSocket();
+                        if (holdFd != -1) close(holdFd);
                         fprintf(stderr, "minitcpsrv: reactivated\n");
                     }
                     bKeepRunning = 1; /* do not abort if sole connection! */

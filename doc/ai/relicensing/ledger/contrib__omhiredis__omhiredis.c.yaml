@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: Apache-2.0
+file: contrib/omhiredis/omhiredis.c
+spdx: Apache-2.0
+former_spdx: LGPL-3.0-or-later
+status: reimplemented
+history_reviewed_at: e4d2e2b42d0b7bbafd7e54f4dbd18260434264b5
+predecessor_blob: f7e5af2e79756dc2e7fe41e419fec22acc76e54b
+method: >-
+  Followed the source across its move from plugins to contrib in aad8041e0.
+  Reviewed commits, original notices, co-author credits, copy-aware blame,
+  and the recorded grant scope. Compared comment-independent C token runs
+  from the replacement to both 1262b9037 and the last LGPL source. The
+  longest runs are include directives and the module-template entry point
+  boilerplate. Shorter runs are parser declarations, API syntax and shared
+  configuration names. Wrote the replacement against the public module
+  documentation, existing Redis integration tests, the rsyslog module
+  interface and the hiredis API.
+predecessor:
+  import: 1262b90373d6a5f10eeb3fe7fa2c52908d4f9094
+  original_notices:
+    - Copyright 2012 Talksum, Inc
+    - Copyright 2015 DigitalOcean, Inc
+  contributors:
+    - name: Brian Knox (Talksum and DigitalOcean)
+      commits: [1262b9037, 9ac054305, 3dccce084, e062b1108, e8d18fb29, 691f8389d]
+      note: >-
+        Initial module, connection, pipelines, logging, queue and publish
+        modes. Knox told Rainer Gerhards in 2014 that he lacked authority
+        to relicense company-owned plugin code. His offer to use Apache-2.0
+        for future ZeroMQ replacements does not cover this source.
+    - name: Pavel Levshin
+      commits: [87cf832d0, f4ebd09b2, 5a8ad4c9c, cebc7f99e]
+      note: >-
+        Memory management and the v8 module interface. His 2015 response
+        to the liblognorm inquiry supported the requested license change.
+        The replacement does not depend on the scope of that email for
+        this Redis module.
+    - name: Bob Gregory
+      commits: [2ec1ad26e, f50c0e55b]
+      note: Reconnection and dynamic keys.
+    - name: Manohar Ht
+      commits: [631a45b32]
+      note: Redis AUTH.
+    - name: Appla
+      commits: [b499073b3]
+      note: Unix-domain socket support.
+    - name: Théo Bertin (frikilax, Advens)
+      commits: [f33c5b6d5, 2775f4fa9, d59ba56e8, ca4e320c3, e981d7dbd, e00a3c0b9]
+      note: >-
+        SET and stream modes, AUTH and suspension behavior, instance
+        diagnostics and TLS. Advens grant recorded in runtime__msg.c.yaml.
+    - name: Jérémie Jourdin and Amine El Akkani (Advens)
+      commits: [e00a3c0b9]
+      note: >-
+        Hiredis TLS. The Advens grant and Jourdin's individual consent are
+        recorded in runtime__msg.c.yaml. The co-author credits identify
+        Amine's work at Advens, although he is absent from the later
+        Advens contributor address list.
+    - name: Adiscon
+      note: >-
+        Rainer Gerhards, Jan Gerhards, Pascal Withopf and AI-assisted changes.
+        The current implementation is a replacement, including the recently
+        corrected literal-percent behavior from 01b74cf89.
+replacement:
+  - Indexed configuration slots and a shared binding list for dynamic templates.
+  - Hiredis argv commands for all modes, including parsed raw template spans.
+  - Preserve the full parser width for Redis stream trimming limits.
+  - Worker-owned Redis connection, explicit pipeline accounting and reply checks.
+  - Existing action parameters, modes and externally tested diagnostic behavior.
+distribution: >-
+  Top-level COPYING.ASL20 ships in the source distribution. The unused
+  module-local GNU license texts have equivalent top-level copies.

@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # Severity pressure is logical: FE inflight ID0 plus queued ID1 reaches mark2
 # while BE is empty. A Direct main queue parses priority before calling the
 # local ruleset on the same imtcp producer; admission itself does not parse. Low-priority IDs2..4 must be policy drops, critical ID5

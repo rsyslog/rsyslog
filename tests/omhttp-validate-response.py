@@ -1,3 +1,5 @@
+# Compare each retry with its error file entry. The response metadata holds
+# a bounded prefix while the error file retains the complete test reply.
 import json
 import argparse
 import sys
@@ -92,7 +94,9 @@ if __name__ == '__main__':
                             f"  Context: {json_obj}"
                         )
 
-                    if messages[msgnum]['response']['message'] != body:
+                    original = messages[msgnum]['response']['message']
+                    truncated = json_obj['response'].get('body_truncated', False)
+                    if original != 'X' * 8192 or not truncated or original[:4096] != body:
                         errors.append(
                             f"Message body mismatch for message {msgnum}:\n"
                             f"  Expected: {messages[msgnum]['response']['message']}\n"

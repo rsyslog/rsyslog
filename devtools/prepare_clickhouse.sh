@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # this script prepares a clickhouse instance for use by the rsyslog testbench
 
 

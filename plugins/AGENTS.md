@@ -98,14 +98,83 @@ support expectations change.
   touching `grammar/` or adding a new top-level config construct.
 
 ## Testing expectations
+
+- `tests/omfile-legacy-dynafile-programname.sh` requires imtcp and covers
+  legacy dynafile APP-NAME, disabled limiter defaults, and first-drop labels
+  for enabled limits. `tests/yaml-imtcp-ratelimit-first-drop.sh` also requires
+  libyaml and checks the YAML interval and burst configuration.
 - Prefer module-focused tests in `tests/` named after the module (e.g.
   `omxyz-basic.sh`).
 - Ensure new tests run cleanly when invoked directly via `./tests/<script>.sh`.
   When reviewers request a CI reproduction, confirm the test also passes under
   `make check`.
+- mmleefparse field limits: `tests/mmleefparse-field-limit.sh` checks the
+  default of 256 distinct extension fields; `tests/mmleefparse-maxfields.sh`
+  and its YAML wrapper check a configured `maxFields` and `maxFields="0"`.
+- mmleefparse delimiter coverage lives in
+  `tests/mmleefparse-delimiter-backslash.sh` and
+  `tests/yaml-mmleefparse-delimiter-backslash.sh`; these check explicit
+  backslash separators, recognised escapes, and ordinary-delimiter controls.
+- mmfields numbered field names (`f1`, `f2`, ...) are covered by
+  `tests/mmfields-numbered.sh` and `tests/yaml-mmfields-numbered.sh`; the
+  exact per-message `$!f2` output is the oracle.
+- fmhttp `maxReplySize` is covered by `tests/rscript_http_request-replysize.sh`
+  and `tests/yaml-rscript_http_request-replysize.sh` (loopback HTTP fixture);
+  the exact output and the logged size diagnostic are the oracle.
+- omazuredce startup with an unreachable endpoint is covered by
+  `tests/omazuredce-offline.sh`; the logged token failure plus the output of
+  the following omfile action are the oracle.
+- mmanon simple IPv4 mode with an address at the start of the message text
+  is covered by `tests/mmanon_simple_32_ipv4_msgstart.sh` and
+  `tests/yaml-mmanon-simple-32-msgstart.sh` (both need imtcp); the exact
+  output is the oracle, and sanitizer lanes catch a read before the buffer.
 - When a module requires external services (databases, message queues, etc.),
   document setup steps in the module metadata and reference any helper scripts
   placed under `tests/`.
+
+### imjournal state-file paths
+
+`tests/imjournal-statefile-directory.sh` checks a directory at the configured
+state-file path. `tests/imjournal-statefile-fifo.sh` checks a FIFO without a
+writer. `tests/yaml-imjournal-statefile-directory.sh` loads imjournal and its
+parameters from an included YAML file and repeats the directory scenario.
+With the default `IgnoreNonValidStatefile` setting, each test checks that
+imjournal delivers the journal message exactly once and preserves the path's
+original type after shutdown.
+
+Configure with `--enable-testbench --enable-imjournal` and libyaml support.
+Run the tests on a host with a readable systemd journal:
+
+```sh
+make check TESTS="imjournal-statefile-directory.sh imjournal-statefile-fifo.sh yaml-imjournal-statefile-directory.sh"
+```
+
+### imjournal field and tag security
+
+`tests/imjournal-field-bounds.sh` and `tests/yaml-imjournal-field-bounds.sh`
+check structured-field and tag limits while preserving oversize message policy.
+`tests/imjournal-tag-control.sh` checks escaping of identifier and PID control
+characters. They require imjournal, `journal_print`, and a readable systemd
+journal; the YAML test additionally requires libyaml.
+
+### mmaudit audit identifiers
+
+`tests/mmaudit-auditid.sh` verifies complete audit IDs, numeric types, body
+fields, parse status, original messages, leading whitespace, and non-audit
+records. `tests/yaml-mmaudit-auditid.sh` runs the same oracle through a YAML
+ruleset. These tests use mmaudit's supported legacy action syntax; they do not
+exercise the separately documented quoted-value limitation.
+
+### imbeats non-object metadata
+
+`tests/imbeats-metadata-non-object.sh` (run with
+`make check TESTS=imbeats-metadata-non-object.sh`, or directly via
+`./tests/imbeats-metadata-non-object.sh`) sends one Lumberjack v2 window whose
+events carry a non-object `metadata` member (string, number, array, null,
+boolean) or a non-object `metadata.imbeats`. It proves that the window is
+ACKed with the last sequence number, every event is delivered exactly once in
+order, the module-owned `$!metadata!imbeats` is present, and `%rawmsg%` keeps
+the original client payload.
 
 ## Documentation touchpoints
 - Mention significant behavior or dependency changes in `doc/` (for example,
@@ -129,3 +198,85 @@ warning for legacy single-message compression.
 `tests/imptcp-legacy-zlib-warnings.sh` checks that imptcp reports
 delimiter-framed legacy `z` records to the parser; `tests/legacy-zlib-warnings.sh`
 covers the same path for imtcp.
+
+## mmsnmptrapd validation coverage
+
+Enable `--enable-mmsnmptrapd` and run `tests/mmsnmptrapd-severity-sign.sh`
+and `tests/yaml-mmsnmptrapd-severity-sign-yamlonly.sh` to compare sign-only
+severity codes with valid and invalid numeric controls using configuration
+validation exit status. The YAML test exercises the existing legacy directive
+and action through a ruleset script.
+
+## imuxsock PRI digit coverage
+
+`tests/imuxsock-pri-digit-limit.sh` sends an overlong numeric PRI field through
+a real Unix socket. Run it in an instrumented build when checking integer
+arithmetic in the receive path.
+## Module regression coverage
+
+- `tests/mmjsonparse-find-json-scan-stats.sh` and its pure-YAML companion
+  verify that `scan.truncated` counts byte-window cutoffs rather than completed
+  unsuccessful searches. They also assert exact message bytes, parse outcomes,
+  and lengths for final-brace, boundary, ordinary-miss, and valid-object cases.
+
+## mmexternal skip-path coverage
+
+- `tests/mmexternal-errorfile.sh` and its YAML companion
+  `tests/yaml-mmexternal-errorfile.sh` check that messages the helper cannot
+  process continue unmodified and get one `errorFile` JSON Lines record each
+  (helper exits without reply; helper answers with non-JSON). Shell helpers
+  only, no external services.
+- `runtime_unit_mmexternal_retry` (`tests/unit/mmexternal_retry_test.c`)
+  checks that a broken pipe allows at most one helper restart per request.
+
+## imuxsock timestamp rewrite coverage
+
+`tests/imuxsock-timestamp-rewrite.sh`, its `-vg.sh` wrapper, and the YAML
+companion exercise malformed PRI and short/variable-width timestamps through
+real Unix sockets, checking raw-message preservation and tag/body cursors.
+
+## Permitted-peer construction coverage
+
+`tests/tls-permittedpeer-invalid.sh` checks malformed module and omfwd peer
+lists. `tests/imtcp-permittedpeer-invalid-input.sh` and
+`tests/yaml-tls-permittedpeer-invalid.sh` keep invalid input overrides
+disabled during best-effort startup, including a partially compiled list, while
+a healthy listener continues to receive. Plain and wildcard many-connection
+TLS controls exercise immutable matching under sanitizer lanes.
+
+The imbeats TLS listener-rearm and YAML basic tests also keep malformed peer
+arrays disabled while valid Lumberjack events still receive their ACKs. Legacy
+omfwd peer directive failures remain sticky until configuration reset and reject
+TCP actions; the TLS malformed-list tests cover that path in both frontends.
+
+## imklog LogPath coverage
+
+`tests/imklog-logpath-eof.sh` checks that imklog resumes reading when records
+are appended after EOF and logs a single warning. It samples daemon CPU use
+when Linux `/proc/<pid>/stat` is readable. `tests/imklog-logpath-read-error.sh`
+checks that a non-retryable read error ends the input thread. It requires
+Linux `/proc/self/mem` with a successful open and a failing read.
+The `yaml-imklog-logpath-*.sh` companions run the same checks with YAML.
+
+## imklog message sanitization and priority
+
+`tests/imklog_control_chars.sh` checks control-character escaping;
+`tests/imklog_secondary_pri.sh`, `tests/imklog_secondary_pri_permit_off.sh`,
+`tests/imklog_split_continuation.sh`, and `tests/imklog_short_lines.sh` cover
+priority injection, split messages, and short inputs. The `yaml-imklog-secondary-pri*`
+companions cover YAML configuration. These use a regular file as LogPath; YAML
+coverage requires libyaml.
+
+## imklog internal message facility
+
+`tests/imklog-internalmsgfacility.sh` and its YAML companion
+`tests/yaml-imklog-internalmsgfacility.sh` check that an imklog diagnostic
+uses the configured facility and retains its error severity.
+
+## omdtls handshake timeout coverage
+
+- `tests/omdtls-handshake-timeout.sh` and its YAML companion
+  `tests/yaml-omdtls-handshake-timeout.sh` point omdtls at a loopback UDP
+  port that never answers and expect the handshake timeout error (default
+  10000 ms, 2000 ms via `handshakeTimeout` in the YAML variant). They need
+  only OpenSSL and python3, no external services.

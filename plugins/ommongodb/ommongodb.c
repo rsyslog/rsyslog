@@ -265,13 +265,25 @@ static const char *getLumberjackLevel(short severity) {
 
 
 /* small helper: get integer power of 10 */
-static int i10pow(int exp) {
-    int r = 1;
-    while (exp > 0) {
-        r *= 10;
-        exp--;
+/* Convert a fractional second to milliseconds. The fraction is scaled digit by
+ * digit, so the result does not depend on the size of precision.
+ */
+static int secfracToMillis(const int secfrac, const int precision) {
+    long long ms = secfrac;
+    int prec = precision;
+
+    if (prec <= 0 || secfrac <= 0) {
+        return 0;
     }
-    return r;
+    while (prec > 3) {
+        ms /= 10;
+        --prec;
+    }
+    while (prec < 3) {
+        ms *= 10;
+        ++prec;
+    }
+    return (int)(ms % 1000);
 }
 /* Return a BSON document when an user hasn't specified a template.
  * In this mode, we use the standard document format, which is somewhat
@@ -316,22 +328,10 @@ static bson_t *getDefaultBSON(smsg_t *pMsg) {
     ts_gen = (int64)datetime.syslogTime2time_t(&pMsg->tTIMESTAMP) * 1000; /* ms! */
     DBGPRINTF("ommongodb: ts_gen is %lld\n", (long long)ts_gen);
     DBGPRINTF("ommongodb: secfrac is %d, precision %d\n", pMsg->tTIMESTAMP.secfrac, pMsg->tTIMESTAMP.secfracPrecision);
-    if (pMsg->tTIMESTAMP.secfracPrecision > 3) {
-        secfrac = pMsg->tTIMESTAMP.secfrac / i10pow(pMsg->tTIMESTAMP.secfracPrecision - 3);
-    } else if (pMsg->tTIMESTAMP.secfracPrecision < 3) {
-        secfrac = pMsg->tTIMESTAMP.secfrac * i10pow(3 - pMsg->tTIMESTAMP.secfracPrecision);
-    } else {
-        secfrac = pMsg->tTIMESTAMP.secfrac;
-    }
+    secfrac = secfracToMillis(pMsg->tTIMESTAMP.secfrac, pMsg->tTIMESTAMP.secfracPrecision);
     ts_gen += secfrac;
     ts_rcv = (int64)datetime.syslogTime2time_t(&pMsg->tRcvdAt) * 1000; /* ms! */
-    if (pMsg->tRcvdAt.secfracPrecision > 3) {
-        secfrac = pMsg->tRcvdAt.secfrac / i10pow(pMsg->tRcvdAt.secfracPrecision - 3);
-    } else if (pMsg->tRcvdAt.secfracPrecision < 3) {
-        secfrac = pMsg->tRcvdAt.secfrac * i10pow(3 - pMsg->tRcvdAt.secfracPrecision);
-    } else {
-        secfrac = pMsg->tRcvdAt.secfrac;
-    }
+    secfrac = secfracToMillis(pMsg->tRcvdAt.secfrac, pMsg->tRcvdAt.secfracPrecision);
     ts_rcv += secfrac;
 
     /* the following need to be int, but are short, so we need to xlat */

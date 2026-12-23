@@ -115,6 +115,11 @@ ENDobjConstruct(tcps_sess)
 static rsRetVal tcps_sessConstructFinalize(tcps_sess_t *pThis) {
     DEFiRet;
     ISOBJ_TYPE_assert(pThis, tcps_sess);
+    /* a per-listener maxMessageSize may only lower the global limit; the receive buffer
+     * allocated in the constructor stays sized for the global limit, which is safe. */
+    if (pThis->pSrv->max_message_size > 0 && pThis->pSrv->max_message_size < pThis->iMaxLine) {
+        pThis->iMaxLine = pThis->pSrv->max_message_size;
+    }
 #ifdef FEATURE_REGEXP
     if (pThis->pLstnInfo->bHasStartRegex) {
         size_t regexBufSize;
@@ -400,7 +405,9 @@ static rsRetVal defaultDoSubmitMessage(tcps_sess_t *pThis,
 
     /* we now create our own message object and submit it to the queue */
     CHKiRet(msgConstructWithTime(&pMsg, stTime, ttGenTime));
-    MsgSetRawMsg(pMsg, (char *)pThis->pMsg, pThis->iMsg);
+    /* regex framing may buffer up to twice the limit; enforce a per-input cap on the submitted message */
+    MsgSetRawMsg(pMsg, (char *)pThis->pMsg,
+                 (pThis->pSrv->max_message_size > 0 && pThis->iMsg > pThis->iMaxLine) ? pThis->iMaxLine : pThis->iMsg);
     MsgSetInputName(pMsg, cnf_params->pInputName);
     if (cnf_params->dfltTZ[0] != '\0') MsgSetDfltTZ(pMsg, (char *)cnf_params->dfltTZ);
     MsgSetFlowControlType(pMsg, pThis->pSrv->bUseFlowControl ? eFLOWCTL_LIGHT_DELAY : eFLOWCTL_NO_DELAY);
@@ -415,7 +422,7 @@ static rsRetVal defaultDoSubmitMessage(tcps_sess_t *pThis,
     CHKiRet(MsgSetRcvFromPort(pMsg, pThis->fromHostPort));
     MsgSetRuleset(pMsg, cnf_params->pRuleset);
     if (pThis->bFrameOversize) {
-        writeOversizeMessageLog(pMsg);
+        writeOversizeMessageLogOpts(&pThis->pSrv->oversize, pMsg);
     }
 
     localRet = ratelimitAddMsg(pThis->pLstnInfo->ratelimiter, pMultiSub, pMsg);
@@ -675,7 +682,7 @@ static rsRetVal ATTR_NONNULL(1) processDataRcvd(tcps_sess_t *pThis,
                           pThis->pSrv->discardTruncatedMsg == 1 ? "truncate" : "split", c);
                 if (pThis->eFraming == TCP_FRAMING_OCTET_STUFFING && !pThis->bFrameOversizeReported) {
                     pThis->bFrameOversizeReported = 1;
-                    if (glblReportOversizeMessage(runConf)) {
+                    if (oversizeOptsReport(&pThis->pSrv->oversize, glblReportOversizeMessage(runConf))) {
                         LogError(0, RS_RET_OVERSIZE_MSG,
                                  "imtcp %s: received oversize delimiter-framed message; max msg size is %d bytes, %s",
                                  cnf_params->pszInputName, pThis->iMaxLine,
@@ -737,7 +744,14 @@ static rsRetVal ATTR_NONNULL(1) processDataRcvd(tcps_sess_t *pThis,
             const char *const peerName = propGetSzStrOrDefault(pThis->fromHost, "(hostname unknown)");
             const char *const peerIP = propGetSzStrOrDefault(pThis->fromHostIP, "(IP unknown)");
             const char *const peerPort = propGetSzStrOrDefault(pThis->fromHostPort, "(port unknown)");
-            if (c != ' ') {
+            /* After the first malformed octet count the stream usually is out of sync, so further
+             * reports carry no information. Report the first one of a session only.
+             */
+            const sbool bReportFramingErr = !pThis->bFramingErrReported;
+            if (c != ' ' || pThis->iOctetsRemain < 1 || pThis->iOctetsRemain > pThis->pSrv->maxFrameSize) {
+                pThis->bFramingErrReported = 1;
+            }
+            if (c != ' ' && bReportFramingErr) {
                 LogError(0, NO_ERRCODE,
                          "imtcp %s: Framing Error in received TCP message from "
                          "peer: (hostname) %s, (ip) %s, (port) %s: delimiter is not SP but has "
@@ -745,28 +759,37 @@ static rsRetVal ATTR_NONNULL(1) processDataRcvd(tcps_sess_t *pThis,
                          cnf_params->pszInputName, peerName, peerIP, peerPort, c);
             }
             if (pThis->iOctetsRemain < 1) {
-                LogError(0, NO_ERRCODE,
-                         "imtcp %s: Framing Error in received TCP message from "
-                         "peer: (hostname) %s, (ip) %s, (port) %s: invalid octet count %d.",
-                         cnf_params->pszInputName, peerName, peerIP, peerPort, pThis->iOctetsRemain);
+                if (bReportFramingErr) {
+                    LogError(0, NO_ERRCODE,
+                             "imtcp %s: Framing Error in received TCP message from "
+                             "peer: (hostname) %s, (ip) %s, (port) %s: invalid octet count %d.",
+                             cnf_params->pszInputName, peerName, peerIP, peerPort, pThis->iOctetsRemain);
+                }
                 pThis->eFraming = TCP_FRAMING_OCTET_STUFFING;
             } else if (pThis->iOctetsRemain > pThis->iMaxLine) {
                 pThis->bFrameOversize = 1;
                 /* while we can not do anything against it, we can at least log an indication
                  * that something went wrong) -- rgerhards, 2008-03-14
+                 * A frame above maxFrameSize is not consumed as counted (see below), so for it
+                 * this message is limited like the framing errors.
                  */
-                LogError(0, NO_ERRCODE,
-                         "imtcp %s: received oversize message from peer: "
-                         "(hostname) %s, (ip) %s, (port) %s: size is %d bytes, max msg size "
-                         "is %d, truncating...",
-                         cnf_params->pszInputName, peerName, peerIP, peerPort, pThis->iOctetsRemain, pThis->iMaxLine);
+                if (pThis->iOctetsRemain <= pThis->pSrv->maxFrameSize || bReportFramingErr) {
+                    LogError(0, NO_ERRCODE,
+                             "imtcp %s: received oversize message from peer: "
+                             "(hostname) %s, (ip) %s, (port) %s: size is %d bytes, max msg size "
+                             "is %d, truncating...",
+                             cnf_params->pszInputName, peerName, peerIP, peerPort, pThis->iOctetsRemain,
+                             pThis->iMaxLine);
+                }
             }
             if (pThis->iOctetsRemain > pThis->pSrv->maxFrameSize) {
-                LogError(0, NO_ERRCODE,
-                         "imtcp %s: Framing Error in received TCP message from "
-                         "peer: (hostname) %s, (ip) %s, (port) %s: frame too large: %d, change "
-                         "to octet stuffing",
-                         cnf_params->pszInputName, peerName, peerIP, peerPort, pThis->iOctetsRemain);
+                if (bReportFramingErr) {
+                    LogError(0, NO_ERRCODE,
+                             "imtcp %s: Framing Error in received TCP message from "
+                             "peer: (hostname) %s, (ip) %s, (port) %s: frame too large: %d, change "
+                             "to octet stuffing",
+                             cnf_params->pszInputName, peerName, peerIP, peerPort, pThis->iOctetsRemain);
+                }
                 pThis->eFraming = TCP_FRAMING_OCTET_STUFFING;
             } else {
                 pThis->iMsg = 0;
@@ -1298,6 +1321,15 @@ rsRetVal tcps_sessFuzzInput(const uint8_t *const data, const size_t size) {
     if (size < 4) FINALIZE;
 
     const uint8_t mode = data[0] & 0x03U;
+    /* Bound the decompressed bytes per run. A zstd RLE block turns 4 input
+     * bytes into 128 KiB, so with the unlimited ratio (0) a 10 KB stream
+     * expanded to 327 MB and exceeded the fuzzer timeout (OSS-Fuzz issue
+     * 593373220) without reaching new code. Unlimited ratio: at most 1 KiB of
+     * compressed input (32 MiB out); otherwise 64 KiB (4 MiB out at 64:1). */
+    if (mode == 1 || mode == 2) {
+        const size_t max_compressed_input = ((data[3] >> 1) & 0x03U) == 0 ? 1024U : 65536U;
+        if (size - 4 > max_compressed_input) FINALIZE;
+    }
     const sbool use_regex = (data[0] & 0x04U) != 0;
     const int max_line = max_line_sizes[data[1] & 0x03U];
 
@@ -1341,6 +1373,7 @@ rsRetVal tcps_sessFuzzInput(const uint8_t *const data, const size_t size) {
     #endif
 
     CHKiRet(tcps_sessConstruct(&session));
+    oversizeOptsInit(&server.oversize);
     session->pSrv = &server;
     session->pLstnInfo = &listener;
     session->bSuppOctetFram = params.bSuppOctetFram;

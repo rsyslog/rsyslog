@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /* REMOVE ME - THIS IS TO TRIGGER CI RUN */
 /* omkafka.c
  * This output plugin make rsyslog talk to Apache Kafka.
@@ -86,6 +87,7 @@
 #include "statsobj.h"
 #include "unicode-helper.h"
 #include "datetime.h"
+#include "rsconf.h"
 
 MODULE_TYPE_OUTPUT;
 MODULE_TYPE_NOKEEP;
@@ -2384,5 +2386,5 @@ BEGINmodInit()
 
     DBGPRINTF("omkafka: Add KAFKA_TimeStamp to template system ONCE\n");
     pTmp = (uchar *)KAFKA_TimeStamp;
-    tplAddLine(ourConf, " KAFKA_TimeStamp", &pTmp);
+    tplAddLine(loadConf, " KAFKA_TimeStamp", &pTmp);
 ENDmodInit

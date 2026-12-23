@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # Local simulation of GitHub Actions VictoriaMetrics test
 # Usage: ./test-vm-push-local.sh
 

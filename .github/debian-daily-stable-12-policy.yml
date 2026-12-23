@@ -1,0 +1,47 @@
+{
+  "allowed_patch_skips": [
+    {
+      "patch": "Increase-timeouts-in-imfile-basic-2GB-file-and-imfile-tru.patch",
+      "reason": "Debian 12 carries the 2 GiB imfile timeout increase that current upstream already includes with later test updates."
+    }
+  ],
+  "supplemental_build_deps": [],
+  "control_replacements": [
+    {
+      "pattern": "Build-Depends: debhelper-compat \\(= 13\\),",
+      "replacement": "Build-Depends: debhelper-compat (= 13),\\n               libyaml-dev,\\n               libprotobuf-c-dev,\\n               protobuf-c-compiler,\\n               libsnappy-dev,",
+      "reason": "Current upstream adds YAML configuration and native impstats push support whose build dependencies postdate Debian 12's rsyslog source package."
+    }
+  ],
+  "install_manifest_additions": [
+    {
+      "manifest": "rsyslog.install",
+      "path": "usr/share/doc/rsyslog/COPYING.BSD-3-Clause",
+      "reason": "Current upstream installs this license file, so ship it in the core Debian package."
+    },
+    {
+      "manifest": "rsyslog.install",
+      "path": "usr/lib/${DEB_HOST_MULTIARCH}/rsyslog/mmleefparse.so",
+      "reason": "Current upstream adds mmleefparse after Debian 12's rsyslog install manifest; it belongs in the core package with the other message-modification modules."
+    },
+    {
+      "manifest": "rsyslog-gssapi.install",
+      "path": "usr/lib/${DEB_HOST_MULTIARCH}/rsyslog/lmnsd_gssapi.so",
+      "reason": "Current upstream adds the GSSAPI network stream driver after Debian 12's rsyslog install manifest; ship it with the other GSSAPI plugins."
+    }
+  ],
+  "not_installed_paths": [
+    {
+      "path": "usr/lib/*/rsyslog/omkinesis.so",
+      "reason": "Current upstream auto-enables omkinesis when libcurl supports it, but the native Debian 12 packaging has no package for this optional module."
+    }
+  ],
+  "patch_refreshes": [
+    {
+      "patch": "Don-t-create-a-database.patch",
+      "sha256": "6fc7df99a2620abd7e99890bac6fa47a0953ddbe8f6215217d2ad27ad79b1062",
+      "replacement": "debian-patch-refreshes/dont-create-database.patch",
+      "reason": "Debian 12 8.2302.0 lets dbconfig-common create the database and makes MySQL table creation idempotent (the same semantics as Debian 13); refresh only context for upstream c3491993 BIGINT IDs."
+    }
+  ]
+}

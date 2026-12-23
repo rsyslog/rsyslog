@@ -58,7 +58,8 @@ static void lookupDestruct(lookup_t *pThis);
 /* tables for interfacing with the v6 config system (as far as we need to) */
 static struct cnfparamdescr modpdescr[] = {{"name", eCmdHdlrString, CNFPARAM_REQUIRED},
                                            {"file", eCmdHdlrString, CNFPARAM_REQUIRED},
-                                           {"reloadOnHUP", eCmdHdlrBinary, 0}};
+                                           {"reloadOnHUP", eCmdHdlrBinary, 0},
+                                           {"regex.maxKeyLength", eCmdHdlrSize, 0}};
 static struct cnfparamblk modpblk = {CNFPARAMBLK_VERSION, sizeof(modpdescr) / sizeof(struct cnfparamdescr), modpdescr};
 
 /* internal data-types */
@@ -147,7 +148,16 @@ static rsRetVal lookupActivateTable(lookup_ref_t *pThis) {
     int initialized = 0;
 
     DBGPRINTF("lookupActivateTable called\n");
+#ifdef HAVE_PTHREAD_RWLOCKATTR_SETKIND_NP
+    pthread_rwlockattr_t attr;
+    CHKiConcCtrl(pthread_rwlockattr_init(&attr));
+    int rc = pthread_rwlockattr_setkind_np(&attr, PTHREAD_RWLOCK_PREFER_WRITER_NONRECURSIVE_NP);
+    if (rc == 0) rc = pthread_rwlock_init(&pThis->rwlock, &attr);
+    pthread_rwlockattr_destroy(&attr);
+    CHKiConcCtrl(rc);
+#else
     CHKiConcCtrl(pthread_rwlock_init(&pThis->rwlock, NULL));
+#endif
     pThis->rwlock_initialized = 1;
     initialized++; /*1*/
     CHKiConcCtrl(pthread_mutex_init(&pThis->reloader_mut, NULL));
@@ -325,9 +335,9 @@ void lookupInitCnf(lookup_tables_t *lu_tabs) {
     lu_tabs->last = NULL;
 }
 
-void lookupDestroyCnf(void) {
+void lookupDestroyCnf(rsconf_t *const cnf) {
     lookup_ref_t *luref, *luref_next;
-    for (luref = runConf->lu_tabs.root; luref != NULL;) {
+    for (luref = cnf->lu_tabs.root; luref != NULL;) {
         luref_next = luref->next;
         lookupRefDestruct(luref);
         luref = luref_next;
@@ -487,6 +497,8 @@ static es_str_t *lookupKey_sprsArr(lookup_t *pThis, lookup_key_t key) {
 #ifdef FEATURE_REGEXP
 static es_str_t *lookupKey_regex(lookup_t *pThis, lookup_key_t key) {
     const char *r = defaultVal(pThis);
+    if (pThis->maxRegexKey && strlen((const char *)key.k_str) > pThis->maxRegexKey)
+        return es_newStrFromCStr(r, strlen(r));
 
     for (uint32_t i = 0; i < pThis->nmemb; ++i) {
         if (regexp.regexec(&pThis->table.regex->entries[i].regex, (char *)key.k_str, 0, NULL, 0) == 0) {
@@ -919,6 +931,7 @@ static rsRetVal lookupReloadOrStub(lookup_ref_t *pThis, const uchar *stub_val) {
 
     DBGPRINTF("reload requested for lookup table '%s'\n", pThis->name);
     CHKmalloc(newlu = calloc(1, sizeof(lookup_t)));
+    newlu->maxRegexKey = pThis->maxRegexKey;
     if (stub_val == NULL) {
         CHKiRet(lookupReadFile(newlu, pThis->name, pThis->filename));
     } else {
@@ -953,7 +966,8 @@ static rsRetVal lookupDoStub(lookup_ref_t *pThis, const uchar *stub_val) {
     int already_stubbed = 0;
     DEFiRet;
     pthread_rwlock_rdlock(&pThis->rwlock);
-    if (pThis->self->type == STUBBED_LOOKUP_TABLE && ustrcmp(pThis->self->nomatch, stub_val) == 0) already_stubbed = 1;
+    if (pThis->self && pThis->self->type == STUBBED_LOOKUP_TABLE && ustrcmp(pThis->self->nomatch, stub_val) == 0)
+        already_stubbed = 1;
     pthread_rwlock_unlock(&pThis->rwlock);
     if (!already_stubbed) {
         LogError(0, RS_RET_OK, "stubbing lookup table '%s' with value '%s'", pThis->name, stub_val);
@@ -1171,6 +1185,7 @@ rsRetVal lookupTableDefProcessCnf(struct cnfobj *o) {
     uchar *name = NULL;
     uchar *filename = NULL;
     int reload_on_hup = 1;
+    size_t maxRegexKey = 1024;
     int lu_linked = 0;
     short i;
     DEFiRet;
@@ -1191,6 +1206,8 @@ rsRetVal lookupTableDefProcessCnf(struct cnfobj *o) {
             CHKmalloc(name = (uchar *)es_str2cstr(pvals[i].val.d.estr, NULL));
         } else if (!strcmp(modpblk.descr[i].name, "reloadOnHUP")) {
             reload_on_hup = (pvals[i].val.d.n != 0);
+        } else if (!strcmp(modpblk.descr[i].name, "regex.maxKeyLength")) {
+            maxRegexKey = (size_t)pvals[i].val.d.n;
         } else {
             dbgprintf(
                 "lookup_table: program error, non-handled "
@@ -1214,6 +1231,7 @@ rsRetVal lookupTableDefProcessCnf(struct cnfobj *o) {
     lu->filename = filename;
     filename = NULL;
     lu->reload_on_hup = reload_on_hup;
+    lu->maxRegexKey = lu->self->maxRegexKey = maxRegexKey;
 
     const uchar *const lu_name = lu->name; /* we need a const to keep TSAN happy :-( */
     const uchar *const lu_filename = lu->filename; /* we need a const to keep TSAN happy :-( */

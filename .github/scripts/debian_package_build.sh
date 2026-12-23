@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
 
 UPSTREAM_PATCH_DETECT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/devtools/release/upstream_patch_detect.py"
@@ -47,18 +48,47 @@ for key, (name_key, reason_key) in sections.items():
             names_fh.write(f"{name}\n")
             reasons_fh.write(f"{name}\t{reason}\n")
 
-replacements_path = os.path.join(out_dir, "control_replacements.tsv")
-replacements_reasons_path = os.path.join(out_dir, "control_replacements.reasons.txt")
-with open(replacements_path, "w", encoding="utf-8") as replacements_fh, \
-        open(replacements_reasons_path, "w", encoding="utf-8") as reasons_fh:
-    for entry in policy.get("control_replacements", []):
-        pattern = entry.get("pattern", "").strip()
-        replacement = entry.get("replacement", "").strip()
-        reason = entry.get("reason", "").strip()
-        if not pattern:
-            continue
-        replacements_fh.write(f"{pattern}\t{replacement}\n")
-        reasons_fh.write(f"{pattern}\t{reason}\n")
+# Copy reviewed refresh content into the loaded policy so later resolution does
+# not depend on the caller's working directory. Native patch hashes remain the
+# authority: a changed distro patch must be reviewed again.
+refreshes = []
+for entry in policy.get("patch_refreshes", []):
+    replacement = os.path.realpath(os.path.join(os.path.dirname(policy_path), entry["replacement"]))
+    policy_dir = os.path.realpath(os.path.dirname(policy_path))
+    if os.path.commonpath([replacement, policy_dir]) != policy_dir:
+        raise ValueError("patch refresh replacement escapes policy directory")
+    with open(replacement, encoding="utf-8") as fh:
+        refreshes.append(dict(entry, content=fh.read()))
+with open(os.path.join(out_dir, "patch_refreshes.json"), "w", encoding="utf-8") as fh:
+    json.dump(refreshes, fh)
+
+for key in ("control_replacements",):
+    replacements_path = os.path.join(out_dir, f"{key}.tsv")
+    replacements_reasons_path = os.path.join(out_dir, f"{key}.reasons.txt")
+    with open(replacements_path, "w", encoding="utf-8") as replacements_fh, \
+            open(replacements_reasons_path, "w", encoding="utf-8") as reasons_fh:
+        for entry in policy.get(key, []):
+            pattern = entry.get("pattern", "").strip()
+            replacement = entry.get("replacement", "").strip()
+            reason = entry.get("reason", "").strip()
+            if not pattern:
+                continue
+            replacements_fh.write(f"{pattern}\t{replacement}\n")
+            reasons_fh.write(f"{pattern}\t{reason}\n")
+
+# Regex edits of other packaging files (rules, *.install, *.links ...),
+# applied in order: {"file", "pattern", "replacement", "reason"}.
+packaging_replacements = []
+for entry in policy.get("packaging_replacements", []):
+    name = entry.get("file", "").strip()
+    if not name or "/" in name or name in (".", ".."):
+        raise ValueError("packaging replacement needs a file name in debian/")
+    if not entry.get("pattern", "") or not entry.get("reason", "").strip():
+        raise ValueError("packaging replacement needs a pattern and a reason")
+    packaging_replacements.append(
+        {"file": name, "pattern": entry["pattern"], "replacement": entry.get("replacement", "")})
+with open(os.path.join(out_dir, "packaging_replacements.json"), "w", encoding="utf-8") as fh:
+    json.dump(packaging_replacements, fh)
 
 manifest_path = os.path.join(out_dir, "install_manifest_additions.tsv")
 manifest_reasons_path = os.path.join(out_dir, "install_manifest_additions.reasons.txt")
@@ -146,11 +176,100 @@ PY
       > /etc/apt/sources.list.d/rsyslog-deb-src.list
   fi
 
-  apt-get update
+  # A mirror may briefly serve an index inconsistent with its signed Release
+  # file while syncing. Retry the complete update, never accepting stale lists.
+  local attempt
+  for attempt in 1 2 3; do
+    if apt-get update -o APT::Update::Error-Mode=any; then
+      break
+    fi
+    if [ "$attempt" -eq 3 ]; then
+      echo "ERROR: source package index update failed after $attempt attempts" >&2
+      return 1
+    fi
+    echo "WARNING: source package index update failed; retrying ($attempt/3)" >&2
+    sleep 15
+  done
   apt-cache showsrc rsyslog >/dev/null 2>&1 || {
     echo "ERROR: target Debian release does not provide rsyslog source metadata" >&2
     return 1
   }
+}
+
+# Some targets keep the packaging they had in the legacy Adiscon PPA instead
+# of the distribution's own (customer compatibility for existing Ubuntu
+# releases).  Their policy names it in "packaging_baseline":
+#   {"git": "https://github.com/rsyslog/<repo>", "ref": "<branch>",
+#    "path": "<dir holding the debian files>", "reason": "..."}
+# Print "git<TAB>ref<TAB>path" for such a policy, nothing otherwise.
+policy_git_baseline() {
+  local policy_file="${DEBIAN_CI_POLICY_FILE:-}"
+
+  [ -n "$policy_file" ] && [ -f "$policy_file" ] || return 0
+  python3 -I - "$policy_file" <<'PY_BASELINE'
+import json
+import re
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as fh:
+    baseline = json.load(fh).get("packaging_baseline")
+if not baseline:
+    sys.exit(0)
+url = baseline.get("git", "")
+ref = baseline.get("ref", "")
+path = baseline.get("path", "")
+# Only rsyslog-owned packaging repositories, a plain branch name and a
+# relative path inside the checkout.
+if not re.fullmatch(r"https://github\.com/rsyslog/[A-Za-z0-9._-]+", url):
+    sys.exit("packaging_baseline.git must be an https://github.com/rsyslog/ repository")
+if not re.fullmatch(r"[A-Za-z0-9._/-]+", ref) or ref.startswith("-"):
+    sys.exit("packaging_baseline.ref must be a branch name")
+parts = path.split("/")
+if not path or path.startswith("/") or any(p in ("", ".", "..") for p in parts):
+    sys.exit("packaging_baseline.path must be a relative path")
+if not baseline.get("reason", "").strip():
+    sys.exit("packaging_baseline requires a reason")
+print(f"{url}\t{ref}\t{path}")
+PY_BASELINE
+}
+
+# Resolve the branch of a git packaging baseline to its current commit.
+git_baseline_commit() {
+  local url="$1" ref="$2" sha
+
+  sha="$(git ls-remote "$url" "refs/heads/$ref" | awk '{ print $1; exit }')"
+  if ! printf '%s\n' "$sha" | grep -Eq '^[0-9a-f]{40}$'; then
+    echo "ERROR: could not resolve packaging baseline $url $ref" >&2
+    return 1
+  fi
+  printf '%s\n' "$sha"
+}
+
+# The recorded baseline version of a git baseline: repository and commit.
+# It changes exactly when the packaging changes, like a native version.
+git_baseline_version() {
+  local url="$1" sha="$2"
+
+  printf 'git:%s@%s\n' "${url##*/}" "$sha"
+}
+
+fetch_git_release_packaging() {
+  local target_dir="$1" version_file="$2" url="$3" ref="$4" path="$5"
+  local clone_dir sha
+
+  clone_dir="$(mktemp -d)"
+  rm -rf "$target_dir"
+  sha="$(git_baseline_commit "$url" "$ref")"
+  git -C "$clone_dir" init -q
+  git -C "$clone_dir" fetch -q --depth=1 "$url" "$sha"
+  git -C "$clone_dir" checkout -q --detach FETCH_HEAD
+  if [ ! -f "$clone_dir/$path/control" ] || [ ! -f "$clone_dir/$path/changelog" ]; then
+    echo "ERROR: $url $ref has no Debian packaging in $path" >&2
+    return 1
+  fi
+  cp -r "$clone_dir/$path" "$target_dir"
+  git_baseline_version "$url" "$sha" > "$version_file"
+  rm -rf "$clone_dir"
 }
 
 fetch_debian_release_packaging() {
@@ -159,6 +278,14 @@ fetch_debian_release_packaging() {
   local source_root
   local source_dir
   local packaging_version
+  local baseline url ref path
+
+  baseline="$(policy_git_baseline)"
+  if [ -n "$baseline" ]; then
+    IFS=$'\t' read -r url ref path <<< "$baseline"
+    fetch_git_release_packaging "$target_dir" "$version_file" "$url" "$ref" "$path"
+    return
+  fi
 
   source_root="$(mktemp -d)"
   rm -rf "$target_dir"
@@ -184,6 +311,35 @@ fetch_debian_release_packaging() {
   cp -r "$source_dir/debian" "$target_dir"
   printf '%s\n' "$packaging_version" > "$version_file"
   rm -rf "$source_root"
+}
+
+# Print the version of the target release's rsyslog source package that
+# fetch_debian_release_packaging would download now, without its epoch.
+# The daily stable preflight compares it with the published build inputs.
+native_source_version() {
+  local listing version
+  local baseline url ref path
+
+  baseline="$(policy_git_baseline)"
+  if [ -n "$baseline" ]; then
+    IFS=$'\t' read -r url ref path <<< "$baseline"
+    git_baseline_version "$url" "$(git_baseline_commit "$url" "$ref")"
+    return
+  fi
+
+  enable_debian_source_repositories >&2
+  listing="$(apt-get source --print-uris --only-source rsyslog)"
+  # Each URI line is: '<uri>' <file name> <size> <hash>.
+  version="$(
+    printf '%s\n' "$listing" |
+      awk '$2 ~ /^rsyslog_.*\.dsc$/ { name = $2; sub(/^rsyslog_/, "", name);
+        sub(/\.dsc$/, "", name); print name; exit }'
+  )"
+  if [ -z "$version" ]; then
+    echo "ERROR: could not determine the target release's rsyslog source version" >&2
+    return 1
+  fi
+  printf '%s\n' "$version"
 }
 
 apply_control_replacements() {
@@ -222,6 +378,32 @@ PY
     record_policy_items "$reasons_file" "$findings_dir" \
       "allowed_packaging_drift" "Update Debian control replacement for"
   fi
+}
+
+apply_packaging_replacements() {
+  local packaging_dir="$1"
+  local replacements_file="$2"
+
+  [ -f "$replacements_file" ] || return 0
+  python3 -I - "$packaging_dir" "$replacements_file" <<'PY_REPLACE'
+import json
+import pathlib
+import re
+import sys
+
+root = pathlib.Path(sys.argv[1])
+with open(sys.argv[2], encoding="utf-8") as fh:
+    entries = json.load(fh)
+for entry in entries:
+    path = root / entry["file"]
+    text = path.read_text(encoding="utf-8")
+    updated, count = re.subn(entry["pattern"], entry["replacement"], text)
+    # A pattern that no longer matches means the baseline changed: review it.
+    if count == 0:
+        sys.exit(f"packaging replacement no longer matches {entry['file']}: {entry['pattern']}")
+    path.write_text(updated, encoding="utf-8")
+    print(f"Applied packaging replacement in {entry['file']} ({count}x)")
+PY_REPLACE
 }
 
 apply_install_manifest_additions() {
@@ -374,6 +556,52 @@ apply_not_installed_policy() {
   fi
 }
 
+apply_patch_refreshes() {
+  local source_dir="$1"
+  local refreshes_file="$2"
+
+  [ -f "$refreshes_file" ] || return 0
+  python3 - "$source_dir" "$refreshes_file" <<'PY_REFRESH'
+import hashlib
+import json
+import pathlib
+import re
+import sys
+
+source_dir, manifest = sys.argv[1:]
+patch_dir = pathlib.Path(source_dir) / "debian/patches"
+with open(manifest, encoding="utf-8") as fh:
+    entries = json.load(fh)
+series = patch_dir / "series"
+active = set()
+if series.exists():
+    for line in series.read_text(encoding="utf-8").splitlines():
+        line = line.split("#", 1)[0].strip()
+        if line:
+            active.add(line.split()[0])
+updates = []
+for entry in entries:
+    name = entry["patch"]
+    if pathlib.PurePosixPath(name).name != name or name in ("", ".", ".."):
+        raise ValueError("invalid patch refresh name")
+    if name not in active:
+        raise ValueError("reviewed Debian patch no longer in series: " + name)
+    expected = entry["sha256"]
+    if not re.fullmatch(r"[0-9a-f]{64}", expected) or not entry.get("reason", "").strip():
+        raise ValueError("patch refresh requires SHA-256 and reason")
+    patch = patch_dir / name
+    # An absent or altered native patch is baseline drift, never an implicit skip.
+    actual = hashlib.sha256(patch.read_bytes()).hexdigest()
+    if actual != expected:
+        raise ValueError("native Debian patch changed; review refresh: " + name)
+    updates.append((patch, entry["content"], entry["reason"]))
+# Check every guard before modifying any patch.
+for patch, content, reason in updates:
+    patch.write_text(content, encoding="utf-8")
+    print("Refreshed reviewed Debian patch " + patch.name + ": " + reason)
+PY_REFRESH
+}
+
 resolve_patch_policy() {
   local source_dir="$1"
   local allowed_file="$2"
@@ -386,6 +614,20 @@ resolve_patch_policy() {
 
   : > "$excluded_file"
   cp "$allowed_file" "$allowed_tmp" 2>/dev/null || : > "$allowed_tmp"
+
+  local refresh_error
+  if ! refresh_error="$(apply_patch_refreshes "$source_dir" "$(dirname "$allowed_file")/patch_refreshes.json" 2>&1)"; then
+    printf '%s\n' "$refresh_error" >&2
+    if [ "$mode" = "diagnostics" ] && [ -n "$findings_dir" ]; then
+      append_finding "$findings_dir" "blocking_gate_failures" \
+        "- Reviewed Debian patch refresh failed; native baseline requires review."
+      append_finding "$findings_dir" "release_handoff_items" \
+        "- Review Debian patch refresh policy against the changed native baseline."
+      return 0
+    fi
+    return 1
+  fi
+  [ -z "$refresh_error" ] || printf '%s\n' "$refresh_error"
 
   if [ ! -f "$series_file" ] || [ ! -s "$series_file" ]; then
     return 0
@@ -561,7 +803,10 @@ case "${1:-}" in
   install_prereqs) shift; install_prereqs "$@" ;;
   fetch_debian_packaging) shift; fetch_debian_packaging "$@" ;;
   fetch_debian_release_packaging) shift; fetch_debian_release_packaging "$@" ;;
+  native_source_version) shift; native_source_version "$@" ;;
+  policy_git_baseline) shift; policy_git_baseline "$@" ;;
   apply_control_replacements) shift; apply_control_replacements "$@" ;;
+  apply_packaging_replacements) shift; apply_packaging_replacements "$@" ;;
   apply_install_manifest_additions) shift; apply_install_manifest_additions "$@" ;;
   run_dist_build) shift; run_dist_build "$@" ;;
   find_dist_tarball) shift; find_dist_tarball "$@" ;;

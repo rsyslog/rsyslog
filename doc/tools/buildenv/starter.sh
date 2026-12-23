@@ -1,4 +1,5 @@
 #!/bin/ash
+# SPDX-License-Identifier: Apache-2.0
 if [ "$DEBUG" = "on" ]; then
 	echo "container in debug mode, environment is: "
 	env

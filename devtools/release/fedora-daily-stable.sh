@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
 
 usage() {
@@ -11,6 +12,7 @@ Commands:
   build-package <prepared-dir> <artifact-dir> <build-log> <expected-evr> <arch>
   sign-rpms <artifact-dir> <fingerprint>
   generate-repo <artifact-dir> <repo-dir> <arch> <fingerprint> <passphrase-file>
+  fetch-verified-metadata <public-url> <repo-dir> <expected-fingerprint> <repo-subdir>...
   verify-repo <repo-url> <arch> <expected-evr> <expected-fingerprint>
   manifest <artifact-dir> <expected-evr> <arch> <channel> <distro> <distro-version>
 EOF
@@ -21,53 +23,8 @@ die() {
 	exit 1
 }
 
-base_version() {
-	local configure_file script_dir
-
-	script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-	configure_file="${RSYSLOG_SOURCE_DIR:-$script_dir/../..}/configure.ac"
-	sed -n 's/AC_INIT(\[rsyslog\],\[\([^]]*\)\].*/\1/p' "$configure_file" |
-		sed 's/\.daily$//'
-}
-
-short_commit_sha() {
-	local candidate="${SOURCE_GIT_SHA:-${GITHUB_SHA:-}}"
-
-	if [ -n "$candidate" ] &&
-		printf '%s\n' "$candidate" | grep -Eq '^[0-9a-fA-F]{12,64}$'; then
-		printf '%.12s\n' "$candidate" | tr '[:upper:]' '[:lower:]'
-		return
-	fi
-
-	git rev-parse --verify HEAD >/dev/null 2>&1 ||
-		die "could not determine git commit"
-	git rev-parse --short=12 HEAD
-}
-
 cmd_version() {
-	local version date run attempt short_sha release expected_evr
-
-	version="$(base_version)"
-	[ -n "$version" ] || die "could not determine base version"
-	date="${RSYSLOG_BUILD_DATE:-$(date -u +%Y%m%d)}"
-	printf '%s\n' "$date" | grep -Eq '^[0-9]{8}$' ||
-		die "RSYSLOG_BUILD_DATE must use YYYYMMDD"
-	run="${GITHUB_RUN_NUMBER:-0}"
-	attempt="${GITHUB_RUN_ATTEMPT:-1}"
-	short_sha="$(short_commit_sha)"
-	release="0.daily${date}.${run}.${attempt}.git${short_sha}.adiscon1"
-	expected_evr="${version}-${release}.fc44"
-
-	printf '%s\n' "$expected_evr"
-	if [ -n "${GITHUB_OUTPUT:-}" ]; then
-		{
-			printf 'version=%s\n' "$version"
-			printf 'release=%s\n' "$release"
-			printf 'expected_evr=%s\n' "$expected_evr"
-			printf 'archive_date=%s-%s-%s\n' \
-				"${date:0:4}" "${date:4:2}" "${date:6:2}"
-		} >> "$GITHUB_OUTPUT"
-	fi
+	"$(dirname "${BASH_SOURCE[0]}")/daily-rpm-version.sh" '' '.fc44'
 }
 
 cmd_prepare_sources() {
@@ -101,7 +58,10 @@ cmd_prepare_sources() {
 	[ -n "$source_root" ] || die "dist tarball has no source directory"
 	[ "$(find "$tmp_dir" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 1 ] ||
 		die "dist tarball must contain exactly one source directory"
-	mv "$source_root" "$tmp_dir/rsyslog-$version"
+	# The calendar version already names the dist directory rsyslog-<version>.
+	if [ "$source_root" != "$tmp_dir/rsyslog-$version" ]; then
+		mv "$source_root" "$tmp_dir/rsyslog-$version"
+	fi
 	tar -C "$tmp_dir" -czf "$output_dir/SOURCES/rsyslog-$version.tar.gz" \
 		"rsyslog-$version"
 
@@ -124,6 +84,37 @@ version = sys.argv[3]
 release = sys.argv[4]
 spec = spec_path.read_text(encoding="utf-8")
 policy = json.loads(policy_path.read_text(encoding="utf-8"))
+
+if policy.get("supplemental_gssapi_stream_driver"):
+    driver = "%{_libdir}/rsyslog/lmnsd_gssapi.so"
+    sections = re.compile(
+        r"(?m)^%(?P<name>files|description|package|prep|build|install|check|"
+        r"clean|changelog|pre|post|preun|postun|pretrans|posttrans|"
+        r"[a-z]*trigger[a-z]*)(?:[ \t].*)?$"
+    )
+    headers = list(sections.finditer(spec))
+    matches = [
+        (idx, header) for idx, header in enumerate(headers)
+        if re.fullmatch(r"%files[ \t]+gssapi(?:[ \t]+-f[ \t]+\S+)*[ \t]*",
+                        header.group())
+    ]
+    if len(matches) != 1:
+        raise SystemExit("expected exactly one %files gssapi section")
+    idx, header = matches[0]
+    end = headers[idx + 1].start() if idx + 1 < len(headers) else len(spec)
+    ownership = re.compile(rf"(?m)^[ \t]*(?:%[^\n]*[ \t]+)?{re.escape(driver)}[ \t]*$")
+    occurrences = list(ownership.finditer(spec))
+    if len(occurrences) > 1 or any(not header.end() < m.start() < end for m in occurrences):
+        raise SystemExit("lmnsd_gssapi.so is already assigned outside its unique %files gssapi entry")
+    if not occurrences:
+        # Keep the new entry under any default attributes declared at the
+        # beginning of this native package manifest.
+        body_start = header.end() + 1
+        defaults = re.match(r"(?:[ \t]*(?:#[^\n]*|%defattr\([^\n]*\))?\n)*",
+                            spec[body_start:end])
+        insert = body_start + defaults.end()
+        spec = spec[:insert] + driver + "\n" + spec[insert:]
+
 
 manifest_directive = re.compile(r"^%(?!\{)([A-Za-z]+)(?:\([^)]*\))?(?:\s+|$)")
 main_files_header = re.compile(r"^%files(?:\s+-f\s+\S+)*\s*$")
@@ -267,7 +258,7 @@ cmd_build_package() {
 	[ "$actual_evr" = "$expected_evr" ] ||
 		die "built RPM EVR $actual_evr does not match $expected_evr"
 	local package
-	for package in openssl gnutls omotel omazuredce standard full; do
+	for package in openssl gnutls omhttp omotel omazuredce standard full; do
 		find "$artifact_dir/rpms" -maxdepth 1 -type f \
 			-name "rsyslog-${package}-[0-9]*.rpm" -print -quit | grep -q . ||
 			die "rsyslog-$package RPM was not produced"
@@ -293,7 +284,7 @@ case "$command" in
 		shift
 		cmd_build_package "$@"
 		;;
-	sign-rpms | generate-repo | verify-repo | manifest)
+	sign-rpms | generate-repo | fetch-verified-metadata | verify-repo | manifest)
 		exec "$(dirname "$0")/rpm-daily-stable.sh" "$@"
 		;;
 	*)

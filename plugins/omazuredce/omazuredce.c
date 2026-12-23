@@ -322,13 +322,13 @@ static rsRetVal requestAccessToken(instanceData *pData) {
         } else {
             LogError(0, RS_RET_IO_ERROR, "omazuredce: token request failed: %s", curl_easy_strerror(curlRes));
         }
-        ABORT_FINALIZE(RS_RET_IO_ERROR);
+        ABORT_FINALIZE(RS_RET_SUSPENDED);
     }
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
     if (httpCode < 200 || httpCode >= 300) {
         LogError(0, RS_RET_IO_ERROR, "omazuredce: token request HTTP status=%ld response='%s'", httpCode,
                  response.data == NULL ? "" : response.data);
-        ABORT_FINALIZE(RS_RET_IO_ERROR);
+        ABORT_FINALIZE(RS_RET_SUSPENDED);
     }
 
     responseLen = response.data == NULL ? 0 : response.len;
@@ -337,7 +337,7 @@ static rsRetVal requestAccessToken(instanceData *pData) {
     }
     if (responseLen > 2147483647) { /* INT_MAX */
         LogError(0, RS_RET_IO_ERROR, "omazuredce: token response is too large for JSON parser: %zu", responseLen);
-        ABORT_FINALIZE(RS_RET_IO_ERROR);
+        ABORT_FINALIZE(RS_RET_SUSPENDED);
     }
     tokenResp = json_tokener_parse_ex(tok, response.data == NULL ? "" : response.data, (int)responseLen);
     tokErr = fjson_tokener_get_error(tok);
@@ -352,12 +352,12 @@ static rsRetVal requestAccessToken(instanceData *pData) {
             !json_object_object_get_ex(tokenResp, "access_token", &tokenField) ||
             !json_object_is_type(tokenField, json_type_string)) {
             LogError(0, RS_RET_IO_ERROR, "omazuredce: access_token not found in token response");
-            ABORT_FINALIZE(RS_RET_IO_ERROR);
+            ABORT_FINALIZE(RS_RET_SUSPENDED);
         }
         tokenStr = json_object_get_string(tokenField);
         if (tokenStr == NULL || tokenStr[0] == '\0') {
             LogError(0, RS_RET_IO_ERROR, "omazuredce: access_token is empty in token response");
-            ABORT_FINALIZE(RS_RET_IO_ERROR);
+            ABORT_FINALIZE(RS_RET_SUSPENDED);
         }
         CHKmalloc(token = strdup(tokenStr));
 
@@ -386,6 +386,15 @@ finalize_it:
     if (tok != NULL) json_tokener_free(tok);
     if (tokenResp != NULL) json_object_put(tokenResp);
     RETiRet;
+}
+
+/* Resolve the initial token on the action retry path, before admitting a record. */
+static rsRetVal ensureAccessToken(instanceData *pData) {
+    int ready;
+    if (pthread_mutex_lock(&pData->accessTokenLock) != 0) return RS_RET_SYS_ERR;
+    ready = pData->accessToken != NULL && pData->accessToken[0] != 0;
+    if (pthread_mutex_unlock(&pData->accessTokenLock) != 0) return RS_RET_SYS_ERR;
+    return ready ? RS_RET_OK : requestAccessToken(pData);
 }
 
 static uint64_t nowMs(void) {
@@ -792,7 +801,7 @@ static rsRetVal flushBatchUnlocked(wrkrInstanceData_t *pWrkrData) {
         sbool allowOverLimit = 0;
         sbool hasRemainingRecords;
         size_t payloadLen = 0;
-        char savedSeparator = '\0';
+        char saved[2] = {0};
 
         prefixCount = 0;
         for (size_t i = 0; i < pWrkrData->recordCount; ++i) {
@@ -813,21 +822,11 @@ static rsRetVal flushBatchUnlocked(wrkrInstanceData_t *pWrkrData) {
 
         payloadLen = pWrkrData->recordEnds[prefixCount - 1] + 1;
         hasRemainingRecords = prefixCount < pWrkrData->recordCount;
-        if (hasRemainingRecords) {
-            /* A partial prefix replaces its following comma. A full batch instead appends ']' at batchLen,
-             * where no initialized batch byte exists to save. */
-            savedSeparator = pWrkrData->batchBuf[payloadLen - 1];
-        }
-        pWrkrData->batchBuf[payloadLen - 1] = ']';
-        pWrkrData->batchBuf[payloadLen] = '\0';
+        omazuredceClosePrefix(pWrkrData->batchBuf, payloadLen, hasRemainingRecords, saved);
         DBGPRINTF("omazuredce[%p]: flush batch posting records=%zu payloadBytes=%zu payload='%s'\n", pWrkrData,
                   prefixCount, payloadLen, pWrkrData->batchBuf);
         iRet = postBatchToAzure(pData, pWrkrData, payloadLen, prefixCount, allowOverLimit);
-        if (hasRemainingRecords) {
-            pWrkrData->batchBuf[payloadLen - 1] = savedSeparator;
-        }
-        /* Restore the retained batch after both successful and failed posts. */
-        pWrkrData->batchBuf[pWrkrData->batchLen] = '\0';
+        omazuredceRestorePrefix(pWrkrData->batchBuf, payloadLen, hasRemainingRecords, saved);
         CHKiRet(iRet);
         DBGPRINTF("omazuredce[%p]: flushed batch records=%zu payloadBytes=%zu\n", pWrkrData, prefixCount, payloadLen);
         removeBatchPrefix(pWrkrData, prefixCount);
@@ -1064,7 +1063,6 @@ BEGINcreateWrkrInstance
     }
     condInit = 1;
     resetBatch(pWrkrData);
-    CHKiRet(requestAccessToken(pWrkrData->pData));
     if (pthread_create(&pWrkrData->timerThread, NULL, batchTimerThread, pWrkrData) != 0) {
         ABORT_FINALIZE(RS_RET_SYS_ERR);
     }
@@ -1090,6 +1088,8 @@ finalize_it:
         free(pWrkrData->recordEnds);
         pWrkrData->recordEnds = NULL;
         pWrkrData->recordEndsCap = 0;
+        free(pWrkrData);
+        pWrkrData = NULL;
     }
     DBGPRINTF("omazuredce: createWrkrInstance[%p] ret=%d\n", pWrkrData, iRet);
 ENDcreateWrkrInstance
@@ -1152,6 +1152,7 @@ BEGINtryResume
     int lockHeld = 0;
     CODESTARTtryResume;
     DBGPRINTF("omazuredce[%p]: tryResume\n", pWrkrData);
+    CHKiRet(ensureAccessToken(pWrkrData->pData));
     if (pthread_mutex_lock(&pWrkrData->batchLock) != 0) {
         ABORT_FINALIZE(RS_RET_SYS_ERR);
     }
@@ -1180,6 +1181,7 @@ BEGINdoAction
     DBGPRINTF("omazuredce[%p]: doAction msgLen=%zu preview='%.*s%s'\n", pWrkrData, msgLen,
               (int)(msgLen > 80 ? 80 : msgLen), msg, (msgLen > 80 ? "..." : ""));
 
+    CHKiRet(ensureAccessToken(pWrkrData->pData));
     if (pthread_mutex_lock(&pWrkrData->batchLock) != 0) {
         ABORT_FINALIZE(RS_RET_SYS_ERR);
     }

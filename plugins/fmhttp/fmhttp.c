@@ -47,10 +47,72 @@ MODULE_TYPE_FUNCTION
 MODULE_TYPE_NOKEEP;
 DEF_FMOD_STATIC_DATA;
 
+/* Fixed request limits. http_request() runs synchronously inside rule
+ * evaluation, so a stalled or oversized transfer would otherwise block the
+ * worker thread or exhaust memory.
+ */
+#define FMHTTP_CONNECT_TIMEOUT_MS 10000L
+#define FMHTTP_TOTAL_TIMEOUT_MS 30000L
+#define FMHTTP_MAX_REPLY_SIZE ((size_t)16 * 1024 * 1024)
+
+/* Module parameter maxReplySize: lets the administrator lower the reply
+ * ceiling below the 16 MiB default. Set once while the configuration is
+ * loaded, read-only afterwards.
+ */
+static size_t maxReplySize = FMHTTP_MAX_REPLY_SIZE;
+
+static struct cnfparamdescr modpdescr[] = {
+    {"maxreplysize", eCmdHdlrSize, 0},
+};
+static struct cnfparamblk modpblk = {CNFPARAMBLK_VERSION, sizeof(modpdescr) / sizeof(struct cnfparamdescr), modpdescr};
+
 struct curl_funcData {
     const char *reply;
     size_t replyLen;
+    size_t limit;
+    int bTooLarge;
 };
+
+/* Build a log-safe copy of a request URL: userinfo, query and fragment
+ * are dropped because they may carry credentials or message content.
+ * Returns NULL if out of memory.
+ */
+static char *redactUrlForLog(const char *const url) {
+    const char *hostStart = strstr(url, "://");
+    const char *const end = url + strcspn(url, "?#");
+    char *redacted;
+    size_t prefixLen = 0;
+
+    if (hostStart != NULL && hostStart < end) {
+        hostStart += 3;
+        prefixLen = (size_t)(hostStart - url);
+        const char *const authorityEnd = hostStart + strcspn(hostStart, "/?#");
+        const char *const at = memchr(hostStart, '@', (size_t)(authorityEnd - hostStart));
+        if (at != NULL) hostStart = at + 1;
+    } else {
+        hostStart = url;
+    }
+    const size_t restLen = (size_t)(end - hostStart);
+    if ((redacted = malloc(prefixLen + restLen + 1)) == NULL) return NULL;
+    memcpy(redacted, url, prefixLen);
+    memcpy(redacted + prefixLen, hostStart, restLen);
+    redacted[prefixLen + restLen] = '\0';
+    return redacted;
+}
+
+/* Restrict a handle to plain and TLS HTTP, for requests and redirects. */
+static CURLcode restrictProtocols(CURL *const handle) {
+    CURLcode res;
+#if LIBCURL_VERSION_NUM >= 0x075500 /* 7.85.0: string-based protocol options */
+    if ((res = curl_easy_setopt(handle, CURLOPT_PROTOCOLS_STR, "http,https")) != CURLE_OK) return res;
+    res = curl_easy_setopt(handle, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
+#else
+    if ((res = curl_easy_setopt(handle, CURLOPT_PROTOCOLS, (long)(CURLPROTO_HTTP | CURLPROTO_HTTPS))) != CURLE_OK)
+        return res;
+    res = curl_easy_setopt(handle, CURLOPT_REDIR_PROTOCOLS, (long)(CURLPROTO_HTTP | CURLPROTO_HTTPS));
+#endif
+    return res;
+}
 
 /* curl callback for doFunc_http_request */
 static size_t curlResult(void *ptr, size_t size, size_t nmemb, void *userdata) {
@@ -76,6 +138,10 @@ static size_t curlResult(void *ptr, size_t size, size_t nmemb, void *userdata) {
         return 0;
     }
     newlen = curlData->replyLen + chunkLen;
+    if (newlen > curlData->limit) {
+        curlData->bTooLarge = 1;
+        return 0; /* abort transfer, reported by the caller */
+    }
     if ((buf = realloc((void *)curlData->reply, newlen + 1)) == NULL) {
         LogError(errno, RS_RET_ERR, "rainerscript: realloc failed in curlResult");
         return 0; /* abort due to failure */
@@ -98,7 +164,7 @@ static void ATTR_NONNULL() doFunc_http_request(struct cnffunc *__restrict__ cons
     int resultSet = 0;
     CURL *handle = NULL;
     CURLcode res;
-    struct curl_funcData curlData = {.reply = NULL, .replyLen = 0};
+    struct curl_funcData curlData = {.reply = NULL, .replyLen = 0, .limit = maxReplySize, .bTooLarge = 0};
     assert(func != NULL);
     rsRetVal iRet __attribute__((unused)) = RS_RET_OK;
 
@@ -107,11 +173,22 @@ static void ATTR_NONNULL() doFunc_http_request(struct cnffunc *__restrict__ cons
     curl_easy_setopt(handle, CURLOPT_WRITEFUNCTION, curlResult);
     curl_easy_setopt(handle, CURLOPT_WRITEDATA, &curlData);
 
-    curl_easy_setopt(handle, CURLOPT_URL, url);
-    res = curl_easy_perform(handle);
+    curl_easy_setopt(handle, CURLOPT_CONNECTTIMEOUT_MS, FMHTTP_CONNECT_TIMEOUT_MS);
+    curl_easy_setopt(handle, CURLOPT_TIMEOUT_MS, FMHTTP_TOTAL_TIMEOUT_MS);
+
+    res = restrictProtocols(handle);
+    if (res == CURLE_OK) res = curl_easy_setopt(handle, CURLOPT_URL, url);
+    if (res == CURLE_OK) res = curl_easy_perform(handle);
     if (res != CURLE_OK) {
-        LogError(0, RS_RET_IO_ERROR, "rainerscript: http_request to failed, URL: '%s', error %s", url,
-                 curl_easy_strerror(res));
+        char *const logUrl = redactUrlForLog(url);
+        if (curlData.bTooLarge) {
+            LogError(0, RS_RET_IO_ERROR, "rainerscript: http_request reply exceeds %zu bytes, URL: '%s'",
+                     curlData.limit, logUrl == NULL ? "(unavailable)" : logUrl);
+        } else {
+            LogError(0, RS_RET_IO_ERROR, "rainerscript: http_request failed, URL: '%s', error %s",
+                     logUrl == NULL ? "(unavailable)" : logUrl, curl_easy_strerror(res));
+        }
+        free(logUrl);
         ABORT_FINALIZE(RS_RET_OK);
     }
 
@@ -173,9 +250,37 @@ BEGINmodExit
 ENDmodExit
 
 
+BEGINsetModCnf
+    struct cnfparamvals *pvals = NULL;
+    int i;
+    CODESTARTsetModCnf;
+    pvals = nvlstGetParams(lst, &modpblk, NULL);
+    if (pvals == NULL) {
+        LogError(0, RS_RET_MISSING_CNFPARAMS, "fmhttp: error processing module config parameters");
+        ABORT_FINALIZE(RS_RET_MISSING_CNFPARAMS);
+    }
+    for (i = 0; i < modpblk.nParams; ++i) {
+        if (!pvals[i].bUsed) continue;
+        if (!strcmp(modpblk.descr[i].name, "maxreplysize")) {
+            if (pvals[i].val.d.n < 1 || (uint64_t)pvals[i].val.d.n > FMHTTP_MAX_REPLY_SIZE) {
+                LogError(0, RS_RET_PARAM_ERROR, "fmhttp: maxReplySize must be between 1 and %zu bytes",
+                         FMHTTP_MAX_REPLY_SIZE);
+                ABORT_FINALIZE(RS_RET_PARAM_ERROR);
+            }
+            maxReplySize = (size_t)pvals[i].val.d.n;
+        } else {
+            dbgprintf("fmhttp: program error, non-handled param '%s'\n", modpblk.descr[i].name);
+        }
+    }
+finalize_it:
+    if (pvals != NULL) cnfparamvalsDestruct(pvals, &modpblk);
+ENDsetModCnf
+
+
 BEGINqueryEtryPt
     CODESTARTqueryEtryPt;
     CODEqueryEtryPt_STD_FMOD_QUERIES;
+    CODEqueryEtryPt_STD_CONF2_setModCnf_QUERIES;
 ENDqueryEtryPt
 
 

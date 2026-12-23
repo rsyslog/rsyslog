@@ -1,3 +1,9 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* LD_PRELOAD test shim: makes epoll_ctl(EPOLL_CTL_ADD) fail with ENOMEM while
+ * the marker file named by RSYSLOG_TEST_EPOLL_CTL_FAIL_MARKER exists. The test
+ * creates/removes the marker to exercise epoll-registration failure paths; all
+ * other calls pass through to the real epoll_ctl. */
+
 #define _GNU_SOURCE
 #include "config.h"
 

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /* rsyslog rainerscript definitions
  *
  * Copyright 2011-2025 Rainer Gerhards
@@ -149,7 +150,11 @@ struct cnfstmt {
         } s_unset;
         struct {
             es_str_t *name;
-            struct cnfstmt *stmt;
+            /* address of the callee's root pointer, not the root itself: the
+             * callee may be optimized after this statement, which can replace
+             * (and free) its first statement. Must be read at call time.
+             */
+            struct cnfstmt **root;
             ruleset_t *ruleset; /* non-NULL if the ruleset has a queue assigned */
         } s_call;
         struct {
@@ -406,6 +411,7 @@ struct nvlst *nvlstFindName(struct nvlst *lst, es_str_t *name);
 int nvlstChkDisabled(struct nvlst *lst);
 struct cnfobj *cnfobjNew(enum cnfobjType objType, struct nvlst *lst);
 void cnfobjDestruct(struct cnfobj *o);
+void cnfobjDestructAll(struct cnfobj *o);
 void cnfobjPrint(struct cnfobj *o);
 struct cnfexpr *cnfexprNew(unsigned nodetype, struct cnfexpr *l, struct cnfexpr *r);
 void cnfexprPrint(struct cnfexpr *expr, int indent);
@@ -448,6 +454,9 @@ struct cnfarray *cnfarrayNew(es_str_t *val);
 struct cnfarray *cnfarrayDup(struct cnfarray *old);
 struct cnfarray *cnfarrayAdd(struct cnfarray *ar, es_str_t *val);
 void cnfarrayContentDestruct(struct cnfarray *ar);
+void cnfarrayDestruct(struct cnfarray *ar);
+void cnffparamlstDestruct(struct cnffparamlst *params);
+void cnfIteratorDestruct(struct cnfitr *itr);
 const char *getFIOPName(unsigned iFIOP);
 rsRetVal initRainerscript(void);
 void unescapeStr(uchar *s, int len);

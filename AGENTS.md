@@ -17,6 +17,7 @@ To ensure consistency and high-quality contributions, AI agents SHOULD use the f
 | [`rsyslog_build`](.agent/skills/rsyslog_build/SKILL.md) | Environment setup and incremental parallel builds. |
 | [`rsyslog_test`](.agent/skills/rsyslog_test/SKILL.md) | Standardized validation and debugging via `diag.sh`. |
 | [`rsyslog-security-pr-review`](.agent/skills/rsyslog-security-pr-review/SKILL.md) | Security review in the PR, optional local delta review, and authorized finding fixes. |
+| [`rsyslog-security-audit`](.agent/skills/rsyslog-security-audit/SKILL.md) | Deep vulnerability audit of a component: per-surface threat model, worst-case write tracing, ASan/UBSan reproduction, chain analysis, private reporting. |
 | [`rsyslog_local_container_testing`](.agent/skills/rsyslog_local_container_testing/SKILL.md) | CI-style local dev-container validation, change-gated Ubuntu 26.04 first, late prompt audits, service-skip checks, and clean-tree rules. |
 | [`rsyslog_pr_babysitting`](.agent/skills/rsyslog_pr_babysitting/SKILL.md) | Post-push PR monitoring, including CI failures, reruns, and unresolved review-thread checks. |
 | [`rsyslog_changelog`](.agent/skills/rsyslog_changelog/SKILL.md) | Selective ChangeLog maintenance that follows release-note style and avoids low-signal churn. |
@@ -40,12 +41,20 @@ Follow these steps for a typical development task:
 2.  **Validate**: Use the `rsyslog_test` skill to run relevant shell tests.
 3.  **Container Validation**: Use the `rsyslog_local_container_testing` skill
     when Docker or Podman container tooling is available.
-4.  **Commit**: Use the `rsyslog_commit` skill to format code and draft your message.
+4.  **Commit**: Use the `rsyslog_commit` skill to format code and draft your message. Disclose AI use with an
+    `Assisted-by: AGENT:MODEL` trailer (tool and exact model, kernel style);
+    never add `Signed-off-by:` as an agent.
 5.  **PR Review**: Follow `rsyslog-security-pr-review` for security review in
     the PR and address actionable findings alongside the normal PR review.
 
 Tip: You do NOT need to re-run your build, test, or container validation cycle
 after formatting if you already validated the code immediately before.
+
+## Active PR Milestone
+
+Use `v8.2702` as the default milestone for new pull requests unless the
+maintainer specifies another milestone. During each scheduled release, rotate
+this default to the next active milestone as described in `rsyslog-release`.
 
 ## Security Review Policy
 
@@ -64,6 +73,9 @@ This policy does not waive deterministic checks, tests, container validation,
 CI, or actionable security findings. Report the actual PR review status; an
 opened PR or unavailable reviewer is not evidence of a security-review pass.
 Follow `SECURITY.md` for confidential vulnerability handling.
+Agents that prepare or submit a vulnerability report must follow the
+"Instructions for AI Agents" section of `SECURITY.md`, including the
+required AI use disclosure.
 
 ## Repository Overview
 
@@ -96,9 +108,14 @@ procedure is in `SCHEDULED_PUBLIC_PR.md`. Verify access before handling a case.
 For any daily-stable, scheduled-release packaging, package archive, or
 distribution-extension work, first read the
 [`Daily Stable Package Archive Program`](.github/DAILY_STABLE_PACKAGE_ARCHIVE.md).
-It defines the current-main/native-baseline model, DigitalOcean Spaces archive,
-five-year retention, publication verification, and common feature-contract
-rules.  Treat a package build as incomplete until the public archive has been
+It defines the current-main/native-baseline model, the `packages.rsyslog.com`
+archive (pull model), retention (dailies 7 days during the PoC, 90 days in
+production; releases indefinitely), publication verification, and common
+feature-contract rules.  The agreed target direction (private builders,
+version scheme `8.YYMM.D`, promotion of the release-day daily to scheduled
+stable, replacement of the PPA and yum channels) is in
+[`PACKAGING_DIRECTION.md`](.github/PACKAGING_DIRECTION.md); discuss with a
+maintainer before implementing any of it.  Treat a package build as incomplete until the public archive has been
 signature-verified and the exact published package has been installed and
 smoke-tested on the matching target.
 
@@ -122,7 +139,7 @@ smoke-tested on the matching target.
   and `daily-stable` uses `ppa:adiscon/daily-stable` with the fixed tag
   `daily-stable`. These PPA references govern the legacy container-image
   release flow only; multi-distribution package archive work uses the
-  DigitalOcean Spaces program above.
+  package archive program above.
 - AI agents must not introduce release-looking fallback tags such as
   `2026-03` as the default local container build version.
 

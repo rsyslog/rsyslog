@@ -278,25 +278,10 @@ void hashtable_destroy(struct hashtable *h, int free_values) {
 
 /* some generic hash functions */
 
-/* one provided by Aaaron Wiebe based on perl's hashing algorithm
- * (so probably pretty generic). Not for excessively large strings!
- */
-#if defined(__clang__)
-    #pragma GCC diagnostic ignored "-Wunknown-attributes"
-#endif
-unsigned __attribute__((nonnull(1))) int
-#if defined(__clang__)
-    __attribute__((no_sanitize("unsigned-integer-overflow")))
-#endif
-    hash_from_string(void *k) {
-    char *rkey = (char *)k;
-    unsigned hashval = 1;
-
-    while (*rkey) hashval = hashval * 33 + *rkey++;
-
-    return hashval;
+#include "keyed_hash.h"
+unsigned int hash_from_string(void *k) {
+    return rs_hash_bytes((const unsigned char *)k, strlen(k));
 }
-
 
 int key_equals_string(void *key1, void *key2) {
     /* we must return true IF the keys are equal! */

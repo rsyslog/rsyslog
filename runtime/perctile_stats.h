@@ -65,6 +65,7 @@ struct perctile_bucket_s {
     STATSCOUNTER_DEF(ctrOpsOverflow, mutCtrOpsOverflow);
     ctr_t *pOpsOverflowCtr;
     uint32_t window_size;
+    uint32_t maxCardinality;
     // These percentile values apply to all perctile stats in this bucket.
     uint8_t *perctile_values;
     size_t perctile_values_count;
@@ -83,7 +84,7 @@ typedef struct perctile_stat_s perctile_stat_t;
 typedef struct perctile_bucket_s perctile_bucket_t;
 
 rsRetVal perctileClassInit(void);
-void perctileBucketsDestruct(void);
+void perctileBucketsDestruct(rsconf_t *cnf);
 rsRetVal perctile_initCnf(perctile_buckets_t *b);
 perctile_bucket_t *perctile_findBucket(const uchar *name);
 rsRetVal perctile_processCnf(struct cnfobj *cnf);

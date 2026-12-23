@@ -111,6 +111,12 @@ section.  LEEF 1.0 devices commonly use the tab character, but some send
 delimiter and understands the escape sequences ``\t`` (tab), ``\n`` (newline)
 and ``\\`` (backslash).
 
+When backslash is selected as the delimiter, the recognised escape pairs
+``\\``, ``\=`` and ``\|`` retain their escape meaning; other backslashes
+separate extension fields. Use keys that do not begin with backslash, ``=``
+or ``|`` with this delimiter, because a preceding separator and such a key
+prefix would form an escape pair. Header escaping remains unchanged.
+
 searchCookie
 ^^^^^^^^^^^^
 
@@ -142,6 +148,24 @@ The window is scanned only from the front of the message so the cost remains
 minimal even on high-volume deployments.  Increase the value if your transport
 adds larger prefixes before the LEEF payload; reduce it or set
 ``searchCookie="off"`` for strict matching.
+
+maxFields
+^^^^^^^^^
+
+.. csv-table::
+   :header: "type", "default", "mandatory", "|FmtObsoleteName| directive"
+   :widths: auto
+   :class: parameter-table
+
+   "non-negative integer", "256", "no", "none"
+
+Maximum number of distinct extension fields accepted in one record. A record
+with more distinct field names is not parsed: ``$parsesuccess`` is ``FAIL`` and
+no partial fields are added. Repeating a field name that was already seen does
+not count again. The first time the limit takes effect, the action logs a
+warning. Set ``0`` to disable the limit.
+
+See :ref:`param-mmleefparse-maxfields` for details and a YAML example.
 
 Examples
 ========
@@ -185,3 +209,8 @@ configuration from the previous example:
    cat=TRAFFIC|ReceiveTime=2025/09/17 13:45:34|SerialNumber=010108010025| ...
 
 (The ellipsis stands for the remainder of the key/value pairs.)
+
+.. toctree::
+   :hidden:
+
+   ../../reference/parameters/mmleefparse-maxfields
