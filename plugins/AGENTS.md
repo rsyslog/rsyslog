@@ -219,6 +219,10 @@ arithmetic in the receive path.
   only, no external services.
 - `runtime_unit_mmexternal_retry` (`tests/unit/mmexternal_retry_test.c`)
   checks that a broken pipe allows at most one helper restart per request.
+- `tests/mmexternal-reply-eof.sh` checks that helper pipes are closed before
+  waiting for the helper to exit, so a helper draining stdin terminates.
+- `tests/mmexternal-escaped-reply.sh` checks that replies longer than
+  `maxMessageSize` due to JSON escaping are accepted.
 
 ## imuxsock timestamp rewrite coverage
 

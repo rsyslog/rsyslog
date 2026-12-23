@@ -29,6 +29,7 @@
 #include <string.h>
 #include <assert.h>
 #include <limits.h>
+#include <stdint.h>
 #include <signal.h>
 #include <errno.h>
 #include <unistd.h>
@@ -123,6 +124,7 @@ static rsRetVal tryRestart(instanceData *pData, childProcessCtx_t *pChildCtx);
 static rsRetVal processProgramReply(instanceData *__restrict__ const pData,
                                     childProcessCtx_t *__restrict__ const pChildCtx,
                                     smsg_t *const pMsg,
+                                    const size_t requestLen,
                                     const char **const skipReason);
 
 
@@ -330,6 +332,14 @@ static void terminateChild(instanceData *__restrict__ const pData,
 }
 
 
+static size_t getMaxResponseSize(const size_t requestLen) {
+    const size_t maxLine = (size_t)glblGetMaxLine(runConf);
+    const size_t inputSize = requestLen > maxLine ? requestLen : maxLine;
+    /* Full JSON requests can exceed maxLine. Allow six bytes per escaped
+     * input byte plus space for field names and JSON structure. */
+    return inputSize > (SIZE_MAX - 4096) / 6 ? SIZE_MAX : inputSize * 6 + 4096;
+}
+
 /* Get reply from external program. Note that we *must* receive one
  * reply for each message sent (half-duplex protocol). As such, the last
  * char we read MUST be \n ... we cannot have multiple LF as this is
@@ -341,6 +351,7 @@ static void terminateChild(instanceData *__restrict__ const pData,
 static rsRetVal processProgramReply(instanceData *__restrict__ const pData,
                                     childProcessCtx_t *__restrict__ const pChildCtx,
                                     smsg_t *const pMsg,
+                                    const size_t requestLen,
                                     const char **const skipReason) {
     DEFiRet;
     ssize_t r;
@@ -357,36 +368,25 @@ static rsRetVal processProgramReply(instanceData *__restrict__ const pData,
     }
 
     numCharsRead = 0;
-    maxResponseSize = (size_t)glblGetMaxLine(runConf);
-    if (maxResponseSize < 256) {
-        maxResponseSize = 256;
-    }
+    maxResponseSize = getMaxResponseSize(requestLen);
     fdToPoll[0].fd = pChildCtx->fdPipeIn;
     fdToPoll[0].events = POLLIN;
     if (pData->responseTimeout > 0) {
         timeoutComp(&responseDeadline, pData->responseTimeout);
     }
     do {
-        if (pChildCtx->maxLenRespBuf < numCharsRead + 256) { /* 256 to permit at least a decent read */
-            newSize = pChildCtx->maxLenRespBuf;
-            if (newSize == 0) {
-                newSize = 4096;
-            }
-            while (newSize < numCharsRead + 256 && newSize < maxResponseSize) {
-                newSize += 4096;
-            }
-            if (newSize > maxResponseSize) {
-                newSize = maxResponseSize;
-            }
-            if (newSize < numCharsRead + 256) {
-                LogMsg(0, RS_RET_ERR, LOG_WARNING,
-                       "mmexternal: program '%s' (pid %ld) returned a response longer than maxMessageSize "
-                       "(%zu bytes); will be restarted and current message skipped",
-                       pData->szBinary, (long)pChildCtx->pid, maxResponseSize);
-                terminateChild(pData, pChildCtx, 1000);
-                *skipReason = "response too long";
-                ABORT_FINALIZE(RS_RET_DATAFAIL);
-            }
+        size_t capacity;
+        if (numCharsRead >= maxResponseSize - 1) {
+            LogMsg(0, RS_RET_ERR, LOG_WARNING,
+                   "mmexternal: program '%s' (pid %ld) exceeded the response limit "
+                   "(%zu bytes); will be restarted and current message skipped",
+                   pData->szBinary, (long)pChildCtx->pid, maxResponseSize);
+            terminateChild(pData, pChildCtx, 1000);
+            *skipReason = "response too long";
+            ABORT_FINALIZE(RS_RET_DATAFAIL);
+        }
+        if (pChildCtx->maxLenRespBuf <= numCharsRead + 1) {
+            newSize = maxResponseSize - numCharsRead > 4096 ? numCharsRead + 4096 : maxResponseSize;
             if ((newptr = realloc(pChildCtx->respBuf, newSize)) == NULL) {
                 LogError(errno, RS_RET_OUT_OF_MEMORY,
                          "mmexternal: could not grow response buffer for program '%s'; "
@@ -421,7 +421,9 @@ static rsRetVal processProgramReply(instanceData *__restrict__ const pData,
                 ABORT_FINALIZE(RS_RET_DATAFAIL);
             }
         }
-        r = read(pChildCtx->fdPipeIn, pChildCtx->respBuf + numCharsRead, pChildCtx->maxLenRespBuf - numCharsRead - 1);
+        /* A previous request may have allocated a larger buffer. */
+        capacity = pChildCtx->maxLenRespBuf < maxResponseSize ? pChildCtx->maxLenRespBuf : maxResponseSize;
+        r = read(pChildCtx->fdPipeIn, pChildCtx->respBuf + numCharsRead, capacity - numCharsRead - 1);
         if (r > 0) {
             numCharsRead += r;
             pChildCtx->respBuf[numCharsRead] = '\0'; /* space reserved in read! */
@@ -510,6 +512,14 @@ static void __attribute__((noreturn)) execBinary(instanceData *pData, const int 
 #ifndef VALGRIND /* we can not use this with valgrind - too many errors... */
     for (i = 3; i <= 65535; ++i) close(i);
 #endif
+    /* The pipe ends are now available as 0/1/2. Close the original
+     * descriptors explicitly, because the loop above is skipped in VALGRIND
+     * builds: a leftover copy of the reply pipe's write end would keep
+     * rsyslog from ever seeing EOF when the helper closes stdout.
+     */
+    if (fdStdin > STDERR_FILENO) close(fdStdin);
+    if (fdStdOutErr > STDERR_FILENO) close(fdStdOutErr);
+    if (fdDevNull > STDERR_FILENO) close(fdDevNull);
 
     /* reset signal handlers to default */
     memset(&sigAct, 0, sizeof(sigAct));
@@ -601,23 +611,15 @@ finalize_it:
 }
 
 
-/* clean up after a terminated child
+/* clean up after a child pipe closes
  */
 static rsRetVal cleanupChild(instanceData *pData, childProcessCtx_t *pChildCtx) {
-    int status;
-    int ret;
     DEFiRet;
 
     assert(pChildCtx->bIsRunning == 1);
-    ret = waitpid(pChildCtx->pid, &status, 0);
-
-    /* waitpid will fail with errno == ECHILD if the child process has already
-       been reaped by the rsyslogd main loop (see rsyslogd.c) */
-    if (ret == pChildCtx->pid) {
-        glblReportChildProcessExit(runConf, pData->szBinary, pChildCtx->pid, status);
-    }
-
+    /* A helper that has closed stdout may still be waiting for EOF on stdin. */
     closeChildPipes(pChildCtx);
+    waitForChildExit(pData, pChildCtx, 1000);
     pChildCtx->bIsRunning = 0;
     RETiRet;
 }
@@ -709,7 +711,20 @@ static rsRetVal callExtProg(instanceData *__restrict__ const pData,
         lenWrite = strlen((const char *)inputstr);
     }
 
+    /* With responseTimeout set, the same deadline also bounds writing the
+     * request, so a helper that stops reading cannot block the action. */
+    struct timespec writeDeadline = {0};
+    const int bTimedWrite = pData->responseTimeout > 0 && pData->outputMode != OUTPUT_NONE;
+    if (bTimedWrite) timeoutComp(&writeDeadline, pData->responseTimeout);
     do {
+        if (bTimedWrite) {
+            /* re-checked each round: a restarted helper has a new pipe */
+            const int flags = fcntl(pChildCtx->fdPipeOut, F_GETFL);
+            if (flags < 0 || fcntl(pChildCtx->fdPipeOut, F_SETFL, flags | O_NONBLOCK) < 0) {
+                LogError(errno, RS_RET_ERR_WRITE_PIPE, "mmexternal: cannot set program pipe to nonblocking mode");
+                ABORT_FINALIZE(RS_RET_ERR_WRITE_PIPE);
+            }
+        }
         DBGPRINTF("mmexternal: writing to prog (fd %d, offset %d): %s\n", pChildCtx->fdPipeOut, (int)progress.offset,
                   inputstr);
         i_iov = 0;
@@ -725,6 +740,27 @@ static rsRetVal callExtProg(instanceData *__restrict__ const pData,
             switch (errno) {
                 case EINTR:
                     continue;
+                case EAGAIN:
+#if EWOULDBLOCK != EAGAIN
+                case EWOULDBLOCK:
+#endif
+                    if (bTimedWrite) {
+                        /* pipe full: wait for room, but only until the deadline */
+                        struct pollfd out = {.fd = pChildCtx->fdPipeOut, .events = POLLOUT};
+                        const long left = timeoutVal(&writeDeadline);
+                        const int rc = left > 0 ? poll(&out, 1, left > INT_MAX ? INT_MAX : (int)left) : 0;
+                        if (rc > 0 || (rc < 0 && errno == EINTR)) continue;
+                        LogMsg(0, RS_RET_TIMED_OUT, LOG_WARNING,
+                               "mmexternal: program '%s' (pid %ld) did not accept the request within timeout (%ld ms); "
+                               "will be restarted and current message skipped",
+                               pData->szBinary, (long)pChildCtx->pid, pData->responseTimeout);
+                        terminateChild(pData, pChildCtx, 1000);
+                        skipReason = "request write timeout";
+                        ABORT_FINALIZE(RS_RET_DATAFAIL);
+                    }
+                    LogError(errno, RS_RET_ERR_WRITE_PIPE, "mmexternal: error sending message to program");
+                    ABORT_FINALIZE(RS_RET_ERR_WRITE_PIPE);
+                    break;
                 case EPIPE:
                     CHKiRet(cleanupChild(pData, pChildCtx));
                     if (!restartRequest(&progress)) {
@@ -746,7 +782,7 @@ static rsRetVal callExtProg(instanceData *__restrict__ const pData,
         }
     } while (progress.offset < (size_t)lenWrite + 1);
 
-    CHKiRet(processProgramReply(pData, pChildCtx, pMsg, &skipReason));
+    CHKiRet(processProgramReply(pData, pChildCtx, pMsg, (size_t)lenWrite, &skipReason));
 
 finalize_it:
     /* A skipped message continues unmodified; record it if requested. */

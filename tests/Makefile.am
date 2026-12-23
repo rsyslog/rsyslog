@@ -588,6 +588,8 @@ TESTS_DEFAULT = \
 	mmexternal-set-syslogtag-null-crash.sh \
 	mmexternal-interface-output-none.sh \
 	mmexternal-single-instance.sh \
+	mmexternal-reply-eof.sh \
+	mmexternal-escaped-reply.sh \
 	mmexternal-response-too-long.sh \
 	mmexternal-response-timeout.sh \
 	mmexternal-response-timeout-trickle.sh \
@@ -1217,6 +1219,8 @@ TESTS_LIBYAML = \
 	yaml-action-duplicate-name.sh \
 	yaml-action-copymsg.sh \
 	yaml-mmexternal-errorfile.sh \
+	yaml-mmexternal-escaped-reply.sh \
+	yaml-mmexternal-reply-eof.sh \
 	yaml-action-writeallmark-off.sh \
 	yaml-omfwd-errfile-maxsize.sh \
 	yaml-privdropuserid-groupid0.sh
