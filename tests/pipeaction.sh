@@ -13,13 +13,16 @@
 # it to the "regular" work file
 . ${srcdir:=.}/diag.sh init
 export NUMMESSAGES=20000
+# per-test FIFO name: pipeaction.sh and segmented-diskqueue-pipeaction.sh
+# share this script and may run at the same time under make check -j
+FIFO="$RSYSLOG_DYNNAME.fifo"
 generate_conf
 if [ "${QUEUE_TYPE:-disk}" = "segmentedDisk" ]; then
 	add_conf '
 global(workDirectory="'${RSYSLOG_DYNNAME}'.spool")
 main_queue(queue.type="segmentedDisk" queue.filename="mainq")
 template(name="outfmt" type="string" string="%msg:F,58:2%\n")
-if ($msg contains "msgnum:") then action(type="ompipe" pipe="rsyslog-testbench-fifo" template="outfmt")
+if ($msg contains "msgnum:") then action(type="ompipe" pipe="'$FIFO'" template="outfmt")
 '
 else
 	add_conf '
@@ -34,12 +37,12 @@ $template outfmt,"%msg:F,58:2%\n"
 # with pipes, we do not need to use absolute path names, so
 # we can simply refer to our working pipe via the usual relative
 # path name
-:msg, contains, "msgnum:" |rsyslog-testbench-fifo;outfmt
+:msg, contains, "msgnum:" |'$FIFO';outfmt
 '
 fi
-rm -f rsyslog-testbench-fifo
-mkfifo rsyslog-testbench-fifo
-cp rsyslog-testbench-fifo  $RSYSLOG_OUT_LOG &
+rm -f "$FIFO"
+mkfifo "$FIFO"
+cp "$FIFO" "$RSYSLOG_OUT_LOG" &
 CPPROCESS=$!
 echo background cp process id is $CPPROCESS
 
@@ -53,7 +56,7 @@ wait_shutdown
 # wait for the cp process to finish, do pipe-specific cleanup
 echo waiting for background cp to terminate...
 wait $CPPROCESS
-rm -f rsyslog-testbench-fifo
+rm -f "$FIFO"
 echo background cp has terminated, continue test...
 
 # and continue the usual checks
