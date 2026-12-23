@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
 
 usage() {
@@ -57,7 +58,10 @@ cmd_prepare_sources() {
 	[ -n "$source_root" ] || die "dist tarball has no source directory"
 	[ "$(find "$tmp_dir" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 1 ] ||
 		die "dist tarball must contain exactly one source directory"
-	mv "$source_root" "$tmp_dir/rsyslog-$version"
+	# The calendar version already names the dist directory rsyslog-<version>.
+	if [ "$source_root" != "$tmp_dir/rsyslog-$version" ]; then
+		mv "$source_root" "$tmp_dir/rsyslog-$version"
+	fi
 	tar -C "$tmp_dir" -czf "$output_dir/SOURCES/rsyslog-$version.tar.gz" \
 		"rsyslog-$version"
 
@@ -80,6 +84,37 @@ version = sys.argv[3]
 release = sys.argv[4]
 spec = spec_path.read_text(encoding="utf-8")
 policy = json.loads(policy_path.read_text(encoding="utf-8"))
+
+if policy.get("supplemental_gssapi_stream_driver"):
+    driver = "%{_libdir}/rsyslog/lmnsd_gssapi.so"
+    sections = re.compile(
+        r"(?m)^%(?P<name>files|description|package|prep|build|install|check|"
+        r"clean|changelog|pre|post|preun|postun|pretrans|posttrans|"
+        r"[a-z]*trigger[a-z]*)(?:[ \t].*)?$"
+    )
+    headers = list(sections.finditer(spec))
+    matches = [
+        (idx, header) for idx, header in enumerate(headers)
+        if re.fullmatch(r"%files[ \t]+gssapi(?:[ \t]+-f[ \t]+\S+)*[ \t]*",
+                        header.group())
+    ]
+    if len(matches) != 1:
+        raise SystemExit("expected exactly one %files gssapi section")
+    idx, header = matches[0]
+    end = headers[idx + 1].start() if idx + 1 < len(headers) else len(spec)
+    ownership = re.compile(rf"(?m)^[ \t]*(?:%[^\n]*[ \t]+)?{re.escape(driver)}[ \t]*$")
+    occurrences = list(ownership.finditer(spec))
+    if len(occurrences) > 1 or any(not header.end() < m.start() < end for m in occurrences):
+        raise SystemExit("lmnsd_gssapi.so is already assigned outside its unique %files gssapi entry")
+    if not occurrences:
+        # Keep the new entry under any default attributes declared at the
+        # beginning of this native package manifest.
+        body_start = header.end() + 1
+        defaults = re.match(r"(?:[ \t]*(?:#[^\n]*|%defattr\([^\n]*\))?\n)*",
+                            spec[body_start:end])
+        insert = body_start + defaults.end()
+        spec = spec[:insert] + driver + "\n" + spec[insert:]
+
 
 manifest_directive = re.compile(r"^%(?!\{)([A-Za-z]+)(?:\([^)]*\))?(?:\s+|$)")
 main_files_header = re.compile(r"^%files(?:\s+-f\s+\S+)*\s*$")
