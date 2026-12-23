@@ -14,10 +14,17 @@ separately where already available.
 | EPEL 9 | non-critical | EL9 plus EPEL 9 |
 | EPEL 10 | non-critical | EL10 plus EPEL 10 |
 
-The generic EL10 build uses Mock with CentOS Stream 10 + EPEL and a CentOS
-Stream packaging baseline. Treat its signed-pull migration as a pilot; it is
-not proof that the produced RPMs install on native RHEL, nor does it cover
-EL8 or EL9. Do not represent an EPEL build as a native RHEL artifact.
+The EL10 build (`el10_daily_stable.yml`) covers the EPEL 10 row. It keeps
+the legacy Adiscon package layout: the spec comes from
+`rsyslog/rsyslog-pkg-rhel-centos` (`v8-stable-el7.spec`, EPEL flavour) and
+builds with Mock on AlmaLinux 10 + EPEL. Unlike the legacy job, it does not
+build third-party libraries itself. It uses CRB librdkafka and EPEL
+qpid-proton instead of bundled or downloaded copies, and it skips the HTML
+manual, which the legacy job built with Sphinx from PyPI. The policy's
+`spec_replacements` record each of these edits. This is not proof that the
+produced RPMs install on native RHEL, nor does it cover EL8 or EL9. Do not
+represent an EPEL build as a native RHEL artifact. The verification job
+lists the subpackages that need EPEL or CRB on each EL10 rebuild.
 
 For each row, record the baseline source RPM or dist-git commit, exact Mock
 configuration and dependency repos. Verify the default dependency and module
