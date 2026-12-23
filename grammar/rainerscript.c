@@ -6396,7 +6396,7 @@ static void cnfstmtOptimizeCall(struct cnfstmt *stmt) {
         stmt->d.s_call.ruleset = pRuleset;
     } else {
         stmt->d.s_call.ruleset = NULL;
-        stmt->d.s_call.stmt = pRuleset->root;
+        stmt->d.s_call.root = &pRuleset->root;
     }
 done:
     free(rsName);

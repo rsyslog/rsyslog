@@ -131,6 +131,11 @@ collection, and process orchestration).
   `tests/yaml-imtcp-ratelimit-first-drop.sh` covers burst-one admission and the
   first-drop label through YAML and requires imtcp and libyaml.
 
+- `ruleset.c` `call` execution of a callee whose root statement list is
+  replaced by the optimizer is covered by
+  `tests/rscript_ruleset_call-optimized-root.sh`: the call statement must
+  follow the callee's current root, not a statement freed by optimization.
+
 ## Coding expectations
 - Follow `COMMENTING_STYLE.md` and add/update "Concurrency & Locking" blocks in
   files that manage shared state (queues, network sessions, statistics).

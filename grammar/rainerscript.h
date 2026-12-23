@@ -150,7 +150,11 @@ struct cnfstmt {
         } s_unset;
         struct {
             es_str_t *name;
-            struct cnfstmt *stmt;
+            /* address of the callee's root pointer, not the root itself: the
+             * callee may be optimized after this statement, which can replace
+             * (and free) its first statement. Must be read at call time.
+             */
+            struct cnfstmt **root;
             ruleset_t *ruleset; /* non-NULL if the ruleset has a queue assigned */
         } s_call;
         struct {
