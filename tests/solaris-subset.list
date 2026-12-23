@@ -151,3 +151,8 @@ skip yaml-czmq-curveclient-setup.sh
 # percentile_stats YAML frontend companion: same backend as perctile-simple.sh,
 # which keeps covering the cardinality limit on Solaris.
 skip yaml-perctile-simple.sh
+
+# preserveFQDN HUP refresh uses an LD_PRELOAD gethostname() override;
+# both frontends stay covered on Linux.
+skip preservefqdn-hup.sh
+skip yaml-preservefqdn-hup.sh

@@ -73,6 +73,11 @@ collection, and process orchestration).
   `regex.maxKeyLength` boundary: a key at the limit is still matched, a
   longer key returns the table's `nomatch` value, and `0` disables the
   limit; the rendered lookup results are the oracle.
+- `tests/preservefqdn-hup.sh` (RainerScript) and
+  `tests/yaml-preservefqdn-hup.sh` (YAML) cover the `glbl.c` local host name
+  refresh on HUP with `preserveFQDN="on"`: each HUP picks up the current
+  `gethostname()` result (LD_PRELOAD override), including a return to a name
+  seen before, and every message is stamped with the name valid at that time.
 - `tests/imtcp-tls-gtls-certinfo-long-names.sh` (and its `-vg` wrapper)
   covers the `nsd_gtls.c` peer certificate-info dump with a long DN and SAN,
   i.e. the name buffer growth path (GnuTLS tests and imtcp required).
