@@ -29,8 +29,8 @@
   "control_replacements": [
     {
       "pattern": "Build-Depends: debhelper-compat \\(= 13\\),",
-      "replacement": "Build-Depends: debhelper-compat (= 13),\\n               libyaml-dev,\\n               libprotobuf-c-dev,\\n               protobuf-c-compiler,\\n               libsnappy-dev,",
-      "reason": "Current upstream adds YAML configuration and native impstats push support whose build dependencies postdate Debian 13's rsyslog source package."
+      "replacement": "Build-Depends: debhelper-compat (= 13),\\n               libmaxminddb-dev,\\n               libnet1-dev,\\n               libpcap-dev,\\n               librabbitmq-dev,\\n               libqpid-proton11-dev,\\n               libyaml-dev,\\n               libprotobuf-c-dev,\\n               protobuf-c-compiler,\\n               libsnappy-dev,",
+      "reason": "Current upstream adds YAML configuration and native impstats push support whose build dependencies postdate Debian 13's rsyslog source package. The MaxMind DB, libnet, libpcap, RabbitMQ and Qpid Proton libraries enable the mmdblookup, omudpspoof, impcap, omrabbitmq and omazureeventhubs add-on packages of the feature contract."
     }
   ],
   "install_manifest_additions": [
@@ -50,12 +50,7 @@
       "reason": "Current upstream adds the GSSAPI network stream driver after Debian 13's rsyslog install manifest; ship it with the other GSSAPI plugins."
     }
   ],
-  "not_installed_paths": [
-    {
-      "path": "usr/lib/*/rsyslog/omkinesis.so",
-      "reason": "Current upstream auto-enables omkinesis when libcurl supports it, but the native Debian 13 packaging has no package for this optional module."
-    }
-  ],
+  "not_installed_paths": [],
   "patch_refreshes": [
     {
       "patch": "Don-t-create-a-database.patch",

@@ -21,6 +21,17 @@
 #   auto-enabled configure option that no target policy covers, so a new
 #   module fails its own pull request instead of the nightly package builds.
 #   The policies are not distributed, so a distribution tarball skips this.
+# - package-feature-overlay.py turns the feature contract into Debian
+#   packaging.  A small native-layout fixture checks that several modules
+#   share one bundle package (one control stanza, one manifest), that the
+#   former one-module package names become Provides/Conflicts/Replaces, that
+#   a native "--disable-" line gives way to the contract, that a module
+#   behind a native wildcard manifest entry or without its optional build
+#   dependency is left out, and that the profile packages depend on the
+#   packages that really ship their modules and list those modules for the
+#   smoke test.  A second fixture that still declares a former one-module
+#   package must get no bundle at all.  The oracle is the generated control,
+#   rules and manifest text; nothing is built.
 # - Alpine prepare-sources handles an APKBUILD with no autoconf dependency
 #   and a bare release URL. Check the resulting dependency, local source URL,
 #   version fields, and repacked source tarball.
@@ -281,6 +292,126 @@ if python3 "$guard" "$fixture" 2>"$work_dir/guard.err"; then
 fi
 grep -F 'fedora44-daily-stable-policy.yml: add omfixture to disabled_optional_modules' "$work_dir/guard.err" >/dev/null
 grep -F 'debian-daily-stable-13-policy.yml: add usr/lib/*/rsyslog/omfixture.so' "$work_dir/guard.err" >/dev/null
+
+# Debian overlay: bundles, alias names and profile resolution (see the head
+# comment).  The fixture mirrors the parts of the native Ubuntu packaging the
+# overlay touches.  It uses str.removeprefix(), introduced in Python 3.9.
+overlay="$repo_dir/devtools/release/package-feature-overlay.py"
+contract="$repo_dir/.github/daily-stable-package-features.yml"
+if python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))'; then
+	make_deb_fixture() {
+		mkdir -p "$1"
+		{
+			printf '%s\n' 'Source: rsyslog' \
+				'Build-Depends: debhelper-compat (= 13),' \
+				'               libyaml-dev,' \
+				'               libcurl4-openssl-dev,' \
+				'               libprotobuf-c-dev,' \
+				'               liblognorm-dev,' \
+				'               libmaxminddb-dev,' \
+				'               libssl-dev,' \
+				'               libgnutls28-dev' \
+				''
+			for package in rsyslog rsyslog-gnutls rsyslog-openssl rsyslog-relp \
+				rsyslog-elasticsearch rsyslog-kafka rsyslog-mysql rsyslog-doc "${@:2}"; do
+				printf '%s\n' "Package: $package" 'Architecture: any' \
+					"Description: fixture $package" ' Fixture.' ''
+			done
+		} >"$1/control"
+		printf '%s\n' 'override_dh_auto_configure:' \
+			$'\tdh_auto_configure -- \\' \
+			$'\t\t--enable-gnutls \\' \
+			$'\t\t--enable-openssl \\' \
+			$'\t\t--enable-omstdout \\' \
+			$'\t\t--enable-omprog \\' \
+			$'\t\t--disable-fmhttp \\' \
+			$'\t\t--enable-relp' >"$1/rules"
+		printf '%s\n' 'usr/lib/*/rsyslog/imtcp.so' 'usr/lib/*/rsyslog/pm*.so' >"$1/rsyslog.install"
+		printf '%s\n' 'usr/lib/*/rsyslog/lmnsd_gtls.so' >"$1/rsyslog-gnutls.install"
+		printf '%s\n' 'usr/lib/*/rsyslog/lmnsd_ossl.so' >"$1/rsyslog-openssl.install"
+		printf '%s\n' 'usr/lib/*/rsyslog/imrelp.so' 'usr/lib/*/rsyslog/omrelp.so' >"$1/rsyslog-relp.install"
+		printf '%s\n' 'usr/lib/*/rsyslog/omelasticsearch.so' >"$1/rsyslog-elasticsearch.install"
+		printf '%s\n' 'usr/lib/*/rsyslog/omkafka.so' >"$1/rsyslog-kafka.install"
+		printf '%s\n' 'usr/lib/*/rsyslog/ommysql.so' >"$1/rsyslog-mysql.install"
+	}
+	# "! grep" does not trip errexit, so absence checks go through this.
+	refute() {
+		if "$@" >/dev/null; then
+			echo "unexpected match: $*" >&2
+			exit 1
+		fi
+	}
+	# stanza PACKAGE FILE: print one binary package stanza of a control file.
+	stanza() {
+		awk -v want="Package: $1" 'BEGIN { RS = ""; ORS = "\n" } index($0, want "\n") == 1' "$2"
+	}
+
+	deb_native="$work_dir/deb-native"
+	make_deb_fixture "$deb_native"
+	python3 "$overlay" debian "$deb_native" "$contract" >"$work_dir/deb-native.log"
+	# One bundle package for several modules, each module in its manifest.
+	test "$(grep -c '^Package: rsyslog-extras$' "$deb_native/control")" -eq 1
+	for module in omstdout imbeats mmsnareparse omsendertrack mmaudit mmsnmptrapd fmhttp; do
+		grep -Fx "usr/lib/\${DEB_HOST_MULTIARCH}/rsyslog/$module.so" \
+			"$deb_native/rsyslog-extras.install" >/dev/null
+	done
+	grep -Fx 'usr/lib/${DEB_HOST_MULTIARCH}/rsyslog/omkinesis.so' "$deb_native/rsyslog-contrib.install" >/dev/null
+	# Former one-module names stay installable and cannot coexist.
+	stanza rsyslog-extras "$deb_native/control" >"$work_dir/extras.stanza"
+	grep -F 'Provides: rsyslog-omstdout (= ${binary:Version}),' "$work_dir/extras.stanza" >/dev/null
+	grep -F 'Conflicts: rsyslog-omstdout,' "$work_dir/extras.stanza" >/dev/null
+	grep -F 'Replaces: rsyslog-omstdout,' "$work_dir/extras.stanza" >/dev/null
+	# The native disable line is gone, the enable line is there once.
+	refute grep -F -- '--disable-fmhttp' "$deb_native/rules"
+	test "$(grep -c -- '--enable-fmhttp ' "$deb_native/rules")" -eq 1
+	test "$(grep -c -- '--enable-omstdout ' "$deb_native/rules")" -eq 1
+	# pm*.so in the native manifest would swallow these; they are not built.
+	refute grep -F -e '--enable-pmnull' -e '--enable-pmnormalize' "$deb_native/rules"
+	grep -F 'pmnull: rsyslog.install would take it by wildcard, not built' "$work_dir/deb-native.log" >/dev/null
+	# libmaxminddb-dev is declared, libpcap-dev is not.
+	grep -Fx 'Package: rsyslog-mmdblookup' "$deb_native/control" >/dev/null
+	refute grep -Fx 'Package: rsyslog-impcap' "$deb_native/control"
+	refute grep -F -- '--enable-impcap' "$deb_native/rules"
+	# Profiles name the packages that own their modules, natively or not.
+	stanza rsyslog-standard "$deb_native/control" >"$work_dir/standard.stanza"
+	for package in rsyslog rsyslog-openssl rsyslog-gnutls rsyslog-omhttp rsyslog-omotel \
+		rsyslog-mmnormalize rsyslog-extras rsyslog-relp rsyslog-elasticsearch; do
+		grep -F " $package (= \${binary:Version})" "$work_dir/standard.stanza" >/dev/null
+	done
+	refute grep -F -e rsyslog-contrib -e rsyslog-kafka -e rsyslog-mmdblookup "$work_dir/standard.stanza"
+	stanza rsyslog-full "$deb_native/control" >"$work_dir/full.stanza"
+	for package in rsyslog-extras rsyslog-contrib rsyslog-kafka rsyslog-mmdblookup rsyslog-omazuredce; do
+		grep -F " $package (= \${binary:Version})" "$work_dir/full.stanza" >/dev/null
+	done
+	# Database packages ask debconf questions: suggested, never pulled in.
+	grep -F 'Suggests: rsyslog-mysql' "$work_dir/full.stanza" >/dev/null
+	refute grep -F -e 'rsyslog-mysql (=' -e rsyslog-doc -e rsyslog-standard "$work_dir/full.stanza"
+	# The module lists drive the published-package smoke test.
+	grep -Fx 'debian/rsyslog-standard.modules usr/share/rsyslog/profiles/' \
+		"$deb_native/rsyslog-standard.install" >/dev/null
+	for module in lmnsd_ossl lmnsd_gtls omhttp omotel mmnormalize imbeats fmhttp imrelp omelasticsearch; do
+		grep -Fx "$module" "$deb_native/rsyslog-standard.modules" >/dev/null
+	done
+	refute grep -Fx -e omkinesis -e mmdblookup -e pmnull "$deb_native/rsyslog-standard.modules"
+	grep -Fx omkinesis "$deb_native/rsyslog-full.modules" >/dev/null
+	grep -Fx mmdblookup "$deb_native/rsyslog-full.modules" >/dev/null
+	# A second run must not change anything.
+	cp -r "$deb_native" "$work_dir/deb-native-first"
+	python3 "$overlay" debian "$deb_native" "$contract" >/dev/null
+	diff -r "$work_dir/deb-native-first" "$deb_native"
+
+	# A baseline that still has a former one-module package keeps that split.
+	deb_legacy="$work_dir/deb-legacy"
+	make_deb_fixture "$deb_legacy" rsyslog-imbeats
+	printf '%s\n' 'usr/lib/*/rsyslog/imbeats.so' >"$deb_legacy/rsyslog-imbeats.install"
+	python3 "$overlay" debian "$deb_legacy" "$contract" >/dev/null
+	refute grep -F -e 'Package: rsyslog-extras' -e 'Package: rsyslog-contrib' "$deb_legacy/control"
+	refute grep -F -- '--enable-mmaudit' "$deb_legacy/rules"
+	stanza rsyslog-standard "$deb_legacy/control" | grep -F ' rsyslog-imbeats (= ${binary:Version})' >/dev/null
+	grep -Fx imbeats "$deb_legacy/rsyslog-standard.modules" >/dev/null
+else
+	echo "Skipping Debian feature overlay checks: need Python 3.9+"
+fi
 
 # Alpine 3.24 switched to a bare release URL and dropped the autoconf
 # dependency. Exercise the same prepare-sources command the APK build uses.

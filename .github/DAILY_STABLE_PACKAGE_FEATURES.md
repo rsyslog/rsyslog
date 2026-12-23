@@ -5,13 +5,12 @@ packaging. The shared contract in `daily-stable-package-features.yml` adds the
 small Adiscon-maintained feature delta without replacing the native package
 layout.
 
-The prototype contract requires:
+The contract requires:
 
 - libyaml-backed YAML configuration support in the base `rsyslog` package;
 - separately installable OpenSSL, GnuTLS, `omhttp`, `omotel`, and `omazuredce`
   module packages;
-- an `rsyslog-standard` profile that pulls in the TLS drivers and `omotel`;
-- an `rsyslog-full` profile that extends `standard` with `omazuredce`; and
+- an `rsyslog-standard` and an `rsyslog-full` profile package; and
 - published-package smoke tests that parse YAML and load every profile module.
 
 The overlay fails when a native baseline disables YAML, omits the distribution's
@@ -19,7 +18,7 @@ YAML development dependency, or no longer contains a unique structural anchor.
 This makes native packaging drift a review event instead of silently generating
 a different package.
 
-The module package names follow native conventions:
+The names of these five module packages follow native conventions:
 
 | Packaging family | OpenSSL | GnuTLS | omhttp | omotel | omazuredce |
 | --- | --- | --- | --- | --- | --- |
@@ -34,13 +33,84 @@ family; the overlay fails when the native baseline does not declare it.  On
 Debian and Ubuntu, a module that the native packaging already installs in
 another package is left there and gets no add-on package.
 
-`mmnormalize` is such an entry, limited to `deb`.  Debian ships it natively;
-Ubuntu 26.04 drops it because liblognorm is in universe, so the archive
-offers it there as the add-on package `rsyslog-mmnormalize`, the same name
-the legacy Ubuntu PPA uses.  It is not part of a profile.
+## Add-on packages on Debian and Ubuntu
+
+The goal is a best-practice distribution that stays close to each
+distribution's own packaging and still covers unusual needs.  The rules below
+apply to the `deb` family first; RPM and apk targets keep the five module
+packages and the profiles they had before, until they are moved over
+deliberately.
+
+A package boundary is a foreign library.  A module that needs a library the
+`rsyslog` package does not already depend on gets its own package, so that
+library is installed only for users who want the module.  Modules without such
+a library are grouped, because a package of its own costs more metadata than
+the module is large:
+
+| Package | Content | Notes |
+| --- | --- | --- |
+| `rsyslog-extras` | `omstdout`, `imbeats`, `mmsnareparse`, `omsendertrack`, `mmaudit`, `mmsnmptrapd`, `fmhttp`, `pmnull` | project-maintained, no extra library |
+| `rsyslog-contrib` | `mmjsontransform`, `omruleset`, `omkinesis`, `improg`, `mmcount` | contributed, experimental or deprecated; best effort |
+| `rsyslog-mmnormalize` | `mmnormalize`, `pmnormalize` | liblognorm; only where the distribution does not ship it |
+| `rsyslog-mmdblookup` | `mmdblookup` | libmaxminddb |
+| `rsyslog-udpspoof` | `omudpspoof` | libnet |
+| `rsyslog-impcap` | `impcap` | libpcap; contributed |
+| `rsyslog-rabbitmq` | `omrabbitmq` | librabbitmq; contributed |
+| `rsyslog-omazureeventhubs` | `omazureeventhubs` | Qpid Proton |
+
+In the contract, a `bundles` entry defines a shared package and a module joins
+it with `"bundle": "<name>"`.  Alpine packages one plugin per subpackage
+natively, so a bundled module must either exclude `apk` in `families` or carry
+its own apk package name.
+
+The overlay never changes what a native package contains:
+
+- A module the native packaging already installs stays in its native package
+  and gets no add-on package.
+- A module that a wildcard entry of a native manifest (for example `pm*.so`)
+  would pick up is not built at all.  On current Debian and Ubuntu this
+  affects `pmnull` and `pmnormalize`.
+- A native `--disable-<module>` configure line is removed when the contract
+  enables that module; any other spelling fails the overlay.
+- An entry with `"optional_build_dependency": true` is built only where the
+  target's policy declares its `build_dependencies` package (a list names
+  alternative spellings).  A target without the library gets no package
+  instead of a self-built library.  Other entries fail the overlay when their
+  build dependency is missing.
+
+`legacy_package_names` lists the one-module package names of the older
+channels.  The package that now carries the module declares them as
+`Provides`, `Conflicts` and `Replaces`, so `apt install rsyslog-imbeats` keeps
+working.  A baseline that still declares one of these names as a real package
+is a legacy-layout target (the PPA-compatible Ubuntu builds): no bundle is
+built there, its users keep the split they know.
+
+## Profiles
+
+`rsyslog-standard` is a support promise: the same project-maintained set on
+every native-layout Debian and Ubuntu target, each module load-tested after
+publication.  It covers the TLS drivers, RELP, `omhttp`, `omotel`,
+Elasticsearch output, `mmnormalize` and `rsyslog-extras`.  The overlay fails if
+one of these is unavailable on a native-layout target (`"strict": true`).
+
+`rsyslog-full` depends on every `rsyslog-*` package the target builds,
+including `rsyslog-contrib`, except documentation.  `rsyslog-mysql` and
+`rsyslog-pgsql` are only suggested, because they ask configuration questions
+during installation.
+
+A profile names modules, not packages.  The overlay resolves each module to
+the package that ships it on the target (an add-on, a bundle, or a native
+package named through `native_modules`), so the same profile yields correct
+dependencies under every package split.  Each profile package installs the
+list of modules it covers as `/usr/share/rsyslog/profiles/<package>.modules`;
+`package-feature-smoke.sh` loads every module listed there.
+A module that cannot pass a bare load in a config check is marked
+`"load_test": false` and left out of the list; this applies to `impcap`,
+which refuses a configuration without an interface.
 
 Both profiles depend on the exact build version of the base and their selected
-modules. Published verification installs `standard` before `full`, then checks
-the installed version, module ownership, YAML parsing, and module loading.
+packages. Published verification installs `standard` before `full`, then checks
+the installed version, version-locked dependencies, module ownership, YAML
+parsing, and module loading.
 Scheduled workflow failures continue to create or update the
 distribution-specific daily-stable failure issue.

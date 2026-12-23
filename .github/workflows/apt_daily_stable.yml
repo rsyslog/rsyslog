@@ -966,20 +966,32 @@ jobs:
               [ "$(dpkg-query -W -f='${Version}\n' "$package")" = "$VERSION" ]
             done
             apt-get install -y "rsyslog-full=$VERSION"
-            full_dependencies="$(dpkg-query -W -f='${Depends}\n' rsyslog-full)"
-            expected_full_dependencies="$(
-              printf '%s\n' \
-                "rsyslog (= $VERSION)" \
-                "rsyslog-openssl (= $VERSION)" \
-                "rsyslog-gnutls (= $VERSION)" \
-                "rsyslog-omotel (= $VERSION)" \
-                "rsyslog-omazuredce (= $VERSION)" | sort
-            )"
+            # rsyslog-full depends on every add-on the target offers, so its
+            # exact set differs by target.  Each rsyslog dependency must be
+            # locked to this version, and the core set must be present.
             actual_full_dependencies="$(
-              printf '%s\n' "$full_dependencies" | tr ',' '\n' |
+              dpkg-query -W -f='${Depends}\n' rsyslog-full | tr ',' '\n' |
                 sed 's/^ *//; s/ *$//' | grep '^rsyslog' | sort
             )"
-            [ "$actual_full_dependencies" = "$expected_full_dependencies" ]
+            if printf '%s\n' "$actual_full_dependencies" | grep -Fv "(= $VERSION)"; then
+              echo "rsyslog-full has dependencies that are not locked to $VERSION" >&2
+              exit 1
+            fi
+            for package in rsyslog rsyslog-openssl rsyslog-gnutls rsyslog-omotel \
+              rsyslog-omazuredce; do
+              printf '%s\n' "$actual_full_dependencies" | grep -Fxq "$package (= $VERSION)"
+            done
+            # Every module a profile lists must be installed with it.
+            for profile in rsyslog-standard rsyslog-full; do
+              module_list="/usr/share/rsyslog/profiles/$profile.modules"
+              [ -s "$module_list" ]
+              while IFS= read -r module; do
+                dpkg-query -S "*/rsyslog/$module.so" > /dev/null || {
+                  echo "$profile lists $module, but no installed package ships it" >&2
+                  exit 1
+                }
+              done < "$module_list"
+            done
             installed_version="$(dpkg-query -W -f='${Version}\n' rsyslog)"
             [ "$installed_version" = "$VERSION" ] || {
               echo "installed rsyslog version $installed_version does not match $VERSION" >&2

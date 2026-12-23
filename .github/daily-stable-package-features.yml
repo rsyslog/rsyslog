@@ -77,17 +77,265 @@
       "module": "mmnormalize",
       "configure_flag": "--enable-mmnormalize",
       "module_file": "mmnormalize.so",
-      "summary": "Log normalization module for rsyslog",
-      "description": "This package provides the mmnormalize message modification module, which parses messages with liblognorm rule bases.",
-      "families": ["deb"],
+      "families": [
+        "deb"
+      ],
       "build_dependencies": {
         "deb": "liblognorm-dev"
       },
+      "bundle": "mmnormalize"
+    },
+    {
+      "module": "pmnormalize",
+      "configure_flag": "--enable-pmnormalize",
+      "module_file": "pmnormalize.so",
+      "families": [
+        "deb"
+      ],
+      "bundle": "mmnormalize",
+      "build_dependencies": {
+        "deb": "liblognorm-dev"
+      }
+    },
+    {
+      "module": "omstdout",
+      "configure_flag": "--enable-omstdout",
+      "module_file": "omstdout.so",
+      "families": [
+        "deb"
+      ],
+      "bundle": "extras",
+      "legacy_package_names": {
+        "deb": [
+          "rsyslog-omstdout"
+        ]
+      }
+    },
+    {
+      "module": "imbeats",
+      "configure_flag": "--enable-imbeats",
+      "module_file": "imbeats.so",
+      "families": [
+        "deb"
+      ],
+      "bundle": "extras",
+      "legacy_package_names": {
+        "deb": [
+          "rsyslog-imbeats"
+        ]
+      }
+    },
+    {
+      "module": "mmsnareparse",
+      "configure_flag": "--enable-mmsnareparse",
+      "module_file": "mmsnareparse.so",
+      "families": [
+        "deb"
+      ],
+      "bundle": "extras",
+      "legacy_package_names": {
+        "deb": [
+          "rsyslog-mmsnareparse"
+        ]
+      }
+    },
+    {
+      "module": "omsendertrack",
+      "configure_flag": "--enable-omsendertrack",
+      "module_file": "omsendertrack.so",
+      "families": [
+        "deb"
+      ],
+      "bundle": "extras",
+      "legacy_package_names": {
+        "deb": [
+          "rsyslog-omsendertrack"
+        ]
+      }
+    },
+    {
+      "module": "mmaudit",
+      "configure_flag": "--enable-mmaudit",
+      "module_file": "mmaudit.so",
+      "families": [
+        "deb"
+      ],
+      "bundle": "extras"
+    },
+    {
+      "module": "mmsnmptrapd",
+      "configure_flag": "--enable-mmsnmptrapd",
+      "module_file": "mmsnmptrapd.so",
+      "families": [
+        "deb"
+      ],
+      "bundle": "extras"
+    },
+    {
+      "module": "pmnull",
+      "configure_flag": "--enable-pmnull",
+      "module_file": "pmnull.so",
+      "families": [
+        "deb"
+      ],
+      "bundle": "extras"
+    },
+    {
+      "module": "fmhttp",
+      "configure_flag": "--enable-fmhttp",
+      "module_file": "fmhttp.so",
+      "families": [
+        "deb"
+      ],
+      "bundle": "extras"
+    },
+    {
+      "module": "mmjsontransform",
+      "configure_flag": "--enable-mmjsontransform",
+      "module_file": "mmjsontransform.so",
+      "families": [
+        "deb"
+      ],
+      "bundle": "contrib"
+    },
+    {
+      "module": "omruleset",
+      "configure_flag": "--enable-omruleset",
+      "module_file": "omruleset.so",
+      "families": [
+        "deb"
+      ],
+      "bundle": "contrib"
+    },
+    {
+      "module": "omkinesis",
+      "configure_flag": "--enable-omkinesis",
+      "module_file": "omkinesis.so",
+      "families": [
+        "deb"
+      ],
+      "bundle": "contrib",
+      "legacy_package_names": {
+        "deb": [
+          "rsyslog-omkinesis"
+        ]
+      }
+    },
+    {
+      "module": "improg",
+      "configure_flag": "--enable-improg",
+      "module_file": "improg.so",
+      "families": [
+        "deb"
+      ],
+      "bundle": "contrib",
+      "legacy_package_names": {
+        "deb": [
+          "rsyslog-improg"
+        ]
+      }
+    },
+    {
+      "module": "mmcount",
+      "configure_flag": "--enable-mmcount",
+      "module_file": "mmcount.so",
+      "families": [
+        "deb"
+      ],
+      "bundle": "contrib"
+    },
+    {
+      "module": "mmdblookup",
+      "configure_flag": "--enable-mmdblookup",
+      "module_file": "mmdblookup.so",
+      "summary": "MaxMind DB lookup module for rsyslog",
+      "description": "This package provides the mmdblookup message modification module, which adds GeoIP information from a MaxMind DB file to messages.",
+      "families": [
+        "deb"
+      ],
+      "build_dependencies": {
+        "deb": "libmaxminddb-dev"
+      },
+      "optional_build_dependency": true,
       "package_names": {
-        "deb": "rsyslog-mmnormalize",
-        "rpm": "rsyslog-mmnormalize",
-        "opensuse": "rsyslog-module-mmnormalize",
-        "apk": "rsyslog-mmnormalize"
+        "deb": "rsyslog-mmdblookup"
+      }
+    },
+    {
+      "module": "omudpspoof",
+      "configure_flag": "--enable-omudpspoof",
+      "module_file": "omudpspoof.so",
+      "summary": "UDP output with spoofed sender address for rsyslog",
+      "description": "This package provides the omudpspoof output module, which forwards messages over UDP while keeping the original sender address.",
+      "families": [
+        "deb"
+      ],
+      "build_dependencies": {
+        "deb": "libnet1-dev"
+      },
+      "optional_build_dependency": true,
+      "package_names": {
+        "deb": "rsyslog-udpspoof"
+      }
+    },
+    {
+      "module": "impcap",
+      "configure_flag": "--enable-impcap",
+      "module_file": "impcap.so",
+      "summary": "Network packet capture input module for rsyslog",
+      "description": "This package provides the contributed impcap input module, which reads packets from a network interface or capture file. It is provided on a best-effort basis.",
+      "families": [
+        "deb"
+      ],
+      "build_dependencies": {
+        "deb": "libpcap-dev"
+      },
+      "optional_build_dependency": true,
+      "package_names": {
+        "deb": "rsyslog-impcap"
+      },
+      "load_test": false
+    },
+    {
+      "module": "omrabbitmq",
+      "configure_flag": "--enable-omrabbitmq",
+      "module_file": "omrabbitmq.so",
+      "summary": "RabbitMQ output module for rsyslog",
+      "description": "This package provides the contributed omrabbitmq output module for sending messages to RabbitMQ over AMQP 0-9-1. It is provided on a best-effort basis.",
+      "families": [
+        "deb"
+      ],
+      "build_dependencies": {
+        "deb": "librabbitmq-dev"
+      },
+      "optional_build_dependency": true,
+      "package_names": {
+        "deb": "rsyslog-rabbitmq"
+      },
+      "legacy_package_names": {
+        "deb": [
+          "rsyslog-omrabbitmq"
+        ]
+      }
+    },
+    {
+      "module": "omazureeventhubs",
+      "configure_flag": "--enable-omazureeventhubs",
+      "module_file": "omazureeventhubs.so",
+      "summary": "Microsoft Azure Event Hubs output module for rsyslog",
+      "description": "This package provides the omazureeventhubs output module for sending messages to Microsoft Azure Event Hubs over AMQP 1.0.",
+      "families": [
+        "deb"
+      ],
+      "build_dependencies": {
+        "deb": [
+          "libqpid-proton11-dev",
+          "libqpid-proton-dev"
+        ]
+      },
+      "optional_build_dependency": true,
+      "package_names": {
+        "deb": "rsyslog-omazureeventhubs"
       }
     }
   ],
@@ -95,23 +343,121 @@
     {
       "profile": "standard",
       "summary": "Rsyslog standard functionality profile",
-      "modules": ["openssl", "gnutls", "omotel"],
+      "modules": [
+        "openssl",
+        "gnutls",
+        "omotel"
+      ],
       "package_names": {
         "deb": "rsyslog-standard",
         "rpm": "rsyslog-standard",
         "opensuse": "rsyslog-standard",
         "apk": "rsyslog-standard"
+      },
+      "strict": true,
+      "additional_modules": {
+        "deb": [
+          "omhttp",
+          "mmnormalize",
+          "omstdout",
+          "imbeats",
+          "mmsnareparse",
+          "omsendertrack",
+          "mmaudit",
+          "mmsnmptrapd",
+          "fmhttp"
+        ]
+      },
+      "native_modules": {
+        "deb": [
+          "imrelp.so",
+          "omrelp.so",
+          "omelasticsearch.so"
+        ]
       }
     },
     {
       "profile": "full",
       "summary": "Rsyslog extended functionality profile",
-      "modules": ["openssl", "gnutls", "omotel", "omazuredce"],
+      "modules": [
+        "openssl",
+        "gnutls",
+        "omotel",
+        "omazuredce"
+      ],
       "package_names": {
         "deb": "rsyslog-full",
         "rpm": "rsyslog-full",
         "opensuse": "rsyslog-full",
         "apk": "rsyslog-full"
+      },
+      "additional_modules": {
+        "deb": [
+          "omhttp",
+          "mmnormalize",
+          "pmnormalize",
+          "omstdout",
+          "imbeats",
+          "mmsnareparse",
+          "omsendertrack",
+          "mmaudit",
+          "mmsnmptrapd",
+          "pmnull",
+          "fmhttp"
+        ]
+      },
+      "native_modules": {
+        "deb": [
+          "imrelp.so",
+          "omrelp.so",
+          "omelasticsearch.so"
+        ]
+      },
+      "everything": [
+        "deb"
+      ],
+      "exclude": {
+        "deb": [
+          "rsyslog-doc"
+        ]
+      },
+      "suggest_only": {
+        "deb": [
+          "rsyslog-mysql",
+          "rsyslog-pgsql"
+        ]
+      }
+    }
+  ],
+  "bundles": [
+    {
+      "bundle": "extras",
+      "summary": "Additional rsyslog modules without extra dependencies",
+      "description": "This package provides project-maintained rsyslog modules that need no library beyond those of the rsyslog package and that the distribution does not ship itself, for example omstdout, imbeats, mmsnareparse, omsendertrack, mmaudit, mmsnmptrapd and fmhttp.",
+      "package_names": {
+        "deb": "rsyslog-extras",
+        "rpm": "rsyslog-extras",
+        "opensuse": "rsyslog-extras"
+      }
+    },
+    {
+      "bundle": "contrib",
+      "summary": "Contributed and experimental rsyslog modules",
+      "description": "This package provides contributed, experimental or deprecated rsyslog modules that need no library beyond those of the rsyslog package, for example mmjsontransform, omruleset, omkinesis, improg and mmcount. They are provided on a best-effort basis.",
+      "package_names": {
+        "deb": "rsyslog-contrib",
+        "rpm": "rsyslog-contrib",
+        "opensuse": "rsyslog-contrib"
+      }
+    },
+    {
+      "bundle": "mmnormalize",
+      "summary": "Log normalization modules for rsyslog",
+      "description": "This package provides the liblognorm-based message normalization module mmnormalize and, where the target allows it, the pmnormalize parser module.",
+      "package_names": {
+        "deb": "rsyslog-mmnormalize",
+        "rpm": "rsyslog-mmnormalize",
+        "opensuse": "rsyslog-module-mmnormalize"
       }
     }
   ]
