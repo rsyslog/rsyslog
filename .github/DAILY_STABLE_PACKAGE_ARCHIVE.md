@@ -20,6 +20,7 @@ requires a current-upstream delta.
 | Distribution | Version | Architectures | Archive prefix | Workflow |
 | --- | --- | --- | --- | --- |
 | Debian | 13 (trixie) | amd64, arm64 | `apt/daily-stable/debian/13` | `debian_daily_stable.yml` |
+| Debian | 12 (bookworm) | amd64, arm64 | `apt/daily-stable/debian/12` | `debian12_daily_stable.yml` |
 | Ubuntu | 26.04 (resolute) | amd64, arm64 | `apt/daily-stable/ubuntu/26.04` | `ubuntu_daily_stable.yml` |
 | Enterprise Linux | 10 | x86_64, aarch64 | `rpm/daily-stable/el/10` | `el10_daily_stable.yml` |
 | Fedora | 44 | x86_64, aarch64 | `rpm/daily-stable/fedora/44` | `fedora44_daily_stable.yml` |
@@ -39,6 +40,11 @@ the target's parameters (suite, image, policy, schedule switch variable,
 failure-issue labels), its schedule, manual inputs and concurrency group.
 Artifact names, archive prefixes and run names are unchanged by this split.
 A further APT target is a new caller file plus its policy.
+
+A new target starts dispatch-only: its caller has no `schedule:` trigger and
+no schedule switch variable until the maintainer approves the schedule.
+Debian 12 (`debian12_daily_stable.yml`, native bookworm packaging as baseline,
+`apt/daily-stable/debian/12`) is in this state.
 
 The agreed target direction for all packaging, including building on
 private builders and the version scheme `8.YYMM.D`, is described in

@@ -1,0 +1,77 @@
+# Copyright 2026 Rainer Gerhards and Others
+#
+# https://github.com/rsyslog/rsyslog
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+---
+# Debian 12 daily stable packages for packages.rsyslog.com.
+#
+# This file holds only the target's parameters, schedule and manual inputs;
+# the pipeline itself is the shared apt_daily_stable.yml.  Debian 12 uses the
+# native bookworm packaging as baseline, like Debian 13 does for trixie.
+name: debian 12 daily stable
+
+'on':
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: rsyslog source branch, tag, or commit to package
+        required: true
+        default: main
+        type: string
+      publish_to_archive:
+        description: Build a signed publication for packages.rsyslog.com and verify it once applied
+        required: false
+        default: false
+        type: boolean
+      skip_unchanged:
+        description: Compare with the published package and skip the build when nothing relevant changed
+        required: false
+        default: false
+        type: boolean
+  # No schedule yet: a target gets its cron (and its
+  # DEBIAN12_DAILY_STABLE_ENABLED variable) only with the maintainer's go.
+
+concurrency:
+  group: debian12-daily-stable
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  daily-stable:
+    # Job permissions in the shared workflow cannot exceed these.
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    uses: ./.github/workflows/apt_daily_stable.yml # zizmor: ignore[self-repository] actionlint rejects $/ for reusable workflows
+    secrets:
+      DEBIAN_DAILY_STABLE_GPG_PRIVATE_KEY: ${{ secrets.DEBIAN_DAILY_STABLE_GPG_PRIVATE_KEY }}
+      DEBIAN_DAILY_STABLE_GPG_PASSPHRASE: ${{ secrets.DEBIAN_DAILY_STABLE_GPG_PASSPHRASE }}
+      ARCHIVE_PUBLICATION_SIGNING_KEY: ${{ secrets.ARCHIVE_PUBLICATION_SIGNING_KEY }}
+    with:
+      source_ref: ${{ inputs.source_ref || 'main' }}
+      publish_to_archive: ${{ inputs.publish_to_archive || false }}
+      skip_unchanged: ${{ inputs.skip_unchanged || false }}
+      schedule_enabled: ${{ vars.DEBIAN12_DAILY_STABLE_ENABLED }}
+      schedule_enabled_variable: DEBIAN12_DAILY_STABLE_ENABLED
+      distro: debian
+      distro_label: Debian
+      distro_version: '12'
+      suite: bookworm
+      builder_image: 'debian:bookworm'
+      policy_file: .github/debian-daily-stable-12-policy.yml
+      failure_issue_labels: '["release", "packaging", "debian", "daily-stable", "automated"]'

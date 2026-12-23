@@ -55,6 +55,7 @@ ARCHES = ("amd64", "arm64")
 # The shared pipeline; the per-target callers only pass parameters.
 WORKFLOWS = (".github/workflows/apt_daily_stable.yml",)
 CALLERS = (".github/workflows/debian_daily_stable.yml",
+           ".github/workflows/debian12_daily_stable.yml",
            ".github/workflows/ubuntu_daily_stable.yml")
 POLICY = ".github/debian-daily-stable-13-policy.yml"
 
@@ -429,7 +430,8 @@ class WorkflowCoverageTest(unittest.TestCase):
             policy = re.search(r"^      policy_file: (\S+)$", text, re.MULTILINE)
             self.assertIsNotNone(policy, caller)
             self.assertTrue((REPO / policy.group(1)).is_file(), caller)
-        for policy in (POLICY, ".github/ubuntu-daily-stable-26.04-policy.yml"):
+        for policy in (POLICY, ".github/debian-daily-stable-12-policy.yml",
+                       ".github/ubuntu-daily-stable-26.04-policy.yml"):
             data = json.loads((REPO / policy).read_text())
             for entry in data.get("patch_refreshes", []):
                 rel = (Path(policy).parent / entry["replacement"]).as_posix()
