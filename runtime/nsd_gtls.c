@@ -87,13 +87,15 @@ static gnutls_dh_params_t dh_params; /**< server DH parameters for anon mode */
 /* DH parameter generation is expensive (from a fraction of a second up to
  * many seconds on slow or virtualized hosts) and the parameters are only
  * needed by anonymous (authMode "anon") server sessions. So we generate them
- * lazily on the first such session instead of on every driver load.
+ * only when a listener with authMode "anon" is set up, instead of on every
+ * driver load. They must not be generated during session setup: a peer's
+ * handshake timeout (e.g. our own client's 3 s) can expire while we generate.
  * See https://github.com/rsyslog/rsyslog/issues/8178
  *
  * Concurrency & Locking:
  * - mutDhParams guards dh_params, bDhParamsReady and the attachment of
  *   dh_params to the shared anoncredSrv. gtlsEnsureAnonDhParams() is the only
- *   writer while sessions run; concurrent anon session setups serialize on it.
+ *   writer; listener setups and the session-setup safety net serialize on it.
  * - Once bDhParamsReady is set, dh_params and anoncredSrv are not modified
  *   again until global teardown, so sessions use them without the lock.
  * - gtlsGlblExit() requires that all sessions of this driver have ended; it
@@ -971,8 +973,8 @@ static rsRetVal gtlsGlblInit(void) {
     /* Allocate ANON Client Cred */
     CHKgnutls(gnutls_anon_allocate_client_credentials(&anoncred));
 
-    /* Allocate ANON Server Cred. DH parameters are attached lazily by
-     * gtlsEnsureAnonDhParams() when the first anon server session starts.
+    /* Allocate ANON Server Cred. DH parameters are attached by
+     * gtlsEnsureAnonDhParams() when an anon listener is set up.
      */
     CHKgnutls(gnutls_anon_allocate_server_credentials(&anoncredSrv));
 
@@ -1044,6 +1046,7 @@ static rsRetVal gtlsInitSession(nsd_gtls_t *pThis) {
     /* check for anon authmode */
     if (pThis->authMode == GTLS_AUTH_CERTANON) {
         dbgprintf("gtlsInitSession: anon authmode, gnutls_credentials_set GNUTLS_CRD_ANON\n");
+        /* normally a no-op: the anon listener already generated them */
         CHKiRet(gtlsEnsureAnonDhParams());
         CHKgnutls(gnutls_credentials_set(pThis->sess, GNUTLS_CRD_ANON, anoncredSrv));
         gnutls_dh_set_prime_bits(pThis->sess, dhMinBits);
@@ -2097,9 +2100,14 @@ static rsRetVal Abort(nsd_t *pNsd) {
 
 /* Callback after netstrm obj init in nsd_ptcp - permits us to add some data */
 static rsRetVal LstnInitDrvr(netstrm_t *const pThis) {
+    nsd_gtls_t *const pNsd = nsd_gtls_from_nsd(pThis->pDrvrData);
     DEFiRet;
-    CHKiRet(gtlsInitCred(nsd_gtls_from_nsd(pThis->pDrvrData)));
-    CHKiRet(gtlsAddOurCert(nsd_gtls_from_nsd(pThis->pDrvrData)));
+    CHKiRet(gtlsInitCred(pNsd));
+    CHKiRet(gtlsAddOurCert(pNsd));
+    if (pNsd->iMode == 1 && pNsd->authMode == GTLS_AUTH_CERTANON) {
+        /* generate DH params now, so the first handshake does not wait for it */
+        CHKiRet(gtlsEnsureAnonDhParams());
+    }
 finalize_it:
     RETiRet;
 }

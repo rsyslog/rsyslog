@@ -3,10 +3,10 @@ Scheduled Release 8.2702.0 (aka 2027.02) 2027-02-16
 
 - 2026-12-22: nsd_gtls: generate anon DH parameters only when needed
   The GnuTLS driver no longer generates 2048-bit Diffie-Hellman parameters
-  each time it is loaded. They are now created on the first server session
-  that uses authMode "anon". This removes a startup delay of up to many
+  each time it is loaded. They are now created when a listener with
+  authMode "anon" is set up. This removes a startup delay of up to many
   seconds on slow or virtualized hosts for setups that use only x509
-  authentication; the first anonymous connection carries that cost instead.
+  authentication or only send via GnuTLS.
   See https://github.com/rsyslog/rsyslog/issues/8178
 
 - 2026-12-22: imsolaris, compat: replace CDDL Solaris helpers with ASL 2.0 code
