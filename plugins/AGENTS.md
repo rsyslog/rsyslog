@@ -262,6 +262,14 @@ priority injection, split messages, and short inputs. The `yaml-imklog-secondary
 companions cover YAML configuration. These use a regular file as LogPath; YAML
 coverage requires libyaml.
 
+## immark interval validation
+
+`tests/immark-interval-validation.sh` uses configuration-validation mode only
+(`-N1`) to check positive/default periods, zero rejection, and negative-period
+rejection through modern and legacy syntax. The YAML companion
+`tests/yaml-immark-interval-validation.sh` checks the module parameter through
+that frontend. Neither regression starts a negative-period input thread.
+
 ## imklog internal message facility
 
 `tests/imklog-internalmsgfacility.sh` and its YAML companion
