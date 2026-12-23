@@ -62,18 +62,33 @@ for entry in policy.get("patch_refreshes", []):
 with open(os.path.join(out_dir, "patch_refreshes.json"), "w", encoding="utf-8") as fh:
     json.dump(refreshes, fh)
 
-replacements_path = os.path.join(out_dir, "control_replacements.tsv")
-replacements_reasons_path = os.path.join(out_dir, "control_replacements.reasons.txt")
-with open(replacements_path, "w", encoding="utf-8") as replacements_fh, \
-        open(replacements_reasons_path, "w", encoding="utf-8") as reasons_fh:
-    for entry in policy.get("control_replacements", []):
-        pattern = entry.get("pattern", "").strip()
-        replacement = entry.get("replacement", "").strip()
-        reason = entry.get("reason", "").strip()
-        if not pattern:
-            continue
-        replacements_fh.write(f"{pattern}\t{replacement}\n")
-        reasons_fh.write(f"{pattern}\t{reason}\n")
+for key in ("control_replacements",):
+    replacements_path = os.path.join(out_dir, f"{key}.tsv")
+    replacements_reasons_path = os.path.join(out_dir, f"{key}.reasons.txt")
+    with open(replacements_path, "w", encoding="utf-8") as replacements_fh, \
+            open(replacements_reasons_path, "w", encoding="utf-8") as reasons_fh:
+        for entry in policy.get(key, []):
+            pattern = entry.get("pattern", "").strip()
+            replacement = entry.get("replacement", "").strip()
+            reason = entry.get("reason", "").strip()
+            if not pattern:
+                continue
+            replacements_fh.write(f"{pattern}\t{replacement}\n")
+            reasons_fh.write(f"{pattern}\t{reason}\n")
+
+# Regex edits of other packaging files (rules, *.install, *.links ...),
+# applied in order: {"file", "pattern", "replacement", "reason"}.
+packaging_replacements = []
+for entry in policy.get("packaging_replacements", []):
+    name = entry.get("file", "").strip()
+    if not name or "/" in name or name in (".", ".."):
+        raise ValueError("packaging replacement needs a file name in debian/")
+    if not entry.get("pattern", "") or not entry.get("reason", "").strip():
+        raise ValueError("packaging replacement needs a pattern and a reason")
+    packaging_replacements.append(
+        {"file": name, "pattern": entry["pattern"], "replacement": entry.get("replacement", "")})
+with open(os.path.join(out_dir, "packaging_replacements.json"), "w", encoding="utf-8") as fh:
+    json.dump(packaging_replacements, fh)
 
 manifest_path = os.path.join(out_dir, "install_manifest_additions.tsv")
 manifest_reasons_path = os.path.join(out_dir, "install_manifest_additions.reasons.txt")
@@ -181,12 +196,96 @@ PY
   }
 }
 
+# Some targets keep the packaging they had in the legacy Adiscon PPA instead
+# of the distribution's own (customer compatibility for existing Ubuntu
+# releases).  Their policy names it in "packaging_baseline":
+#   {"git": "https://github.com/rsyslog/<repo>", "ref": "<branch>",
+#    "path": "<dir holding the debian files>", "reason": "..."}
+# Print "git<TAB>ref<TAB>path" for such a policy, nothing otherwise.
+policy_git_baseline() {
+  local policy_file="${DEBIAN_CI_POLICY_FILE:-}"
+
+  [ -n "$policy_file" ] && [ -f "$policy_file" ] || return 0
+  python3 -I - "$policy_file" <<'PY_BASELINE'
+import json
+import re
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as fh:
+    baseline = json.load(fh).get("packaging_baseline")
+if not baseline:
+    sys.exit(0)
+url = baseline.get("git", "")
+ref = baseline.get("ref", "")
+path = baseline.get("path", "")
+# Only rsyslog-owned packaging repositories, a plain branch name and a
+# relative path inside the checkout.
+if not re.fullmatch(r"https://github\.com/rsyslog/[A-Za-z0-9._-]+", url):
+    sys.exit("packaging_baseline.git must be an https://github.com/rsyslog/ repository")
+if not re.fullmatch(r"[A-Za-z0-9._/-]+", ref) or ref.startswith("-"):
+    sys.exit("packaging_baseline.ref must be a branch name")
+parts = path.split("/")
+if not path or path.startswith("/") or any(p in ("", ".", "..") for p in parts):
+    sys.exit("packaging_baseline.path must be a relative path")
+if not baseline.get("reason", "").strip():
+    sys.exit("packaging_baseline requires a reason")
+print(f"{url}\t{ref}\t{path}")
+PY_BASELINE
+}
+
+# Resolve the branch of a git packaging baseline to its current commit.
+git_baseline_commit() {
+  local url="$1" ref="$2" sha
+
+  sha="$(git ls-remote "$url" "refs/heads/$ref" | awk '{ print $1; exit }')"
+  if ! printf '%s\n' "$sha" | grep -Eq '^[0-9a-f]{40}$'; then
+    echo "ERROR: could not resolve packaging baseline $url $ref" >&2
+    return 1
+  fi
+  printf '%s\n' "$sha"
+}
+
+# The recorded baseline version of a git baseline: repository and commit.
+# It changes exactly when the packaging changes, like a native version.
+git_baseline_version() {
+  local url="$1" sha="$2"
+
+  printf 'git:%s@%s\n' "${url##*/}" "$sha"
+}
+
+fetch_git_release_packaging() {
+  local target_dir="$1" version_file="$2" url="$3" ref="$4" path="$5"
+  local clone_dir sha
+
+  clone_dir="$(mktemp -d)"
+  rm -rf "$target_dir"
+  sha="$(git_baseline_commit "$url" "$ref")"
+  git -C "$clone_dir" init -q
+  git -C "$clone_dir" fetch -q --depth=1 "$url" "$sha"
+  git -C "$clone_dir" checkout -q --detach FETCH_HEAD
+  if [ ! -f "$clone_dir/$path/control" ] || [ ! -f "$clone_dir/$path/changelog" ]; then
+    echo "ERROR: $url $ref has no Debian packaging in $path" >&2
+    return 1
+  fi
+  cp -r "$clone_dir/$path" "$target_dir"
+  git_baseline_version "$url" "$sha" > "$version_file"
+  rm -rf "$clone_dir"
+}
+
 fetch_debian_release_packaging() {
   local target_dir="$1"
   local version_file="$2"
   local source_root
   local source_dir
   local packaging_version
+  local baseline url ref path
+
+  baseline="$(policy_git_baseline)"
+  if [ -n "$baseline" ]; then
+    IFS=$'\t' read -r url ref path <<< "$baseline"
+    fetch_git_release_packaging "$target_dir" "$version_file" "$url" "$ref" "$path"
+    return
+  fi
 
   source_root="$(mktemp -d)"
   rm -rf "$target_dir"
@@ -219,6 +318,14 @@ fetch_debian_release_packaging() {
 # The daily stable preflight compares it with the published build inputs.
 native_source_version() {
   local listing version
+  local baseline url ref path
+
+  baseline="$(policy_git_baseline)"
+  if [ -n "$baseline" ]; then
+    IFS=$'\t' read -r url ref path <<< "$baseline"
+    git_baseline_version "$url" "$(git_baseline_commit "$url" "$ref")"
+    return
+  fi
 
   enable_debian_source_repositories >&2
   listing="$(apt-get source --print-uris --only-source rsyslog)"
@@ -271,6 +378,32 @@ PY
     record_policy_items "$reasons_file" "$findings_dir" \
       "allowed_packaging_drift" "Update Debian control replacement for"
   fi
+}
+
+apply_packaging_replacements() {
+  local packaging_dir="$1"
+  local replacements_file="$2"
+
+  [ -f "$replacements_file" ] || return 0
+  python3 -I - "$packaging_dir" "$replacements_file" <<'PY_REPLACE'
+import json
+import pathlib
+import re
+import sys
+
+root = pathlib.Path(sys.argv[1])
+with open(sys.argv[2], encoding="utf-8") as fh:
+    entries = json.load(fh)
+for entry in entries:
+    path = root / entry["file"]
+    text = path.read_text(encoding="utf-8")
+    updated, count = re.subn(entry["pattern"], entry["replacement"], text)
+    # A pattern that no longer matches means the baseline changed: review it.
+    if count == 0:
+        sys.exit(f"packaging replacement no longer matches {entry['file']}: {entry['pattern']}")
+    path.write_text(updated, encoding="utf-8")
+    print(f"Applied packaging replacement in {entry['file']} ({count}x)")
+PY_REPLACE
 }
 
 apply_install_manifest_additions() {
@@ -671,7 +804,9 @@ case "${1:-}" in
   fetch_debian_packaging) shift; fetch_debian_packaging "$@" ;;
   fetch_debian_release_packaging) shift; fetch_debian_release_packaging "$@" ;;
   native_source_version) shift; native_source_version "$@" ;;
+  policy_git_baseline) shift; policy_git_baseline "$@" ;;
   apply_control_replacements) shift; apply_control_replacements "$@" ;;
+  apply_packaging_replacements) shift; apply_packaging_replacements "$@" ;;
   apply_install_manifest_additions) shift; apply_install_manifest_additions "$@" ;;
   run_dist_build) shift; run_dist_build "$@" ;;
   find_dist_tarball) shift; find_dist_tarball "$@" ;;

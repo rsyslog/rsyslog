@@ -451,6 +451,9 @@ jobs:
             "$DEBIAN_BUILD_ROOT/debian-packaging/control" \
             "$DEBIAN_BUILD_ROOT/debian-ci-policy/control_replacements.tsv" \
             "$DEBIAN_BUILD_ROOT/debian-ci-policy/control_replacements.reasons.txt"
+          "$GITHUB_WORKSPACE/$DEBIAN_CI_HELPER" apply_packaging_replacements \
+            "$DEBIAN_BUILD_ROOT/debian-packaging" \
+            "$DEBIAN_BUILD_ROOT/debian-ci-policy/packaging_replacements.json"
           "$GITHUB_WORKSPACE/$DEBIAN_CI_HELPER" \
             apply_install_manifest_additions \
             "$DEBIAN_BUILD_ROOT/debian-packaging" \
