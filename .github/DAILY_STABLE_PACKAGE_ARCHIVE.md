@@ -108,9 +108,9 @@ maintained in the private `Adiscon/infrastructure` repository
 
 Debian 13 (`apt/daily-stable/debian/13`) and Ubuntu 26.04
 (`apt/daily-stable/ubuntu/26.04`) are live.  Fedora 44's pull-model switch is
-merged (see [FEDORA_DAILY_STABLE.md](FEDORA_DAILY_STABLE.md)), but its
-workflow is disabled in GitHub and `rpm/daily-stable/fedora/44` is not
-published yet (status 2026-12-08).  The remaining targets (EL 10, Amazon Linux 2023,
+merged (see [FEDORA_DAILY_STABLE.md](FEDORA_DAILY_STABLE.md)) and its
+prefix is in the poller configuration; the workflow is now dispatch-only
+(no `schedule:`) so that it can be enabled for manual publishing.  The remaining targets (EL 10, Amazon Linux 2023,
 openSUSE Leap 16.0, Alpine 3.24) are disabled and move one at a time by a
 reviewed PR, each adding its
 artifact to the poller configuration in `Adiscon/infrastructure`.  Each
