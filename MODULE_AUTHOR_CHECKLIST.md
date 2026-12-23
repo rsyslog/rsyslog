@@ -23,4 +23,4 @@
 - [ ] Run with `queue.workerThreads > 1`. CI already runs TSAN on the full suite.
 
 **Style**
-- [ ] Commit subject ≤ 65 chars; aim for 62. ASCII only. See `CONTRIBUTING.md`.
+- [ ] Commit subject ≤ 72 chars; aim for 50-60. Plain ASCII prose (UTF-8 only in names). See `CONTRIBUTING.md`.

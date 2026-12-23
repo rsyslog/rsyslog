@@ -20,14 +20,14 @@ Refs: https://github.com/rsyslog/rsyslog/issues/<id>
 
 ### Notes (optional)
 <!-- Mention tests/docs updates or planned follow-ups. If behavior changed,
-     ensure the commit body has a one-line Impact and a one-line Before/After. -->
+     ensure the commit body says so in prose. -->
 
 ---
 
 #### Quick check (optional)
-- Commit message follows rules (ASCII; title ≤62, body ≤72; `<component>:`).
-- Commit message includes non-technical “why”, Impact (if behavior/tests changed),
-  and a one-line Before/After when behavior changed.
+- Commit message follows rules (title ≤72, aim 50-60; body ≤72; `<component>:`).
+- Commit message is plain prose that leads with the problem and why it
+  matters, and names the covering test; credits are one trailer per person (`Found-by:`, `Reported-by:`, `Analyzed-by:`).
 - Used the Commit Assistant or mirrored its structure.
 - If AI tools helped: commit has `Assisted-by: AGENT:MODEL` (tool and model).
 - No private session/chat links in the commit message.
