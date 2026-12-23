@@ -30,9 +30,11 @@ requires a current-upstream delta.
 | openSUSE Leap | 16.0 | x86_64, aarch64 | `rpm/daily-stable/opensuse/leap/16.0` | `opensuse_leap160_daily_stable.yml` |
 | Alpine | 3.24 | x86_64, aarch64 | `apk/daily-stable/alpine/3.24` | `alpine324_daily_stable.yml` |
 
-Only Debian 13 and Ubuntu 26.04 are published and scheduled at the moment. The
+Only Debian 13 and Ubuntu 26.04 are scheduled at the moment; Debian 12,
+Ubuntu 22.04 and Ubuntu 24.04 are published by manual dispatches. The
 [legacy RPM migration matrix](DAILY_STABLE_RPM_MIGRATION.md) lists the separate
-RHEL and EPEL candidates; the generic EL10 build is not a replacement for them.
+RHEL and EPEL candidates; the EL10 build (legacy Adiscon layout on AlmaLinux
+10 + EPEL) covers only the EPEL 10 row.
 The other workflows are disabled until each target has moved to
 `packages.rsyslog.com` (see below).
 
@@ -110,8 +112,10 @@ Debian 13 (`apt/daily-stable/debian/13`) and Ubuntu 26.04
 (`apt/daily-stable/ubuntu/26.04`) are live.  Fedora 44's pull-model switch is
 merged (see [FEDORA_DAILY_STABLE.md](FEDORA_DAILY_STABLE.md)) and its
 prefix is in the poller configuration; the workflow is now dispatch-only
-(no `schedule:`) so that it can be enabled for manual publishing.  The remaining targets (EL 10, Amazon Linux 2023,
-openSUSE Leap 16.0, Alpine 3.24) are disabled and move one at a time by a
+(no `schedule:`) so that it can be enabled for manual publishing.  EL 10
+is dispatch-only in the same way, now in the legacy Adiscon layout.  The
+remaining targets (Amazon Linux 2023, openSUSE Leap 16.0, Alpine 3.24) are
+disabled and move one at a time by a
 reviewed PR, each adding its
 artifact to the poller configuration in `Adiscon/infrastructure`.  Each
 target starts from an empty prefix; history from Spaces is not carried

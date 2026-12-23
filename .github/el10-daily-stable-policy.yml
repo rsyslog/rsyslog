@@ -1,94 +1,67 @@
 {
+  "packaging_baseline": {
+    "git": "https://github.com/rsyslog/rsyslog-pkg-rhel-centos",
+    "ref": "master",
+    "spec": "rpmbuild/SPECS/v8-stable-el7.spec",
+    "sources": "rpmbuild/SOURCES",
+    "reason": "EL10 keeps the legacy Adiscon RPM layout (package names and split of rpms.adiscon.com) so existing users can switch channels without renames."
+  },
+  "spec_replacements": [
+    {
+      "pattern": "(?m)^Source5:\\s*librdkafka-[0-9.]+\\.tar\\.gz\\n",
+      "replacement": "",
+      "reason": "The bundled librdkafka source is used only for EL9; EL10 builds against CRB librdkafka, and the new archive does not self-build third-party libraries."
+    },
+    {
+      "pattern": "(?m)^Patch0:\\s*rsyslog-kafka-static-zstd\\.patch\\n",
+      "replacement": "",
+      "reason": "The static-Zstd patch belongs to the bundled EL9 librdkafka build."
+    },
+    {
+      "pattern": "(?m)^%patch0 -p1\\n",
+      "replacement": "",
+      "reason": "The static-Zstd patch belongs to the bundled EL9 librdkafka build."
+    },
+    {
+      "pattern": "(?s)#begin qpid-proton buildeps\\n.*?#end\\n",
+      "replacement": "BuildRequires: qpid-proton-c-devel\n",
+      "reason": "Use the EPEL qpid-proton C library instead of downloading and building qpid-proton in %prep."
+    },
+    {
+      "pattern": "(?s)%if 0%\\{\\?rhel\\} <= 8\\n# build qpid-proton 0\\.35.*?make -j1 install\\n%endif\\n",
+      "replacement": "",
+      "reason": "Use the EPEL qpid-proton C library instead of downloading and building qpid-proton in %prep."
+    },
+    {
+      "pattern": "(?m)^\\s*--enable-qpidproton-static \\\\\\n",
+      "replacement": "",
+      "reason": "omazureeventhubs links the shared EPEL qpid-proton C library."
+    },
+    {
+      "pattern": "(?m)^%if 0%\\{\\?rhel\\} != 7\\n(echo \"Step 1: Installing sphinx via pip\\.\\.\\.\")",
+      "replacement": "%if 0\n\\1",
+      "reason": "The HTML manual build installs Sphinx and its extensions with pip from PyPI, which the new archive does not do; rsyslog-doc keeps the database scripts only."
+    },
+    {
+      "pattern": "(?m)^cp -r doc/build/\\* %\\{buildroot\\}%\\{rsyslog_docdir\\}/html$",
+      "replacement": "if [ -d doc/build ]; then cp -r doc/build/* %{buildroot}%{rsyslog_docdir}/html; fi",
+      "reason": "Without the pip-based Sphinx build there is no HTML output to copy."
+    },
+    {
+      "pattern": "(?m)^Name: rsyslog$",
+      "replacement": "Name: rsyslog\n%global adiscon_repo epel",
+      "reason": "Build the EPEL flavour of the legacy spec (for example imhttp with EPEL civetweb); the builds run on AlmaLinux with EPEL, not on RHEL."
+    }
+  ],
+  "integrated_baseline_patches": [],
   "supplemental_gssapi_stream_driver": true,
-  "integrated_baseline_patches": [
-    {
-      "name": "omclickhouse-backslash-sql-escaping.patch",
-      "sha256": "61d248267c235add2b4927c729e7098c3dfbe2836f5a74bb760b74c53f62c823",
-      "upstream_commit": "931078d16f978d6888b9d87d120df04475c7e135",
-      "required_upstream_commits": ["762b6b068137dc9265aec6331caf3e9c50273eff"],
-      "reason": "CentOS Stream backports the CVE-2026-93404 fixes already present in upstream commits 762b6b068137dc9265aec6331caf3e9c50273eff and 931078d16f978d6888b9d87d120df04475c7e135; the latter includes the former in its history."
-    },
-    {
-      "name": "imfile-inotify-fd-release-on-delete.patch",
-      "sha256": "9001a56b1f4d660056d4328c35850b8d8f6db10b805d7bb4c29a4f0343a73d13",
-      "reason": "The EL10 deferred-delete fix is already represented by newer imfile lifecycle handling in current upstream."
-    },
-    {
-      "name": "imjournal-warn-on-missing-MESSAGE-field.patch",
-      "sha256": "ac3397b44fbeef92904454e899585022c8661582fa84d261119ffe17036cf8cc",
-      "reason": "The EL10 missing MESSAGE warning patch is already present in current upstream."
-    },
-    {
-      "name": "omelasticsearch-pqc-tls.patch",
-      "sha256": "b485f0c0440c658b230f95e6d26bcbce71e323d4d245cd3cc0df07b45fdc0a89",
-      "reason": "The EL10 Elasticsearch TLS controls are already present in current upstream with later development."
-    },
-    {
-      "name": "omelasticsearch-apply-tls-opts-during-detection.patch",
-      "sha256": "dda4f2faf62f1832e017705910892bbb397c83cce0c0c2b4d8559cea52ca9d4d",
-      "reason": "The EL10 Elasticsearch detection TLS fix is already present in current upstream with later development."
-    },
-    {
-      "name": "imptcp-guard-regex-framing-at-line-start.patch",
-      "sha256": "b59b0ab26da84c6c6baf408e697f71b8a320fa74e360c5a5a88ff0629ce8e1e5",
-      "upstream_commit": "07b3c40a5a78c79ed9109251f842ca7e955dd586",
-      "reason": "The EL10 imptcp regex framing fix is already present in the daily-stable source."
-    },
-    {
-      "name": "rainerscript-fix-replace-sizing-rewind.patch",
-      "sha256": "1fefe12d6686d118d13cf7b2b1f8d25cd2abc279d7d772d87fe0a3d427e031c0",
-      "upstream_commit": "667e3f61aec5ee02c5c2ee6f0f8accf6fe4301a9",
-      "reason": "The EL10 RainerScript replace() sizing fix is already present in the daily-stable source."
-    }
-  ],
-  "supplemental_build_requires": [
-    {
-      "package": "autoconf-archive",
-      "reason": "Current upstream configure.ac uses AX macros while the EL10 8.2604 source package does not declare the archive explicitly."
-    },
-    {
-      "package": "libyaml-devel",
-      "reason": "Current upstream enables YAML configuration support by default while the EL10 8.2604 source package predates that build dependency."
-    },
-    {
-      "package": "protobuf-c-devel",
-      "reason": "The daily-stable omotel package uses protobuf-c generated message bindings."
-    },
-    {
-      "package": "protobuf-c-compiler",
-      "reason": "The daily-stable omotel package regenerates its protobuf-c message bindings."
-    }
-  ],
-  "supplemental_main_file_removals": [
-    {
-      "path": "%{_libdir}/rsyslog/omhttp.so",
-      "require_package": "rsyslog-omhttp",
-      "reason": "The package feature overlay ships this module in rsyslog-omhttp; remove the explicit CentOS Stream base-package entry to prevent dual RPM ownership; the exact dependency preserves the module for base-package users on upgrade."
-    }
-  ],
-  "supplemental_main_files": [
-    {
-      "path": "%{_docdir}/rsyslog/COPYING.BSD-3-Clause",
-      "entry": "%license %{_docdir}/rsyslog/COPYING.BSD-3-Clause",
-      "anchor": "%{_sbindir}/rsyslogd",
-      "reason": "Upstream installs a BSD license copy under the rsyslog documentation path; retain it in the base package."
-    },
-    {
-      "path": "%{_bindir}/rsyslog-segqueue",
-      "entry": "%attr(755,root,root) %{_bindir}/rsyslog-segqueue",
-      "anchor": "%{_sbindir}/rsyslogd",
-      "reason": "Current upstream installs the segmented queue maintenance utility in the base package."
-    },
-    {
-      "path": "%{_mandir}/man1/rsyslog-segqueue.1.gz",
-      "anchor": "%{_mandir}/man5/rsyslog.conf.5.gz",
-      "reason": "Current upstream installs the segmented queue maintenance utility manual page in the base package."
-    }
-  ],
-  "disabled_optional_modules": [
+  "supplemental_build_requires": [],
+  "supplemental_main_files": [],
+  "disabled_optional_modules": [],
+  "baseline_packaged_modules": [
     {
       "module": "omkinesis",
-      "reason": "Current upstream auto-enables omkinesis when libcurl supports it, but the native EL10 spec has no package for this optional module."
+      "reason": "The legacy Adiscon spec ships omkinesis in its rsyslog-omkinesis subpackage on EL9 and later."
     }
   ]
 }

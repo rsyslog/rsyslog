@@ -8,6 +8,7 @@ Usage: rpm-daily-stable.sh <command> [args...]
 
 Commands:
   version
+  fetch-git-baseline <policy-file> <output-dir>
   prepare-sources <baseline-dir> <dist-tarball> <output-dir> <policy-file> <feature-contract> <version> <release>
   build-package <prepared-dir> <mock-config> <artifact-dir> <build-log> <expected-evr> <arch>
   sign-rpms <artifact-dir> <fingerprint>
@@ -89,6 +90,82 @@ cmd_version() {
   fi
 }
 
+# Legacy Adiscon layout: the policy names a spec in a git repository under
+# https://github.com/rsyslog/ instead of a distribution dist-git.  The spec
+# and the local files it references are copied into a baseline directory for
+# prepare-sources, after the reviewed spec_replacements have been applied.
+# Prints the baseline commit SHA.
+cmd_fetch_git_baseline() {
+  local policy_file="$1"
+  local output_dir="$2"
+  local clone_dir
+
+  [ -f "$policy_file" ] || die "missing RPM policy: $policy_file"
+  clone_dir="$(mktemp -d)"
+  trap 'rm -rf "$clone_dir"' RETURN
+  python3 - "$policy_file" "$clone_dir" "$output_dir" <<'PY'
+import json
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+
+policy = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+clone_dir = pathlib.Path(sys.argv[2])
+output_dir = pathlib.Path(sys.argv[3])
+baseline = policy.get("packaging_baseline")
+if not isinstance(baseline, dict):
+    raise SystemExit("policy has no packaging_baseline object")
+repo = baseline.get("git", "")
+ref = baseline.get("ref", "")
+spec_rel = baseline.get("spec", "")
+sources_rel = baseline.get("sources", "")
+if not re.fullmatch(r"https://github\.com/rsyslog/[A-Za-z0-9._-]+", repo):
+    raise SystemExit(f"packaging_baseline git must be a https://github.com/rsyslog/ repository: {repo}")
+if not re.fullmatch(r"[A-Za-z0-9._/-]+", ref) or ref.startswith("-"):
+    raise SystemExit(f"invalid packaging_baseline ref: {ref}")
+for name, rel in (("spec", spec_rel), ("sources", sources_rel)):
+    parts = pathlib.PurePosixPath(rel).parts
+    if not rel or rel.startswith("/") or ".." in parts:
+        raise SystemExit(f"invalid packaging_baseline {name} path: {rel}")
+if not baseline.get("reason", "").strip():
+    raise SystemExit("packaging_baseline needs a reason")
+
+subprocess.run(["git", "clone", "--quiet", "--depth", "1", "--branch", ref,
+                repo, str(clone_dir)], check=True)
+sha = subprocess.run(["git", "-C", str(clone_dir), "rev-parse", "HEAD"],
+                     check=True, capture_output=True, text=True).stdout.strip()
+spec = (clone_dir / spec_rel).read_text(encoding="utf-8")
+
+for entry in policy.get("spec_replacements", []):
+    pattern = entry.get("pattern", "")
+    if not pattern or not entry.get("reason", "").strip():
+        raise SystemExit("spec_replacements entries need pattern and reason")
+    spec, count = re.subn(pattern, entry.get("replacement", ""), spec)
+    if count == 0:
+        raise SystemExit(f"spec replacement no longer matches the baseline: {pattern}")
+
+if output_dir.exists():
+    shutil.rmtree(output_dir)
+output_dir.mkdir(parents=True)
+(output_dir / "rsyslog.spec").write_text(spec, encoding="utf-8")
+sources_dir = clone_dir / sources_rel
+for match in re.finditer(r"(?m)^(?:Source|Patch)([0-9]*):\s*(\S+)\s*$", spec):
+    number, name = match.groups()
+    if match.group(0).startswith("Source") and number in ("", "0"):
+        continue
+    if "/" in name or "%" in name:
+        continue
+    source = sources_dir / name
+    if not source.is_file():
+        raise SystemExit(f"baseline source file is missing: {name}")
+    shutil.copy2(source, output_dir / name)
+(output_dir / "baseline-commit").write_text(f"{repo}@{sha}\n", encoding="utf-8")
+print(sha)
+PY
+}
+
 cmd_prepare_sources() {
   local baseline_dir="$1"
   local dist_tarball="$2"
@@ -111,7 +188,7 @@ cmd_prepare_sources() {
   mkdir -p "$sources_dir" "$specs_dir"
 
   find "$baseline_dir" -maxdepth 1 -type f \
-    ! -name rsyslog.spec ! -name sources \
+    ! -name rsyslog.spec ! -name sources ! -name baseline-commit \
     -exec cp -a {} "$sources_dir/" \;
   cp "$baseline_dir/rsyslog.spec" "$specs_dir/rsyslog.spec"
   spec_file="$specs_dir/rsyslog.spec"
@@ -908,6 +985,7 @@ PY
 command="${1:-}"
 case "$command" in
   version) shift; cmd_version "$@" ;;
+  fetch-git-baseline) shift; cmd_fetch_git_baseline "$@" ;;
   prepare-sources) shift; cmd_prepare_sources "$@" ;;
   build-package) shift; cmd_build_package "$@" ;;
   sign-rpms) shift; cmd_sign_rpms "$@" ;;

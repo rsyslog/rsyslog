@@ -24,8 +24,9 @@ name: el10 daily stable
         required: false
         default: false
         type: boolean
-  schedule:
-    - cron: '43 4 * * *'
+  # No schedule while the target is being brought up: the cron (with
+  # EL10_DAILY_STABLE_ENABLED) comes back only with the maintainer's go,
+  # so enabling the workflow for manual dispatches starts no daily runs.
 
 concurrency:
   group: el10-daily-stable
@@ -128,10 +129,10 @@ jobs:
       matrix:
         include:
           - arch: x86_64
-            mock_config: centos-stream+epel-10-x86_64
+            mock_config: alma+epel-10-x86_64
             runner: ubuntu-24.04
           - arch: aarch64
-            mock_config: centos-stream+epel-10-aarch64
+            mock_config: alma+epel-10-aarch64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 150
@@ -191,13 +192,15 @@ jobs:
             echo "archive_date=$BUILD_DATE"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Fetch official CentOS Stream 10 packaging baseline
+      - name: Fetch the legacy Adiscon EL packaging baseline
         id: packaging
         run: |
-          git clone --depth 1 --branch c10s \
-            https://gitlab.com/redhat/centos-stream/rpms/rsyslog.git \
-            "$RUNNER_TEMP/el10-packaging"
-          baseline_sha="$(git -C "$RUNNER_TEMP/el10-packaging" rev-parse HEAD)"
+          set -euo pipefail
+          # The policy names the spec repository and branch; the helper
+          # applies the reviewed spec replacements and copies the local
+          # sources the spec references.
+          baseline_sha="$("$RPM_DAILY_STABLE_HELPER" fetch-git-baseline \
+            "$RPM_POLICY_FILE" "$RUNNER_TEMP/el10-packaging")"
           echo "baseline_sha=$baseline_sha" >> "$GITHUB_OUTPUT"
 
       - name: Generate rsyslog dist tarball
@@ -366,9 +369,14 @@ jobs:
             echo "- EVR: \`$EXPECTED_EVR\`"
             echo "- Source ref: \`$SOURCE_REF\`"
             echo "- Source commit: \`$SOURCE_GIT_SHA\`"
-            echo "- CentOS Stream 10 packaging baseline: \`$BASELINE_SHA\`"
+            echo "- Adiscon EL packaging baseline (rsyslog-pkg-rhel-centos): \`$BASELINE_SHA\`"
             echo "- Mock target: \`$RPM_MOCK_CONFIG\`"
             echo "- Archive prefix: \`$ARCHIVE_PREFIX\`"
+            echo
+            echo 'Built packages:'
+            echo
+            find el10-daily-stable-artifacts/rpms -maxdepth 1 -name '*.rpm' \
+              ! -name '*.src.rpm' ! -name '*-debug*' -printf '%f\n' | sort | sed 's/.*/- &/'
           } >> "$GITHUB_STEP_SUMMARY"
 
   publish:
@@ -820,10 +828,6 @@ jobs:
               module_file="${module_file//./\\.}"
               rpm -ql "$package" | grep -Eq "/rsyslog/$module_file$"
             done
-            # Keep the optional package as the unique owner while preserving
-            # omhttp in installations upgraded from the native base RPM.
-            rpm -q --requires rsyslog > /tmp/rsyslog-requires
-            grep -Fx "rsyslog-omhttp = $EXPECTED_EVR" /tmp/rsyslog-requires
             for module_owner in lmnsd_gssapi.so:rsyslog-gssapi omhttp.so:rsyslog-omhttp; do
               module="${module_owner%%:*}"
               owner="${module_owner#*:}"
@@ -835,6 +839,22 @@ jobs:
             done
             rsyslogd -v
             devtools/release/package-feature-smoke.sh
+            # The images have neither EPEL nor CRB enabled, so this lists
+            # the subpackages that need more than BaseOS and AppStream
+            # (close to what plain RHEL offers). Informational only.
+            needs_more=""
+            for package in $(dnf -q repoquery --repo rsyslog-daily-stable \
+                --qf '%{name}\n' 'rsyslog*' | sort -u); do
+              if ! dnf -y -q install --setopt=tsflags=test \
+                  "$package-$EXPECTED_EVR" >/dev/null 2>&1; then
+                needs_more="$needs_more $package"
+              fi
+            done
+            echo "Subpackages that need EPEL or CRB:${needs_more:- none}"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              echo "- Need EPEL or CRB on $(. /etc/os-release && echo "$PRETTY_NAME"):${needs_more:- none}" \
+                >> "$GITHUB_STEP_SUMMARY"
+            fi
           ) 2>&1 | tee .ci/flake-evidence/logs/el10-published-install.log
           install_status=$?
           set -e
