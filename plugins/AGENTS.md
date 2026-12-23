@@ -275,3 +275,9 @@ uses the configured facility and retains its error severity.
   port that never answers and expect the handshake timeout error (default
   10000 ms, 2000 ms via `handshakeTimeout` in the YAML variant). They need
   only OpenSSL and python3, no external services.
+
+## imklog maximum message size
+
+`tests/yaml-imklog-maxmessagesize.sh` checks that a record larger than the
+default limit is delivered intact when YAML increases the limit and sets
+imklog's LogPath.

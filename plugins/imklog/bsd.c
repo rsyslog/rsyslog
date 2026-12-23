@@ -299,6 +299,11 @@ finalize_it:
 }
 
 
+/* receive buffer for maxMessageSize values above the stack buffer size;
+ * allocated on first use and kept until klogAfterRun()
+ */
+static uchar *rcv_heap = NULL;
+
 /* Read kernel log while data are available, split into lines.
  * Returns RS_RET_EOF if read() reported end of file and RS_RET_READ_ERR
  * if a read error occurred. In the latter case, the kernel log is closed.
@@ -323,7 +328,9 @@ static rsRetVal readklog(modConfData_t *pModConf) {
     if ((size_t)iMaxLine < sizeof(bufRcv) - 1) {
         pRcv = bufRcv;
     } else {
-        if ((pRcv = (uchar *)malloc(iMaxLine + 1)) == NULL) {
+        /* compute in size_t: iMaxLine + 1 overflows int for INT_MAX */
+        if (rcv_heap == NULL) rcv_heap = (uchar *)malloc((size_t)iMaxLine + 1);
+        if ((pRcv = rcv_heap) == NULL) {
             iMaxLine = sizeof(bufRcv) - 1; /* better this than noting */
             pRcv = bufRcv;
         }
@@ -365,8 +372,6 @@ static rsRetVal readklog(modConfData_t *pModConf) {
         submitSyslog(pModConf, LOG_INFO, pRcv, bNextIsContinuation);
         bNextIsContinuation = 1;
     }
-
-    if (pRcv != bufRcv) free(pRcv);
     RETiRet;
 }
 
@@ -376,6 +381,8 @@ static rsRetVal readklog(modConfData_t *pModConf) {
  */
 rsRetVal ATTR_NONNULL() klogAfterRun(modConfData_t *const pModConf __attribute__((unused))) {
     DEFiRet;
+    free(rcv_heap);
+    rcv_heap = NULL;
     if (fklog != -1) close(fklog);
 #ifdef OS_LINUX
     /* Restore the console log level we changed at startup. This needs the

@@ -55,6 +55,9 @@ EXTRA_DIST += $(TESTS_IMKLOG_KTEXT) $(TESTS_IMKLOG_KTEXT_YAML)
 
 TESTS_STATSLOG_PERCENT = statslog-evicted-percent.sh
 EXTRA_DIST += $(TESTS_STATSLOG_PERCENT) helpers/statslog-evicted-percent.sh
+TESTS_IMKLOG_MAXLINE = imklog-maxmessagesize-intmax.sh
+TESTS_IMKLOG_MAXLINE_YAML = yaml-imklog-maxmessagesize.sh
+EXTRA_DIST += $(TESTS_IMKLOG_MAXLINE) $(TESTS_IMKLOG_MAXLINE_YAML)
 TESTS_MINITCP_EXCLUSIVE = minitcpsrv-exclusive-port.sh
 EXTRA_DIST += $(TESTS_MINITCP_EXCLUSIVE)
 TESTS_MINITCP_ABORT_RESERVE = minitcpsrv-abort-reserve.sh
@@ -4241,6 +4244,12 @@ endif
 endif
 
 
+if ENABLE_IMKLOG
+TESTS += $(TESTS_IMKLOG_MAXLINE)
+if HAVE_LIBYAML
+TESTS += $(TESTS_IMKLOG_MAXLINE_YAML)
+endif
+endif
 
 if ENABLE_EXTENDED_TESTS
 # random.sh is temporarily disabled as it needs some work
