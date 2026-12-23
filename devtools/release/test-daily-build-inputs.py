@@ -24,9 +24,10 @@ use and served over loopback HTTP, then read back with published-state:
   or a manifest that does not match the
   signed index                          -> build
 
-A workflow coverage check makes sure every devtools/ or .github/ file the two
-workflows use is either a recorded packaging input or explicitly classified
-as not affecting the packages.
+A workflow coverage check makes sure every devtools/ or .github/ file the
+shared APT workflow uses is either a recorded packaging input or explicitly
+classified as not affecting the packages, and that the per-target callers
+only pass parameters.
 """
 
 import functools
@@ -51,8 +52,10 @@ SUITE = "trixie"
 TARGET = "debian/13"
 BUILDER = "debian:trixie"
 ARCHES = ("amd64", "arm64")
-WORKFLOWS = (".github/workflows/debian_daily_stable.yml",
-             ".github/workflows/ubuntu_daily_stable.yml")
+# The shared pipeline; the per-target callers only pass parameters.
+WORKFLOWS = (".github/workflows/apt_daily_stable.yml",)
+CALLERS = (".github/workflows/debian_daily_stable.yml",
+           ".github/workflows/ubuntu_daily_stable.yml")
 POLICY = ".github/debian-daily-stable-13-policy.yml"
 
 # Files used by the workflows that cannot change the built packages: test,
@@ -402,16 +405,30 @@ class WorkflowCoverageTest(unittest.TestCase):
         for workflow in WORKFLOWS:
             text = (REPO / workflow).read_text()
             used = set(re.findall(r"(?<![\w/])((?:devtools|\.github)/[A-Za-z0-9_./-]+)", text))
-            env = dict(re.findall(r"^  ([A-Z_]+): (\S+)$", text, re.MULTILINE))
+            env = dict(re.findall(r"^  ([A-Z_]+): (.+)$", text, re.MULTILINE))
             used |= {value for value in env.values()
                      if value.startswith((".github/", "devtools/"))}
             used.discard(workflow)
-            unclassified = used - packaging - NOT_PACKAGE_INPUTS - {env.get("DEBIAN_CI_POLICY_FILE")}
+            unclassified = used - packaging - NOT_PACKAGE_INPUTS
             self.assertFalse(unclassified, f"{workflow}: classify {sorted(unclassified)}")
             self.assertEqual(env.get("PACKAGE_WORKFLOW_FILE"), workflow)
+            self.assertEqual(env.get("DEBIAN_CI_POLICY_FILE"), "${{ inputs.policy_file }}")
             # The recorded builder must be the image preflight and build use.
-            images = set(re.findall(r"^      image: (\S+)$", text, re.MULTILINE))
+            images = {image.split(" #")[0].strip()
+                      for image in re.findall(r"^      image: (.+)$", text, re.MULTILINE)}
             self.assertEqual(images, {env.get("PACKAGE_BUILDER_IMAGE")}, workflow)
+        for caller in CALLERS:
+            text = (REPO / caller).read_text()
+            # A caller only passes parameters: it must not run its own steps,
+            # which would escape the recorded packaging inputs.
+            self.assertNotIn("steps:", text, caller)
+            self.assertIn("uses: ./.github/workflows/apt_daily_stable.yml", text, caller)
+            image = re.search(r"^      builder_image: '([^']+)'$", text, re.MULTILINE)
+            self.assertIsNotNone(image, caller)
+            self.assertRegex(image.group(1), r"^[a-z0-9./-]+:[A-Za-z0-9._-]+$", caller)
+            policy = re.search(r"^      policy_file: (\S+)$", text, re.MULTILINE)
+            self.assertIsNotNone(policy, caller)
+            self.assertTrue((REPO / policy.group(1)).is_file(), caller)
         for policy in (POLICY, ".github/ubuntu-daily-stable-26.04-policy.yml"):
             data = json.loads((REPO / policy).read_text())
             for entry in data.get("patch_refreshes", []):

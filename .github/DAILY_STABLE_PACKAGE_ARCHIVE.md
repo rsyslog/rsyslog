@@ -33,6 +33,13 @@ RHEL and EPEL candidates; the generic EL10 build is not a replacement for them.
 The other workflows are disabled until each target has moved to
 `packages.rsyslog.com` (see below).
 
+The APT targets share one pipeline, `apt_daily_stable.yml` (a reusable
+workflow).  `debian_daily_stable.yml` and `ubuntu_daily_stable.yml` hold only
+the target's parameters (suite, image, policy, schedule switch variable,
+failure-issue labels), its schedule, manual inputs and concurrency group.
+Artifact names, archive prefixes and run names are unchanged by this split.
+A further APT target is a new caller file plus its policy.
+
 The agreed target direction for all packaging, including building on
 private builders and the version scheme `8.YYMM.D`, is described in
 [PACKAGING_DIRECTION.md](PACKAGING_DIRECTION.md).

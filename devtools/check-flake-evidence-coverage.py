@@ -38,8 +38,7 @@ EXPECTED_UPLOADS = {
     "actionlint.yml": 1,
     "imhttp_prometheus_scrape.yml": 1,
     "impstats_push_victoriametrics.yml": 1,
-    "debian_daily_stable.yml": 2,
-    "ubuntu_daily_stable.yml": 2,
+    "apt_daily_stable.yml": 2,
     "el10_daily_stable.yml": 2,
 }
 TEST_COMMAND_RE = re.compile(
@@ -131,6 +130,32 @@ def registered_workflow_names(text: str) -> set[str]:
     }
 
 
+def run_names(filename: str, text: str) -> list[str]:
+    """Return the workflow-run names under which a workflow's jobs appear.
+
+    A reusable workflow (``on: workflow_call``) never runs under its own
+    name: its jobs run inside each caller's run, so the callers' names are
+    the ones the harvester must know.
+    """
+    if not re.search(r"^  workflow_call:\s*$", text, re.MULTILINE):
+        name = workflow_name(text)
+        return [name] if name else []
+    names = []
+    reference = re.compile(rf"^\s+uses:\s+(?:\./|\$/)\.github/workflows/{re.escape(filename)}\s*(?:#.*)?$",
+                           re.MULTILINE)
+    for path in workflow_paths():
+        caller = path.read_text(encoding="utf-8")
+        if reference.search(caller):
+            name = workflow_name(caller)
+            if name:
+                names.append(name)
+    return names
+
+
+def names_registered(names: list[str], registered: set[str]) -> bool:
+    return bool(names) and all(name in registered for name in names)
+
+
 def main() -> int:
     errors = []
     harvester = HARVESTER.read_text(encoding="utf-8")
@@ -143,8 +168,7 @@ def main() -> int:
         count = len(UPLOAD_RE.findall(text))
         if count < minimum:
             errors.append(f"{filename}: expected at least {minimum} evidence uploads, found {count}")
-        name = workflow_name(text)
-        if not name or name not in registered:
+        if not names_registered(run_names(filename, text), registered):
             errors.append(f"{filename}: workflow name is missing from collect_flake_evidence.yml")
 
     for path in workflow_paths():
@@ -152,8 +176,7 @@ def main() -> int:
             continue
         text = path.read_text(encoding="utf-8")
         likely_test_workflow = bool(TEST_COMMAND_RE.search(text) or UPLOAD_RE.search(text))
-        name = workflow_name(text)
-        if likely_test_workflow and (not name or name not in registered):
+        if likely_test_workflow and not names_registered(run_names(path.name, text), registered):
             errors.append(f"{path.name}: likely test workflow is missing from the harvester")
         for job_name, job in job_blocks(text):
             steps = list(step_blocks(job))
