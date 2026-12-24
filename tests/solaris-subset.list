@@ -53,6 +53,11 @@ keep imfile-endregex.sh
 keep imfile-truncate.sh
 keep imfile-rename.sh
 
+# imrelp session limit: enforced by librelp, not portability-relevant. The
+# default test opens 500 sessions.
+skip imrelp-maxsessions*
+skip yaml-imrelp-maxsessions.sh
+
 # imbeats timeout regression: platform-independent timer semantics, includes a
 # deliberate 3 s pause, no Solaris-specific need.
 skip imbeats-idle-between-windows.sh
