@@ -113,9 +113,6 @@ The following sections describe previous efforts and image bases that are **no l
 ### Legacy Base Images
 * Legacy Alpine and CentOS base images previously existed in a `/base` directory. These are no longer maintained. Development now focuses exclusively on Ubuntu-based images, which integrate with the Adiscon stable and daily-stable package feeds.
 
-### CentOS Notes (Historical)
-* Older CentOS 7 definitions can be found under `/base/centos7`. Like the Alpine files, these are no longer maintained but remain for reference.
-
 ### Historical: Alpine Linux Build Process
 The following notes describe the original Alpine Linux based build process. These images are **no longer built or supported**.
 

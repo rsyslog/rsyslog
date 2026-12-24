@@ -76,7 +76,7 @@ Your insights help us improve and shape these experimental features.
 (Please provide context to help us reproduce or understand the scenario.)
 
 * **Rsyslog Version:** `<!-- e.g. 8.2506.0 -->`
-* **Platform & Distro:** `<!-- e.g. Ubuntu 24.04, CentOS 7, etc. -->`
+* **Platform & Distro:** `<!-- e.g. Ubuntu 24.04, Rocky Linux 9, etc. -->`
 * **Deployment Method:** `<!-- apt, yum, Docker, from source, etc. -->`
 
 ---

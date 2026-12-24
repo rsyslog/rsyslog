@@ -150,7 +150,7 @@ Our GitHub Actions and Buildbot infrastructure provide strong, deterministic
 safeguards on every pull request. These automated checks ensure quality and
 stability before code can be merged:
 
-- Deterministic PR matrix across many distros/OS: CentOS 7/8, Debian 10/11,
+- Deterministic PR matrix across many distros/OS: CentOS 8, Debian 10/11,
   Ubuntu 18/20/22/24, Fedora 35/36; plus focused jobs (Kafka, Elasticsearch).
   Runs via ``.github/workflows/run_checks.yml``.
 - Memory/thread sanitizers: ASan/UBSan (clang on Ubuntu 22), TSan (Ubuntu 24)

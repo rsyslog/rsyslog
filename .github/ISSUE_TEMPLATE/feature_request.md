@@ -34,7 +34,7 @@ While the rsyslog Assistant at [https://rsyslog.ai](https://rsyslog.ai) is prima
 (If this feature request is specific to a certain environment or interaction, please provide details. Otherwise, you can leave this section blank.)
 
 * **Rsyslog Version:** `<!-- e.g. 8.2506.0 - use "rsyslogd -v" to obtain the version number -->`
-* **Platform:** `<!-- e.g. Ubuntu 24.04, CentOS 7, Debian 12, macOS Ventura -->`
+* **Platform:** `<!-- e.g. Ubuntu 24.04, Rocky Linux 9, Debian 12, macOS Ventura -->`
 * **Deployment Method:** `<!-- e.g. apt, yum, docker, source compile -->`
 
 ### ➕ Additional Context:
