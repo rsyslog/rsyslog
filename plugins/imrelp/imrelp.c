@@ -29,6 +29,7 @@
 #include <assert.h>
 #include <string.h>
 #include <errno.h>
+#include <limits.h>
 #include <unistd.h>
 #include <stdarg.h>
 #include <ctype.h>
@@ -133,6 +134,7 @@ struct modConfData_s {
     rsconf_t *pConf; /* our overall config object */
     instanceConf_t *root, *tail;
     const char *tlslib;
+    int maxSessions; /* max concurrent sessions over all listeners, 0 = librelp default */
     uchar *pszBindRuleset; /* default name of Ruleset to bind to */
 };
 
@@ -140,7 +142,8 @@ static modConfData_t *loadModConf = NULL; /* modConf ptr to use for the current 
 static modConfData_t *runModConf = NULL; /* modConf ptr to use for the current load process */
 
 /* module-global parameters */
-static struct cnfparamdescr modpdescr[] = {{"ruleset", eCmdHdlrGetWord, 0}, {"tls.tlslib", eCmdHdlrString, 0}};
+static struct cnfparamdescr modpdescr[] = {
+    {"ruleset", eCmdHdlrGetWord, 0}, {"tls.tlslib", eCmdHdlrString, 0}, {"maxsessions", eCmdHdlrPositiveInt, 0}};
 static struct cnfparamblk modpblk = {CNFPARAMBLK_VERSION, sizeof(modpdescr) / sizeof(struct cnfparamdescr), modpdescr};
 
 /* input instance parameters */
@@ -391,6 +394,11 @@ static rsRetVal addListner(modConfData_t __attribute__((unused)) * modConf, inst
                        "imrelp: tlslib '%s' not accepted as valid by librelp - using default", modConf->tlslib);
                 if (runConf->globals.bRequireAllInputs) ABORT_FINALIZE(RS_RET_CONF_PARAM_INVLD);
             }
+        }
+#endif
+#if defined(HAVE_RELPENGINESETMAXSESSIONS)
+        if (modConf->maxSessions != 0) {
+            CHKiRet(relpEngineSetMaxSessions(pRelpEngine, (unsigned)modConf->maxSessions));
         }
 #endif
     }
@@ -726,6 +734,7 @@ BEGINbeginCnfLoad
     pModConf->pConf = pConf;
     pModConf->pszBindRuleset = NULL;
     pModConf->tlslib = NULL;
+    pModConf->maxSessions = 0;
     /* init legacy config variables */
     cs.pszBindRuleset = NULL;
     bLegacyCnfModGlobalsPermitted = 1;
@@ -760,6 +769,20 @@ BEGINsetModCnf
             LogError(0, RS_RET_NOT_IMPLEMENTED,
                      "imrelp warning: parameter tls.tlslib ignored - librelp does not support "
                      "this API call. Using whatever librelp was compiled with.");
+#endif
+        } else if (!strcmp(modpblk.descr[i].name, "maxsessions")) {
+#if defined(HAVE_RELPENGINESETMAXSESSIONS)
+            if (pvals[i].val.d.n > INT_MAX) {
+                LogError(0, RS_RET_INVALID_PARAMS,
+                         "imrelp: maxSessions (%lld) exceeds the largest supported value (%d)", pvals[i].val.d.n,
+                         INT_MAX);
+                ABORT_FINALIZE(RS_RET_INVALID_PARAMS);
+            }
+            loadModConf->maxSessions = (int)pvals[i].val.d.n;
+#else
+            LogError(0, RS_RET_NOT_IMPLEMENTED,
+                     "imrelp: parameter maxSessions ignored - librelp is too old and has no session "
+                     "limit (1.15.0 or higher is needed)");
 #endif
         } else {
             dbgprintf(

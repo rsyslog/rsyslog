@@ -145,6 +145,15 @@ priority string for the selected librelp TLS backend. It verifies all
 `tests/yaml-sndrcv-relp-tls-prio.sh`, covers the same behavior with YAML
 and requires libyaml and librelp's backend-selector API.
 
+### imrelp session limit
+
+`tests/imrelp-maxsessions.sh` and `tests/yaml-imrelp-maxsessions.sh` check that
+`maxSessions` limits the RELP sessions over all listeners;
+`tests/imrelp-maxsessions-default.sh` covers librelp's default of 500 and
+`tests/imrelp-maxsessions-range.sh` the accepted values. They need librelp
+1.15.0 or newer and skip otherwise. The oracle is the peer's view: the sessions
+up to the limit complete the RELP open and the next connection is closed.
+
 ### imjournal state-file paths
 
 `tests/imjournal-statefile-directory.sh` checks a directory at the configured
