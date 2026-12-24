@@ -154,6 +154,7 @@ typedef struct docker_cont_log_instances_s {
     uint64_t last_container_created;
     uchar *last_container_id;
     time_t time_started;
+    time_t last_poll; /* CLOCK_MONOTONIC seconds */
 } docker_cont_log_instances_t;
 
 /* FORWARD DEFINITIONS */
@@ -1893,6 +1894,20 @@ static void cleanupCompletedContainerRequests(docker_cont_log_instances_t *pInst
     }
 }
 
+/* Container discovery must run on the thread that drives curlm: libcurl does
+ * not allow a multi handle to be used from two threads at the same time.
+ */
+static void pollContainersIfDue(docker_cont_log_instances_t *pInstances) {
+    struct timespec now;
+
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    if (now.tv_sec - pInstances->last_poll >= runModConf->iPollInterval) {
+        getContainerIdsAndAppend(false, pInstances);
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        pInstances->last_poll = now.tv_sec;
+    }
+}
+
 static rsRetVal processAndPollContainerLogs(docker_cont_log_instances_t *pInstances) {
     DEFiRet;
     int count = 0;
@@ -1902,6 +1917,7 @@ static rsRetVal processAndPollContainerLogs(docker_cont_log_instances_t *pInstan
 
     int still_running = 0;
 
+    pollContainersIfDue(pInstances);
     curl_multi_perform(pInstances->curlm, &still_running);
     do {
         int numfds = 0;
@@ -1919,6 +1935,7 @@ static rsRetVal processAndPollContainerLogs(docker_cont_log_instances_t *pInstan
         if (prev_still_running > still_running) {
             cleanupCompletedContainerRequests(pInstances);
         }
+        pollContainersIfDue(pInstances);
 
     } while (still_running && glbl.GetGlobalInputTermState() == 0);
 
@@ -1927,31 +1944,14 @@ static rsRetVal processAndPollContainerLogs(docker_cont_log_instances_t *pInstan
     RETiRet;
 }
 
-static void *getContainersTask(void *pdata) {
-    docker_cont_log_instances_t *pInstances = (docker_cont_log_instances_t *)pdata;
-
-    while (glbl.GetGlobalInputTermState() == 0) {
-        for (int i = 0; i < runModConf->iPollInterval * 10 && glbl.GetGlobalInputTermState() == 0; ++i) {
-            srSleep(0, 100000);
-        }
-        if (glbl.GetGlobalInputTermState() != 0) {
-            break;
-        }
-        getContainerIdsAndAppend(false, pInstances);
-    }
-    return pdata;
-}
-
 /* This function is called to gather input. */
 BEGINrunInput
     rsRetVal localRet = RS_RET_OK;
     docker_cont_log_instances_t *pInstances = NULL;
-    pthread_t thrd_id; /* the worker's thread ID */
-    pthread_attr_t thrd_attr;
     CURLcode curlRet;
     int curl_initialized = 0;
-    int get_containers_thread_initialized = 0;
     time_t now;
+    struct timespec mono;
     CODESTARTrunInput;
     datetime.GetTime(&now);
 
@@ -1971,10 +1971,8 @@ BEGINrunInput
     /* get all current containers now */
     CHKiRet(getContainerIdsAndAppend(true, pInstances));
 
-    /* using default stacksize */
-    CHKiConcCtrl(pthread_attr_init(&thrd_attr));
-    CHKiConcCtrl(pthread_create(&thrd_id, &thrd_attr, getContainersTask, pInstances));
-    get_containers_thread_initialized = 1;
+    clock_gettime(CLOCK_MONOTONIC, &mono);
+    pInstances->last_poll = mono.tv_sec;
 
     while (glbl.GetGlobalInputTermState() == 0) {
         CHKiRet(processAndPollContainerLogs(pInstances));
@@ -1985,10 +1983,6 @@ BEGINrunInput
     }
 
 finalize_it:
-    if (get_containers_thread_initialized) {
-        pthread_join(thrd_id, NULL);
-        pthread_attr_destroy(&thrd_attr);
-    }
     if (pInstances) {
         dockerContLogReqsDestruct(pInstances);
     }
