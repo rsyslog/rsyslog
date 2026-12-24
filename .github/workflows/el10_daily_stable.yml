@@ -93,6 +93,14 @@ jobs:
               esac
               ;;
           esac
+          # The ref goes into GITHUB_OUTPUT below: refuse anything but plain
+          # ref characters, so a newline cannot forge further output keys.
+          case "$source_ref" in
+            '' | -* | *[!A-Za-z0-9._/-]*)
+              echo "::error::source_ref may only contain letters, digits, '.', '_', '/' and '-'"
+              exit 1
+              ;;
+          esac
           if [ "$should_publish" = true ] &&
             { [ "$WORKFLOW_REF" != refs/heads/main ] || [ "$source_ref" != main ]; }; then
             echo "::error::Publication requires workflow and source from main"
