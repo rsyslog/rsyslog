@@ -40,8 +40,11 @@ name: debian 12 daily stable
         required: false
         default: false
         type: boolean
-  # No schedule yet: a target gets its cron (and its
-  # DEBIAN12_DAILY_STABLE_ENABLED variable) only with the maintainer's go.
+  # Daily schedule enabled with the maintainer's go (2026-12-24). The
+  # DEBIAN12_DAILY_STABLE_ENABLED variable defaults to true when unset;
+  # set it to false to pause scheduled runs without a code change.
+  schedule:
+    - cron: '33 3 * * *'
 
 concurrency:
   group: debian12-daily-stable
@@ -66,7 +69,7 @@ jobs:
       source_ref: ${{ inputs.source_ref || 'main' }}
       publish_to_archive: ${{ inputs.publish_to_archive || false }}
       skip_unchanged: ${{ inputs.skip_unchanged || false }}
-      schedule_enabled: ${{ vars.DEBIAN12_DAILY_STABLE_ENABLED }}
+      schedule_enabled: ${{ vars.DEBIAN12_DAILY_STABLE_ENABLED || 'true' }}
       schedule_enabled_variable: DEBIAN12_DAILY_STABLE_ENABLED
       distro: debian
       distro_label: Debian
