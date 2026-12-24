@@ -1,0 +1,61 @@
+# Packages of the project's own libraries
+
+The `sister library packages` workflow
+(`.github/workflows/sister_lib_packages.yml`) builds the rsyslog project's
+own libraries (libestr, libfastjson, liblognorm, librelp) as separate
+packages for package archive targets whose distribution lacks them or ships
+versions that are too old.  These are separate packages, not bundled into
+rsyslog (maintainer decision, 2026-12-22).  Third-party libraries are never
+built here.
+
+## Targets
+
+| Target | Libraries | Package names | Archive prefix |
+|---|---|---|---|
+| `el-8` | libestr, libfastjson, liblognorm, librelp | `libestr`, `libfastjson4`, `liblognorm5`, `librelp` (each with `-devel`; liblognorm also `-utils`) | `rpm/libs/el/8` |
+| `amazonlinux-2023` | librelp | `librelp`, `librelp-devel` | `rpm/libs/amazonlinux/2023` |
+
+The EL8 names are those of the old Adiscon EL repository, which the legacy
+rsyslog spec requires on EL7 to EL9.  EL9 and newer use the distribution's
+libraries.  Targets are defined in `devtools/release/sister-lib-packages.sh`
+(`target-config`), the specs in `packaging/rpm/archive-libs/`.
+
+Each target has its own prefix, separate from the rsyslog prefixes: the
+server poller binds every prefix to one workflow, and every publication
+carries the full signed index of its prefix.  rsyslog builds that need the
+libraries add the library repository to their build root and verification
+containers; users install `rsyslog-libs-<target>.repo` from the prefix next
+to the rsyslog repository file.
+
+## Versions and sources
+
+Libraries have releases only, no dailies.  A build packages a release tag
+`vX.Y.Z`: the release asset `<library>-X.Y.Z.tar.gz` after checking it
+against its `.sha256` asset, or, when the release has no checksummed asset
+(libestr), a `make dist` tarball generated from the tag.  Package release is
+`1`; a library version that is already in the target's signed index is not
+built again (package files are immutable).  The source checksums, specs and
+build log are kept in the run's snapshot below
+`snapshots/<date>/run-<id>-<attempt>/`.
+
+## Triggers
+
+- Manual: `workflow_dispatch` with `target`, optional `libraries`
+  (`librelp` or `librelp=2.0.1`, space separated; empty means the latest
+  release of every target library) and `publish_to_archive`.  Publication
+  needs the workflow from `main`.
+- Daily check (03:17 UTC): for each target, compare the newest release tag
+  of each library with the target's signed index and dispatch a publishing
+  run when one is missing.  The repository variable
+  `SISTER_LIB_PACKAGES_ENABLED` defaults to `true`; `false` pauses it.
+- Pull requests that change the workflow, the helper or the specs run a
+  build-only check of every library.
+
+The server poller accepts only `schedule` and `workflow_dispatch` runs.
+
+## Follow-up work
+
+Starting the build right when a release tag is pushed, building candidate
+packages before the release, and rebuilding rsyslog when a library release
+needs it are tracked in the packaging follow-up issue
+https://github.com/rsyslog/rsyslog/issues/8349.
