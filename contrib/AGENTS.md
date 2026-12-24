@@ -65,3 +65,7 @@ exact message bytes against ordinary-space and dedup-off controls.
 - `tests/mmcount-maxcardinality.sh` verifies that `maxCardinality` bounds the
   number of tracked values, keeps counting already tracked values, and warns
   once. Its YAML companion checks action parameter parity.
+- `tests/omamqp1-load.sh` verifies that rsyslogd loads omamqp1 and shuts down
+  cleanly. With `abortOnUncleanConfig="on"`, a missing qpid-proton link
+  causes startup to fail. No AMQP broker is needed because the test configures
+  no omamqp1 action.
