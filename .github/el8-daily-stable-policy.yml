@@ -1,0 +1,82 @@
+{
+  "packaging_baseline": {
+    "git": "https://github.com/rsyslog/rsyslog-pkg-rhel-centos",
+    "ref": "master",
+    "spec": "rpmbuild/SPECS/v8-stable-el7.spec",
+    "sources": "rpmbuild/SOURCES",
+    "reason": "EL8 keeps the legacy Adiscon RPM layout (package names and split of rpms.adiscon.com) so existing users can switch channels without renames."
+  },
+  "spec_replacements": [
+    {
+      "pattern": "(?m)^Source5:\\s*librdkafka-[0-9.]+\\.tar\\.gz\\n",
+      "replacement": "",
+      "reason": "The bundled librdkafka source is not used: the new archive does not self-build third-party libraries, so EL8 builds against the distribution librdkafka (PowerTools)."
+    },
+    {
+      "pattern": "(?m)^Patch0:\\s*rsyslog-kafka-static-zstd\\.patch\\n",
+      "replacement": "",
+      "reason": "The static-Zstd patch belongs to the bundled librdkafka build, which the new archive does not do."
+    },
+    {
+      "pattern": "(?m)^%patch0 -p1\\n",
+      "replacement": "",
+      "reason": "The static-Zstd patch belongs to the bundled librdkafka build, which the new archive does not do."
+    },
+    {
+      "pattern": "(?m)^BuildRequires: adisconbuild-librdkafka-devel > 0\\.11\\.6$",
+      "replacement": "BuildRequires: librdkafka-devel >= 0.11.0",
+      "reason": "Build the Kafka modules against the distribution librdkafka-devel 1.6.1 (PowerTools) instead of the Adiscon adisconbuild-librdkafka helper RPM."
+    },
+    {
+      "pattern": "(?m)^%global kafka_static_flag --enable-kafka-static$",
+      "replacement": "%global kafka_static_flag %{nil}",
+      "reason": "The distribution librdkafka-devel has no static archive; link it dynamically."
+    },
+    {
+      "pattern": "(?m)^%if %\\{\\?rhel\\} <= 8\\n(?=(?:%package|%description|%files) ksi-ls12|\\t--enable-ksi-ls12)",
+      "replacement": "%if 0\n",
+      "reason": "EL8 and EPEL 8 ship no libksi-devel (the legacy job used an Adiscon build). The archive does not self-build it, so the deprecated rsyslog-ksi-ls12 subpackage is dropped on EL8."
+    },
+    {
+      "pattern": "(?s)#begin qpid-proton buildeps\\n.*?#end\\n",
+      "replacement": "BuildRequires: qpid-proton-c-devel\n",
+      "reason": "Use the EPEL qpid-proton C library instead of downloading and building qpid-proton in %prep."
+    },
+    {
+      "pattern": "(?s)%if 0%\\{\\?rhel\\} <= 8\\n# build qpid-proton 0\\.35.*?make -j1 install\\n%endif\\n",
+      "replacement": "",
+      "reason": "Use the EPEL qpid-proton C library instead of downloading and building qpid-proton in %prep."
+    },
+    {
+      "pattern": "(?m)^\\s*--enable-qpidproton-static \\\\\\n",
+      "replacement": "",
+      "reason": "omazureeventhubs links the shared EPEL qpid-proton C library."
+    },
+    {
+      "pattern": "(?m)^%if 0%\\{\\?rhel\\} != 7\\n(echo \"Step 1: Installing sphinx via pip\\.\\.\\.\")",
+      "replacement": "%if 0\n\\1",
+      "reason": "The HTML manual build installs Sphinx and its extensions with pip from PyPI, which the new archive does not do; rsyslog-doc keeps the database scripts only."
+    },
+    {
+      "pattern": "(?m)^cp -r doc/build/\\* %\\{buildroot\\}%\\{rsyslog_docdir\\}/html$",
+      "replacement": "if [ -d doc/build ]; then cp -r doc/build/* %{buildroot}%{rsyslog_docdir}/html; fi",
+      "reason": "Without the pip-based Sphinx build there is no HTML output to copy."
+    },
+    {
+      "pattern": "(?m)^Name: rsyslog$",
+      "replacement": "Name: rsyslog\n%global adiscon_repo epel",
+      "reason": "Build the EPEL flavour of the legacy spec (for example imhttp with EPEL civetweb); the builds run on AlmaLinux with EPEL, not on RHEL."
+    }
+  ],
+  "integrated_baseline_patches": [],
+  "supplemental_gssapi_stream_driver": true,
+  "supplemental_build_requires": [],
+  "supplemental_main_files": [],
+  "disabled_optional_modules": [],
+  "baseline_packaged_modules": [
+    {
+      "module": "omkinesis",
+      "reason": "The legacy Adiscon spec ships omkinesis in its rsyslog-omkinesis subpackage on EL9 and later."
+    }
+  ]
+}

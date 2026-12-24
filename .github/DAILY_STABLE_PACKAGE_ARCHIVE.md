@@ -26,6 +26,7 @@ requires a current-upstream delta.
 | Ubuntu | 26.04 (resolute) | amd64, arm64 | `apt/daily-stable/ubuntu/26.04` | `ubuntu_daily_stable.yml` |
 | Enterprise Linux | 10 | x86_64, aarch64 | `rpm/daily-stable/el/10` | `el10_daily_stable.yml` |
 | Enterprise Linux | 9 | x86_64, aarch64 | `rpm/daily-stable/el/9` | `el9_daily_stable.yml` |
+| Enterprise Linux | 8 | x86_64, aarch64 | `rpm/daily-stable/el/8` | `el8_daily_stable.yml` |
 | Fedora | 44 | x86_64, aarch64 | `rpm/daily-stable/fedora/44` | `fedora44_daily_stable.yml` |
 | Amazon Linux | 2023 | x86_64, aarch64 | `rpm/daily-stable/amazonlinux/2023` | `amazonlinux2023_daily_stable.yml` |
 | openSUSE Leap | 16.0 | x86_64, aarch64 | `rpm/daily-stable/opensuse/leap/16.0` | `opensuse_leap160_daily_stable.yml` |
