@@ -1527,11 +1527,21 @@ static rsRetVal ATTR_NONNULL() strmReopenFd(strm_t *const pThis, const int bFdVa
 }
 
 
+/* How often one write call may reopen the file after an error without
+ * any byte getting written in between. A persistent error (dying disk,
+ * NFS server gone) would otherwise make us retry the same write forever
+ * at full speed. After this many attempts the write fails with
+ * RS_RET_FILE_WRITE_RETRY_EXHAUSTED, which omfile turns into a suspension
+ * so that the action retries later with its normal backoff.
+ */
+#define STRM_MAX_WRITE_REOPENS 3
+
 /* Decide what to do after write() failed with err. Returns RS_RET_OK if the
  * write should be retried (possibly on a reopened descriptor) and an error
- * if the data cannot be written.
+ * if the data cannot be written. *pnReopens counts the reopens since the
+ * last successful write; the caller resets it when data gets written.
  */
-static rsRetVal ATTR_NONNULL() strmHandleWriteError(strm_t *const pThis, const int err) {
+static rsRetVal ATTR_NONNULL() strmHandleWriteError(strm_t *const pThis, const int err, int *const pnReopens) {
     DEFiRet;
 
     if (err == EINTR) FINALIZE; /* interrupted, simply retry */
@@ -1539,6 +1549,16 @@ static rsRetVal ATTR_NONNULL() strmHandleWriteError(strm_t *const pThis, const i
     /* local queue output: the descriptor is owned by the main thread and
      * only replaced on HUP, so a worker must not reopen it */
     if (pThis->localOutput) ABORT_FINALIZE(RS_RET_IO_ERROR);
+
+    if (*pnReopens >= STRM_MAX_WRITE_REOPENS) {
+        LogError(err, RS_RET_IO_ERROR,
+                 "file '%s'[%d] write error persists after %d reopen attempts, "
+                 "giving up on this write - see "
+                 "https://www.rsyslog.com/solving-rsyslog-write-errors/ for help "
+                 "OS error",
+                 pThis->pszCurrFName, pThis->fd, *pnReopens);
+        ABORT_FINALIZE(RS_RET_FILE_WRITE_RETRY_EXHAUSTED);
+    }
 
     if (err == EBADF) {
         DBGPRINTF(
@@ -1548,6 +1568,7 @@ static rsRetVal ATTR_NONNULL() strmHandleWriteError(strm_t *const pThis, const i
             "so that we know when it happens. Include output of uname -a. "
             "OS error reason",
             pThis->pszCurrFName, err, pThis->fd);
+        ++(*pnReopens);
         CHKiRet(strmReopenFd(pThis, 0));
         FINALIZE;
     }
@@ -1561,9 +1582,11 @@ static rsRetVal ATTR_NONNULL() strmHandleWriteError(strm_t *const pThis, const i
     if (pThis->bIsTTY) {
         /* only a hang-up can be cured; anything else would make us retry forever */
         if (!ttyWasHungUp(err)) ABORT_FINALIZE(RS_RET_IO_ERROR);
+        ++(*pnReopens);
         CHKiRet(strmReopenFd(pThis, 1));
     } else if (err == ENOTCONN || err == EIO) {
         /* e.g. a network file system that lost its server: a new descriptor may work */
+        ++(*pnReopens);
         CHKiRet(strmReopenFd(pThis, 1));
     } else {
         ABORT_FINALIZE(RS_RET_IO_ERROR);
@@ -1610,6 +1633,7 @@ static rsRetVal ATTR_NONNULL(1, 2, 3) doWriteCall(strm_t *pThis, uchar *pBuf, si
     const char *pWrite = (const char *)pBuf;
     size_t totalWritten = 0;
     ssize_t iWritten = 0;
+    int nReopens = 0;
 #ifdef __FreeBSD__
     sbool bCrSent = 0;
     const int bAddCR = pThis->bIsTTY && !pThis->iZipLevel && !pThis->cryprov;
@@ -1629,13 +1653,14 @@ static rsRetVal ATTR_NONNULL(1, 2, 3) doWriteCall(strm_t *pThis, uchar *pBuf, si
         if (iWritten < 0) {
             const int err = errno;
             iWritten = 0; /* nothing written, the call below decides on a retry */
-            CHKiRet(strmHandleWriteError(pThis, err));
+            CHKiRet(strmHandleWriteError(pThis, err, &nReopens));
 #ifdef __FreeBSD__
             /* anything but EINTR means a new descriptor: a CR sent to the old one is lost */
             if (err != EINTR) bCrSent = 0;
 #endif
             continue;
         }
+        if (iWritten > 0) nReopens = 0; /* progress: a later error gets its own reopens */
         totalWritten += (size_t)iWritten;
         lenLeft -= (size_t)iWritten;
         pWrite += iWritten;

@@ -93,6 +93,8 @@ TESTS_LOCAL_OMFILE_CANCEL = local-queue-omfile-cancel.sh local-queue-omfile-hup.
 TESTS_LOCAL_OMFILE_ACTIVATION = local-queue-omfile-activation.sh
 TESTS_LOCAL_OMFILE_YAML = yaml-local-queue-omfile-activation.sh
 EXTRA_DIST += $(TESTS_LOCAL_OMFILE_CANCEL) $(TESTS_LOCAL_OMFILE_ACTIVATION) $(TESTS_LOCAL_OMFILE_YAML)
+TESTS_OMFILE_WRITE_EIO = omfile-write-eio-retry-limit.sh
+EXTRA_DIST += $(TESTS_OMFILE_WRITE_EIO)
 
 TESTS_FUZZING = \
 	fuzz-syslog-message-smoke.sh \
@@ -3880,6 +3882,19 @@ liboverride_fstat_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
 liboverride_fstat_la_LIBADD = $(DL_LIBS) $(PTHREADS_LIBS)
 endif # if OS_LINUX
 endif # if ENABLE_IMFILE_TESTS
+
+if ENABLE_TESTBENCH
+if ENABLE_IMDIAG
+if OS_LINUX
+TESTS += $(TESTS_OMFILE_WRITE_EIO)
+check_LTLIBRARIES += liboverride_write_eio.la
+liboverride_write_eio_la_SOURCES = override_write_eio.c
+liboverride_write_eio_la_CFLAGS =
+liboverride_write_eio_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
+liboverride_write_eio_la_LIBADD = $(DL_LIBS) $(PTHREADS_LIBS)
+endif # if OS_LINUX
+endif # if ENABLE_IMDIAG
+endif # if ENABLE_TESTBENCH
 
 if ENABLE_OPENSSL
 check_LTLIBRARIES += liboverride_ossl_send_retry.la

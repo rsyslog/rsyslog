@@ -1729,7 +1729,10 @@ BEGINcommitTransaction
     pthread_cleanup_pop(0);
     pthread_mutex_unlock(&pData->mutWrite);
     iRet = commitRet;
-    if (iRet == RS_RET_FILE_OPEN_ERROR || iRet == RS_RET_FILE_NOT_FOUND) {
+    /* A file we cannot open, or one whose writes keep failing even after
+     * reopening it, may work again later: suspend so the action retries
+     * with backoff instead of dropping the messages. */
+    if (iRet == RS_RET_FILE_OPEN_ERROR || iRet == RS_RET_FILE_NOT_FOUND || iRet == RS_RET_FILE_WRITE_RETRY_EXHAUSTED) {
         iRet = (pData->bDynamicName && runModConf->bDynafileDoNotSuspend) ? RS_RET_OK : RS_RET_SUSPENDED;
     }
 
