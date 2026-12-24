@@ -495,6 +495,7 @@ EXTRA_DIST += $(TESTS_GSSAPI) $(TESTS_GSSAPI_LIBYAML) unit/gss_token_util_test.c
 	testsuites/gssapi-legacy/output-shared.conf
 
 EXTRA_DIST += unit/impcap_arp_parser_test.c
+EXTRA_DIST += impcap-timestamp.sh yaml-impcap-timestamp.sh http.cap
 EXTRA_DIST += unit/imbeats_seq_test.c
 EXTRA_DIST += unit/segdisk_state_test.c
 EXTRA_DIST += unit/queue_spsc_test.c
@@ -3944,6 +3945,10 @@ runtime_unit_impcap_arp_parser_SOURCES = \
 runtime_unit_impcap_arp_parser_CPPFLAGS = \
 	$(runtime_unit_linkedlist_CPPFLAGS)
 runtime_unit_impcap_arp_parser_LDADD = $(LIBFASTJSON_LIBS) $(PTHREADS_LIBS) $(SOL_LIBS)
+
+if ENABLE_TESTBENCH
+TESTS += impcap-timestamp.sh yaml-impcap-timestamp.sh
+endif # ENABLE_TESTBENCH
 endif
 
 if ENABLE_MBEDTLS

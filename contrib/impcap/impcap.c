@@ -547,7 +547,7 @@ void packet_parse(uchar *arg, const struct pcap_pkthdr *pkthdr, const uchar *pac
     json_object_object_add(jown, "ID", json_object_new_int(++(*id)));
 
     struct syslogTime sysTimePkt;
-    char timeStr[30];
+    char timeStr[CONST_LEN_TIMESTAMP_3339 + 1];
     struct timeval tv = pkthdr->ts;
     datetime.timeval2syslogTime(&tv, &sysTimePkt, 1 /*inUTC*/);
     if (datetime.formatTimestamp3339(&sysTimePkt, timeStr)) {
