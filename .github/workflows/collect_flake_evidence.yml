@@ -24,6 +24,7 @@ name: collect flake evidence
       - ubuntu 24.04 daily stable
       - ubuntu 22.04 daily stable
       - el10 daily stable
+      - el9 daily stable
       - alpine 3.24 daily stable
       - amazon linux 2023 daily stable
       - fedora 44 daily stable

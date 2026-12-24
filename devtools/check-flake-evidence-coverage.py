@@ -40,6 +40,7 @@ EXPECTED_UPLOADS = {
     "impstats_push_victoriametrics.yml": 1,
     "apt_daily_stable.yml": 2,
     "el10_daily_stable.yml": 2,
+    "el9_daily_stable.yml": 2,
 }
 TEST_COMMAND_RE = re.compile(
     r"run-ci\.sh|make\s+[^\n]*\b(?:check|distcheck)\b|devtools/test-[^\s]+\.sh"

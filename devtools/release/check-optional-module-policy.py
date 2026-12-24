@@ -36,6 +36,7 @@ import sys
 RPM_POLICIES = [
     ".github/fedora44-daily-stable-policy.yml",
     ".github/el10-daily-stable-policy.yml",
+    ".github/el9-daily-stable-policy.yml",
     ".github/amazonlinux2023-daily-stable-policy.yml",
     ".github/opensuse-leap160-daily-stable-policy.yml",
 ]
