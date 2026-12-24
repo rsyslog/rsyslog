@@ -21,8 +21,9 @@ Fedora 45 uses the same procedure through `fedora45_daily_stable.yml` and
 policy. Both callers share `devtools/release/fedora-daily-stable.sh`; its
 `FEDORA_RELEASE` variable (default `44`) selects the `.fcNN` dist tag and the
 changelog text. Fedora 45 publishes to `rpm/daily-stable/fedora/45` as the
-artifact `archive-publication-fedora-45`, is dispatch-only (no schedule yet), and uses
-`FEDORA45_DAILY_STABLE_ENABLED` once a schedule is approved. Everything below
+artifact `archive-publication-fedora-45` and runs daily since 2026-12-24
+(05:57 UTC); `FEDORA45_DAILY_STABLE_ENABLED` defaults to `true` when unset and
+`false` pauses it. Everything below
 that names Fedora 44 applies to Fedora 45 with the version changed.
 
 Package construction does not run for pull requests. The maintainer

@@ -396,6 +396,7 @@ jobs:
     outputs:
       manifest_sha256: ${{ steps.bundle.outputs.manifest_sha256 }}
       run_attempt: ${{ steps.bundle.outputs.run_attempt }}
+      public_key_sha256: ${{ steps.bundle.outputs.public_key_sha256 }}
     env:
       ARCHIVE_PUBLICATION_PUBLIC_KEY: >-
         ssh-ed25519
@@ -494,6 +495,7 @@ jobs:
         id: bundle
         env:
           ARCHIVE_PUBLICATION_SIGNING_KEY: ${{ secrets.ARCHIVE_PUBLICATION_SIGNING_KEY }}
+          EXPECTED_PUBLIC_KEY_SHA256: ${{ vars.ALPINE_DAILY_STABLE_RSA_PUBLIC_KEY_SHA256 }}
         run: |
           set -euo pipefail
           tool=devtools/release/archive-publication.sh
@@ -514,8 +516,13 @@ jobs:
           printf 'rsyslog-archive-publication namespaces="rsyslog-archive-publication" %s\n' \
             "$ARCHIVE_PUBLICATION_PUBLIC_KEY" > "$RUNNER_TEMP/allowed_signers"
           "$tool" verify "$bundle" "$RUNNER_TEMP/allowed_signers"
-          echo "manifest_sha256=$(sha256sum "$bundle/manifest" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-          echo "run_attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          # The verify jobs run without the protected environment, so they
+          # cannot read its variables: hand the expected key digest over.
+          {
+            echo "manifest_sha256=$(sha256sum "$bundle/manifest" | cut -d' ' -f1)"
+            echo "run_attempt=$GITHUB_RUN_ATTEMPT"
+            echo "public_key_sha256=${EXPECTED_PUBLIC_KEY_SHA256:?}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Upload signed publication
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -544,7 +551,7 @@ jobs:
       contents: read
     env:
       ALPINE_ARCH: ${{ matrix.arch }}
-      EXPECTED_PUBLIC_KEY_SHA256: ${{ vars.ALPINE_DAILY_STABLE_RSA_PUBLIC_KEY_SHA256 }}
+      EXPECTED_PUBLIC_KEY_SHA256: ${{ needs.publish.outputs.public_key_sha256 }}
       EXPECTED_VERSION: ${{ needs.build.outputs.expected_version }}
     steps:
       - name: Checkout archive automation

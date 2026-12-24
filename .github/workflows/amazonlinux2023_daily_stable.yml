@@ -24,9 +24,11 @@ name: amazon linux 2023 daily stable
         required: false
         default: false
         type: boolean
-  # No schedule while the target is being brought up: the cron (with
-  # AMAZONLINUX2023_DAILY_STABLE_ENABLED) comes back only with the maintainer's go,
-  # so enabling the workflow for manual dispatches starts no daily runs.
+  # Daily schedule enabled with the maintainer's go (2026-12-24). The
+  # AMAZONLINUX2023_DAILY_STABLE_ENABLED variable defaults to true when unset;
+  # set it to false to pause scheduled runs without a code change.
+  schedule:
+    - cron: '7 5 * * *'
 
 concurrency:
   group: amazonlinux2023-daily-stable
@@ -63,7 +65,7 @@ jobs:
           MANUAL_PUBLISH: ${{ inputs.publish_to_archive }}
           MANUAL_SOURCE_REF: ${{ inputs.source_ref }}
           WORKFLOW_REF: ${{ github.ref }}
-          SCHEDULE_ENABLED: ${{ vars.AMAZONLINUX2023_DAILY_STABLE_ENABLED }}
+          SCHEDULE_ENABLED: ${{ vars.AMAZONLINUX2023_DAILY_STABLE_ENABLED || 'true' }}
         run: |
           set -euo pipefail
           should_run=false
@@ -764,7 +766,8 @@ jobs:
               package="${package_file%%:*}"
               module_file="${package_file#*:}"
               module_file="${module_file//./\\.}"
-              rpm -ql "$package" | grep -Eq "/rsyslog/$module_file$"
+              package_files="$(rpm -ql "$package")"
+              grep -Eq "/rsyslog/$module_file$" <<<"$package_files"
             done
             rsyslogd -v
             devtools/release/package-feature-smoke.sh

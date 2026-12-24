@@ -106,13 +106,11 @@ The archive reuses the OpenPGP signing key held by the protected
 `ARCHIVE_PUBLICATION_SIGNING_KEY` secret that signs the publication. Despite
 its legacy name, that environment is the security boundary for the shared
 package archive and is not limited to Debian.
-Add this repository variable:
-
-- `OPENSUSE_LEAP160_DAILY_STABLE_ENABLED`: `true` only after the first complete
-  publication succeeds.
-
-The scheduled workflow fails preflight if this switch is missing or is not
-exactly `true` or `false`, so a configuration error cannot appear successful.
+The workflow runs and publishes daily since 2026-12-24, after its first
+complete publication and install verification passed. The repository
+variable `OPENSUSE_LEAP160_DAILY_STABLE_ENABLED` defaults to `true` when unset; set
+it to `false` to pause scheduled runs. Any other value fails preflight, so a
+configuration error cannot appear successful.
 
 The verify job has no environment, so `DEBIAN_DAILY_STABLE_GPG_FINGERPRINT`
 must stay a repository variable. The archive URL is fixed in the workflow.
@@ -121,15 +119,15 @@ No new private key or server credential is required.
 
 ## Provisioning and recovery
 
-1. Keep the workflow dispatch-only (no `schedule:`) and the schedule flag unset or false.
+1. For a new target, keep the workflow dispatch-only (no `schedule:`).
 2. Run the workflow manually with publication disabled and inspect the RPMs.
 3. Run it manually with publication enabled.
 4. Confirm the published metadata signature and clean-install the exact new
    EVR from `packages.rsyslog.com` in native `opensuse/leap:16.0` containers for both architectures;
    verify all installed EVRs,
    `rsyslogd -v`, and `rsyslogd -N1`.
-5. With the maintainer's go, restore the `schedule:` trigger and set
-   `OPENSUSE_LEAP160_DAILY_STABLE_ENABLED=true`.
+5. With the maintainer's go, add the `schedule:` trigger; to pause it later, set
+   `OPENSUSE_LEAP160_DAILY_STABLE_ENABLED=false`.
 
 The scheduled workflow opens or updates an issue if its build, publication,
 or installation verification fails.
