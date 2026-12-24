@@ -16,12 +16,11 @@ not yet list them. Fedora's feature selection, package split, configuration,
 documentation, and service unit remain unchanged. If Fedora adds a downstream
 patch, the build stops for review instead of silently dropping it.
 
-Package construction does not run for pull requests. The workflow is
-dispatch-only for now, like every new target: it has no `schedule:` trigger
-until the maintainer approves one, so enabling it in GitHub starts no daily
-runs. Once the schedule is back, scheduled publishing is gated by
-`FEDORA44_DAILY_STABLE_ENABLED`, and manual dispatch remains available for
-recovery and controlled end-to-end verification.
+Package construction does not run for pull requests. The maintainer
+approved the daily schedule on 2026-12-24, so the workflow runs and
+publishes every day. `FEDORA44_DAILY_STABLE_ENABLED` defaults to `true`
+when unset. Set it to `false` to pause scheduled runs. Manual dispatch remains
+available for recovery and controlled end-to-end verification.
 
 ## Archive layout and retention
 
@@ -109,7 +108,7 @@ No new private key or server credential is required.
 
 ## Provisioning and recovery
 
-1. Keep the workflow dispatch-only (no `schedule:`) and the schedule flag unset or false.
+1. Set `FEDORA44_DAILY_STABLE_ENABLED` to `false` to pause the schedule.
 2. Run the workflow manually with publication disabled and inspect the RPMs.
 3. Run it manually with publication enabled.
 4. Confirm the published metadata signature and clean-install the exact new
