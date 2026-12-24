@@ -673,7 +673,7 @@ rsRetVal perctile_initCnf(perctile_buckets_t *bkts) {
     bkts->initialized = 1;
 
 finalize_it:
-    if (iRet != RS_RET_OK) {
+    if (iRet != RS_RET_OK && bkts->global_stats != NULL) {
         statsobj.Destruct(&bkts->global_stats);
     }
     RETiRet;

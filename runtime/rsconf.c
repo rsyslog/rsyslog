@@ -435,6 +435,14 @@ BEGINobjConstruct(rsconf) /* be sure to specify the object type also in END macr
     CHKiRet(llInit(&pThis->rulesets.llRulesets, rulesetDestructForLinkedList, rulesetKeyDestruct,
                    (int (*)(void *, void *))strcasecmp));
 finalize_it:
+    if (iRet != RS_RET_OK) {
+        /* The statistics objects are globally registered and refer to pThis,
+         * so they must be gone before it is freed. The functions called here
+         * ignore parts that were not initialized. */
+        ratelimit_cfgsDestruct(&pThis->ratelimit_cfgs);
+        perctileBucketsDestruct(pThis);
+        dynstats_destroyAllBuckets(pThis);
+    }
 ENDobjConstruct(rsconf)
 
 

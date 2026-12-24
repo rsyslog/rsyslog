@@ -237,6 +237,9 @@ finalize_it:                                                \
     }
 
 /* this defines both the constructor and initializer
+ * If the constructor body ends with an error, that error is returned to the
+ * caller and the instance is freed WITHOUT calling the destructor. So the
+ * body must itself release everything it acquired before the error.
  * rgerhards, 2008-01-10
  */
 #define PROTOTYPEobjConstruct(obj) rsRetVal obj##Construct(obj##_t **ppThis)
@@ -259,7 +262,7 @@ finalize_it:                                                \
         }                                                              \
         objConstructSetObjInfo(pThis);                                 \
                                                                        \
-        obj##Initialize(pThis);                                        \
+        iRet = obj##Initialize(pThis);                                 \
                                                                        \
     finalize_it:                                                       \
         OBJCONSTRUCT_CHECK_SUCCESS_AND_CLEANUP                         \

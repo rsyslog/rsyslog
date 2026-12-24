@@ -68,6 +68,9 @@ collection, and process orchestration).
   `stream.c` size-limit rotation with `asyncWriting="on"`, i.e. that the async
   writer thread survives a rotation. `tests/omfile-sizelimitcmd-many.sh` covers
   the same rotation path with the default synchronous writer.
+- `runtime_unit_obj_construct` covers the object constructor macros in
+  `obj-types.h`: an error in the constructor body must reach the caller of
+  `Construct()`, and the caller's pointer must stay untouched.
 - `tests/lookup-regex-limit.sh` (RainerScript) and
   `tests/yaml-lookup-regex-limit.sh` (YAML) cover the `lookup.c`
   `regex.maxKeyLength` boundary: a key at the limit is still matched, a
