@@ -660,6 +660,9 @@ jobs:
                      -g -O3 -fno-omit-frame-pointer -fno-color-diagnostics"
               export LSAN_OPTIONS='detect_leaks=0'
               export UBSAN_OPTIONS='print_stacktrace=1'
+              # config reload work: every rsyslogd start first loads its
+              # config twice more, detached, and checks the result (M2.5)
+              export RSYSLOG_TESTBENCH_LOAD_TWICE=1
               ;;
           'ubuntu_26_tsan')
               export RSYSLOG_DEV_CONTAINER='rsyslog/rsyslog_dev_base_ubuntu:26.04'

@@ -693,6 +693,21 @@ popfile(void)
 void
 tellLexEndParsing(void)
 {
+	/* A parse error ends yyparse() before all buffers were popped. Drop
+	 * what is left, so that the next config load (config reload) starts
+	 * with an empty stack instead of one that names freed files.
+	 */
+	while(currbs != NULL) {
+		struct bufstack *const bs = currbs;
+		currbs = bs->prev;
+		yy_delete_buffer(bs->bs);
+		if(bs->fn != cnfcurrfn)
+			free(bs->fn);
+		free(bs->estr);
+		free(bs);
+	}
+	/* ... and the lexer may be left in any start condition */
+	BEGIN INITIAL;
 	free(eofEstr);
 	eofEstr = NULL;
 	free(cnfcurrfn);

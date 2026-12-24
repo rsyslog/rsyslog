@@ -249,11 +249,6 @@ ratelimit_t *internalMsg_ratelimiter = NULL; /* ratelimiter for rsyslog-own mess
 int send_to_all = 0; /* send message to all IPv4/IPv6 addresses */
 static uchar *properTerminationFile = NULL; /* testbench-only final shutdown marker path */
 
-static struct queuefilenames_s {
-    struct queuefilenames_s *next;
-    uchar *name;
-} *queuefilenames = NULL;
-
 
 static __attribute__((noreturn)) void rsyslogd_usage(void) {
     fprintf(stderr,
@@ -918,11 +913,12 @@ static rsRetVal msgConsumer(void __attribute__((unused)) * notNeeded, batch_t *p
  * rgerhards, 2009-10-27
  */
 rsRetVal createMainQueue(qqueue_t **ppQueue, uchar *pszQueueName, struct nvlst *lst) {
-    struct queuefilenames_s *qfn;
+    /* main queues belong to the config being loaded */
+    rsconf_t *const cnf = loadConf;
     uchar *qfname = NULL;
+    uchar *qfnameNotKept = NULL; /* qfname, if the config could not keep it */
     uchar *queueName = pszQueueName;
     uchar *queueNameOverride = NULL;
-    static int qfn_renamenum = 0;
     uchar qfrenamebuf[1024];
     DEFiRet;
 
@@ -948,9 +944,8 @@ rsRetVal createMainQueue(qqueue_t **ppQueue, uchar *pszQueueName, struct nvlst *
     }
 
     /* create message queue */
-    CHKiRet_Hdlr(qqueueConstruct(ppQueue, ourConf->globals.mainQ.MainMsgQueType,
-                                 ourConf->globals.mainQ.iMainMsgQueueNumWorkers,
-                                 ourConf->globals.mainQ.iMainMsgQueueSize, msgConsumer)) {
+    CHKiRet_Hdlr(qqueueConstruct(ppQueue, cnf->globals.mainQ.MainMsgQueType, cnf->globals.mainQ.iMainMsgQueueNumWorkers,
+                                 cnf->globals.mainQ.iMainMsgQueueSize, msgConsumer)) {
         /* no queue is fatal, we need to give up in that case... */
         LogError(0, iRet, "could not create (ruleset) main message queue");
     }
@@ -976,57 +971,58 @@ rsRetVal createMainQueue(qqueue_t **ppQueue, uchar *pszQueueName, struct nvlst *
                  iRet);                                                             \
     }
 
-        if (ourConf->globals.mainQ.pszMainMsgQFName != NULL) {
+        if (cnf->globals.mainQ.pszMainMsgQFName != NULL) {
             /* check if the queue file name is unique, else emit an error */
-            for (qfn = queuefilenames; qfn != NULL; qfn = qfn->next) {
-                dbgprintf("check queue file name '%s' vs '%s'\n", qfn->name, ourConf->globals.mainQ.pszMainMsgQFName);
-                if (!ustrcmp(qfn->name, ourConf->globals.mainQ.pszMainMsgQFName)) {
-                    snprintf((char *)qfrenamebuf, sizeof(qfrenamebuf), "%d-%s-%s", ++qfn_renamenum,
-                             ourConf->globals.mainQ.pszMainMsgQFName,
-                             (queueName == NULL) ? "NONAME" : (char *)queueName);
+            for (int i = 0; i < cnf->nMainQFileNames; ++i) {
+                dbgprintf("check queue file name '%s' vs '%s'\n", cnf->mainQFileNames[i],
+                          cnf->globals.mainQ.pszMainMsgQFName);
+                if (!ustrcmp(cnf->mainQFileNames[i], cnf->globals.mainQ.pszMainMsgQFName)) {
+                    snprintf((char *)qfrenamebuf, sizeof(qfrenamebuf), "%d-%s-%s", ++cnf->mainQFileRenameNum,
+                             cnf->globals.mainQ.pszMainMsgQFName, (queueName == NULL) ? "NONAME" : (char *)queueName);
                     qfname = ustrdup(qfrenamebuf);
                     LogError(0, NO_ERRCODE,
                              "Error: queue file name '%s' already in use "
                              " - using '%s' instead",
-                             ourConf->globals.mainQ.pszMainMsgQFName, qfname);
+                             cnf->globals.mainQ.pszMainMsgQFName, qfname);
                     break;
                 }
             }
-            if (qfname == NULL) qfname = ustrdup(ourConf->globals.mainQ.pszMainMsgQFName);
-            qfn = malloc(sizeof(struct queuefilenames_s));
-            qfn->name = qfname;
-            qfn->next = queuefilenames;
-            queuefilenames = qfn;
+            if (qfname == NULL) qfname = ustrdup(cnf->globals.mainQ.pszMainMsgQFName);
+            if (qfname != NULL) {
+                uchar **const newArr = realloc(cnf->mainQFileNames, (cnf->nMainQFileNames + 1) * sizeof(uchar *));
+                if (newArr != NULL) {
+                    cnf->mainQFileNames = newArr;
+                    newArr[cnf->nMainQFileNames++] = qfname; /* the config owns it now */
+                } else {
+                    qfnameNotKept = qfname;
+                }
+            }
         }
 
-        setQPROP(qqueueSetMaxFileSize, "$MainMsgQueueFileSize", ourConf->globals.mainQ.iMainMsgQueMaxFileSize);
-        setQPROP(qqueueSetsizeOnDiskMax, "$MainMsgQueueMaxDiskSpace", ourConf->globals.mainQ.iMainMsgQueMaxDiskSpace);
-        setQPROP(qqueueSetiDeqBatchSize, "$MainMsgQueueDequeueBatchSize",
-                 ourConf->globals.mainQ.iMainMsgQueDeqBatchSize);
+        setQPROP(qqueueSetMaxFileSize, "$MainMsgQueueFileSize", cnf->globals.mainQ.iMainMsgQueMaxFileSize);
+        setQPROP(qqueueSetsizeOnDiskMax, "$MainMsgQueueMaxDiskSpace", cnf->globals.mainQ.iMainMsgQueMaxDiskSpace);
+        setQPROP(qqueueSetiDeqBatchSize, "$MainMsgQueueDequeueBatchSize", cnf->globals.mainQ.iMainMsgQueDeqBatchSize);
         setQPROPstr(qqueueSetFilePrefix, "$MainMsgQueueFileName", qfname);
-        setQPROP(qqueueSetiPersistUpdCnt, "$MainMsgQueueCheckpointInterval",
-                 ourConf->globals.mainQ.iMainMsgQPersistUpdCnt);
-        setQPROP(qqueueSetbSyncQueueFiles, "$MainMsgQueueSyncQueueFiles",
-                 ourConf->globals.mainQ.bMainMsgQSyncQeueFiles);
-        setQPROP(qqueueSettoQShutdown, "$MainMsgQueueTimeoutShutdown", ourConf->globals.mainQ.iMainMsgQtoQShutdown);
+        setQPROP(qqueueSetiPersistUpdCnt, "$MainMsgQueueCheckpointInterval", cnf->globals.mainQ.iMainMsgQPersistUpdCnt);
+        setQPROP(qqueueSetbSyncQueueFiles, "$MainMsgQueueSyncQueueFiles", cnf->globals.mainQ.bMainMsgQSyncQeueFiles);
+        setQPROP(qqueueSettoQShutdown, "$MainMsgQueueTimeoutShutdown", cnf->globals.mainQ.iMainMsgQtoQShutdown);
         setQPROP(qqueueSettoActShutdown, "$MainMsgQueueTimeoutActionCompletion",
-                 ourConf->globals.mainQ.iMainMsgQtoActShutdown);
+                 cnf->globals.mainQ.iMainMsgQtoActShutdown);
         setQPROP(qqueueSettoWrkShutdown, "$MainMsgQueueWorkerTimeoutThreadShutdown",
-                 ourConf->globals.mainQ.iMainMsgQtoWrkShutdown);
-        setQPROP(qqueueSettoEnq, "$MainMsgQueueTimeoutEnqueue", ourConf->globals.mainQ.iMainMsgQtoEnq);
-        setQPROP(qqueueSetiHighWtrMrk, "$MainMsgQueueHighWaterMark", ourConf->globals.mainQ.iMainMsgQHighWtrMark);
-        setQPROP(qqueueSetiLowWtrMrk, "$MainMsgQueueLowWaterMark", ourConf->globals.mainQ.iMainMsgQLowWtrMark);
-        setQPROP(qqueueSetiDiscardMrk, "$MainMsgQueueDiscardMark", ourConf->globals.mainQ.iMainMsgQDiscardMark);
+                 cnf->globals.mainQ.iMainMsgQtoWrkShutdown);
+        setQPROP(qqueueSettoEnq, "$MainMsgQueueTimeoutEnqueue", cnf->globals.mainQ.iMainMsgQtoEnq);
+        setQPROP(qqueueSetiHighWtrMrk, "$MainMsgQueueHighWaterMark", cnf->globals.mainQ.iMainMsgQHighWtrMark);
+        setQPROP(qqueueSetiLowWtrMrk, "$MainMsgQueueLowWaterMark", cnf->globals.mainQ.iMainMsgQLowWtrMark);
+        setQPROP(qqueueSetiDiscardMrk, "$MainMsgQueueDiscardMark", cnf->globals.mainQ.iMainMsgQDiscardMark);
         setQPROP(qqueueSetiDiscardSeverity, "$MainMsgQueueDiscardSeverity",
-                 ourConf->globals.mainQ.iMainMsgQDiscardSeverity);
+                 cnf->globals.mainQ.iMainMsgQDiscardSeverity);
         setQPROP(qqueueSetiMinMsgsPerWrkr, "$MainMsgQueueWorkerThreadMinimumMessages",
-                 ourConf->globals.mainQ.iMainMsgQWrkMinMsgs);
-        setQPROP(qqueueSetbSaveOnShutdown, "$MainMsgQueueSaveOnShutdown",
-                 ourConf->globals.mainQ.bMainMsgQSaveOnShutdown);
-        setQPROP(qqueueSetiDeqSlowdown, "$MainMsgQueueDequeueSlowdown", ourConf->globals.mainQ.iMainMsgQDeqSlowdown);
+                 cnf->globals.mainQ.iMainMsgQWrkMinMsgs);
+        setQPROP(qqueueSetbSaveOnShutdown, "$MainMsgQueueSaveOnShutdown", cnf->globals.mainQ.bMainMsgQSaveOnShutdown);
+        setQPROP(qqueueSetiDeqSlowdown, "$MainMsgQueueDequeueSlowdown", cnf->globals.mainQ.iMainMsgQDeqSlowdown);
         setQPROP(qqueueSetiDeqtWinFromHr, "$MainMsgQueueDequeueTimeBegin",
-                 ourConf->globals.mainQ.iMainMsgQueueDeqtWinFromHr);
-        setQPROP(qqueueSetiDeqtWinToHr, "$MainMsgQueueDequeueTimeEnd", ourConf->globals.mainQ.iMainMsgQueueDeqtWinToHr);
+                 cnf->globals.mainQ.iMainMsgQueueDeqtWinFromHr);
+        setQPROP(qqueueSetiDeqtWinToHr, "$MainMsgQueueDequeueTimeEnd", cnf->globals.mainQ.iMainMsgQueueDeqtWinToHr);
 
 #undef setQPROP
 #undef setQPROPstr
@@ -1040,6 +1036,7 @@ rsRetVal createMainQueue(qqueue_t **ppQueue, uchar *pszQueueName, struct nvlst *
 
 finalize_it:
     free(queueNameOverride);
+    free(qfnameNotKept);
     RETiRet;
 }
 
@@ -1529,43 +1526,57 @@ static void devProcessFingerprint(char *const buf, const size_t lenBuf) {
 }
 
 /* Developer-only check for the repeatable config load (config reload work).
- * With RSYSLOG_DEV_LOAD_TWICE set in a config check run (-N), the same config
- * is loaded a second time in the same process, right after the first load,
- * as a detached config (as a config reload will do it). Both loads print a
- * summary line; the testbench compares the summaries and the messages both
- * loads emitted. The process-wide state must be the same before and after
- * the detached load. The detached config is then freed again.
+ * With RSYSLOG_DEV_LOAD_TWICE=<n> set in a config check run (-N), the config
+ * is loaded <n> more times (default 1, at most 100) in the same process,
+ * right after the first load, each time as a detached config (as a config
+ * reload will do it) that is freed again before the next one. With
+ * RSYSLOG_DEV_RELOAD_CONF=<file>, these loads read <file> instead of the
+ * main config. Every load prints a summary line; the testbench compares the
+ * summaries and the messages of the loads. The process-wide state must be the
+ * same before and after each detached load.
  * The first load stays the config of this run.
  */
 static void devLoadTwice(const rsRetVal firstRet) {
     rsconf_t *const first = loadConf;
-    rsconf_t *second = NULL;
-    rsRetVal secondRet;
+    const char *const reloadFile = getenv("RSYSLOG_DEV_RELOAD_CONF");
+    const char *const nReloadsEnv = getenv("RSYSLOG_DEV_LOAD_TWICE");
+    int nReloads = (nReloadsEnv == NULL) ? 1 : atoi(nReloadsEnv);
     char fpBefore[1024];
     char fpAfter[1024];
+    char label[64];
 
+    if (nReloads < 1) nReloads = 1;
+    if (nReloads > 100) nReloads = 100;
     rsconfDevPrintSummary(first, "first load");
-    fprintf(stderr, "rsyslogd: dev: first load result %d, second load begins\n", firstRet);
-    devProcessFingerprint(fpBefore, sizeof(fpBefore));
-    secondRet = rsconfLoadDetached(&second, ConfFile);
-    /* a check run never hands the config out, but loadConf points to it */
-    second = loadConf;
-    loadConf = first;
-    devProcessFingerprint(fpAfter, sizeof(fpAfter));
-    fprintf(stderr, "rsyslogd: dev: second load result %d\n", secondRet);
-    rsconfDevPrintSummary(second, "second load");
-    if (second != NULL) {
-        for (int i = 0; i < second->nSkippedProcSettings; ++i)
-            fprintf(stderr, "rsyslogd: dev: second load: process-wide setting not applied: %s\n",
-                    second->skippedProcSettings[i]);
+    fprintf(stderr, "rsyslogd: dev: first load result %d\n", firstRet);
+    for (int i = 1; i <= nReloads; ++i) {
+        rsconf_t *reload = NULL;
+        rsRetVal reloadRet;
+        snprintf(label, sizeof(label), "reload %d", i);
+        fprintf(stderr, "rsyslogd: dev: %s begins\n", label);
+        devProcessFingerprint(fpBefore, sizeof(fpBefore));
+        reloadRet = rsconfLoadDetached(&reload, reloadFile == NULL ? ConfFile : (uchar *)reloadFile);
+        /* a check run never hands the config out, but loadConf points to it */
+        reload = loadConf;
+        loadConf = first;
+        devProcessFingerprint(fpAfter, sizeof(fpAfter));
+        fprintf(stderr, "rsyslogd: dev: %s result %d\n", label, reloadRet);
+        rsconfDevPrintSummary(reload, label);
+        if (reload != NULL) {
+            for (int j = 0; j < reload->nSkippedProcSettings; ++j)
+                fprintf(stderr, "rsyslogd: dev: %s: process-wide setting not applied: %s\n", label,
+                        reload->skippedProcSettings[j]);
+            for (int j = 0; j < reload->nRefusedModules; ++j)
+                fprintf(stderr, "rsyslogd: dev: %s: module needs a restart: %s\n", label, reload->refusedModules[j]);
+        }
+        if (strcmp(fpBefore, fpAfter)) {
+            fprintf(stderr, "rsyslogd: dev: %s changed process state: before '%s' after '%s'\n", label, fpBefore,
+                    fpAfter);
+        } else {
+            fprintf(stderr, "rsyslogd: dev: %s left process state unchanged\n", label);
+        }
+        fprintf(stderr, "rsyslogd: dev: %s discarded: %d\n", label, rsconfDiscard(&reload));
     }
-    if (strcmp(fpBefore, fpAfter)) {
-        fprintf(stderr, "rsyslogd: dev: second load changed process state: before '%s' after '%s'\n", fpBefore,
-                fpAfter);
-    } else {
-        fprintf(stderr, "rsyslogd: dev: process state unchanged by second load\n");
-    }
-    fprintf(stderr, "rsyslogd: dev: second load discarded: %d\n", rsconfDiscard(&second));
 }
 
 

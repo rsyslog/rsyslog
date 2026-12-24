@@ -50,7 +50,11 @@ typedef enum _syslogFeature {
     sFEATURERepeatedMsgReduction = 1, /* for output modules */
     sFEATURENonCancelInputTermination = 2, /* for input modules */
     sFEATUREAutomaticSanitazion = 3, /* for parser modules */
-    sFEATUREAutomaticPRIParsing = 4 /* for parser modules */
+    sFEATUREAutomaticPRIParsing = 4, /* for parser modules */
+    /* the module supports more than one config in the process: a config may
+     * be loaded while another one runs, and a loaded config may be discarded
+     * without ever being activated (config reload). See doc/ai/module_map.yaml. */
+    sFEATURERepeatableConfigLoad = 5
 } syslogFeature;
 
 /* we define our own facility and severities */

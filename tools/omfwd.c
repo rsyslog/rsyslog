@@ -357,6 +357,7 @@ ENDinitConfVars
 
 
 static rsRetVal doTryResume(targetData_t *);
+static rsRetVal resetConfigVariables(uchar __attribute__((unused)) * pp, void __attribute__((unused)) * pVal);
 static rsRetVal doCompressionFinish(targetData_t *);
 static rsRetVal TCPSendBuf(targetData_t *, uchar *, unsigned, sbool);
 
@@ -917,6 +918,8 @@ static void DestructInstanceData(wrkrInstanceData_t *pWrkrData, const sbool bIsR
 BEGINbeginCnfLoad
     CODESTARTbeginCnfLoad;
     loadModConf = pModConf;
+    /* legacy $... settings start from the defaults in every config */
+    resetConfigVariables(NULL, NULL);
     pModConf->pConf = pConf;
     pModConf->tplName = NULL;
     pModConf->pszStrmDrvrCAFile = NULL;
@@ -1072,6 +1075,7 @@ ENDcreateWrkrInstance
 BEGINisCompatibleWithFeature
     CODESTARTisCompatibleWithFeature;
     if (eFeat == sFEATURERepeatedMsgReduction) iRet = RS_RET_OK;
+    if (eFeat == sFEATURERepeatableConfigLoad) iRet = RS_RET_OK;
 ENDisCompatibleWithFeature
 
 

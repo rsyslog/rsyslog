@@ -333,13 +333,15 @@ static struct cnfparamdescr cnfpdescr[] = {{"queue.filename", eCmdHdlrGetWord, 0
                                            {"queue.local.helperbatchsize", eCmdHdlrInt, 0}};
 static struct cnfparamblk pblk = {CNFPARAMBLK_VERSION, sizeof(cnfpdescr) / sizeof(struct cnfparamdescr), cnfpdescr};
 
-/* support to detect duplicate queue file names */
+/* support to detect duplicate queue file names. The names are checked per
+ * config: a config loaded while another one runs (config reload) uses the
+ * same queue files on purpose.
+ */
 struct queue_filename {
     struct queue_filename *next;
     const char *dirname;
     const char *filename;
 };
-struct queue_filename *queue_filename_root = NULL;
 
 /* debug aid */
 #if 0
@@ -354,10 +356,12 @@ static inline void displayBatchState(batch_t *pBatch)
 static rsRetVal qqueuePersist(qqueue_t *pThis, int bIsCheckpoint);
 static rsRetVal DoSaveOnShutdown(qqueue_t *pThis);
 
-/* do cleanup when config is loaded */
-void qqueueDoneLoadCnf(void) {
+/* free the config-load-only data of a config: when it is activated, or
+ * when it is destructed without having been activated
+ */
+void qqueueDoneLoadCnf(rsconf_t *const cnf) {
     struct queue_filename *next, *del;
-    next = queue_filename_root;
+    next = cnf->queueFilenames;
     while (next != NULL) {
         del = next;
         next = next->next;
@@ -365,7 +369,7 @@ void qqueueDoneLoadCnf(void) {
         free((void *)del->dirname);
         free((void *)del);
     }
-    queue_filename_root = NULL;
+    cnf->queueFilenames = NULL;
 }
 
 
@@ -2863,6 +2867,8 @@ finalize_it:
  * is done by queueStart(). The reason is that we want to give the caller a chance
  * to modify some parameters before the queue is actually started.
  */
+static rsconf_t *queue_defaults_conf(void);
+
 rsRetVal qqueueConstruct(qqueue_t **ppThis,
                          queueType_t qType,
                          int iWorkerThreads,
@@ -2870,7 +2876,8 @@ rsRetVal qqueueConstruct(qqueue_t **ppThis,
                          rsRetVal (*pConsumer)(void *, batch_t *, wti_t *)) {
     DEFiRet;
     qqueue_t *pThis;
-    const uchar *const workDir = glblGetWorkDirRaw(ourConf);
+    /* the work directory of the config the queue belongs to */
+    const uchar *const workDir = glblGetWorkDirRaw(queue_defaults_conf());
 
     assert(ppThis != NULL);
     assert(pConsumer != NULL);
@@ -5934,13 +5941,14 @@ finalize_it:
 /* check the queue file name is unique. */
 static rsRetVal ATTR_NONNULL() checkUniqueDiskFile(qqueue_t *const pThis) {
     DEFiRet;
-    struct queue_filename *queue_fn_curr = queue_filename_root;
+    struct queue_filename *queue_fn_curr;
     struct queue_filename *newetry = NULL;
     const char *const curr_dirname = (pThis->pszSpoolDir == NULL) ? "" : (char *)pThis->pszSpoolDir;
 
-    if (pThis->pszFilePrefix == NULL) {
-        FINALIZE; /* no disk queue! */
+    if (pThis->pszFilePrefix == NULL || loadConf == NULL) {
+        FINALIZE; /* no disk queue or not part of a config load */
     }
+    queue_fn_curr = loadConf->queueFilenames;
 
     while (queue_fn_curr != NULL) {
         if (!strcmp((const char *)pThis->pszFilePrefix, queue_fn_curr->filename) &&
@@ -5958,8 +5966,8 @@ static rsRetVal ATTR_NONNULL() checkUniqueDiskFile(qqueue_t *const pThis) {
     CHKmalloc(newetry = calloc(1, sizeof(struct queue_filename)));
     CHKmalloc(newetry->filename = strdup((char *)pThis->pszFilePrefix));
     CHKmalloc(newetry->dirname = strdup(curr_dirname));
-    newetry->next = queue_filename_root;
-    queue_filename_root = newetry;
+    newetry->next = loadConf->queueFilenames;
+    loadConf->queueFilenames = newetry;
 
 finalize_it:
     if (iRet != RS_RET_OK) {
