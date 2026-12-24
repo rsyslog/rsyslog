@@ -424,10 +424,16 @@ apply_install_manifest_additions() {
         ;;
     esac
     target="$packaging_dir/$manifest"
-    [ -f "$target" ] || {
-      echo "ERROR: missing Debian install manifest: $target" >&2
-      return 1
-    }
+    if [ ! -f "$target" ]; then
+      # A baseline may declare a binary package without any manifest, which
+      # builds an empty package. Create the manifest for a declared package;
+      # anything else is a typo in the policy.
+      grep -Fxq "Package: ${manifest%.install}" "$packaging_dir/control" || {
+        echo "ERROR: missing Debian install manifest: $target" >&2
+        return 1
+      }
+      : > "$target"
+    fi
     if ! grep -Fqx "$path" "$target"; then
       printf '%s\n' "$path" >> "$target"
     fi

@@ -21,6 +21,11 @@
 #   auto-enabled configure option that no target policy covers, so a new
 #   module fails its own pull request instead of the nightly package builds.
 #   The policies are not distributed, so a distribution tarball skips this.
+# - A policy install-manifest addition creates the manifest of a binary
+#   package that the baseline declares without one (the PPA packaging
+#   published such packages empty), and still rejects a manifest whose
+#   package the control file does not declare.  The oracle is the manifest
+#   content and the helper's exit status.
 # - package-feature-overlay.py turns the feature contract into Debian
 #   packaging.  A small native-layout fixture checks that several modules
 #   share one bundle package (one control stanza, one manifest), that the
@@ -292,6 +297,24 @@ if python3 "$guard" "$fixture" 2>"$work_dir/guard.err"; then
 fi
 grep -F 'fedora44-daily-stable-policy.yml: add omfixture to disabled_optional_modules' "$work_dir/guard.err" >/dev/null
 grep -F 'debian-daily-stable-13-policy.yml: add usr/lib/*/rsyslog/omfixture.so' "$work_dir/guard.err" >/dev/null
+
+# Install-manifest additions for declared packages without a manifest (see
+# the head comment).  The CI helper lives in .github/ and needs bash only.
+ci_helper="$repo_dir/.github/scripts/debian_package_build.sh"
+if [ -f "$ci_helper" ]; then
+	manifest_fixture="$work_dir/manifest-fixture"
+	mkdir -p "$manifest_fixture"
+	printf '%s\n' 'Source: rsyslog' '' 'Package: rsyslog-impcap' 'Architecture: any' >"$manifest_fixture/control"
+	printf 'rsyslog-impcap.install\tdebian/tmp/usr/lib/rsyslog/impcap.so\n' >"$work_dir/additions.tsv"
+	bash "$ci_helper" apply_install_manifest_additions "$manifest_fixture" "$work_dir/additions.tsv"
+	grep -Fx 'debian/tmp/usr/lib/rsyslog/impcap.so' "$manifest_fixture/rsyslog-impcap.install" >/dev/null
+	printf 'rsyslog-typo.install\tusr/lib/rsyslog/x.so\n' >"$work_dir/additions.tsv"
+	if bash "$ci_helper" apply_install_manifest_additions "$manifest_fixture" "$work_dir/additions.tsv" 2>/dev/null; then
+		echo "manifest addition for an undeclared package was accepted" >&2
+		exit 1
+	fi
+	test ! -e "$manifest_fixture/rsyslog-typo.install"
+fi
 
 # Debian overlay: bundles, alias names and profile resolution (see the head
 # comment).  The fixture mirrors the parts of the native Ubuntu packaging the

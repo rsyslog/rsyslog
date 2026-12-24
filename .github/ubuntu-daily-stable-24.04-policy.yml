@@ -17,6 +17,16 @@
       "pattern": "\\n\\s*libgrok1,\\n\\s*libgrok-dev,",
       "replacement": "",
       "reason": "Ubuntu 24.04 no longer ships grok, and the PPA rules do not enable mmgrok; the build dependency is unused."
+    },
+    {
+      "pattern": "(rsyslog \\(= \\$\\{binary:Version\\}\\)),\\n\\s*libpcap\\n(Description: This module provides the impcap)",
+      "replacement": "\\1\\n\\2",
+      "reason": "The PPA packaging depends on a package named libpcap, which no Ubuntu release has, so rsyslog-impcap could not be installed; ${shlibs:Depends} already adds the real libpcap library package."
+    },
+    {
+      "pattern": "(Package: rsyslog-imdocker\\n(?:.*\\n)*?\\s*\\$\\{misc:Depends\\},)\\n\\s*libgrok1,",
+      "replacement": "\\1",
+      "reason": "Ubuntu 24.04 no longer ships libgrok1 and imdocker does not use it; the dependency made rsyslog-imdocker uninstallable."
     }
   ],
   "packaging_replacements": [
@@ -39,7 +49,48 @@
       "reason": "Ubuntu 24.04's debhelper installs debian/rsyslog.service below /usr/lib/systemd/system; the PPA's /lib paths would ship the unit twice under aliased paths, which dpkg rejects on merged-/usr systems."
     }
   ],
-  "install_manifest_additions": [],
+  "install_manifest_additions": [
+    {
+      "manifest": "rsyslog-czmq.install",
+      "path": "debian/tmp/usr/lib/rsyslog/imczmq.so",
+      "reason": "The PPA packaging declares rsyslog-czmq and builds the module, but has no install manifest for it, so the package was published empty."
+    },
+    {
+      "manifest": "rsyslog-czmq.install",
+      "path": "debian/tmp/usr/lib/rsyslog/omczmq.so",
+      "reason": "The PPA packaging declares rsyslog-czmq and builds the module, but has no install manifest for it, so the package was published empty."
+    },
+    {
+      "manifest": "rsyslog-imdocker.install",
+      "path": "debian/tmp/usr/lib/rsyslog/imdocker.so",
+      "reason": "The PPA packaging declares rsyslog-imdocker and builds the module, but has no install manifest for it, so the package was published empty."
+    },
+    {
+      "manifest": "rsyslog-imkmsg.install",
+      "path": "debian/tmp/usr/lib/rsyslog/imkmsg.so",
+      "reason": "The PPA packaging declares rsyslog-imkmsg and builds the module, but has no install manifest for it, so the package was published empty."
+    },
+    {
+      "manifest": "rsyslog-impcap.install",
+      "path": "debian/tmp/usr/lib/rsyslog/impcap.so",
+      "reason": "The PPA packaging declares rsyslog-impcap and builds the module, but has no install manifest for it, so the package was published empty."
+    },
+    {
+      "manifest": "rsyslog-improg.install",
+      "path": "debian/tmp/usr/lib/rsyslog/improg.so",
+      "reason": "The PPA packaging declares rsyslog-improg and builds the module, but has no install manifest for it, so the package was published empty."
+    },
+    {
+      "manifest": "rsyslog-omclickhouse.install",
+      "path": "debian/tmp/usr/lib/rsyslog/omclickhouse.so",
+      "reason": "The PPA packaging declares rsyslog-omclickhouse and builds the module, but has no install manifest for it, so the package was published empty."
+    },
+    {
+      "manifest": "rsyslog-omrabbitmq.install",
+      "path": "debian/tmp/usr/lib/rsyslog/omrabbitmq.so",
+      "reason": "The PPA packaging declares rsyslog-omrabbitmq and builds the module, but has no install manifest for it, so the package was published empty."
+    }
+  ],
   "not_installed_paths": [
     {
       "path": "usr/lib/rsyslog/omkinesis.so",
