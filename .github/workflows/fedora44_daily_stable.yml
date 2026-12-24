@@ -9,7 +9,7 @@
 #     https://www.apache.org/licenses/LICENSE-2.0
 
 ---
-name: fedora 44 daily stable
+name: el8 daily stable
 
 'on':
   workflow_dispatch:
@@ -20,30 +20,31 @@ name: fedora 44 daily stable
         default: main
         type: string
       publish_to_archive:
-        description: Publish a signed bundle to the packages.rsyslog.com archive
+        description: Publish a signed bundle to the packages.rsyslog.com test archive
         required: false
         default: false
         type: boolean
-  # Daily schedule enabled with the maintainer's go (2026-12-24). The
-  # FEDORA44_DAILY_STABLE_ENABLED variable defaults to true when unset;
-  # set it to false to pause scheduled runs without a code change.
-  schedule:
-    - cron: '47 5 * * *'
+  # No schedule while the target is being brought up: the cron (with
+  # EL8_DAILY_STABLE_ENABLED) comes back only with the maintainer's go,
+  # so enabling the workflow for manual dispatches starts no daily runs.
 
 concurrency:
-  group: fedora44-daily-stable
+  group: el8-daily-stable
   cancel-in-progress: false
 
 env:
-  FEDORA_DAILY_STABLE_HELPER: devtools/release/fedora-daily-stable.sh
-  FEDORA_POLICY_FILE: .github/fedora44-daily-stable-policy.yml
+  RPM_DAILY_STABLE_HELPER: devtools/release/rpm-daily-stable.sh
+  RPM_POLICY_FILE: .github/el8-daily-stable-policy.yml
   PACKAGE_FEATURE_CONTRACT: .github/daily-stable-package-features.yml
   PACKAGE_REPOSITORY_ARCHITECTURES: x86_64 aarch64
   PACKAGE_CHANNEL: daily-stable
-  PACKAGE_DISTRO: fedora
-  PACKAGE_DISTRO_VERSION: '44'
-  ARCHIVE_PREFIX: rpm/daily-stable/fedora/44
-  ARCHIVE_PUBLIC_URL: https://packages.rsyslog.com/rpm/daily-stable/fedora/44
+  PACKAGE_DISTRO: el
+  PACKAGE_DISTRO_VERSION: '8'
+  ARCHIVE_PREFIX: rpm/daily-stable/el/8
+  ARCHIVE_PUBLIC_URL: https://packages.rsyslog.com/rpm/daily-stable/el/8
+  # EL8 has no usable libfastjson/liblognorm/librelp/libestr; ours are
+  # published separately (sister_lib_packages.yml) under this prefix.
+  LIBS_ARCHIVE_URL: https://packages.rsyslog.com/rpm/libs/el/8
 
 jobs:
   preflight:
@@ -53,18 +54,20 @@ jobs:
     permissions:
       contents: read
     outputs:
-      build_date: ${{ steps.decision.outputs.build_date }}
       should_run: ${{ steps.decision.outputs.should_run }}
       should_publish: ${{ steps.decision.outputs.should_publish }}
       source_ref: ${{ steps.decision.outputs.source_ref }}
+      source_sha: ${{ steps.source.outputs.sha }}
+      build_date: ${{ steps.source.outputs.build_date }}
     steps:
       - name: Decide whether this run is active
         id: decision
         env:
           EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_REF: ${{ github.ref }}
           MANUAL_PUBLISH: ${{ inputs.publish_to_archive }}
           MANUAL_SOURCE_REF: ${{ inputs.source_ref }}
-          SCHEDULE_ENABLED: ${{ vars.FEDORA44_DAILY_STABLE_ENABLED || 'true' }}
+          SCHEDULE_ENABLED: ${{ vars.EL8_DAILY_STABLE_ENABLED }}
         run: |
           set -euo pipefail
           should_run=false
@@ -79,7 +82,7 @@ jobs:
               fi
               ;;
             schedule)
-              case "${SCHEDULE_ENABLED:-}" in
+              case "${SCHEDULE_ENABLED:-false}" in
                 true)
                   should_run=true
                   should_publish=true
@@ -87,7 +90,7 @@ jobs:
                 false)
                   ;;
                 *)
-                  echo "::error::FEDORA44_DAILY_STABLE_ENABLED must be a repository variable set to true or false"
+                  echo "::error::EL8_DAILY_STABLE_ENABLED must be a repository variable set to true or false"
                   exit 1
                   ;;
               esac
@@ -101,15 +104,35 @@ jobs:
               exit 1
               ;;
           esac
+          if [ "$should_publish" = true ] &&
+            { [ "$WORKFLOW_REF" != refs/heads/main ] || [ "$source_ref" != main ]; }; then
+            echo "::error::Publication requires workflow and source from main"
+            exit 1
+          fi
           {
-            echo "build_date=$(date -u +%Y%m%d)"
             echo "should_run=$should_run"
             echo "should_publish=$should_publish"
             echo "source_ref=$source_ref"
           } >> "$GITHUB_OUTPUT"
 
+      - name: Resolve one source commit for both builds
+        if: steps.decision.outputs.should_run == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.decision.outputs.source_ref }}
+          persist-credentials: false
+
+      - name: Pin source and build date
+        if: steps.decision.outputs.should_run == 'true'
+        id: source
+        run: |
+          {
+            echo "sha=$(git rev-parse HEAD)"
+            echo "build_date=$(TZ=Europe/Berlin date +%F)"
+          } >> "$GITHUB_OUTPUT"
+
   build:
-    name: build Fedora 44 ${{ matrix.arch }} packages
+    name: build EL8 ${{ matrix.arch }} packages
     needs: preflight
     if: needs.preflight.outputs.should_run == 'true'
     strategy:
@@ -117,8 +140,10 @@ jobs:
       matrix:
         include:
           - arch: x86_64
+            mock_config: alma+epel-8-x86_64
             runner: ubuntu-24.04
           - arch: aarch64
+            mock_config: alma+epel-8-aarch64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 150
@@ -126,6 +151,7 @@ jobs:
       contents: read
     env:
       RPM_ARCH: ${{ matrix.arch }}
+      RPM_MOCK_CONFIG: ${{ matrix.mock_config }}
     outputs:
       archive_date: ${{ steps.version.outputs.archive_date }}
       expected_evr: ${{ steps.version.outputs.expected_evr }}
@@ -142,7 +168,7 @@ jobs:
           fetch-depth: 0
           path: rsyslog-source
           persist-credentials: false
-          ref: ${{ needs.preflight.outputs.source_ref }}
+          ref: ${{ needs.preflight.outputs.source_sha }}
 
       - name: Record packaged source revision
         id: source
@@ -164,15 +190,29 @@ jobs:
       - name: Generate daily package version
         id: version
         env:
-          RSYSLOG_BUILD_DATE: ${{ needs.preflight.outputs.build_date }}
-        run: "$FEDORA_DAILY_STABLE_HELPER version"
-
-      - name: Stamp the source checkout for the Daily build
-        env:
-          UPSTREAM_VERSION: ${{ steps.version.outputs.version }}
+          BUILD_DATE: ${{ needs.preflight.outputs.build_date }}
         run: |
-          python3 devtools/release/daily-version.py stamp-configure \
-            "$UPSTREAM_VERSION" rsyslog-source/configure.ac
+          set -euo pipefail
+          version="$(python3 devtools/release/daily-version.py version "$BUILD_DATE")"
+          release="$(python3 devtools/release/daily-version.py revision "$GITHUB_RUN_NUMBER" "$GITHUB_RUN_ATTEMPT")"
+          python3 devtools/release/daily-version.py stamp-configure "$version" rsyslog-source/configure.ac
+          {
+            echo "version=$version"
+            echo "release=$release"
+            echo "expected_evr=$version-$release.el8"
+            echo "archive_date=$BUILD_DATE"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Fetch the legacy Adiscon EL packaging baseline
+        id: packaging
+        run: |
+          set -euo pipefail
+          # The policy names the spec repository and branch; the helper
+          # applies the reviewed spec replacements and copies the local
+          # sources the spec references.
+          baseline_sha="$("$RPM_DAILY_STABLE_HELPER" fetch-git-baseline \
+            "$RPM_POLICY_FILE" "$RUNNER_TEMP/el8-packaging")"
+          echo "baseline_sha=$baseline_sha" >> "$GITHUB_OUTPUT"
 
       - name: Generate rsyslog dist tarball
         run: |
@@ -194,14 +234,11 @@ jobs:
                 "$GITHUB_WORKSPACE/rsyslog-source"
               ;;
           esac
-          dist_tarball="$(
-            find rsyslog-source -maxdepth 1 -type f \
-              -name 'rsyslog-*.tar.gz' -print -quit
-          )"
+          dist_tarball="$(find rsyslog-source -maxdepth 1 -type f -name 'rsyslog-*.tar.gz' -print -quit)"
           [ -n "$dist_tarball" ]
           echo "DIST_TARBALL=$GITHUB_WORKSPACE/$dist_tarball" >> "$GITHUB_ENV"
 
-      - name: Fetch native baseline and build Fedora RPMs
+      - name: Prepare EL8 sources and run Mock build
         id: package_build
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -209,71 +246,113 @@ jobs:
           EXPECTED_EVR: ${{ steps.version.outputs.expected_evr }}
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/fedora44-build"
-          devtools/ci-flake-phase.sh begin fedora44-package-build custom
+          mkdir -p "$RUNNER_TEMP/el8-build"
+          evidence_log=".ci/flake-evidence/logs/el8-package-build.log"
+          mkdir -p "$(dirname "$evidence_log")"
+          devtools/ci-flake-phase.sh begin el8-package-build custom
+          # Mock needs our own libraries next to AlmaLinux 8 + EPEL.
+          cat > "$RUNNER_TEMP/el8-mock.cfg" <<EOF
+          include('/etc/mock/$RPM_MOCK_CONFIG.cfg')
+          config_opts['dnf.conf'] += """
+          [rsyslog-libs]
+          name=rsyslog libraries for Enterprise Linux 8
+          baseurl=$LIBS_ARCHIVE_URL/$RPM_ARCH
+          enabled=1
+          gpgcheck=1
+          repo_gpgcheck=1
+          gpgkey=$LIBS_ARCHIVE_URL/rsyslog-archive-keyring.asc
+          """
+          EOF
+          RPM_MOCK_CONFIG=/runner-temp/el8-mock.cfg
+          export RPM_MOCK_CONFIG
           set +e
-          docker run --rm \
-            -e FEDORA_DAILY_STABLE_HELPER -e PACKAGE_FEATURE_CONTRACT \
-            -e FEDORA_POLICY_FILE -e EXPECTED_EVR -e RELEASE -e RPM_ARCH \
-            -e VERSION \
+          docker run --rm --privileged \
+            -e EXPECTED_EVR -e RELEASE -e VERSION \
+            -e PACKAGE_FEATURE_CONTRACT -e RPM_ARCH -e RPM_DAILY_STABLE_HELPER \
+            -e RPM_MOCK_CONFIG -e RPM_POLICY_FILE \
             -e "DIST_TARBALL=/workspace/rsyslog-source/$(basename "$DIST_TARBALL")" \
             -v "$GITHUB_WORKSPACE:/workspace" \
             -e RSYSLOG_UPSTREAM_COMMIT_INDEX=/runner-temp/upstream-commits.txt \
             -v "$RUNNER_TEMP:/runner-temp" \
             -w /workspace \
-            fedora:44 bash -lc '
+            quay.io/rockylinux/rockylinux:10 bash -lc '
               set -euo pipefail
-              dnf -q -y install \
-                dnf5-plugins findutils gzip python3 rpm-build tar >/dev/null
-              mkdir -p /runner-temp/fedora44-baseline/download \
-                /runner-temp/fedora44-baseline/rpmbuild
-              dnf -q -y download --source \
-                --destdir /runner-temp/fedora44-baseline/download \
-                rsyslog >/dev/null
-              baseline_srpm="$(
-                find /runner-temp/fedora44-baseline/download \
-                  -maxdepth 1 -type f -name "rsyslog-*.src.rpm" -print -quit
-              )"
-              [ -n "$baseline_srpm" ]
-              rpm -qp --qf "%{NAME}-%{VERSION}-%{RELEASE}.src\n" \
-                "$baseline_srpm" \
-                > /runner-temp/fedora44-baseline-nevra
-              sha256sum "$baseline_srpm" | awk "{print \$1}" \
-                > /runner-temp/fedora44-baseline-sha256
-              rpm -ivh \
-                --define "_topdir /runner-temp/fedora44-baseline/rpmbuild" \
-                "$baseline_srpm" >/dev/null
-              "$FEDORA_DAILY_STABLE_HELPER" prepare-sources \
-                /runner-temp/fedora44-baseline/rpmbuild \
+              bootstrap_log=/tmp/el8-bootstrap.log
+              bootstrap_status=1
+              for attempt in 1 2 3; do
+                set +e
+                (
+                  dnf -q -y install epel-release &&
+                    dnf -q -y install \
+                      curl git mock mock-core-configs python3 rpm-build tar gzip
+                ) 2>&1 | tee "$bootstrap_log"
+                pipeline_status=("${PIPESTATUS[@]}")
+                bootstrap_status="${pipeline_status[0]}"
+                tee_status="${pipeline_status[1]}"
+                if [ "$bootstrap_status" -eq 0 ] && [ "$tee_status" -ne 0 ]; then
+                  bootstrap_status="$tee_status"
+                fi
+                set -e
+                [ "$bootstrap_status" -eq 0 ] && break
+                if ! grep -Fq "No URLs in mirrorlist" "$bootstrap_log"; then
+                  exit "$bootstrap_status"
+                fi
+                echo "CentOS mirrorlist was unavailable (attempt $attempt/3)"
+                [ "$attempt" -eq 3 ] || {
+                  dnf -q clean all || true
+                  sleep "$((attempt * 15))"
+                }
+              done
+              [ "$bootstrap_status" -eq 0 ] || exit "$bootstrap_status"
+              "$RPM_DAILY_STABLE_HELPER" prepare-sources \
+                /runner-temp/el8-packaging \
                 "$DIST_TARBALL" \
-                /runner-temp/fedora44-prepared \
-                "$FEDORA_POLICY_FILE" \
+                /runner-temp/el8-prepared \
+                "$RPM_POLICY_FILE" \
                 "$PACKAGE_FEATURE_CONTRACT" \
                 "$VERSION" \
                 "$RELEASE"
-              "$FEDORA_DAILY_STABLE_HELPER" build-package \
-                /runner-temp/fedora44-prepared \
-                /runner-temp/fedora44-artifacts \
-                /runner-temp/fedora44-build.log \
+              "$RPM_DAILY_STABLE_HELPER" build-package \
+                /runner-temp/el8-prepared \
+                "$RPM_MOCK_CONFIG" \
+                /runner-temp/el8-artifacts \
+                /runner-temp/el8-build.log \
                 "$EXPECTED_EVR" \
                 "$RPM_ARCH"
-            '
-          build_status=$?
+            ' 2>&1 | tee "$evidence_log"
+          pipeline_status=("${PIPESTATUS[@]}")
+          build_status="${pipeline_status[0]}"
+          tee_status="${pipeline_status[1]}"
+          if [ "$build_status" -eq 0 ] && [ "$tee_status" -ne 0 ]; then
+            build_status="$tee_status"
+          fi
           set -e
           devtools/ci-flake-phase.sh end \
-            fedora44-package-build custom "$build_status"
+            el8-package-build custom "$build_status" || true
+          # A failed build may not have created these; avoid chown noise
+          # next to the real error at the end of the log.
+          for path in "$RUNNER_TEMP/el8-artifacts" "$RUNNER_TEMP/el8-build.log"; do
+            if [ -e "$path" ]; then
+              sudo chown -R "$(id -u):$(id -g)" "$path" || true
+            fi
+          done
           if [ "$build_status" -eq 0 ]; then
-            sudo chown -R "$(id -u):$(id -g)" \
-              "$RUNNER_TEMP/fedora44-artifacts" \
-              "$RUNNER_TEMP/fedora44-build.log" \
-              "$RUNNER_TEMP/fedora44-baseline-nevra" \
-              "$RUNNER_TEMP/fedora44-baseline-sha256"
-            cp -a "$RUNNER_TEMP/fedora44-artifacts" \
-              fedora44-daily-stable-artifacts
+            cp -a "$RUNNER_TEMP/el8-artifacts" el8-daily-stable-artifacts
+          else
             {
-              echo "baseline_nevra=$(cat "$RUNNER_TEMP/fedora44-baseline-nevra")"
-              echo "baseline_sha256=$(cat "$RUNNER_TEMP/fedora44-baseline-sha256")"
-            } >> "$GITHUB_OUTPUT"
+              echo 'EL8 Mock build log:'
+              if [ -f "$RUNNER_TEMP/el8-build.log" ]; then
+                cat "$RUNNER_TEMP/el8-build.log"
+              else
+                echo 'EL8 helper build log is unavailable.'
+              fi
+              if [ -d "$RUNNER_TEMP/el8-artifacts" ]; then
+                find "$RUNNER_TEMP/el8-artifacts" -type f -name '*.log' \
+                  -exec sh -c 'echo; echo "Mock result log: $1"; cat "$1"' sh {} \;
+              else
+                echo 'EL8 Mock result directory is unavailable.'
+              fi
+            } >> "$evidence_log"
           fi
           exit "$build_status"
 
@@ -281,48 +360,53 @@ jobs:
         if: failure() && steps.package_build.outcome == 'failure'
         uses: $/.github/actions/upload-flake-evidence
         with:
-          job-name: Fedora 44 daily stable package build
+          job-name: EL8 daily stable package build
 
       - name: Generate artifact manifest
         env:
+          BASELINE_SHA: ${{ steps.packaging.outputs.baseline_sha }}
           EXPECTED_EVR: ${{ steps.version.outputs.expected_evr }}
         run: |
-          "$FEDORA_DAILY_STABLE_HELPER" manifest \
-            fedora44-daily-stable-artifacts \
+          "$RPM_DAILY_STABLE_HELPER" manifest \
+            el8-daily-stable-artifacts \
             "$EXPECTED_EVR" \
             "$RPM_ARCH" \
             "$PACKAGE_CHANNEL" \
             "$PACKAGE_DISTRO" \
             "$PACKAGE_DISTRO_VERSION"
 
-      - name: Upload Fedora package artifacts
+      - name: Upload EL8 package artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: fedora44-daily-stable-${{ steps.version.outputs.expected_evr }}-${{ matrix.arch }}
-          path: fedora44-daily-stable-artifacts/
+          name: el8-daily-stable-${{ steps.version.outputs.expected_evr }}-${{ matrix.arch }}
+          path: el8-daily-stable-artifacts/
           retention-days: 14
           if-no-files-found: error
 
       - name: Summarize build
         env:
-          BASELINE_NEVRA: ${{ steps.package_build.outputs.baseline_nevra }}
-          BASELINE_SHA256: ${{ steps.package_build.outputs.baseline_sha256 }}
+          BASELINE_SHA: ${{ steps.packaging.outputs.baseline_sha }}
           EXPECTED_EVR: ${{ steps.version.outputs.expected_evr }}
           SOURCE_REF: ${{ needs.preflight.outputs.source_ref }}
         run: |
           {
-            echo '### Fedora 44 daily stable build'
+            echo '### Enterprise Linux 8 daily stable build'
             echo
             echo "- EVR: \`$EXPECTED_EVR\`"
             echo "- Source ref: \`$SOURCE_REF\`"
             echo "- Source commit: \`$SOURCE_GIT_SHA\`"
-            echo "- Fedora source RPM: \`$BASELINE_NEVRA\`"
-            echo "- Baseline SHA-256: \`$BASELINE_SHA256\`"
+            echo "- Adiscon EL packaging baseline (rsyslog-pkg-rhel-centos): \`$BASELINE_SHA\`"
+            echo "- Mock target: \`$RPM_MOCK_CONFIG\`"
             echo "- Archive prefix: \`$ARCHIVE_PREFIX\`"
+            echo
+            echo 'Built packages:'
+            echo
+            find el8-daily-stable-artifacts/rpms -maxdepth 1 -name '*.rpm' \
+              ! -name '*.src.rpm' ! -name '*-debug*' -printf '%f\n' | sort | sed 's/.*/- &/'
           } >> "$GITHUB_STEP_SUMMARY"
 
   publish:
-    name: build signed Fedora RPM archive publication
+    name: build signed EL8 RPM archive publication
     needs: [preflight, build]
     if: needs.preflight.outputs.should_publish == 'true'
     runs-on: ubuntu-24.04
@@ -371,19 +455,28 @@ jobs:
       - name: Download Fedora x86_64 package artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: fedora44-daily-stable-${{ needs.build.outputs.expected_evr }}-x86_64
-          path: fedora44-daily-stable-artifacts/x86_64
+          name: el8-daily-stable-${{ needs.build.outputs.expected_evr }}-x86_64
+          path: el8-daily-stable-artifacts/x86_64
 
       - name: Download Fedora aarch64 package artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: fedora44-daily-stable-${{ needs.build.outputs.expected_evr }}-aarch64
-          path: fedora44-daily-stable-artifacts/aarch64
+          name: el8-daily-stable-${{ needs.build.outputs.expected_evr }}-aarch64
+          path: el8-daily-stable-artifacts/aarch64
 
       - name: Verify artifact checksums
         run: |
+          set -euo pipefail
+          baseline=
           for arch in $PACKAGE_REPOSITORY_ARCHITECTURES; do
-            (cd "fedora44-daily-stable-artifacts/$arch" && sha256sum -c SHA256SUMS)
+            artifact_dir="el8-daily-stable-artifacts/$arch"
+            (cd "$artifact_dir" && sha256sum -c SHA256SUMS)
+            current="$(jq -er '.packaging_baseline | select(test("^[a-f0-9]{40}$"))' "$artifact_dir/manifest.json")"
+            if [ -n "$baseline" ] && [ "$current" != "$baseline" ]; then
+              echo "::error::Architecture artifacts have different packaging baseline commits"
+              exit 1
+            fi
+            baseline="$current"
           done
 
       - name: Import signing key and unlock its agent
@@ -423,8 +516,8 @@ jobs:
       - name: Sign binary and source RPMs
         run: |
           for arch in $PACKAGE_REPOSITORY_ARCHITECTURES; do
-            "$FEDORA_DAILY_STABLE_HELPER" sign-rpms \
-              "fedora44-daily-stable-artifacts/$arch" \
+            "$RPM_DAILY_STABLE_HELPER" sign-rpms \
+              "el8-daily-stable-artifacts/$arch" \
               "$ARCHIVE_GPG_FINGERPRINT"
           done
 
@@ -434,7 +527,7 @@ jobs:
           # every file it lists must match; only HTTP 404 (empty prefix)
           # starts a repository from scratch.
           # shellcheck disable=SC2086 # repository list is word-split
-          "$FEDORA_DAILY_STABLE_HELPER" fetch-verified-metadata \
+          "$RPM_DAILY_STABLE_HELPER" fetch-verified-metadata \
             "$ARCHIVE_PUBLIC_URL" \
             rpm-repo \
             "$ARCHIVE_GPG_FINGERPRINT" \
@@ -443,8 +536,8 @@ jobs:
       - name: Generate signed incremental RPM repositories
         run: |
           for arch in $PACKAGE_REPOSITORY_ARCHITECTURES; do
-            "$FEDORA_DAILY_STABLE_HELPER" generate-repo \
-              "fedora44-daily-stable-artifacts/$arch" \
+            "$RPM_DAILY_STABLE_HELPER" generate-repo \
+              "el8-daily-stable-artifacts/$arch" \
               rpm-repo \
               "$arch" \
               "$ARCHIVE_GPG_FINGERPRINT" \
@@ -458,8 +551,8 @@ jobs:
         run: |
           snapshot_dir="rpm-repo/snapshots/$ARCHIVE_DATE/$EXPECTED_EVR"
           for arch in $PACKAGE_REPOSITORY_ARCHITECTURES; do
-            artifact_dir="fedora44-daily-stable-artifacts/$arch"
-            "$FEDORA_DAILY_STABLE_HELPER" manifest \
+            artifact_dir="el8-daily-stable-artifacts/$arch"
+            "$RPM_DAILY_STABLE_HELPER" manifest \
               "$artifact_dir" \
               "$EXPECTED_EVR" "$arch" "$PACKAGE_CHANNEL" \
               "$PACKAGE_DISTRO" "$PACKAGE_DISTRO_VERSION"
@@ -473,14 +566,22 @@ jobs:
 
       - name: Generate repository configuration
         run: |
-          cat > rpm-repo/rsyslog-daily-stable-fedora44.repo <<EOF
+          cat > rpm-repo/rsyslog-daily-stable-el8.repo <<EOF
           [rsyslog-daily-stable]
-          name=rsyslog daily stable for Fedora 44 - \$basearch
+          name=rsyslog daily stable for Enterprise Linux 8 - \$basearch
           baseurl=$ARCHIVE_PUBLIC_URL/\$basearch
           enabled=1
           gpgcheck=1
           repo_gpgcheck=1
           gpgkey=$ARCHIVE_PUBLIC_URL/rsyslog-archive-keyring.asc
+
+          [rsyslog-libs]
+          name=rsyslog libraries for Enterprise Linux 8 - \$basearch
+          baseurl=$LIBS_ARCHIVE_URL/\$basearch
+          enabled=1
+          gpgcheck=1
+          repo_gpgcheck=1
+          gpgkey=$LIBS_ARCHIVE_URL/rsyslog-archive-keyring.asc
           EOF
 
       - name: Collect archive publication
@@ -535,7 +636,7 @@ jobs:
             add immutable "${path#rpm-repo/}"
           done
           add metadata rsyslog-archive-keyring.asc
-          add metadata rsyslog-daily-stable-fedora44.repo
+          add metadata rsyslog-daily-stable-el8.repo
           for path in "${mutable_repodata[@]}"; do
             add metadata "${path#rpm-repo/}"
           done
@@ -576,9 +677,9 @@ jobs:
             echo "run_attempt=$GITHUB_RUN_ATTEMPT"
           } >> "$GITHUB_OUTPUT"
           {
-            echo "### Fedora 44 archive publication"
+            echo "### Enterprise Linux 8 archive publication"
             echo
-            echo "- Artifact: \`archive-publication-fedora-44\`"
+            echo "- Artifact: \`archive-publication-el-8\`"
             echo "- Prefix: \`$ARCHIVE_PREFIX\`"
             echo "- Run: \`$GITHUB_RUN_ID\` attempt \`$GITHUB_RUN_ATTEMPT\`"
             echo "- Manifest SHA-256: \`$manifest_sha256\`"
@@ -588,45 +689,56 @@ jobs:
       - name: Upload archive publication
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: archive-publication-fedora-44
+          name: archive-publication-el-8
           path: archive-publication/
           retention-days: 7
           if-no-files-found: error
           overwrite: true
 
   verify:
-    name: verify published Fedora 44 ${{ matrix.arch }} repository
+    name: verify ${{ matrix.distro.name }} EL8 ${{ matrix.target.arch }} repository
     needs: [preflight, build, publish]
     if: needs.preflight.outputs.should_publish == 'true'
+    runs-on: ${{ matrix.target.runner }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        include:
+        target:
           - arch: x86_64
             runner: ubuntu-24.04
           - arch: aarch64
             runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+        distro:
+          - name: Rocky Linux
+            image: quay.io/rockylinux/rockylinux:8
+          - name: AlmaLinux
+            image: almalinux:8
+          - name: Oracle Linux
+            image: container-registry.oracle.com/os/oraclelinux:8
     container:
-      image: fedora:44
+      image: ${{ matrix.distro.image }}
       options: --user root
     permissions:
       contents: read
     env:
-      RPM_ARCH: ${{ matrix.arch }}
+      RPM_ARCH: ${{ matrix.target.arch }}
       EXPECTED_GPG_FINGERPRINT: ${{ vars.DEBIAN_DAILY_STABLE_GPG_FINGERPRINT }}
       EXPECTED_EVR: ${{ needs.build.outputs.expected_evr }}
     steps:
-      - name: Install container prerequisites
-        run: |
-          dnf -q -y install python3 tar
-          dnf -q -y swap gnupg2-minimal gnupg2
-
       - name: Checkout archive automation
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Install verification tools
+        run: |
+          # EL images may ship curl-minimal, which conflicts with the full curl
+          # package; any curl binary is enough here.
+          pkgs="ca-certificates gnupg2 python3 rpm"
+          command -v curl >/dev/null 2>&1 || pkgs="$pkgs curl"
+          # shellcheck disable=SC2086
+          dnf -y install $pkgs
 
       - name: Wait for the server to apply this publication
         id: publication_applied
@@ -672,65 +784,61 @@ jobs:
           exit 1
           BASH
 
-      - name: Verify published repository and installation
+      - name: Verify signed RPM metadata
+        id: published_metadata
+        run: |
+          set -euo pipefail
+          devtools/ci-flake-phase.sh begin el8-published-metadata custom
+          set +e
+          verification_rc=1
+          for attempt in $(seq 1 20); do
+            if "$RPM_DAILY_STABLE_HELPER" verify-repo \
+              "$ARCHIVE_PUBLIC_URL" "$RPM_ARCH" "$EXPECTED_EVR" \
+              "$EXPECTED_GPG_FINGERPRINT"; then
+              verification_rc=0
+              break
+            fi
+            echo "Repository not ready yet, retrying ($attempt/20)..."
+            [ "$attempt" -eq 20 ] || sleep 30
+          done
+          set -e
+          devtools/ci-flake-phase.sh end \
+            el8-published-metadata custom "$verification_rc"
+          exit "$verification_rc"
+
+      - name: Install and smoke-test the exact published RPM
         id: published_install
-        shell: bash
         run: |
           set -euo pipefail
           mkdir -p .ci/flake-evidence/logs
-          devtools/ci-flake-phase.sh begin \
-            fedora44-published-install custom
+          devtools/ci-flake-phase.sh begin el8-published-install custom
           set +e
           (
             set -euo pipefail
-            for variable in ARCHIVE_PUBLIC_URL EXPECTED_EVR \
-              EXPECTED_GPG_FINGERPRINT; do
-              [ -n "${!variable:-}" ]
-            done
-
-            # verify-repo fetches the published key, checks its fingerprint
-            # and the repomd.xml signature, and confirms the new EVR.
-            verification_rc=1
-            for attempt in $(seq 1 20); do
-              if "$FEDORA_DAILY_STABLE_HELPER" verify-repo \
-                "$ARCHIVE_PUBLIC_URL" "$RPM_ARCH" "$EXPECTED_EVR" \
-                "$EXPECTED_GPG_FINGERPRINT"; then
-                verification_rc=0
-                break
-              fi
-              echo "Repository not ready yet, retrying ($attempt/20)..."
-              [ "$attempt" -eq 20 ] || sleep 30
-            done
-            [ "$verification_rc" -eq 0 ]
-
             curl -fsSL "$ARCHIVE_PUBLIC_URL/rsyslog-archive-keyring.asc" \
               -o /tmp/rsyslog-archive-keyring.asc
+            key_fpr="$(gpg --batch --with-colons --show-keys /tmp/rsyslog-archive-keyring.asc |
+              awk -F: '$1=="pub" {want=1} $1=="fpr" && want {print $10; want=0}')"
+            [ "$key_fpr" = "$EXPECTED_GPG_FINGERPRINT" ]
             rpm --import /tmp/rsyslog-archive-keyring.asc
-            # DNF, not this shell, expands the literal $basearch token.
-            # shellcheck disable=SC2016
-            printf '%s\n' \
-              '[rsyslog-daily-stable]' \
-              'name=rsyslog daily stable for Fedora 44 - $basearch' \
-              "baseurl=$ARCHIVE_PUBLIC_URL/\$basearch" \
-              'enabled=1' \
-              'gpgcheck=1' \
-              'repo_gpgcheck=1' \
-              "gpgkey=$ARCHIVE_PUBLIC_URL/rsyslog-archive-keyring.asc" \
-              > /etc/yum.repos.d/rsyslog-daily-stable.repo
-            dnf -q -y makecache --refresh
-            dnf -q -y install \
+            printf '%s\n' '[rsyslog-daily-stable]' \
+              "baseurl=$ARCHIVE_PUBLIC_URL/\$basearch" 'enabled=1' 'gpgcheck=1' 'repo_gpgcheck=1' \
+              gpgkey=file:///tmp/rsyslog-archive-keyring.asc > /etc/yum.repos.d/rsyslog-daily-stable.repo
+            printf '%s\n' '[rsyslog-libs]' \
+              "baseurl=$LIBS_ARCHIVE_URL/\$basearch" 'enabled=1' 'gpgcheck=1' 'repo_gpgcheck=1' \
+              gpgkey=file:///tmp/rsyslog-archive-keyring.asc > /etc/yum.repos.d/rsyslog-libs.repo
+            dnf -y makecache --refresh
+            dnf -y install \
               "rsyslog-$EXPECTED_EVR" \
-              "rsyslog-crypto-$EXPECTED_EVR" \
               "rsyslog-standard-$EXPECTED_EVR" \
-              "rsyslog-omhttp-$EXPECTED_EVR"
-            for package in rsyslog rsyslog-crypto rsyslog-openssl rsyslog-gnutls \
-              rsyslog-omhttp rsyslog-omotel rsyslog-standard; do
-              installed_evr="$(
-                rpm -q --qf '%{VERSION}-%{RELEASE}\n' "$package"
-              )"
+              "rsyslog-omhttp-$EXPECTED_EVR" \
+              "rsyslog-gssapi-$EXPECTED_EVR"
+            for package in rsyslog rsyslog-openssl rsyslog-gnutls \
+              rsyslog-omhttp rsyslog-omotel rsyslog-gssapi rsyslog-standard; do
+              installed_evr="$(rpm -q --qf '%{VERSION}-%{RELEASE}\n' "$package")"
               [ "$installed_evr" = "$EXPECTED_EVR" ]
             done
-            dnf -q -y install "rsyslog-full-$EXPECTED_EVR"
+            dnf -y install "rsyslog-full-$EXPECTED_EVR"
             full_requirements="$(rpm -q --requires rsyslog-full)"
             expected_full_requirements="$(
               printf '%s\n' \
@@ -744,18 +852,16 @@ jobs:
               printf '%s\n' "$full_requirements" | grep '^rsyslog' | sort
             )"
             [ "$actual_full_requirements" = "$expected_full_requirements" ]
-            for package in rsyslog rsyslog-crypto rsyslog-openssl \
-              rsyslog-gnutls rsyslog-omotel rsyslog-omazuredce \
-              rsyslog-standard rsyslog-full; do
-              installed_evr="$(
-                rpm -q --qf '%{VERSION}-%{RELEASE}\n' "$package"
-              )"
+            for package in rsyslog rsyslog-openssl rsyslog-gnutls \
+              rsyslog-omotel rsyslog-omazuredce rsyslog-standard rsyslog-full; do
+              installed_evr="$(rpm -q --qf '%{VERSION}-%{RELEASE}\n' "$package")"
               [ "$installed_evr" = "$EXPECTED_EVR" ]
             done
             for package_file in \
               rsyslog-openssl:lmnsd_ossl.so \
               rsyslog-gnutls:lmnsd_gtls.so \
               rsyslog-omhttp:omhttp.so \
+              rsyslog-gssapi:lmnsd_gssapi.so \
               rsyslog-omotel:omotel.so \
               rsyslog-omazuredce:omazuredce.so; do
               package="${package_file%%:*}"
@@ -763,21 +869,50 @@ jobs:
               module_file="${module_file//./\\.}"
               rpm -ql "$package" | grep -Eq "/rsyslog/$module_file$"
             done
+            for module_owner in lmnsd_gssapi.so:rsyslog-gssapi omhttp.so:rsyslog-omhttp; do
+              module="${module_owner%%:*}"
+              owner="${module_owner#*:}"
+              actual_owner="$(rpm -qf --qf '%{NAME}\n' "/usr/lib64/rsyslog/$module")"
+              if [ "$actual_owner" != "$owner" ]; then
+                echo "Expected $owner to own $module, got $actual_owner" >&2
+                exit 1
+              fi
+            done
             rsyslogd -v
             devtools/release/package-feature-smoke.sh
-          ) 2>&1 | tee \
-            .ci/flake-evidence/logs/fedora44-published-install.log
-          install_status=${PIPESTATUS[0]}
+            # The images have neither EPEL nor CRB enabled, so this lists
+            # the subpackages that need more than BaseOS and AppStream
+            # (close to what plain RHEL offers). Informational only.
+            needs_more=""
+            for package in $(dnf -q repoquery --repo rsyslog-daily-stable \
+                --qf '%{name}\n' 'rsyslog*' | sort -u); do
+              if ! dnf -y -q install --setopt=tsflags=test \
+                  "$package-$EXPECTED_EVR" >/dev/null 2>&1; then
+                needs_more="$needs_more $package"
+              fi
+            done
+            echo "Subpackages that need EPEL or CRB:${needs_more:- none}"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              echo "- Need EPEL or CRB on $(. /etc/os-release && echo "$PRETTY_NAME"):${needs_more:- none}" \
+                >> "$GITHUB_STEP_SUMMARY"
+            fi
+          ) 2>&1 | tee .ci/flake-evidence/logs/el8-published-install.log
+          install_status=$?
           set -e
           devtools/ci-flake-phase.sh end \
-            fedora44-published-install custom "$install_status"
+            el8-published-install custom "$install_status"
           exit "$install_status"
 
       - name: Upload publication failure evidence
-        if: failure() && steps.published_install.outcome == 'failure'
+        if: >-
+          ${{
+            failure() &&
+            (steps.published_metadata.outcome == 'failure' ||
+             steps.published_install.outcome == 'failure')
+          }}
         uses: $/.github/actions/upload-flake-evidence
         with:
-          job-name: Fedora 44 daily stable verification
+          job-name: ${{ matrix.distro.name }} EL8 daily stable verification
 
   report_failure:
     name: report failure
@@ -810,8 +945,8 @@ jobs:
           script: |
             const report = require('./.github/scripts/report-daily-stable-failure.js');
             await report({github, context, core}, {
-              title: '[fedora44-daily-stable] package archive failure',
-              distro: 'Fedora 44',
+              title: '[el8-daily-stable] package archive failure',
+              distro: 'EL8',
               labels: ['release', 'packaging', 'daily-stable', 'automated'],
               version: process.env.VERSION,
               results: {
