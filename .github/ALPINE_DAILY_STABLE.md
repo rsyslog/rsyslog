@@ -8,8 +8,16 @@ subpackage split, OpenRC integration, and default configuration.
 The only current policy addition is `autoconf-archive`, required by AX macros
 used by current upstream but not by Alpine's released 8.2604 source package.
 
-Package construction does not run for pull requests. Scheduled publishing is
-enabled; manual dispatch remains available for recovery and controlled
+Alpine 3.25 uses the same procedure through `alpine325_daily_stable.yml`
+and `alpine325-daily-stable-policy.yml`, starting from Alpine's `3.25-stable`
+APKBUILD. It publishes to `apk/daily-stable/alpine/3.25` as the artifact
+`archive-publication-alpine-3.25` and signs with the same Alpine RSA key.
+Everything below that names 3.24 applies to 3.25 with the version changed.
+
+Package construction does not run for pull requests. Both workflows are
+dispatch-only for now, like every new target: they have no `schedule:`
+trigger until the maintainer approves one, so enabling them in GitHub starts
+no daily runs. Manual dispatch remains available for recovery and controlled
 end-to-end verification.
 
 ## Archive layout and retention

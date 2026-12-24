@@ -1,0 +1,40 @@
+{
+  "integrated_baseline_patches": [],
+  "supplemental_gssapi_stream_driver": true,
+  "supplemental_main_files": [
+    {
+      "path": "%{_docdir}/rsyslog/COPYING.BSD-3-Clause",
+      "anchor": "%{_sbindir}/rsyslogd",
+      "reason": "Upstream installs a BSD license copy under the rsyslog documentation path; retain it in the base package."
+    },
+    {
+      "path": "%{_bindir}/rsyslog-segqueue",
+      "anchor": "%{_sbindir}/rsyslogd",
+      "reason": "Current upstream installs the segmented queue maintenance utility in the base package."
+    },
+    {
+      "path": "%{_mandir}/man1/rsyslog-segqueue.1.gz",
+      "anchor": "%{_mandir}/man5/rsyslog.conf.5.gz",
+      "reason": "Current upstream installs the segmented queue maintenance utility manual page in the base package."
+    }
+  ],
+  "supplemental_build_requires": [
+    {
+      "package": "autoconf-archive",
+      "reason": "Current upstream configure.ac uses AX macros that are not bundled in the generated main-branch tarball."
+    }
+  ],
+  "disabled_optional_modules": [
+    {
+      "module": "omkinesis",
+      "reason": "Current upstream auto-enables omkinesis when libcurl supports it, but the native Fedora 45 spec has no package for this optional module."
+    }
+  ],
+  "retained_baseline_patches": [
+    {
+      "name": "0001-Use-OpenSSL-accessors-for-opaque-structs.patch",
+      "sha256": "2cdce4090e7eb03ae4622b1260a587504e4e1fb7643bd6aba11279dbdb5242b8",
+      "reason": "Applies to the qpid-proton source tarball that the native Fedora 45 spec bundles for omamqp1 (OpenSSL 4.0 opaque ASN1_STRING accessors), not to rsyslog; keep it so the bundled proton builds."
+    }
+  ]
+}
