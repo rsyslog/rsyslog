@@ -37,9 +37,8 @@ another package is left there and gets no add-on package.
 
 The goal is a best-practice distribution that stays close to each
 distribution's own packaging and still covers unusual needs.  The rules below
-apply to the `deb` family first; RPM and apk targets keep the five module
-packages and the profiles they had before, until they are moved over
-deliberately.
+apply to the `deb` family; RPM targets follow one by one and Alpine has its
+own per-plugin form, see below.
 
 A package boundary is a foreign library.  A module that needs a library the
 `rsyslog` package does not already depend on gets its own package, so that
@@ -57,6 +56,7 @@ the module is large:
 | `rsyslog-impcap` | `impcap` | libpcap; contributed |
 | `rsyslog-rabbitmq` | `omrabbitmq` | librabbitmq; contributed |
 | `rsyslog-omazureeventhubs` | `omazureeventhubs` | Qpid Proton |
+| `rsyslog-imhttp` | `imhttp` | civetweb, APR-util |
 
 In the contract, a `bundles` entry defines a shared package and a module joins
 it with `"bundle": "<name>"`.  Alpine packages one plugin per subpackage
@@ -84,6 +84,36 @@ channels.  The package that now carries the module declares them as
 working.  A baseline that still declares one of these names as a real package
 is a legacy-layout target (the PPA-compatible Ubuntu builds): no bundle is
 built there, its users keep the split they know.
+
+## Add-on packages on RPM targets
+
+RPM targets get the same bundles, optional single-library packages and
+resolved profiles when their policy sets `"addon_packages": true`; the build
+script then passes `--addons` to the overlay. Fedora 44 is the first such
+target. Without the switch a target keeps the five module packages and the
+fixed profile lists, so each target moves over together with its publication
+checks.
+
+The rules match the Debian ones: a module a `%files` section of the native
+spec already lists stays in that package, a spec that still declares one of
+the `legacy_package_names` gets no bundle, and former one-module names become
+`Provides` and `Obsoletes`. A package the spec builds only under an `%if` is
+required by `rsyslog-full` under the same condition. The profile module lists
+are written in `%install` and owned by the profile packages.
+
+## Add-on modules on Alpine
+
+Alpine already packages one plugin, or one small group, per subpackage, so no
+bundle is built there. A contract module the baseline lacks (currently
+`imbeats`, `mmsnareparse`, `omsendertrack` and `pmnull`) becomes its own
+`rsyslog-<module>` package. A module a native plugin package ships stays
+there, and a bundled module the baseline builds into the base package stays in
+the base package. A library module is only taken over from the baseline; the
+overlay does not add one. `rsyslog-imhttp` is not built on Alpine yet.
+
+The profiles are resolved against the resulting plugin list. `rsyslog-full`
+depends on every plugin package except `rsyslog-testing`, and both profiles
+install their module lists as on the other families.
 
 ## Profiles
 

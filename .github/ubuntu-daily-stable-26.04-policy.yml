@@ -53,8 +53,8 @@
   "control_replacements": [
     {
       "pattern": "Build-Depends: debhelper-compat \\(= 13\\),",
-      "replacement": "Build-Depends: debhelper-compat (= 13),\\n               libmaxminddb-dev,\\n               libnet1-dev,\\n               libpcap-dev,\\n               librabbitmq-dev,\\n               libqpid-proton11-dev,\\n               libyaml-dev,\\n               libprotobuf-c-dev,\\n               protobuf-c-compiler,\\n               libsnappy-dev,",
-      "reason": "Current upstream adds YAML configuration and native impstats push support whose build dependencies postdate Ubuntu 26.04's rsyslog source package. The MaxMind DB, libnet, libpcap, RabbitMQ and Qpid Proton libraries enable the mmdblookup, omudpspoof, impcap, omrabbitmq and omazureeventhubs add-on packages of the feature contract."
+      "replacement": "Build-Depends: debhelper-compat (= 13),\\n               libaprutil1-dev,\\n               libcivetweb-dev,\\n               libmaxminddb-dev,\\n               libnet1-dev,\\n               libpcap-dev,\\n               librabbitmq-dev,\\n               libqpid-proton11-dev,\\n               libyaml-dev,\\n               libprotobuf-c-dev,\\n               protobuf-c-compiler,\\n               libsnappy-dev,",
+      "reason": "Current upstream adds YAML configuration and native impstats push support whose build dependencies postdate Ubuntu 26.04's rsyslog source package. The civetweb, APR-util, MaxMind DB, libnet, libpcap, RabbitMQ and Qpid Proton libraries enable the imhttp, mmdblookup, omudpspoof, impcap, omrabbitmq and omazureeventhubs add-on packages of the feature contract."
     }
   ],
   "install_manifest_additions": [

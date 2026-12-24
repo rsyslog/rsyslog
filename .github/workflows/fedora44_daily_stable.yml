@@ -731,19 +731,32 @@ jobs:
               [ "$installed_evr" = "$EXPECTED_EVR" ]
             done
             dnf -q -y install "rsyslog-full-$EXPECTED_EVR"
-            full_requirements="$(rpm -q --requires rsyslog-full)"
-            expected_full_requirements="$(
-              printf '%s\n' \
-                "rsyslog = $EXPECTED_EVR" \
-                "rsyslog-openssl = $EXPECTED_EVR" \
-                "rsyslog-gnutls = $EXPECTED_EVR" \
-                "rsyslog-omotel = $EXPECTED_EVR" \
-                "rsyslog-omazuredce = $EXPECTED_EVR" | sort
-            )"
+            # rsyslog-full requires every add-on this target builds, so the
+            # exact set follows the spec. Each rsyslog requirement must be
+            # locked to this build, and the core set must be present.
             actual_full_requirements="$(
-              printf '%s\n' "$full_requirements" | grep '^rsyslog' | sort
+              rpm -q --requires rsyslog-full | grep '^rsyslog' | sort
             )"
-            [ "$actual_full_requirements" = "$expected_full_requirements" ]
+            if printf '%s\n' "$actual_full_requirements" | grep -Fv "= $EXPECTED_EVR"; then
+              echo "rsyslog-full has requirements that are not locked to $EXPECTED_EVR" >&2
+              exit 1
+            fi
+            for package in rsyslog rsyslog-openssl rsyslog-gnutls rsyslog-omotel \
+              rsyslog-omazuredce; do
+              printf '%s\n' "$actual_full_requirements" |
+                grep -Fxq "$package = $EXPECTED_EVR"
+            done
+            # Every module a profile lists must be installed with it.
+            for profile in rsyslog-standard rsyslog-full; do
+              module_list="/usr/share/rsyslog/profiles/$profile.modules"
+              [ -s "$module_list" ]
+              while IFS= read -r module; do
+                rpm -qf "/usr/lib64/rsyslog/$module.so" > /dev/null || {
+                  echo "$profile lists $module, but no installed package ships it" >&2
+                  exit 1
+                }
+              done < "$module_list"
+            done
             for package in rsyslog rsyslog-crypto rsyslog-openssl \
               rsyslog-gnutls rsyslog-omotel rsyslog-omazuredce \
               rsyslog-standard rsyslog-full; do
