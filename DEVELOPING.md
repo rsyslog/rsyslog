@@ -67,7 +67,7 @@ any larger change. It takes several hours.
 and the `case "${{ matrix.config }}"` block of the `check` job in
 `run_checks.yml`. Each branch of that block exports the container image
 (`RSYSLOG_DEV_CONTAINER`), configure options, compiler and sanitizer flags for
-one lane. The lanes at the time of writing: `centos_7`, `debian_13`,
+one lane. The lanes at the time of writing: `debian_13`,
 `ubuntu_26_imtcp_no_epoll`, `fedora_44`, `ubuntu_20`, `ubuntu_24`,
 `ubuntu_26_san`, `ubuntu_26_tsan`, `ubuntu_22_distcheck`, `openeuler`,
 `wolfssl`, `elasticsearch`. Always check the workflow for the current list.

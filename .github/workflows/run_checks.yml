@@ -482,7 +482,7 @@ jobs:
       # When set to true, cancel all in-progress jobs if any matrix job fails.
       fail-fast: false
       matrix:
-        config: [centos_7, debian_13,
+        config: [debian_13,
                  ubuntu_26_imtcp_no_epoll,
                  fedora_44,
                  ubuntu_20, ubuntu_24,
@@ -578,12 +578,6 @@ jobs:
           export CI_CHECK_CMD='check'
           export VERBOSE=1
           case "${{ matrix.config }}" in
-          'centos_7')
-              export RSYSLOG_DEV_CONTAINER='rsyslog/rsyslog_dev_base_centos:7'
-              export RSYSLOG_CONFIGURE_OPTIONS_EXTRA="--disable-elasticsearch-tests \
-                     --disable-kafka-tests --disable-snmp-tests"
-              export CI_VALGRIND_SUPPRESSIONS='centos7.supp'
-              ;;
           'debian_13')
               export RSYSLOG_DEV_CONTAINER='rsyslog/rsyslog_dev_base_debian:13'
               export CI_VALGRIND_SUPPRESSIONS='centos7.supp'

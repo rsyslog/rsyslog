@@ -20,7 +20,7 @@ The repository also retains some historical material for reference:
 
 * ``packaging/docker/appliance`` – deprecated attempt at an all-in-one
   logging appliance.
-* ``packaging/docker/base`` – obsolete base images (Alpine and CentOS 7).
+* ``packaging/docker/base`` – obsolete base images (Alpine).
 
 These directories are kept to document past work but are no longer
 maintained.
