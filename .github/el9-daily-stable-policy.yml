@@ -1,0 +1,82 @@
+{
+  "packaging_baseline": {
+    "git": "https://github.com/rsyslog/rsyslog-pkg-rhel-centos",
+    "ref": "master",
+    "spec": "rpmbuild/SPECS/v8-stable-el7.spec",
+    "sources": "rpmbuild/SOURCES",
+    "reason": "EL9 keeps the legacy Adiscon RPM layout (package names and split of rpms.adiscon.com) so existing users can switch channels without renames."
+  },
+  "spec_replacements": [
+    {
+      "pattern": "(?m)^Source5:\\s*librdkafka-[0-9.]+\\.tar\\.gz\\n",
+      "replacement": "",
+      "reason": "The bundled librdkafka 2.14.1 source is not used: the new archive does not self-build third-party libraries, so EL9 builds against the distribution librdkafka (AppStream/CRB)."
+    },
+    {
+      "pattern": "(?m)^Patch0:\\s*rsyslog-kafka-static-zstd\\.patch\\n",
+      "replacement": "",
+      "reason": "The static-Zstd patch belongs to the bundled librdkafka build, which the new archive does not do."
+    },
+    {
+      "pattern": "(?m)^%patch0 -p1\\n",
+      "replacement": "",
+      "reason": "The static-Zstd patch belongs to the bundled librdkafka build, which the new archive does not do."
+    },
+    {
+      "pattern": "(?m)^%if 0%\\{\\?rhel\\} >= 10\\n(%global libfastjson_pkg libfastjson\\n)",
+      "replacement": "%if 0%{?rhel} >= 9\n\\1",
+      "reason": "Use the distribution libfastjson/liblognorm packages (AppStream/CRB) instead of the Adiscon libfastjson4/liblognorm5 builds, which the new archive does not ship yet. This also drops --enable-kafka-static, as on EL10."
+    },
+    {
+      "pattern": "(?m)^%if 0%\\{\\?rhel\\} >= 10\\n(# EL10 ships librdkafka)",
+      "replacement": "%if 0%{?rhel} >= 9\n\\1",
+      "reason": "Build the Kafka modules against the distribution librdkafka-devel (CRB) instead of the bundled static librdkafka 2.14.1."
+    },
+    {
+      "pattern": "(?m)^%if 0%\\{\\?rhel\\} == 9$",
+      "replacement": "%if 0",
+      "reason": "Every EL9-only block of the legacy spec belongs to the bundled librdkafka build (license, build requirements, %prep build, patch, build environment, license file); disable them all."
+    },
+    {
+      "pattern": "(?s)#begin qpid-proton buildeps\\n.*?#end\\n",
+      "replacement": "BuildRequires: qpid-proton-c-devel\n",
+      "reason": "Use the EPEL qpid-proton C library instead of downloading and building qpid-proton in %prep."
+    },
+    {
+      "pattern": "(?s)%if 0%\\{\\?rhel\\} <= 8\\n# build qpid-proton 0\\.35.*?make -j1 install\\n%endif\\n",
+      "replacement": "",
+      "reason": "Use the EPEL qpid-proton C library instead of downloading and building qpid-proton in %prep."
+    },
+    {
+      "pattern": "(?m)^\\s*--enable-qpidproton-static \\\\\\n",
+      "replacement": "",
+      "reason": "omazureeventhubs links the shared EPEL qpid-proton C library."
+    },
+    {
+      "pattern": "(?m)^%if 0%\\{\\?rhel\\} != 7\\n(echo \"Step 1: Installing sphinx via pip\\.\\.\\.\")",
+      "replacement": "%if 0\n\\1",
+      "reason": "The HTML manual build installs Sphinx and its extensions with pip from PyPI, which the new archive does not do; rsyslog-doc keeps the database scripts only."
+    },
+    {
+      "pattern": "(?m)^cp -r doc/build/\\* %\\{buildroot\\}%\\{rsyslog_docdir\\}/html$",
+      "replacement": "if [ -d doc/build ]; then cp -r doc/build/* %{buildroot}%{rsyslog_docdir}/html; fi",
+      "reason": "Without the pip-based Sphinx build there is no HTML output to copy."
+    },
+    {
+      "pattern": "(?m)^Name: rsyslog$",
+      "replacement": "Name: rsyslog\n%global adiscon_repo epel",
+      "reason": "Build the EPEL flavour of the legacy spec (for example imhttp with EPEL civetweb); the builds run on AlmaLinux with EPEL, not on RHEL."
+    }
+  ],
+  "integrated_baseline_patches": [],
+  "supplemental_gssapi_stream_driver": true,
+  "supplemental_build_requires": [],
+  "supplemental_main_files": [],
+  "disabled_optional_modules": [],
+  "baseline_packaged_modules": [
+    {
+      "module": "omkinesis",
+      "reason": "The legacy Adiscon spec ships omkinesis in its rsyslog-omkinesis subpackage on EL9 and later."
+    }
+  ]
+}

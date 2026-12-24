@@ -25,6 +25,7 @@ requires a current-upstream delta.
 | Ubuntu | 24.04 (noble) | amd64, arm64 | `apt/daily-stable/ubuntu/24.04` | `ubuntu2404_daily_stable.yml` |
 | Ubuntu | 26.04 (resolute) | amd64, arm64 | `apt/daily-stable/ubuntu/26.04` | `ubuntu_daily_stable.yml` |
 | Enterprise Linux | 10 | x86_64, aarch64 | `rpm/daily-stable/el/10` | `el10_daily_stable.yml` |
+| Enterprise Linux | 9 | x86_64, aarch64 | `rpm/daily-stable/el/9` | `el9_daily_stable.yml` |
 | Fedora | 44 | x86_64, aarch64 | `rpm/daily-stable/fedora/44` | `fedora44_daily_stable.yml` |
 | Amazon Linux | 2023 | x86_64, aarch64 | `rpm/daily-stable/amazonlinux/2023` | `amazonlinux2023_daily_stable.yml` |
 | openSUSE Leap | 16.0 | x86_64, aarch64 | `rpm/daily-stable/opensuse/leap/16.0` | `opensuse_leap160_daily_stable.yml` |
@@ -35,8 +36,9 @@ scheduled. Debian 12 and EL 10 are still published by manual dispatches. For
 the targets scheduled since 2026-12-24 the schedule switch variable defaults
 to `true` when unset, and `false` pauses the schedule. The
 [legacy RPM migration matrix](DAILY_STABLE_RPM_MIGRATION.md) lists the separate
-RHEL and EPEL candidates; the EL10 build (legacy Adiscon layout on AlmaLinux
-10 + EPEL) covers only the EPEL 10 row.
+RHEL and EPEL candidates; the EL10 and EL9 builds (legacy Adiscon layout on
+AlmaLinux + EPEL) cover only the EPEL 10 and EPEL 9 rows. EL 9 is
+dispatch-only.
 The other workflows are disabled until each target has moved to
 `packages.rsyslog.com` (see below).
 

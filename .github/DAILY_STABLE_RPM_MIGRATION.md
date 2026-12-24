@@ -26,6 +26,26 @@ produced RPMs install on native RHEL, nor does it cover EL8 or EL9. Do not
 represent an EPEL build as a native RHEL artifact. The verification job
 lists the subpackages that need EPEL or CRB on each EL10 rebuild.
 
+The EL9 build (`el9_daily_stable.yml`) covers the EPEL 9 row in the same
+way: same spec, AlmaLinux 9 + EPEL, with the edits listed in
+`el9-daily-stable-policy.yml`. It differs from the legacy EL9 job in two
+places:
+
+- The legacy job links a bundled librdkafka 2.14.1 statically into the
+  Kafka modules. This build uses the distribution librdkafka 1.6.1
+  (AppStream, `-devel` from CRB). All rsyslog Kafka code paths need at most
+  librdkafka 1.5, so imkafka and omkafka keep their features. What users
+  lose are the librdkafka changes made since 1.6.1: newer client
+  configuration properties are rejected as unknown, newer protocol
+  features are missing (for example the KIP-848 consumer group protocol),
+  and the bug fixes of the 2.x series are absent. Users who need a current
+  librdkafka should use EL10.
+- It requires the distribution `libfastjson` and `liblognorm` packages
+  instead of the Adiscon `libfastjson4`/`liblognorm5` builds, because the
+  new archive does not ship the Adiscon libraries yet. Switching an
+  existing rpms.adiscon.com installation to this archive needs a review of
+  that package transition first.
+
 For each row, record the baseline source RPM or dist-git commit, exact Mock
 configuration and dependency repos. Verify the default dependency and module
 ownership (including lmnsd_gssapi.so in rsyslog-gssapi where GSSAPI is
