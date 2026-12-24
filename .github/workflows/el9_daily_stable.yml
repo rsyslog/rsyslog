@@ -708,7 +708,13 @@ jobs:
           persist-credentials: false
 
       - name: Install verification tools
-        run: dnf -y install ca-certificates curl gnupg2 python3 rpm
+        run: |
+          # EL9 images ship curl-minimal, which conflicts with the full curl
+          # package; any curl binary is enough here.
+          pkgs="ca-certificates gnupg2 python3 rpm"
+          command -v curl >/dev/null 2>&1 || pkgs="$pkgs curl"
+          # shellcheck disable=SC2086
+          dnf -y install $pkgs
 
       - name: Wait for the server to apply this publication
         id: publication_applied
