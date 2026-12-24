@@ -31,8 +31,8 @@ requires a current-upstream delta.
 | openSUSE Leap | 16.0 | x86_64, aarch64 | `rpm/daily-stable/opensuse/leap/16.0` | `opensuse_leap160_daily_stable.yml` |
 | Alpine | 3.24 | x86_64, aarch64 | `apk/daily-stable/alpine/3.24` | `alpine324_daily_stable.yml` |
 
-Debian 13, Ubuntu 26.04, Ubuntu 22.04, Ubuntu 24.04 and Fedora 44 are
-scheduled. Debian 12 and EL 10 are still published by manual dispatches. For
+Debian 13, Ubuntu 26.04, Ubuntu 22.04, Ubuntu 24.04, Fedora 44 and EL 10 are
+scheduled. Debian 12 is still published by manual dispatches. For
 the targets scheduled since 2026-12-24 the schedule switch variable defaults
 to `true` when unset, and `false` pauses the schedule. The
 [legacy RPM migration matrix](DAILY_STABLE_RPM_MIGRATION.md) lists the separate
@@ -117,8 +117,8 @@ Debian 13 (`apt/daily-stable/debian/13`) and Ubuntu 26.04
 (`apt/daily-stable/ubuntu/26.04`) are live.  Fedora 44's pull-model switch is
 merged (see [FEDORA_DAILY_STABLE.md](FEDORA_DAILY_STABLE.md)) and its
 prefix is in the poller configuration; it is live and scheduled daily
-since 2026-12-24.  EL 10 is dispatch-only, now in the legacy Adiscon
-layout.  The
+since 2026-12-24.  EL 10 (legacy Adiscon layout) is scheduled daily
+since 2026-12-24 as well.  The
 remaining targets (Amazon Linux 2023, openSUSE Leap 16.0, Alpine 3.24) are
 dispatch-only too (no `schedule:`), so that they can be enabled for test
 builds; they move one at a time by a reviewed PR, each adding its
