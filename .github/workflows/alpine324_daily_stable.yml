@@ -24,8 +24,9 @@ name: alpine 3.24 daily stable
         required: false
         default: false
         type: boolean
-  schedule:
-    - cron: '13 5 * * *'
+  # No schedule while the target is being brought up: the cron (with
+  # ALPINE324_DAILY_STABLE_ENABLED) comes back only with the maintainer's go,
+  # so enabling the workflow for manual dispatches starts no daily runs.
 
 concurrency:
   group: alpine324-daily-stable
