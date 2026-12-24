@@ -72,6 +72,14 @@
     {
       "package": "snappy-devel",
       "reason": "Current upstream impstats push support uses Snappy compression."
+    },
+    {
+      "package": "libmaxminddb-devel",
+      "reason": "Library for the mmdblookup add-on package of the feature contract."
+    },
+    {
+      "package": "libpcap-devel",
+      "reason": "Library for the impcap add-on package of the feature contract."
     }
   ],
   "supplemental_core_files": [
@@ -94,5 +102,6 @@
       "module": "omkinesis",
       "reason": "Current upstream auto-enables omkinesis when libcurl supports it, but the native Amazon Linux 2023 spec has no package for this optional module."
     }
-  ]
+  ],
+  "addon_packages": true
 }

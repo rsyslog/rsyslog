@@ -233,8 +233,16 @@ if changelog_count != 1:
 spec_path.write_text(spec, encoding="utf-8")
 PY
 
+	# A target opts in to the bundles, optional add-on packages and resolved
+	# profiles with "addon_packages": true in its policy, once its
+	# publication checks no longer expect the fixed profile lists.
+	local addon_args=()
+	if python3 -c 'import json, sys; sys.exit(json.load(open(sys.argv[1])).get("addon_packages") is not True)' \
+		"$policy_file"; then
+		addon_args=(--addons)
+	fi
 	python3 "$(dirname "$0")/package-feature-overlay.py" rpm \
-		"$spec_file" "$feature_contract" opensuse
+		"$spec_file" "$feature_contract" opensuse "${addon_args[@]}"
 
 	rm -rf "$tmp_dir"
 	trap - RETURN

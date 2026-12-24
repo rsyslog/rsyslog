@@ -22,6 +22,22 @@
     {
       "package": "autoconf-archive",
       "reason": "Current upstream configure.ac uses AX macros that are not bundled in the generated main-branch tarball."
+    },
+    {
+      "package": "libmaxminddb-devel",
+      "reason": "Library for the mmdblookup add-on package of the feature contract."
+    },
+    {
+      "package": "libpcap-devel",
+      "reason": "Library for the impcap add-on package of the feature contract."
+    },
+    {
+      "package": "civetweb-devel",
+      "reason": "Library for the imhttp add-on package of the feature contract."
+    },
+    {
+      "package": "apr-util-devel",
+      "reason": "Library for the imhttp add-on package of the feature contract."
     }
   ],
   "disabled_optional_modules": [
@@ -36,5 +52,6 @@
       "sha256": "2cdce4090e7eb03ae4622b1260a587504e4e1fb7643bd6aba11279dbdb5242b8",
       "reason": "Applies to the qpid-proton source tarball that the native Fedora 45 spec bundles for omamqp1 (OpenSSL 4.0 opaque ASN1_STRING accessors), not to rsyslog; keep it so the bundled proton builds."
     }
-  ]
+  ],
+  "addon_packages": true
 }

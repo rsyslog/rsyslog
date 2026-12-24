@@ -762,19 +762,31 @@ jobs:
               [ "$installed_evr" = "$EXPECTED_EVR" ]
             done
             zypper -n install --oldpackage "rsyslog-full=$EXPECTED_EVR"
-            full_requirements="$(rpm -q --requires rsyslog-full)"
-            expected_full_requirements="$(
-              printf '%s\n' \
-                "rsyslog = $EXPECTED_EVR" \
-                "rsyslog-module-ossl = $EXPECTED_EVR" \
-                "rsyslog-module-gtls = $EXPECTED_EVR" \
-                "rsyslog-module-omotel = $EXPECTED_EVR" \
-                "rsyslog-module-omazuredce = $EXPECTED_EVR" | sort
-            )"
+            # rsyslog-full requires every add-on this target builds, so the
+            # exact set follows the spec. Each rsyslog requirement must be
+            # locked to this build, and the core set must be present.
             actual_full_requirements="$(
-              printf '%s\n' "$full_requirements" | grep '^rsyslog' | sort
+              rpm -q --requires rsyslog-full | grep '^rsyslog' | sort
             )"
-            [ "$actual_full_requirements" = "$expected_full_requirements" ]
+            if printf '%s\n' "$actual_full_requirements" | grep -Fv "= $EXPECTED_EVR"; then
+              echo "rsyslog-full has requirements that are not locked to $EXPECTED_EVR" >&2
+              exit 1
+            fi
+            for package in rsyslog rsyslog-module-ossl rsyslog-module-gtls rsyslog-module-omotel rsyslog-module-omazuredce; do
+              grep -Fxq "$package = $EXPECTED_EVR" <<<"$actual_full_requirements"
+            done
+            # Every module a profile lists must be installed with it.
+            rpm -qa 'rsyslog*' | xargs rpm -ql > /tmp/rsyslog-installed-files
+            for profile in rsyslog-standard rsyslog-full; do
+              module_list="/usr/share/rsyslog/profiles/$profile.modules"
+              [ -s "$module_list" ]
+              while IFS= read -r module; do
+                grep -Eq "/rsyslog/${module}[.]so$" /tmp/rsyslog-installed-files || {
+                  echo "$profile lists $module, but no installed package ships it" >&2
+                  exit 1
+                }
+              done < "$module_list"
+            done
             for package in rsyslog rsyslog-module-ossl rsyslog-module-gtls \
               rsyslog-module-omotel rsyslog-module-omazuredce \
               rsyslog-standard rsyslog-full rsyslog-doc; do
@@ -782,18 +794,6 @@ jobs:
                 rpm -q --qf '%{VERSION}-%{RELEASE}\n' "$package"
               )"
               [ "$installed_evr" = "$EXPECTED_EVR" ]
-            done
-            for package_file in \
-              rsyslog-module-ossl:lmnsd_ossl.so \
-              rsyslog-module-gtls:lmnsd_gtls.so \
-              rsyslog-module-omhttp:omhttp.so \
-              rsyslog-module-omotel:omotel.so \
-              rsyslog-module-omazuredce:omazuredce.so; do
-              package="${package_file%%:*}"
-              module_file="${package_file#*:}"
-              module_file="${module_file//./\\.}"
-              package_files="$(rpm -ql "$package")"
-              grep -Eq "/rsyslog/$module_file$" <<<"$package_files"
             done
             rsyslogd -v
             devtools/release/package-feature-smoke.sh

@@ -451,7 +451,7 @@ if python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))'; then
 		'%if %{with relp}' '%package relp' 'Summary: fixture' '%description relp' 'fixture' '%endif' '' \
 		'%package doc' 'Summary: fixture' '%description doc' 'fixture' '' \
 		'%prep' '%build' '%configure \' $'\t--enable-omhttp \\' $'\t--enable-relp' '' \
-		'%install' 'make install' '' '%post' 'true' '' \
+		'%install' 'make install' '' '%define fixture_macro() \' '%post %1 \' 'true \' '%{nil}' '' '%post' 'true' '' \
 		'%files' '%{_libdir}/rsyslog/imtcp.so' '%{_libdir}/rsyslog/omstdout.so' '' \
 		'%files mmaudit' '%{_libdir}/rsyslog/mmaudit.so' '' \
 		'%if %{with relp}' '%files relp' '%{_libdir}/rsyslog/imrelp.so' '%{_libdir}/rsyslog/omrelp.so' '%endif' '' \
@@ -485,6 +485,10 @@ if python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))'; then
 	refute grep -F -e rsyslog-doc -e rsyslog-standard "$work_dir/full.rpm"
 	# The module lists are written in %install and owned by the profiles.
 	awk '/^%install$/,/^%post$/' "$work_dir/addons.spec" >"$work_dir/install.rpm"
+	# A section word inside a macro definition does not end %install: the
+	# list is written after the fixture macro, not inside it.
+	test "$(grep -n -F 'rsyslog-standard.modules' "$work_dir/install.rpm" | head -n1 | cut -d: -f1)" -gt \
+		"$(grep -n -Fx '%{nil}' "$work_dir/install.rpm" | cut -d: -f1)"
 	grep -F ">> %{buildroot}%{_datadir}/rsyslog/profiles/rsyslog-standard.modules" "$work_dir/install.rpm" >/dev/null
 	# Modules of the conditional package are listed under its condition only.
 	grep -A1 -Fx '%if %{with relp}' "$work_dir/install.rpm" | grep -F "printf '%s\n' imrelp omrelp >>" >/dev/null

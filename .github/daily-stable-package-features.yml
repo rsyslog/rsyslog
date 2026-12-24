@@ -622,7 +622,9 @@
           "rsyslog-doc"
         ],
         "rpm": [
-          "rsyslog-doc"
+          "rsyslog-doc",
+          "rsyslog-devel",
+          "rsyslog-diag-tools"
         ],
         "apk": [
           "rsyslog-testing"

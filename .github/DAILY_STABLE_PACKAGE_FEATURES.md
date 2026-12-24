@@ -89,8 +89,11 @@ built there, its users keep the split they know.
 
 RPM targets get the same bundles, optional single-library packages and
 resolved profiles when their policy sets `"addon_packages": true`; the build
-script then passes `--addons` to the overlay. Fedora 44 is the first such
-target. Without the switch a target keeps the five module packages and the
+script then passes `--addons` to the overlay. Fedora 44 and 45, Amazon Linux
+2023 and openSUSE Leap 16.0 do so; the EL targets keep the legacy layout.
+Amazon Linux has no civetweb, so `rsyslog-imhttp` is not built there, and
+Leap 16.0 gets the bundles and profiles only until its library build
+dependencies are declared. Without the switch a target keeps the five module packages and the
 fixed profile lists, so each target moves over together with its publication
 checks.
 
