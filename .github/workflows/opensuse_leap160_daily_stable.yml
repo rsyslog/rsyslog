@@ -24,8 +24,9 @@ name: opensuse leap 16.0 daily stable
         required: false
         default: false
         type: boolean
-  schedule:
-    - cron: '17 6 * * *'
+  # No schedule while the target is being brought up: the cron (with
+  # OPENSUSE_LEAP160_DAILY_STABLE_ENABLED) comes back only with the maintainer's go,
+  # so enabling the workflow for manual dispatches starts no daily runs.
 
 concurrency:
   group: opensuse-leap160-daily-stable

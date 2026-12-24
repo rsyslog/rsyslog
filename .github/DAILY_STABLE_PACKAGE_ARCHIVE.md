@@ -89,8 +89,9 @@ and the publication signing key.
 
 The former DigitalOcean Spaces bucket `rsyslog-packages` (fra1) was deleted
 on 2026-11-21, when the DigitalOcean sponsorship ended.  Workflows of
-targets that have not moved yet are disabled until their switch is merged;
-they must not be re-enabled while they still contain Spaces upload code.
+targets that have not moved yet are dispatch-only until their switch is
+merged; while they still contain Spaces upload code they may run only
+build-only dispatches (`publish_to_archive=false`).
 
 The APT and RPM targets share one archive signing key; Alpine uses its own
 RSA key.  Every APT and RPM publish job runs
@@ -115,9 +116,11 @@ prefix is in the poller configuration; the workflow is now dispatch-only
 (no `schedule:`) so that it can be enabled for manual publishing.  EL 10
 is dispatch-only in the same way, now in the legacy Adiscon layout.  The
 remaining targets (Amazon Linux 2023, openSUSE Leap 16.0, Alpine 3.24) are
-disabled and move one at a time by a
-reviewed PR, each adding its
-artifact to the poller configuration in `Adiscon/infrastructure`.  Each
+dispatch-only too (no `schedule:`), so that they can be enabled for test
+builds; they move one at a time by a reviewed PR, each adding its
+artifact to the poller configuration in `Adiscon/infrastructure`.  A
+dispatch with publication of a target that still contains Spaces upload
+code must not be started.  Each
 target starts from an empty prefix; history from Spaces is not carried
 over.
 
