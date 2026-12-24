@@ -1266,6 +1266,7 @@ TESTS_IMTCP = \
 	rscript_parsehostnameandtag_off.sh \
 	imtcp_framing_regex.sh \
 	imtcp_framing_regex_maxmsg_overflow.sh \
+	imtcp-session-alloc-failure.sh \
 	imtcp-multiline.sh \
 	imtcp-spacelf-escape.sh \
 	legacy-zlib-empty-output.sh \
