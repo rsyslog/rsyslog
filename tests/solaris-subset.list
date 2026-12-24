@@ -166,3 +166,7 @@ skip yaml-perctile-simple.sh
 # both frontends stay covered on Linux.
 skip preservefqdn-hup.sh
 skip yaml-preservefqdn-hup.sh
+# imrelp session limit: enforced by librelp, not portability-relevant. The
+# default test opens 500 sessions.
+skip imrelp-maxsessions*
+skip yaml-imrelp-maxsessions.sh
