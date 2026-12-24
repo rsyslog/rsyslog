@@ -46,6 +46,20 @@ places:
   existing rpms.adiscon.com installation to this archive needs a review of
   that package transition first.
 
+The EL8 build (`el8_daily_stable.yml`) covers the EPEL 8 row with the same
+spec on AlmaLinux 8 + EPEL (PowerTools enabled), edited as listed in
+`el8-daily-stable-policy.yml`. EL8 ships no usable libfastjson, liblognorm,
+librelp or libestr development packages, so Mock and the verification jobs
+add our own library repository `rpm/libs/el/8` (built by
+`sister_lib_packages.yml`, same archive key, `gpgcheck` and
+`repo_gpgcheck` on). It keeps the Adiscon `libfastjson4`/`liblognorm5`
+package names, so existing rpms.adiscon.com installations need no package
+transition. The Kafka modules link the distribution librdkafka 1.6.1
+(PowerTools) instead of the Adiscon `adisconbuild-librdkafka` helper; the
+same librdkafka limits as on EL9 apply. EL8 and EPEL 8 have no
+`libksi-devel`, so the deprecated `rsyslog-ksi-ls12` subpackage is not built
+on EL8. Users of the new EL8 target must enable both repositories.
+
 For each row, record the baseline source RPM or dist-git commit, exact Mock
 configuration and dependency repos. Verify the default dependency and module
 ownership (including lmnsd_gssapi.so in rsyslog-gssapi where GSSAPI is
