@@ -236,6 +236,15 @@ clean container, exact-version install and smoke test against
   report through their Actions run and should be reviewed before enabling or
   changing a schedule.
 
+## Own libraries
+
+The project's own libraries (libestr, libfastjson, liblognorm, librelp) are
+published as separate packages in their own prefixes `rpm/libs/<distro>/<version>`
+for targets whose distribution lacks them; see
+[SISTER_LIB_PACKAGES.md](SISTER_LIB_PACKAGES.md).  Follow-up and improvement
+work for the archive is collected in
+https://github.com/rsyslog/rsyslog/issues/8349.
+
 ## Package policy and feature contract
 
 Target-specific policy files live in `.github/*daily-stable-policy.yml`.

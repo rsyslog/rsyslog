@@ -29,6 +29,7 @@ name: collect flake evidence
       - amazon linux 2023 daily stable
       - fedora 44 daily stable
       - opensuse leap 16.0 daily stable
+      - sister library packages
       - distro security data
     types: [completed]
   workflow_dispatch:
