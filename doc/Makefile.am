@@ -221,6 +221,7 @@ EXTRA_DIST = \
     source/configuration/modules/mmjsontransform.rst \
     source/configuration/modules/mmkubernetes.rst \
     source/configuration/modules/mmleefparse.rst \
+    source/configuration/modules/mmlua.rst \
     source/configuration/modules/mmnormalize.rst \
     source/configuration/modules/mmpstrucdata.rst \
     source/configuration/modules/mmrfc5424addhmac.rst \
@@ -950,6 +951,13 @@ EXTRA_DIST = \
     source/reference/parameters/mmkubernetes-token.rst \
     source/reference/parameters/mmkubernetes-tokenfile.rst \
     source/reference/parameters/mmkubernetes-tokenreloadinterval.rst \
+    source/reference/parameters/mmlua-errorfile.rst \
+    source/reference/parameters/mmlua-luacpath.rst \
+    source/reference/parameters/mmlua-luafile.rst \
+    source/reference/parameters/mmlua-luapath.rst \
+    source/reference/parameters/mmlua-luarsdebug.rst \
+    source/reference/parameters/mmlua-luasafeenv.rst \
+    source/reference/parameters/mmlua-reloadonhup.rst \
     source/reference/parameters/mmnormalize-allowregex.rst \
     source/reference/parameters/mmnormalize-debug.rst \
     source/reference/parameters/mmnormalize-debugfile.rst \
