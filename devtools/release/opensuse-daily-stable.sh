@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
 
 usage() {
@@ -11,6 +12,7 @@ Commands:
   build-package <prepared-dir> <artifact-dir> <build-log> <expected-evr> <arch>
   sign-rpms <artifact-dir> <fingerprint>
   generate-repo <artifact-dir> <repo-dir> <arch> <fingerprint> <passphrase-file>
+  fetch-verified-metadata <public-url> <repo-dir> <expected-fingerprint> <repo-subdir>...
   verify-repo <repo-url> <arch> <expected-evr> <expected-fingerprint>
   manifest <artifact-dir> <expected-evr> <arch> <channel> <distro> <distro-version>
 EOF
@@ -58,7 +60,10 @@ cmd_prepare_sources() {
 	[ -n "$source_root" ] || die "dist tarball has no source directory"
 	[ "$(find "$tmp_dir" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 1 ] ||
 		die "dist tarball must contain exactly one source directory"
-	mv "$source_root" "$tmp_dir/rsyslog-$version"
+	# The calendar version already names the dist directory rsyslog-<version>.
+	if [ "$source_root" != "$tmp_dir/rsyslog-$version" ]; then
+		mv "$source_root" "$tmp_dir/rsyslog-$version"
+	fi
 	tar -C "$tmp_dir" -czf "$output_dir/SOURCES/rsyslog-$version.tar.gz" \
 		"rsyslog-$version"
 	cp "$doc_tarball" "$output_dir/SOURCES/rsyslog-doc-$version.tar.gz"
@@ -307,7 +312,7 @@ case "$command" in
 		shift
 		cmd_build_package "$@"
 		;;
-	sign-rpms | generate-repo | verify-repo | manifest)
+	sign-rpms | generate-repo | fetch-verified-metadata | verify-repo | manifest)
 		exec "$(dirname "$0")/rpm-daily-stable.sh" "$@"
 		;;
 	*)

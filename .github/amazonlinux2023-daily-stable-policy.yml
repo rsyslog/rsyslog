@@ -36,6 +36,12 @@
         "762b6b068137dc9265aec6331caf3e9c50273eff"
       ],
       "reason": "Amazon Linux 2023 backports the ClickHouse SQL escaping and template-type checks for CVE-2026-93404, both already present in the required upstream commits."
+    },
+    {
+      "name": "rsyslog-1013.patch",
+      "sha256": "54ec02370471fe042783b8ede6bf58dd41fefa72e6dc709bfdaa13bfe3ca1b34",
+      "upstream_commit": "ff7d7c76cb174ad423cfe5ca57c134ebca2f12aa",
+      "reason": "Amazon Linux 2023 backports the omusrmsg terminal destination checks (ttyNameIsPlain/ttyDevIsTerminal), already present in the daily-stable source."
     }
   ],
   "drop_stale_html_docs": true,

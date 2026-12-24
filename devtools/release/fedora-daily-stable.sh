@@ -23,8 +23,14 @@ die() {
 	exit 1
 }
 
+# FEDORA_RELEASE selects the Fedora target; 44 keeps the original caller as is.
+export FEDORA_RELEASE="${FEDORA_RELEASE:-44}"
+case "$FEDORA_RELEASE" in
+	'' | *[!0-9]*) die "FEDORA_RELEASE must be a Fedora release number: $FEDORA_RELEASE" ;;
+esac
+
 cmd_version() {
-	"$(dirname "${BASH_SOURCE[0]}")/daily-rpm-version.sh" '' '.fc44'
+	"$(dirname "${BASH_SOURCE[0]}")/daily-rpm-version.sh" '' ".fc$FEDORA_RELEASE"
 }
 
 cmd_prepare_sources() {
@@ -66,13 +72,14 @@ cmd_prepare_sources() {
 		"rsyslog-$version"
 
 	python3 "$(dirname "$0")/validate-rpm-baseline-patches.py" \
-		"$spec_file" "$policy_file" "Fedora 44"
+		"$spec_file" "$policy_file" "Fedora $FEDORA_RELEASE"
 	python3 "$(dirname "$0")/rpm-disable-optional-modules.py" \
-		"$spec_file" "$policy_file" "Fedora 44"
+		"$spec_file" "$policy_file" "Fedora $FEDORA_RELEASE"
 
 	python3 - "$spec_file" "$policy_file" "$version" "$release" <<'PY'
 import fnmatch
 import json
+import os
 import pathlib
 import re
 import sys
@@ -195,7 +202,7 @@ stamp = datetime.now(timezone.utc).strftime("%a %b %d %Y")
 entry = (
     f"%changelog\n* {stamp} Adiscon package maintainers "
     f"<release-bot@adiscon.com> - {version}-{release}\n"
-    "- Automated rsyslog Fedora 44 daily stable build.\n\n"
+    f"- Automated rsyslog Fedora {os.environ['FEDORA_RELEASE']} daily stable build.\n\n"
 )
 spec, changelog_count = re.subn(r"(?m)^%changelog\s*$", entry.rstrip(), spec, count=1)
 if changelog_count != 1:

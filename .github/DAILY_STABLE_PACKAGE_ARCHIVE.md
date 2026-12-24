@@ -27,9 +27,11 @@ requires a current-upstream delta.
 | Enterprise Linux | 10 | x86_64, aarch64 | `rpm/daily-stable/el/10` | `el10_daily_stable.yml` |
 | Enterprise Linux | 9 | x86_64, aarch64 | `rpm/daily-stable/el/9` | `el9_daily_stable.yml` |
 | Fedora | 44 | x86_64, aarch64 | `rpm/daily-stable/fedora/44` | `fedora44_daily_stable.yml` |
+| Fedora | 45 | x86_64, aarch64 | `rpm/daily-stable/fedora/45` | `fedora45_daily_stable.yml` |
 | Amazon Linux | 2023 | x86_64, aarch64 | `rpm/daily-stable/amazonlinux/2023` | `amazonlinux2023_daily_stable.yml` |
 | openSUSE Leap | 16.0 | x86_64, aarch64 | `rpm/daily-stable/opensuse/leap/16.0` | `opensuse_leap160_daily_stable.yml` |
 | Alpine | 3.24 | x86_64, aarch64 | `apk/daily-stable/alpine/3.24` | `alpine324_daily_stable.yml` |
+| Alpine | 3.25 | x86_64, aarch64 | `apk/daily-stable/alpine/3.25` | `alpine325_daily_stable.yml` |
 
 Debian 13, Ubuntu 26.04, Ubuntu 22.04, Ubuntu 24.04 and Fedora 44 are
 scheduled. Debian 12 and EL 10 are still published by manual dispatches. For

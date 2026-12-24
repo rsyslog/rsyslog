@@ -13,6 +13,11 @@
 # already contains it.  The oracle is the rewritten spec plus the warning
 # annotation; a patch referencing a commit outside the index, or only
 # mentioning an indexed commit in free text, must still reject packaging.
+#
+# A retained patch (retained_baseline_patches, e.g. one for a bundled
+# third-party tarball) must stay in the spec and in SOURCES while the reviewed
+# patch beside it is removed; once its content no longer matches the pinned
+# SHA-256 the build must stop.
 # A reviewed entry the baseline no longer carries only warns.
 set -eu
 unset RSYSLOG_UPSTREAM_COMMIT_INDEX
@@ -280,3 +285,45 @@ done
 RSYSLOG_UPSTREAM_COMMIT_INDEX="$work_dir/upstream-commits.txt" python3 "$helper" \
   "$work_dir/required/SPECS/rsyslog.spec" "$work_dir/required/policy.json" test
 test ! -e "$work_dir/required/SOURCES/security.patch"
+
+mkdir -p "$work_dir/retained/SPECS" "$work_dir/retained/SOURCES"
+cat >"$work_dir/retained/original.spec" <<'EOF2'
+Name: rsyslog
+Patch1: bundled-lib.patch
+Patch2: integrated.patch
+%prep
+%patch 1 -p1
+%patch 2 -p1
+EOF2
+cp "$work_dir/retained/original.spec" "$work_dir/retained/SPECS/rsyslog.spec"
+printf '%s\n' 'bundled library fix' >"$work_dir/retained/SOURCES/bundled-lib.patch"
+printf '%s\n' 'integrated fix' >"$work_dir/retained/SOURCES/integrated.patch"
+cat >"$work_dir/retained/policy.json" <<EOF2
+{
+  "integrated_baseline_patches": [{
+    "name": "integrated.patch",
+    "sha256": "$(digest "$work_dir/retained/SOURCES/integrated.patch")",
+    "reason": "fixture"
+  }],
+  "retained_baseline_patches": [{
+    "name": "bundled-lib.patch",
+    "sha256": "$(digest "$work_dir/retained/SOURCES/bundled-lib.patch")",
+    "reason": "fixture"
+  }]
+}
+EOF2
+python3 "$helper" "$work_dir/retained/SPECS/rsyslog.spec" "$work_dir/retained/policy.json" test
+test -f "$work_dir/retained/SOURCES/bundled-lib.patch"
+test ! -e "$work_dir/retained/SOURCES/integrated.patch"
+grep -qx 'Patch1: bundled-lib.patch' "$work_dir/retained/SPECS/rsyslog.spec"
+grep -qx '%patch 1 -p1' "$work_dir/retained/SPECS/rsyslog.spec"
+test "$(grep -c '^Patch2\|^%patch 2' "$work_dir/retained/SPECS/rsyslog.spec" || true)" -eq 0
+
+cp "$work_dir/retained/original.spec" "$work_dir/retained/SPECS/rsyslog.spec"
+printf '%s\n' 'integrated fix' >"$work_dir/retained/SOURCES/integrated.patch"
+printf '%s\n' 'changed bundled library fix' >"$work_dir/retained/SOURCES/bundled-lib.patch"
+result=$(python3 "$helper" "$work_dir/retained/SPECS/rsyslog.spec" "$work_dir/retained/policy.json" test 2>&1) && {
+  echo "accepted changed retained patch" >&2; exit 1;
+}
+printf '%s\n' "$result" | grep -F 'retained patch content changed' >/dev/null
+cmp "$work_dir/retained/original.spec" "$work_dir/retained/SPECS/rsyslog.spec"

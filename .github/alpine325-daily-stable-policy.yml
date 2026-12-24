@@ -1,0 +1,9 @@
+{
+  "supplemental_plugin_modules": {"gssapi": ["lmnsd_gssapi"]},
+  "supplemental_makedepends": [
+    {
+      "package": "autoconf-archive",
+      "reason": "Current upstream configure.ac uses AX macros while the Alpine 3.25 rsyslog APKBUILD does not declare the archive explicitly."
+    }
+  ]
+}
