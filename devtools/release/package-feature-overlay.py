@@ -733,13 +733,25 @@ def apply_rpm(spec_path, contract_path, flavor, addons=False):
                 + f"printf '%s\\n' {' '.join(names)} >> %{{buildroot}}{list_path}\n"
                 + "%endif\n" * len(conditions)
             )
-        install_end = re.search(
-            r"(?ms)^%install\s*$.*?(?=^%(?:check|clean|pre|post|preun|postun|pretrans|posttrans|files|changelog)\b)",
-            text,
-        )
-        if not install_end:
+        # The %install section ends at the next section header.  A header
+        # word on a continued line belongs to a macro definition instead.
+        install_start = re.search(r"(?m)^%install\s*$", text)
+        if not install_start:
+            fail("could not find the RPM %install section")
+        section_header = re.compile(
+            r"%(?:check|clean|pre|post|preun|postun|pretrans|posttrans|files|changelog)\b")
+        offset = install_start.end() + 1
+        install_end = None
+        previous = ""
+        for line in text[offset:].splitlines(keepends=True):
+            if section_header.match(line) and not previous.rstrip().endswith("\\"):
+                install_end = offset
+                break
+            previous = line
+            offset += len(line)
+        if install_end is None:
             fail("could not find the end of the RPM %install section")
-        text = text[:install_end.end()] + install_lines + "\n" + text[install_end.end():]
+        text = text[:install_end] + install_lines + "\n" + text[install_end:]
         files = f"{files_header}\n%dir %{{_datadir}}/rsyslog/profiles\n{list_path}\n\n"
         text = replace_once(text, r"(?m)^%changelog\s*$", files + "%changelog", "RPM %changelog")
 

@@ -115,5 +115,6 @@
       "upstream_commit": "59c3657b02ae81426220ec6dd504dff2b395ce6e",
       "reason": "openSUSE's own backport of the weekday formatting fix for CVE-2026-129837; current main contains the upstream fix."
     }
-  ]
+  ],
+  "addon_packages": true
 }
