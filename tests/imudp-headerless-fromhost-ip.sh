@@ -5,6 +5,8 @@
 # receive time.  The oracle is that normal UDP loopback traffic produces stable
 # loopback source properties and never exposes the internal ?error.obtaining.ip?
 # DNS-cache sentinel reported in issue #5461.
+# Publish an OS-assigned UDP port before sending so parallel tests cannot
+# share a TCP-probed port.
 . ${srcdir:=.}/diag.sh init
 export NUMMESSAGES=20
 export QUEUE_EMPTY_CHECK_FUNC=wait_file_lines
@@ -14,7 +16,7 @@ add_conf '
 global(net.enableDNS="off")
 
 module(load="../plugins/imudp/.libs/imudp")
-input(type="imudp" port="'$TCPFLOOD_PORT'")
+input(type="imudp" address="127.0.0.1" port="0" listenPortFileName="'$RSYSLOG_DYNNAME'.tcpflood_port")
 
 template(name="outfmt" type="string" string="host=%hostname% from=%fromhost-ip% raw=%rawmsg%\n")
 
