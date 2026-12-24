@@ -101,8 +101,8 @@ BEGINobjConstruct(tcps_sess) /* be sure to specify the object type also in END m
     pThis->zstd_window_reservation = 0;
     memset(&pThis->zstrm, 0, sizeof(pThis->zstrm));
     memset(pThis->tlsProbeBuf, 0, sizeof(pThis->tlsProbeBuf));
-    /* The message reception buffer is allocated in tcps_sessConstructFinalize():
-     * an error in here would not be reported to the caller of Construct(). */
+    /* The message reception buffer is allocated in tcps_sessConstructFinalize(),
+     * so that it is only allocated for permitted senders. */
 ENDobjConstruct(tcps_sess)
 
 

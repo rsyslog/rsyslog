@@ -713,7 +713,7 @@ rsRetVal dynstats_initCnf(dynstats_buckets_t *bkts) {
     CHKiRet(initFileWriteWorker(bkts));
 
 finalize_it:
-    if (iRet != RS_RET_OK) {
+    if (iRet != RS_RET_OK && bkts->global_stats != NULL) {
         statsobj.Destruct(&bkts->global_stats);
     }
     RETiRet;

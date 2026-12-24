@@ -590,6 +590,9 @@ BEGINobjConstruct(nsd_ossl) /* be sure to specify the object type also in END ma
     /* construct net_ossl helper */
     CHKiRet(net_ossl.Construct(&pThis->pNetOssl));
 finalize_it:
+    if (iRet != RS_RET_OK && pThis->pTcp != NULL) {
+        nsd_ptcp.Destruct(&pThis->pTcp);
+    }
 ENDobjConstruct(nsd_ossl)
 
 
