@@ -43,7 +43,8 @@ build log are kept in the run's snapshot below
 - Manual: `workflow_dispatch` with `target`, optional `libraries`
   (`librelp` or `librelp=2.0.1`, space separated; empty means the latest
   release of every target library) and `publish_to_archive`.  Publication
-  needs the workflow from `main`.
+  needs the workflow from `main`.  `verify_only` re-runs only the install
+  test of the published libraries (no build, no publication).
 - Daily check (03:17 UTC): for each target, compare the newest release tag
   of each library with the target's signed index and dispatch a publishing
   run when one is missing.  The repository variable

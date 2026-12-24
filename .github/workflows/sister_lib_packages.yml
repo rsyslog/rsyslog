@@ -40,6 +40,13 @@ name: sister library packages
         required: false
         default: false
         type: boolean
+      verify_only:
+        description: >-
+          Only re-run the install test of the already published libraries
+          (no build, no publication)
+        required: false
+        default: false
+        type: boolean
       report_failure:
         description: Report a failure in a GitHub issue (set by the daily check)
         required: false
@@ -140,6 +147,7 @@ jobs:
       TARGET: ${{ inputs.target || 'el-8' }}
       REQUESTED: ${{ inputs.libraries }}
       MANUAL_PUBLISH: ${{ inputs.publish_to_archive }}
+      VERIFY_ONLY: ${{ inputs.verify_only }}
       EVENT_NAME: ${{ github.event_name }}
       WORKFLOW_REF: ${{ github.ref }}
       ARCHIVE_GPG_FINGERPRINT: ${{ vars.DEBIAN_DAILY_STABLE_GPG_FINGERPRINT }}
@@ -147,6 +155,7 @@ jobs:
       build_list: ${{ steps.plan.outputs.build_list }}
       should_build: ${{ steps.plan.outputs.should_build }}
       should_publish: ${{ steps.plan.outputs.should_publish }}
+      should_verify: ${{ steps.plan.outputs.should_verify }}
       target: ${{ steps.plan.outputs.target }}
       prefix: ${{ steps.plan.outputs.prefix }}
       architectures: ${{ steps.plan.outputs.architectures }}
@@ -194,6 +203,14 @@ jobs:
           fi
           # A build-only run builds the request even if it is published.
           [ "$should_publish" = true ] || force=true
+          verify_only=false
+          if [ "$EVENT_NAME" = workflow_dispatch ] && [ "${VERIFY_ONLY:-false}" = true ]; then
+            # Re-test what is published: plan the request as if nothing
+            # were published, then build and publish nothing.
+            verify_only=true
+            should_publish=false
+            force=true
+          fi
           eval "$("$HELPER" target-config "$TARGET")"
           repo_dir="$RUNNER_TEMP/repo"
           # shellcheck disable=SC2086 # architecture list is word-split
@@ -223,15 +240,22 @@ jobs:
           print(json.dumps({"include": [dict(t, distro=x) for t in b["include"] for x in d]}))' \
             "$build_matrix" "$images")"
           should_build=true
+          should_verify="$should_publish"
+          if [ "$verify_only" = true ]; then
+            should_build=false
+            should_verify=true
+          fi
           if [ -z "$build_list" ]; then
             should_build=false
             should_publish=false
+            should_verify=false
             echo "Nothing to build: every requested library is already published."
           fi
           {
             echo "build_list=$build_list"
             echo "should_build=$should_build"
             echo "should_publish=$should_publish"
+            echo "should_verify=$should_verify"
             echo "target=$TARGET"
             echo "prefix=$TARGET_PREFIX"
             echo "architectures=$TARGET_ARCHITECTURES"
@@ -608,7 +632,13 @@ jobs:
   verify:
     name: verify ${{ matrix.distro.name }} ${{ matrix.arch }} libraries
     needs: [plan, publish]
-    if: needs.plan.outputs.should_publish == 'true'
+    # A verify-only run has no publish job; any other run verifies only
+    # after its publication succeeded.
+    if: >-
+      always() &&
+      needs.plan.outputs.should_verify == 'true' &&
+      (needs.publish.result == 'success' ||
+       (needs.publish.result == 'skipped' && needs.plan.outputs.should_publish != 'true'))
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
@@ -625,7 +655,9 @@ jobs:
       EXPECTED_GPG_FINGERPRINT: ${{ vars.DEBIAN_DAILY_STABLE_GPG_FINGERPRINT }}
     steps:
       - name: Install verification tools
-        run: dnf -y install ca-certificates curl gnupg2 python3 rpm tar gzip
+        # --allowerasing: Amazon Linux images ship curl-minimal and
+        # gnupg2-minimal, which conflict with the full packages.
+        run: dnf -y install --allowerasing ca-certificates curl gnupg2 python3 rpm tar gzip
 
       - name: Checkout archive automation
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -633,6 +665,7 @@ jobs:
           persist-credentials: false
 
       - name: Wait for the server to apply this publication
+        if: needs.plan.outputs.should_publish == 'true'
         shell: bash
         env:
           PUBLICATION_ATTEMPT: ${{ needs.publish.outputs.run_attempt }}
