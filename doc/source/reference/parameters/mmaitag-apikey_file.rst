@@ -3,12 +3,12 @@
 .. _param-mmaitag-apikey_file:
 .. _mmaitag.parameter.action.apikey_file:
 
-apiKeyFile
-==========
+apikey_file
+===========
 
 .. index::
-   single: mmaitag; apiKeyFile
-   single: apiKeyFile
+   single: mmaitag; apikey_file
+   single: apikey_file
 
 .. summary-start
 
@@ -18,11 +18,11 @@ Specifies a file containing the API key for the provider.
 
 This parameter applies to :doc:`../../configuration/modules/mmaitag`.
 
-:Name: apiKeyFile
+:Name: apikey_file
 :Scope: action
 :Type: string
 :Default: none
-:Required?: no (either :ref:`param-mmaitag-apikey` or ``apiKeyFile`` must be set)
+:Required?: no (either :ref:`param-mmaitag-apikey` or ``apikey_file`` must be set)
 :Introduced: 9.0.0
 
 Description
@@ -38,7 +38,7 @@ Action usage
 
 .. code-block:: rsyslog
 
-   action(type="mmaitag" apiKeyFile="/path/to/keyfile")
+   action(type="mmaitag" apikey_file="/path/to/keyfile")
 
 See also
 --------

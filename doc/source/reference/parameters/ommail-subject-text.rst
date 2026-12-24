@@ -3,12 +3,12 @@
 .. _param-ommail-subject-text:
 .. _ommail.parameter.input.subject-text:
 
-subjectText
-===========
+subject.text
+============
 
 .. index::
-   single: ommail; subjectText
-   single: subjectText
+   single: ommail; subject.text
+   single: subject.text
 
 .. summary-start
 
@@ -18,7 +18,7 @@ Sets a fixed subject line instead of generating one from a template.
 
 This parameter applies to :doc:`../../configuration/modules/ommail`.
 
-:Name: subjectText
+:Name: subject.text
 :Scope: input
 :Type: string
 :Default: input=none
@@ -29,7 +29,7 @@ Description
 -----------
 Use this parameter to set a **constant** subject text. Choose
 :ref:`param-ommail-subject-template` when the subject should be generated from a
-template. The ``subjectTemplate`` and ``subjectText`` parameters cannot both
+template. The ``subject.template`` and ``subject.text`` parameters cannot both
 be configured within a single action. If neither is specified, a default,
 non-configurable subject line will be generated.
 
@@ -46,7 +46,7 @@ Input usage
        port="25"
        mailFrom="rsyslog@example.net"
        mailTo="operator@example.net"
-       subjectText="rsyslog detected disk problem"
+       subject.text="rsyslog detected disk problem"
    )
 
 See also
