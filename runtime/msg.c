@@ -3246,7 +3246,7 @@ rsRetVal getJSONPropVal(
 
     if (*jroot == NULL) FINALIZE;
 
-    if (!strcmp((char *)pProp->name, "!")) {
+    if (pProp->name[1] == '\0') {
         field = *jroot;
     } else {
         leaf = jsonPathGetLeaf(pProp->name, pProp->nameLen);
@@ -3307,7 +3307,7 @@ rsRetVal msgGetJSONPropJSONorString(smsg_t *const pMsg,
 #ifdef HAVE_LOGNORM_TURBO
     if (pProp->id == PROP_CEE && !msgMaterializeTurboJSON(pMsg)) ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
 #endif
-    if (!strcmp((char *)pProp->name, "!")) {
+    if (pProp->name[1] == '\0') {
         *pjson = *jroot;
         FINALIZE;
     }
@@ -3393,7 +3393,7 @@ rsRetVal msgGetJSONPropSVar(smsg_t *const pMsg, msgPropDescr_t *pProp, struct sv
     /* only $! carries the snapshot; for $/ mut is not the message mutex */
     if (pProp->id == PROP_CEE && !msgMaterializeTurboJSON(pMsg)) ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
 #endif
-    if (!strcmp((char *)pProp->name, "!")) {
+    if (pProp->name[1] == '\0') {
         out->d.json = *jroot;
         if (out->d.json != NULL) {
             out->datatype = 'J';
@@ -3449,7 +3449,7 @@ rsRetVal msgGetJSONPropJSON(smsg_t *const pMsg, msgPropDescr_t *pProp, struct js
     if (pProp->id == PROP_CEE && !msgMaterializeTurboJSON(pMsg)) ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
 #endif
 
-    if (pProp->name[1] == '\0') { /* the root itself (msgPropDescrFill rewrites every root char to '!') */
+    if (pProp->name[1] == '\0') { /* the root itself */
         *pjson = *jroot;
         FINALIZE;
     }
@@ -4959,9 +4959,7 @@ rsRetVal jsonFind(smsg_t *const pMsg, msgPropDescr_t *pProp, struct json_object 
         FINALIZE;
     }
 
-    if (!strcmp((char *)pProp->name, "!")) {
-        field = *jroot;
-    } else if (!strcmp((char *)pProp->name, ".")) {
+    if (pProp->name[1] == '\0') {
         field = *jroot;
     } else {
         leaf = jsonPathGetLeaf(pProp->name, pProp->nameLen);
@@ -5434,9 +5432,6 @@ rsRetVal msgPropDescrFill(msgPropDescr_t *pProp, uchar *name, int nameLen) {
         offs = (name[0] == '$') ? 1 : 0;
         pProp->name = ustrdup(name + offs);
         pProp->nameLen = nameLen - offs;
-        /* we patch the root name, so that support functions do not need to
-         * check for different root chars. */
-        pProp->name[0] = '!';
     }
     pProp->id = id;
 finalize_it:

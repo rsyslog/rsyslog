@@ -2465,13 +2465,17 @@ TESTS_MMJSONPARSE_PART2 = \
 TESTS_MMJSONTRANSFORM = \
         mmjsontransform-invalid-input.sh \
         mmjsontransform-parsesuccess.sh \
-        mmjsontransform-reportfailures.sh
+        mmjsontransform-reportfailures.sh \
+        mmjsontransform-output-global.sh
 
 TESTS_MMJSONTRANSFORM_YAML = \
-        yaml-mmjsontransform-reportfailures.sh
+        yaml-mmjsontransform-reportfailures.sh \
+        yaml-mmjsontransform-output.sh
 
 TESTS_MMJSONTRANSFORM_IMTCP = \
-        mmjsontransform-basic.sh
+        mmjsontransform-basic.sh \
+        mmjsontransform-output-tree.sh \
+        mmjsontransform-output-parent.sh
 
 TESTS_MMJSONTRANSFORM_LIBYAML = \
         mmjsontransform-policy-basic.sh
