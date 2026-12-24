@@ -19,7 +19,14 @@
       "reason": "The PPA packaging depends on a package named libpcap, which no Ubuntu release has, so rsyslog-impcap could not be installed; ${shlibs:Depends} already adds the real libpcap library package."
     }
   ],
-  "packaging_replacements": [],
+  "packaging_replacements": [
+    {
+      "file": "rsyslog-pmnormalize.install",
+      "pattern": "(?m)^debian/tmp/usr/lib/rsyslog/pmnormalize\\.so\\n",
+      "replacement": "",
+      "reason": "The PPA's rsyslog package already ships pmnormalize.so through its pm*.so manifest entry, so installing rsyslog-pmnormalize failed with a file conflict; the module stays in rsyslog and this package remains as an installable name."
+    }
+  ],
   "install_manifest_additions": [
     {
       "manifest": "rsyslog-czmq.install",
