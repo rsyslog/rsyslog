@@ -3,12 +3,13 @@
 # Verify YAML support and that every module of the installed package profiles
 # loads.
 #
-# The rsyslog-standard and rsyslog-full packages built from the Debian/Ubuntu
-# overlay list the modules they cover below /usr/share/rsyslog/profiles.  When
+# The rsyslog-standard and rsyslog-full packages of a target with resolved
+# profiles list the modules they cover below /usr/share/rsyslog/profiles.  When
 # such lists are installed, each named module must load in a config check: this
 # is the oracle that a profile's promise holds on the target.  Targets without
-# these lists (RPM, apk) check the fixed set that every profile has carried
-# since the first archive builds.  RSYSLOG_SMOKE_MODULES overrides both.
+# these lists (RPM targets that have not opted in to the add-on packages) check
+# the fixed set that every profile has carried since the first archive builds.
+# RSYSLOG_SMOKE_MODULES overrides both.
 set -euo pipefail
 
 rsyslogd_bin="${RSYSLOGD_BIN:-rsyslogd}"

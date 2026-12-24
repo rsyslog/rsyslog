@@ -78,23 +78,33 @@
       "configure_flag": "--enable-mmnormalize",
       "module_file": "mmnormalize.so",
       "families": [
-        "deb"
+        "deb",
+        "rpm",
+        "apk"
       ],
       "build_dependencies": {
-        "deb": "liblognorm-dev"
+        "deb": "liblognorm-dev",
+        "rpm": "liblognorm-devel"
       },
-      "bundle": "mmnormalize"
+      "bundle": "mmnormalize",
+      "package_names": {
+        "apk": "rsyslog-mmnormalize"
+      }
     },
     {
       "module": "pmnormalize",
       "configure_flag": "--enable-pmnormalize",
       "module_file": "pmnormalize.so",
       "families": [
-        "deb"
+        "deb",
+        "apk"
       ],
       "bundle": "mmnormalize",
       "build_dependencies": {
         "deb": "liblognorm-dev"
+      },
+      "package_names": {
+        "apk": "rsyslog-pmnormalize"
       }
     },
     {
@@ -102,13 +112,18 @@
       "configure_flag": "--enable-omstdout",
       "module_file": "omstdout.so",
       "families": [
-        "deb"
+        "deb",
+        "rpm",
+        "apk"
       ],
       "bundle": "extras",
       "legacy_package_names": {
         "deb": [
           "rsyslog-omstdout"
         ]
+      },
+      "package_names": {
+        "apk": "rsyslog-omstdout"
       }
     },
     {
@@ -116,13 +131,21 @@
       "configure_flag": "--enable-imbeats",
       "module_file": "imbeats.so",
       "families": [
-        "deb"
+        "deb",
+        "rpm",
+        "apk"
       ],
       "bundle": "extras",
       "legacy_package_names": {
         "deb": [
           "rsyslog-imbeats"
+        ],
+        "rpm": [
+          "rsyslog-imbeats"
         ]
+      },
+      "package_names": {
+        "apk": "rsyslog-imbeats"
       }
     },
     {
@@ -130,13 +153,21 @@
       "configure_flag": "--enable-mmsnareparse",
       "module_file": "mmsnareparse.so",
       "families": [
-        "deb"
+        "deb",
+        "rpm",
+        "apk"
       ],
       "bundle": "extras",
       "legacy_package_names": {
         "deb": [
           "rsyslog-mmsnareparse"
+        ],
+        "rpm": [
+          "rsyslog-mmsnareparse"
         ]
+      },
+      "package_names": {
+        "apk": "rsyslog-mmsnareparse"
       }
     },
     {
@@ -144,13 +175,21 @@
       "configure_flag": "--enable-omsendertrack",
       "module_file": "omsendertrack.so",
       "families": [
-        "deb"
+        "deb",
+        "rpm",
+        "apk"
       ],
       "bundle": "extras",
       "legacy_package_names": {
         "deb": [
           "rsyslog-omsendertrack"
+        ],
+        "rpm": [
+          "rsyslog-omsendertrack"
         ]
+      },
+      "package_names": {
+        "apk": "rsyslog-omsendertrack"
       }
     },
     {
@@ -158,67 +197,106 @@
       "configure_flag": "--enable-mmaudit",
       "module_file": "mmaudit.so",
       "families": [
-        "deb"
+        "deb",
+        "rpm",
+        "apk"
       ],
-      "bundle": "extras"
+      "bundle": "extras",
+      "package_names": {
+        "apk": "rsyslog-mmaudit"
+      }
     },
     {
       "module": "mmsnmptrapd",
       "configure_flag": "--enable-mmsnmptrapd",
       "module_file": "mmsnmptrapd.so",
       "families": [
-        "deb"
+        "deb",
+        "rpm",
+        "apk"
       ],
-      "bundle": "extras"
+      "bundle": "extras",
+      "package_names": {
+        "apk": "rsyslog-mmsnmptrapd"
+      }
     },
     {
       "module": "pmnull",
       "configure_flag": "--enable-pmnull",
       "module_file": "pmnull.so",
       "families": [
-        "deb"
+        "deb",
+        "rpm",
+        "apk"
       ],
-      "bundle": "extras"
+      "bundle": "extras",
+      "package_names": {
+        "apk": "rsyslog-pmnull"
+      }
     },
     {
       "module": "fmhttp",
       "configure_flag": "--enable-fmhttp",
       "module_file": "fmhttp.so",
       "families": [
-        "deb"
+        "deb",
+        "rpm",
+        "apk"
       ],
-      "bundle": "extras"
+      "bundle": "extras",
+      "legacy_package_names": {
+        "rpm": [
+          "rsyslog-fmhttp"
+        ]
+      },
+      "package_names": {
+        "apk": "rsyslog-fmhttp"
+      }
     },
     {
       "module": "mmjsontransform",
       "configure_flag": "--enable-mmjsontransform",
       "module_file": "mmjsontransform.so",
       "families": [
-        "deb"
+        "deb",
+        "rpm",
+        "apk"
       ],
-      "bundle": "contrib"
+      "bundle": "contrib",
+      "package_names": {
+        "apk": "rsyslog-mmjsontransform"
+      }
     },
     {
       "module": "omruleset",
       "configure_flag": "--enable-omruleset",
       "module_file": "omruleset.so",
       "families": [
-        "deb"
+        "deb",
+        "rpm",
+        "apk"
       ],
-      "bundle": "contrib"
+      "bundle": "contrib",
+      "package_names": {
+        "apk": "rsyslog-omruleset"
+      }
     },
     {
       "module": "omkinesis",
       "configure_flag": "--enable-omkinesis",
       "module_file": "omkinesis.so",
       "families": [
-        "deb"
+        "deb",
+        "apk"
       ],
       "bundle": "contrib",
       "legacy_package_names": {
         "deb": [
           "rsyslog-omkinesis"
         ]
+      },
+      "package_names": {
+        "apk": "rsyslog-omkinesis"
       }
     },
     {
@@ -226,13 +304,17 @@
       "configure_flag": "--enable-improg",
       "module_file": "improg.so",
       "families": [
-        "deb"
+        "deb",
+        "apk"
       ],
       "bundle": "contrib",
       "legacy_package_names": {
         "deb": [
           "rsyslog-improg"
         ]
+      },
+      "package_names": {
+        "apk": "rsyslog-improg"
       }
     },
     {
@@ -240,9 +322,14 @@
       "configure_flag": "--enable-mmcount",
       "module_file": "mmcount.so",
       "families": [
-        "deb"
+        "deb",
+        "rpm",
+        "apk"
       ],
-      "bundle": "contrib"
+      "bundle": "contrib",
+      "package_names": {
+        "apk": "rsyslog-mmcount"
+      }
     },
     {
       "module": "mmdblookup",
@@ -251,14 +338,20 @@
       "summary": "MaxMind DB lookup module for rsyslog",
       "description": "This package provides the mmdblookup message modification module, which adds GeoIP information from a MaxMind DB file to messages.",
       "families": [
-        "deb"
+        "deb",
+        "rpm",
+        "apk"
       ],
       "build_dependencies": {
-        "deb": "libmaxminddb-dev"
+        "deb": "libmaxminddb-dev",
+        "rpm": "libmaxminddb-devel"
       },
       "optional_build_dependency": true,
       "package_names": {
-        "deb": "rsyslog-mmdblookup"
+        "deb": "rsyslog-mmdblookup",
+        "rpm": "rsyslog-mmdblookup",
+        "opensuse": "rsyslog-module-mmdblookup",
+        "apk": "rsyslog-mmdblookup"
       }
     },
     {
@@ -268,14 +361,20 @@
       "summary": "UDP output with spoofed sender address for rsyslog",
       "description": "This package provides the omudpspoof output module, which forwards messages over UDP while keeping the original sender address.",
       "families": [
-        "deb"
+        "deb",
+        "rpm",
+        "apk"
       ],
       "build_dependencies": {
-        "deb": "libnet1-dev"
+        "deb": "libnet1-dev",
+        "rpm": "libnet-devel"
       },
       "optional_build_dependency": true,
       "package_names": {
-        "deb": "rsyslog-udpspoof"
+        "deb": "rsyslog-udpspoof",
+        "rpm": "rsyslog-udpspoof",
+        "opensuse": "rsyslog-module-udpspoof",
+        "apk": "rsyslog-omudpspoof"
       }
     },
     {
@@ -285,14 +384,20 @@
       "summary": "Network packet capture input module for rsyslog",
       "description": "This package provides the contributed impcap input module, which reads packets from a network interface or capture file. It is provided on a best-effort basis.",
       "families": [
-        "deb"
+        "deb",
+        "rpm",
+        "apk"
       ],
       "build_dependencies": {
-        "deb": "libpcap-dev"
+        "deb": "libpcap-dev",
+        "rpm": "libpcap-devel"
       },
       "optional_build_dependency": true,
       "package_names": {
-        "deb": "rsyslog-impcap"
+        "deb": "rsyslog-impcap",
+        "rpm": "rsyslog-impcap",
+        "opensuse": "rsyslog-module-impcap",
+        "apk": "rsyslog-impcap"
       },
       "load_test": false
     },
@@ -303,14 +408,20 @@
       "summary": "RabbitMQ output module for rsyslog",
       "description": "This package provides the contributed omrabbitmq output module for sending messages to RabbitMQ over AMQP 0-9-1. It is provided on a best-effort basis.",
       "families": [
-        "deb"
+        "deb",
+        "rpm",
+        "apk"
       ],
       "build_dependencies": {
-        "deb": "librabbitmq-dev"
+        "deb": "librabbitmq-dev",
+        "rpm": "librabbitmq-devel"
       },
       "optional_build_dependency": true,
       "package_names": {
-        "deb": "rsyslog-rabbitmq"
+        "deb": "rsyslog-rabbitmq",
+        "rpm": "rsyslog-rabbitmq",
+        "opensuse": "rsyslog-module-rabbitmq",
+        "apk": "rsyslog-omrabbitmq"
       },
       "legacy_package_names": {
         "deb": [
@@ -336,6 +447,27 @@
       "optional_build_dependency": true,
       "package_names": {
         "deb": "rsyslog-omazureeventhubs"
+      }
+    },
+    {
+      "module": "imhttp",
+      "configure_flag": "--enable-imhttp",
+      "module_file": "imhttp.so",
+      "summary": "HTTP input module for rsyslog",
+      "description": "This package provides the imhttp input module, which receives messages over HTTP using the civetweb library.",
+      "families": [
+        "deb",
+        "rpm"
+      ],
+      "build_dependencies": {
+        "deb": "libcivetweb-dev",
+        "rpm": "civetweb-devel"
+      },
+      "optional_build_dependency": true,
+      "package_names": {
+        "deb": "rsyslog-imhttp",
+        "rpm": "rsyslog-imhttp",
+        "opensuse": "rsyslog-module-imhttp"
       }
     }
   ],
@@ -366,10 +498,42 @@
           "mmaudit",
           "mmsnmptrapd",
           "fmhttp"
+        ],
+        "rpm": [
+          "omhttp",
+          "mmnormalize",
+          "omstdout",
+          "imbeats",
+          "mmsnareparse",
+          "omsendertrack",
+          "mmaudit",
+          "mmsnmptrapd",
+          "fmhttp"
+        ],
+        "apk": [
+          "omhttp",
+          "mmnormalize",
+          "omstdout",
+          "imbeats",
+          "mmsnareparse",
+          "omsendertrack",
+          "mmaudit",
+          "mmsnmptrapd",
+          "fmhttp"
         ]
       },
       "native_modules": {
         "deb": [
+          "imrelp.so",
+          "omrelp.so",
+          "omelasticsearch.so"
+        ],
+        "rpm": [
+          "imrelp.so",
+          "omrelp.so",
+          "omelasticsearch.so"
+        ],
+        "apk": [
           "imrelp.so",
           "omrelp.so",
           "omelasticsearch.so"
@@ -404,6 +568,31 @@
           "mmsnmptrapd",
           "pmnull",
           "fmhttp"
+        ],
+        "rpm": [
+          "omhttp",
+          "mmnormalize",
+          "omstdout",
+          "imbeats",
+          "mmsnareparse",
+          "omsendertrack",
+          "mmaudit",
+          "mmsnmptrapd",
+          "fmhttp",
+          "pmnull"
+        ],
+        "apk": [
+          "omhttp",
+          "mmnormalize",
+          "pmnormalize",
+          "omstdout",
+          "imbeats",
+          "mmsnareparse",
+          "omsendertrack",
+          "mmaudit",
+          "mmsnmptrapd",
+          "fmhttp",
+          "pmnull"
         ]
       },
       "native_modules": {
@@ -411,14 +600,32 @@
           "imrelp.so",
           "omrelp.so",
           "omelasticsearch.so"
+        ],
+        "rpm": [
+          "imrelp.so",
+          "omrelp.so",
+          "omelasticsearch.so"
+        ],
+        "apk": [
+          "imrelp.so",
+          "omrelp.so",
+          "omelasticsearch.so"
         ]
       },
       "everything": [
-        "deb"
+        "deb",
+        "rpm",
+        "apk"
       ],
       "exclude": {
         "deb": [
           "rsyslog-doc"
+        ],
+        "rpm": [
+          "rsyslog-doc"
+        ],
+        "apk": [
+          "rsyslog-testing"
         ]
       },
       "suggest_only": {

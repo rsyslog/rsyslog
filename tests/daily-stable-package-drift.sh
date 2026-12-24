@@ -37,6 +37,13 @@
 #   smoke test.  A second fixture that still declares a former one-module
 #   package must get no bundle at all.  The oracle is the generated control,
 #   rules and manifest text; nothing is built.
+# - The same overlay on an RPM spec: without --addons the output has only
+#   the original module packages and the fixed profile lists (existing
+#   targets must not change), and with it a small Fedora-like fixture gets
+#   one bundle package with Provides/Obsoletes for the former names, leaves
+#   natively packaged modules where they are, requires a conditionally
+#   built package under the same %if, and installs the profile module
+#   lists.  The oracle is the generated spec text; nothing is built.
 # - Alpine prepare-sources handles an APKBUILD with no autoconf dependency
 #   and a bare release URL. Check the resulting dependency, local source URL,
 #   version fields, and repacked source tarball.
@@ -432,8 +439,60 @@ if python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))'; then
 	refute grep -F -- '--enable-mmaudit' "$deb_legacy/rules"
 	stanza rsyslog-standard "$deb_legacy/control" | grep -F ' rsyslog-imbeats (= ${binary:Version})' >/dev/null
 	grep -Fx imbeats "$deb_legacy/rsyslog-standard.modules" >/dev/null
+
+	# RPM overlay with and without the add-on opt-in (see the head comment).
+	rpm_fixture="$work_dir/fixture.spec"
+	printf '%s\n' 'Name: rsyslog' \
+		'BuildRequires: libyaml-devel' \
+		'BuildRequires: libmaxminddb-devel' \
+		'BuildRequires: liblognorm-devel' \
+		'%description' 'fixture' '' \
+		'%package mmaudit' 'Summary: fixture' '%description mmaudit' 'fixture' '' \
+		'%if %{with relp}' '%package relp' 'Summary: fixture' '%description relp' 'fixture' '%endif' '' \
+		'%package doc' 'Summary: fixture' '%description doc' 'fixture' '' \
+		'%prep' '%build' '%configure \' $'\t--enable-omhttp \\' $'\t--enable-relp' '' \
+		'%install' 'make install' '' '%post' 'true' '' \
+		'%files' '%{_libdir}/rsyslog/imtcp.so' '%{_libdir}/rsyslog/omstdout.so' '' \
+		'%files mmaudit' '%{_libdir}/rsyslog/mmaudit.so' '' \
+		'%if %{with relp}' '%files relp' '%{_libdir}/rsyslog/imrelp.so' '%{_libdir}/rsyslog/omrelp.so' '%endif' '' \
+		'%files doc' '%doc html' '' \
+		'%changelog' >"$rpm_fixture"
+	cp "$rpm_fixture" "$work_dir/plain.spec"
+	python3 "$overlay" rpm "$work_dir/plain.spec" "$contract" rpm
+	refute grep -F -e '%package extras' -e '%package mmdblookup' -e 'profiles' -e '--enable-imbeats' "$work_dir/plain.spec"
+	grep -Fx '%package standard' "$work_dir/plain.spec" >/dev/null
+	cp "$rpm_fixture" "$work_dir/addons.spec"
+	python3 "$overlay" rpm "$work_dir/addons.spec" "$contract" rpm --addons >"$work_dir/addons.log"
+	test "$(grep -c '^%package extras$' "$work_dir/addons.spec")" -eq 1
+	grep -Fx 'Provides:       rsyslog-imbeats = %version-%release' "$work_dir/addons.spec" >/dev/null
+	grep -Fx 'Obsoletes:      rsyslog-imbeats < %version-%release' "$work_dir/addons.spec" >/dev/null
+	awk '/^%files extras$/,/^$/' "$work_dir/addons.spec" >"$work_dir/extras.files"
+	grep -Fx '%{_libdir}/rsyslog/imbeats.so' "$work_dir/extras.files" >/dev/null
+	grep -Fx '%{_libdir}/rsyslog/mmsnareparse.so' "$work_dir/extras.files" >/dev/null
+	# Natively packaged modules stay where they are.
+	refute grep -F -e omstdout.so -e mmaudit.so "$work_dir/extras.files"
+	grep -F 'mmaudit: shipped natively by rsyslog-mmaudit, no add-on package' "$work_dir/addons.log" >/dev/null
+	# libmaxminddb-devel is declared, libpcap-devel is not.
+	grep -Fx '%package mmdblookup' "$work_dir/addons.spec" >/dev/null
+	refute grep -Fx '%package impcap' "$work_dir/addons.spec"
+	awk '/^%package full$/,/^%description full$/' "$work_dir/addons.spec" >"$work_dir/full.rpm"
+	for package in rsyslog-extras rsyslog-contrib rsyslog-mmaudit rsyslog-mmdblookup rsyslog-omazuredce; do
+		grep -Fx "Requires:       $package = %version-%release" "$work_dir/full.rpm" >/dev/null
+	done
+	# The conditional native package is required under its own condition.
+	grep -A2 -Fx '%if %{with relp}' "$work_dir/full.rpm" |
+		grep -Fx 'Requires:       rsyslog-relp = %version-%release' >/dev/null
+	refute grep -F -e rsyslog-doc -e rsyslog-standard "$work_dir/full.rpm"
+	# The module lists are written in %install and owned by the profiles.
+	awk '/^%install$/,/^%post$/' "$work_dir/addons.spec" >"$work_dir/install.rpm"
+	grep -F ">> %{buildroot}%{_datadir}/rsyslog/profiles/rsyslog-standard.modules" "$work_dir/install.rpm" >/dev/null
+	# Modules of the conditional package are listed under its condition only.
+	grep -A1 -Fx '%if %{with relp}' "$work_dir/install.rpm" | grep -F "printf '%s\n' imrelp omrelp >>" >/dev/null
+	test "$(grep -c 'imrelp' "$work_dir/install.rpm")" -eq 2
+	awk '/^%files standard$/,/^$/' "$work_dir/addons.spec" |
+		grep -Fx '%{_datadir}/rsyslog/profiles/rsyslog-standard.modules' >/dev/null
 else
-	echo "Skipping Debian feature overlay checks: need Python 3.9+"
+	echo "Skipping feature overlay checks: need Python 3.9+"
 fi
 
 # Alpine 3.24 switched to a bare release URL and dropped the autoconf
@@ -483,6 +542,20 @@ APKBUILD
 	grep -Fx $'\tgssapi:imgssapi:omgssapi:lmnsd_gssapi' "$prepared" >/dev/null
 	grep -Fx 'source="$pkgname-$pkgver.tar.gz' "$prepared" >/dev/null
 	test "$(grep -c '^[[:blank:]]*autoconf-archive[[:blank:]]*$' "$prepared")" -eq 1
+	# Add-on modules on Alpine: a module the baseline lacks gets its own
+	# plugin package (no bundles), a module a native plugin package ships
+	# stays there, a library module the baseline does not build is left
+	# out, and the profiles require the real owning packages and install
+	# their module lists.  The oracle is the prepared APKBUILD text.
+	grep -Fx $'\timbeats' "$prepared" >/dev/null
+	grep -Fx $'\t\t--enable-imbeats \\' "$prepared" >/dev/null
+	refute grep -E -e '^[[:blank:]]*(extras|contrib|fmhttp|mmdblookup)$' -e '--enable-fmhttp' "$prepared"
+	awk '/^_profile_standard\(\)/,/^}/' "$prepared" >"$alpine_fixture/standard"
+	grep -F ' rsyslog-http=$pkgver-r$pkgrel' "$alpine_fixture/standard" >/dev/null
+	grep -F ' rsyslog-imbeats=$pkgver-r$pkgrel' "$alpine_fixture/standard" >/dev/null
+	refute grep -F -e rsyslog-omhttp= -e rsyslog-mmnormalize= -e rsyslog-relp= "$alpine_fixture/standard"
+	grep -F '/usr/share/rsyslog/profiles/rsyslog-standard.modules' "$alpine_fixture/standard" >/dev/null
+	awk '/^_profile_full\(\)/,/^}/' "$prepared" | grep -F 'rsyslog-gssapi=$pkgver-r$pkgrel' >/dev/null
 	tar -xOf "$alpine_fixture/prepared/rsyslog-8.2612.8.tar.gz" \
 		rsyslog-8.2612.8/README | grep -Fx 'test source' >/dev/null
 else

@@ -452,18 +452,88 @@ def rpm_exact_requirement(package_name, flavor):
     return f"{package_name} = %version-%release"
 
 
-def rpm_module_block(module, flavor):
-    package_name = module["package_names"][flavor]
+def rpm_module_block(module, flavor, legacy_names=()):
+    package_name = package_name_for(module, flavor)
+    summary, description = package_text_for(module)
     suffix = package_name.removeprefix("rsyslog-")
     group = "Group:          System/Daemons\n" if flavor == "opensuse" else ""
     base_name = "%{name}" if flavor == "opensuse" else "%name"
+    # The former one-module packages stay installable by name and are
+    # replaced on upgrade.
+    evr = "%{version}-%{release}" if flavor == "opensuse" else "%version-%release"
+    relations = "".join(
+        f"Provides:       {name} = {evr}\nObsoletes:      {name} < {evr}\n" for name in legacy_names
+    )
     return (
         f"%package {suffix}\n"
         f"Requires:       {rpm_exact_requirement(base_name, flavor)}\n"
-        f"Summary:        {module['summary']}\n"
+        f"{relations}"
+        f"Summary:        {summary}\n"
         f"{group}\n"
         f"%description {suffix}\n"
-        f"{module['description']}\n\n"
+        f"{description}\n\n"
+    )
+
+
+def rpm_scan(text):
+    """Return ({package: conditions}, {module file: package}) of a spec.
+
+    conditions is the list of enclosing %if lines of the %package line, or
+    None when an %else is involved, which the overlay does not reproduce.
+    """
+    packages = {}
+    owners = {}
+    conditions = []
+    current_files = None
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("%if"):
+            conditions.append(stripped)
+        elif stripped.startswith("%else") and conditions:
+            conditions[-1] = None
+        elif stripped.startswith("%endif") and conditions:
+            conditions.pop()
+        match = re.match(r"%(package|files)(?:\s+(-n\s+)?(\S+))?\s*$", stripped)
+        if match:
+            if match.group(3) is None:
+                name = "rsyslog"
+            elif match.group(2):
+                name = match.group(3)
+            else:
+                name = f"rsyslog-{match.group(3)}"
+            if match.group(1) == "package":
+                packages[name] = None if None in conditions else list(conditions)
+            else:
+                current_files = name
+            continue
+        if re.match(r"%(prep|build|install|check|changelog|description|pre|post|preun|postun)\b", stripped):
+            current_files = None
+        if current_files and not stripped.startswith("%exclude"):
+            file_match = re.search(r"/([A-Za-z0-9_]+\.so)\s*$", stripped)
+            if file_match:
+                owners.setdefault(file_match.group(1), current_files)
+    return packages, owners
+
+
+def rpm_addon_profile_block(profile, requirements, flavor):
+    package_name = profile["package_names"][flavor]
+    suffix = package_name.removeprefix("rsyslog-")
+    lines = [f"Requires:       {rpm_exact_requirement('%{name}' if flavor == 'opensuse' else '%name', flavor)}\n"]
+    for name, conditions in requirements:
+        requirement = f"Requires:       {rpm_exact_requirement(name, flavor)}\n"
+        # A package the spec builds conditionally is required on the
+        # same condition.
+        lines.append("".join(f"{c}\n" for c in conditions) + requirement + "%endif\n" * len(conditions))
+    group = "Group:          System/Daemons\n" if flavor == "opensuse" else ""
+    return (
+        f"%package {suffix}\n"
+        "BuildArch:      noarch\n"
+        f"{''.join(lines)}"
+        f"Summary:        {profile['summary']}\n"
+        f"{group}\n"
+        f"%description {suffix}\n"
+        "This package installs a version-locked rsyslog functionality profile.\n"
+        "The modules it covers are listed below %{_datadir}/rsyslog/profiles.\n\n"
     )
 
 
@@ -490,7 +560,14 @@ def rpm_profile_block(profile, modules_by_name, flavor):
     )
 
 
-def apply_rpm(spec_path, contract_path, flavor):
+def apply_rpm(spec_path, contract_path, flavor, addons=False):
+    """Overlay the contract on an RPM spec.
+
+    Without ``addons`` only the original module packages and the fixed
+    profile lists are applied.  With it, the target also gets the bundles,
+    the optional single-library packages and the resolved profiles; a
+    target opts in from its build script once its checks are ready.
+    """
     path = pathlib.Path(spec_path)
     yaml_feature, modules, profiles = load_contract(contract_path)
     text = path.read_text(encoding="utf-8")
@@ -502,75 +579,202 @@ def apply_rpm(spec_path, contract_path, flavor):
     if "--disable-libyaml" in text:
         fail("RPM spec explicitly disables required YAML support")
 
+    def is_addon(module):
+        return module.get("_bundle") is not None or module.get("optional_build_dependency") is True
+
+    declared, native_owners = rpm_scan(text)
+    # A spec that still declares the former one-module packages is the
+    # legacy layout: its users keep that split, so no bundle is built there.
+    legacy_names = {
+        name for module in modules for name in module.get("legacy_package_names", {}).get("rpm", [])
+    }
+    legacy_layout = bool(legacy_names & set(declared))
+    module_macro = "%{rsyslog_module_dir_withdeps}" if flavor == "opensuse" else "%{_libdir}/rsyslog"
+
+    # module name -> package that ships it on this target
+    shipped_by = {}
+    # add-on package -> modules the overlay puts into it, in contract order
+    added = {}
     for module in modules_for(modules, "rpm"):
-        package_name = module["package_names"][flavor]
+        if is_addon(module):
+            if not addons:
+                continue
+            owner = native_owners.get(module["module_file"])
+            if owner:
+                print(f"{module['module']}: shipped natively by {owner}, no add-on package")
+                shipped_by[module["module"]] = owner
+                continue
+            if module.get("_bundle") is not None and legacy_layout:
+                print(f"{module['module']}: bundle is not built in the legacy package layout")
+                continue
+            if not module_build_dependency_available(
+                    module, "rpm", rpm_build_dependencies(text), "RPM BuildRequires"):
+                print(f"{module['module']}: build dependency not declared for this target, no add-on package")
+                continue
+        package_name = package_name_for(module, flavor)
+        added.setdefault(package_name, []).append(module)
+        shipped_by[module["module"]] = package_name
+
+    for package_name, package_modules in added.items():
         suffix = package_name.removeprefix("rsyslog-")
         if not re.search(rf"(?m)^%package\s+{re.escape(suffix)}$", text):
-            text = replace_once(text, r"(?m)^%prep\s*$", rpm_module_block(module, flavor) + "%prep", "RPM %prep")
-
-        text = add_configure_flag(
-            text,
-            module["configure_flag"],
-            r"(?m)^(\s*)--enable-omhttp\s*\\$",
-            "RPM configure option anchor",
-            "\t",
-        )
-
-        if flavor == "opensuse" and module["module_file"] not in text:
-            text = replace_once(
-                text,
-                r"(?m)^(\s*omhttpfs\.so\s*\\)$",
-                rf"\1\n\t\t{module['module_file']} \\",
-                "openSUSE module relocation anchor",
-            )
-
-        files_header = f"%files {suffix}"
-        module_macro = "%{rsyslog_module_dir_withdeps}" if flavor == "opensuse" else "%{_libdir}/rsyslog"
-        if not re.search(rf"(?m)^{re.escape(files_header)}$", text):
-            files = f"{files_header}\n{module_macro}/{module['module_file']}\n\n"
-            text = replace_once(text, r"(?m)^%changelog\s*$", files + "%changelog", "RPM %changelog")
-
-    modules_by_name = {module["module"]: module for module in modules}
-    for profile in profiles:
-        package_name = profile["package_names"][flavor]
-        suffix = package_name.removeprefix("rsyslog-")
-        if not re.search(rf"(?m)^%package\s+{re.escape(suffix)}$", text):
-            text = replace_once(
-                text,
-                r"(?m)^%prep\s*$",
-                rpm_profile_block(profile, modules_by_name, flavor) + "%prep",
-                "RPM %prep",
-            )
+            block = rpm_module_block(package_modules[0], flavor, legacy_names_for(package_modules, "rpm"))
+            text = replace_once(text, r"(?m)^%prep\s*$", block + "%prep", "RPM %prep")
         files_header = f"%files {suffix}"
         if not re.search(rf"(?m)^{re.escape(files_header)}$", text):
             text = replace_once(text, r"(?m)^%changelog\s*$", files_header + "\n\n%changelog", "RPM %changelog")
+        for module in package_modules:
+            text = add_configure_flag(
+                text,
+                module["configure_flag"],
+                r"(?m)^(\s*)--enable-omhttp\s*\\$",
+                "RPM configure option anchor",
+                "\t",
+            )
+            if flavor == "opensuse" and module["module_file"] not in text:
+                text = replace_once(
+                    text,
+                    r"(?m)^(\s*omhttpfs\.so\s*\\)$",
+                    rf"\1\n\t\t{module['module_file']} \\",
+                    "openSUSE module relocation anchor",
+                )
+            file_line = f"{module_macro}/{module['module_file']}"
+            section = re.search(
+                rf"(?ms)^{re.escape(files_header)}\n(.*?)(?=^%(?:files|changelog)\b)", text)
+            if section is None or file_line not in [line.strip() for line in section.group(1).splitlines()]:
+                text = replace_once(
+                    text,
+                    rf"(?m)^{re.escape(files_header)}$",
+                    f"{files_header}\n{file_line}",
+                    f"RPM {files_header}",
+                )
+
+    modules_by_name = {module["module"]: module for module in modules}
+    profile_packages = {profile["package_names"][flavor] for profile in profiles}
+    if addons:
+        declared, _ = rpm_scan(text)
+    for profile in profiles:
+        package_name = profile["package_names"][flavor]
+        suffix = package_name.removeprefix("rsyslog-")
+        files_header = f"%files {suffix}"
+        if not addons:
+            if not re.search(rf"(?m)^%package\s+{re.escape(suffix)}$", text):
+                text = replace_once(
+                    text,
+                    r"(?m)^%prep\s*$",
+                    rpm_profile_block(profile, modules_by_name, flavor) + "%prep",
+                    "RPM %prep",
+                )
+            if not re.search(rf"(?m)^{re.escape(files_header)}$", text):
+                text = replace_once(text, r"(?m)^%changelog\s*$", files_header + "\n\n%changelog", "RPM %changelog")
+            continue
+        if re.search(rf"(?m)^%package\s+{re.escape(suffix)}$", text):
+            fail(f"spec already declares the profile package {package_name}")
+
+        required = []
+        covered_files = []
+        # module file -> %if lines of the package that ships it
+        file_conditions = {}
+
+        def cover(module_file, owner, what):
+            if owner is None or declared.get(owner, []) is None:
+                print(f"profile {profile['profile']}: {what} is not available on this target, left out")
+                return
+            covered_files.append(module_file)
+            file_conditions[module_file] = declared.get(owner) or []
+            if owner != "rsyslog" and owner not in required:
+                required.append(owner)
+
+        for name in profile["modules"] + profile.get("additional_modules", {}).get("rpm", []):
+            module = modules_by_name[name]
+            if "rpm" not in module.get("families", ("rpm",)):
+                continue
+            cover(module["module_file"], shipped_by.get(name), f"module {name}")
+        for module_file in profile.get("native_modules", {}).get("rpm", []):
+            cover(module_file, native_owners.get(module_file), f"native module {module_file}")
+        if "rpm" in profile.get("everything", []):
+            excluded = set(profile.get("exclude", {}).get("rpm", []))
+            for other, conditions in declared.items():
+                if (other == "rsyslog" or other in profile_packages or other in excluded
+                        or other in required or conditions is None):
+                    continue
+                required.append(other)
+            for name, owner in shipped_by.items():
+                module_file = modules_by_name[name]["module_file"]
+                if module_file not in covered_files and declared.get(owner, []) is not None:
+                    covered_files.append(module_file)
+                    file_conditions[module_file] = declared.get(owner) or []
+
+        requirements = [(name, declared.get(name) or []) for name in required]
+        text = replace_once(
+            text,
+            r"(?m)^%prep\s*$",
+            rpm_addon_profile_block(profile, requirements, flavor) + "%prep",
+            "RPM %prep",
+        )
+        # The profile package states which modules it covers, so the
+        # published-package smoke test checks exactly what was built.
+        not_loadable = {module["module_file"] for module in modules if module.get("load_test") is False}
+        # A module of a conditionally built package is listed under the
+        # same condition, so the list never names a module that is not built.
+        by_condition = {}
+        for module_file in covered_files:
+            if module_file not in not_loadable:
+                by_condition.setdefault(tuple(file_conditions[module_file]), []).append(
+                    module_file.removesuffix(".so"))
+        list_path = f"%{{_datadir}}/rsyslog/profiles/{package_name}.modules"
+        install_lines = (
+            "mkdir -p %{buildroot}%{_datadir}/rsyslog/profiles\n"
+            f": > %{{buildroot}}{list_path}\n"
+        )
+        for conditions, names in by_condition.items():
+            install_lines += (
+                "".join(f"{condition}\n" for condition in conditions)
+                + f"printf '%s\\n' {' '.join(names)} >> %{{buildroot}}{list_path}\n"
+                + "%endif\n" * len(conditions)
+            )
+        install_end = re.search(
+            r"(?ms)^%install\s*$.*?(?=^%(?:check|clean|pre|post|preun|postun|pretrans|posttrans|files|changelog)\b)",
+            text,
+        )
+        if not install_end:
+            fail("could not find the end of the RPM %install section")
+        text = text[:install_end.end()] + install_lines + "\n" + text[install_end.end():]
+        files = f"{files_header}\n%dir %{{_datadir}}/rsyslog/profiles\n{list_path}\n\n"
+        text = replace_once(text, r"(?m)^%changelog\s*$", files + "%changelog", "RPM %changelog")
 
     path.write_text(text, encoding="utf-8")
 
 
-def alpine_profile_function(profile, modules_by_name):
-    dependencies = [f"$pkgname=$pkgver-r$pkgrel"]
-    dependencies.extend(
-        f"{modules_by_name[name]['package_names']['apk']}=$pkgver-r$pkgrel"
-        for name in profile["modules"]
-        if "apk" in modules_by_name[name].get("families", ("apk",))
-    )
-    depends = " ".join(dependencies)
+def alpine_profile_function(profile, packages, listed_modules):
+    package_name = profile["package_names"]["apk"]
+    depends = " ".join(f"{name}=$pkgver-r$pkgrel" for name in ["$pkgname"] + packages)
     return (
         f"\n_profile_{profile['profile']}() {{\n"
         f"\tpkgdesc=\"{profile['summary']}\"\n"
         f"\tdepends=\"{depends}\"\n"
-        "\tmkdir -p \"$subpkgdir\"\n"
+        "\tmkdir -p \"$subpkgdir\"/usr/share/rsyslog/profiles\n"
+        f"\tprintf '%s\\n' {' '.join(listed_modules)} \\\n"
+        f"\t\t> \"$subpkgdir\"/usr/share/rsyslog/profiles/{package_name}.modules\n"
         "}\n"
     )
 
 
 def apply_alpine(apkbuild_path, contract_path):
+    """Overlay the contract on an Alpine APKBUILD.
+
+    Alpine packages one plugin (group) per subpackage natively, so bundles
+    do not apply: a module the baseline lacks gets its own plugin package.
+    A module the baseline already ships, in a plugin package or in the base
+    package, stays where it is.  The profiles are resolved against the
+    resulting plugin list.
+    """
     path = pathlib.Path(apkbuild_path)
     yaml_feature, modules, profiles = load_contract(contract_path)
     text = path.read_text(encoding="utf-8")
+    makedepends = alpine_build_dependencies(text)
     require_dependency(
-        alpine_build_dependencies(text),
+        makedepends,
         yaml_feature["build_dependencies"]["apk"],
         "Alpine makedepends",
     )
@@ -585,20 +789,48 @@ def apply_alpine(apkbuild_path, contract_path):
         if line.strip():
             group, *files = line.strip().split(":")
             plugin_entries[group] = files or [group]
+
+    def native_flag(configure_flag):
+        return re.search(rf"(?m)^\s*{re.escape(configure_flag)}\s*(?:\\)?$", text) is not None
+
+    # module name -> package that ships it on this target
+    shipped_by = {}
     for module in modules_for(modules, "apk"):
         package_name = module["package_names"]["apk"]
         plugin_name = package_name.removeprefix("rsyslog-")
-        native_owners = {group for group, files in plugin_entries.items() if module["module"] in files}
+        module_stem = module["module_file"].removesuffix(".so")
+        native_owners = {
+            group for group, files in plugin_entries.items()
+            if module_stem in files or module["module"] in files
+        }
         if len(native_owners) > 1:
             fail(f"Alpine has multiple native package owners for {module['module']}: {sorted(native_owners)}")
-        if not native_owners and plugin_name not in plugin_entries:
+        if native_owners:
+            shipped_by[module["module"]] = f"rsyslog-{next(iter(native_owners))}"
+            if module.get("_bundle") is not None or module_stem in plugin_entries[next(iter(native_owners))]:
+                # Built and packaged natively; leave its configure options alone.
+                continue
+        elif plugin_name in plugin_entries:
+            shipped_by[module["module"]] = package_name
+        elif module.get("_bundle") is not None and native_flag(module["configure_flag"]):
+            # Enabled natively without a plugin package: part of the base package.
+            print(f"{module['module']}: shipped natively by the base package, no plugin package")
+            shipped_by[module["module"]] = "rsyslog"
+            continue
+        else:
+            if module.get("build_dependencies") and "apk" not in module["build_dependencies"]:
+                # A library module is only taken over from the baseline here.
+                print(f"{module['module']}: not built by the baseline and no Alpine library named, left out")
+                continue
+            entry = plugin_name if plugin_name == module_stem else f"{plugin_name}:{module_stem}"
             text = replace_once(
                 text,
                 r"(?m)^(\s*omotel(?:\s*:[^\n]+)?\s*)$",
-                rf"\1\n\t{plugin_name}",
+                rf"\1\n\t{entry}",
                 "Alpine plugin package anchor",
             )
-            plugin_entries[plugin_name] = [module["module"]]
+            plugin_entries[plugin_name] = [module_stem]
+            shipped_by[module["module"]] = package_name
 
         text = add_configure_flag(
             text,
@@ -609,6 +841,10 @@ def apply_alpine(apkbuild_path, contract_path):
         )
 
     modules_by_name = {module["module"]: module for module in modules}
+    native_file_owners = {
+        f"{name}.so": f"rsyslog-{group}" for group, files in plugin_entries.items() for name in files
+    }
+    not_loadable = {module["module_file"] for module in modules if module.get("load_test") is False}
     profile_subpackages = " ".join(
         f"{profile['package_names']['apk']}:_profile_{profile['profile']}" for profile in profiles
     )
@@ -621,8 +857,41 @@ def apply_alpine(apkbuild_path, contract_path):
         )
     for profile in profiles:
         function_name = f"_profile_{profile['profile']}()"
-        if function_name not in text:
-            text = text.rstrip() + "\n" + alpine_profile_function(profile, modules_by_name)
+        if function_name in text:
+            continue
+        required = []
+        covered_files = []
+
+        def cover(module_file, owner, what):
+            if owner is None:
+                print(f"profile {profile['profile']}: {what} is not available on this target, left out")
+                return
+            if module_file not in covered_files:
+                covered_files.append(module_file)
+            if owner != "rsyslog" and owner not in required:
+                required.append(owner)
+
+        for name in profile["modules"] + profile.get("additional_modules", {}).get("apk", []):
+            module = modules_by_name[name]
+            if "apk" not in module.get("families", ("apk",)):
+                continue
+            cover(module["module_file"], shipped_by.get(name), f"module {name}")
+        for module_file in profile.get("native_modules", {}).get("apk", []):
+            cover(module_file, native_file_owners.get(module_file), f"native module {module_file}")
+        if "apk" in profile.get("everything", []):
+            excluded = set(profile.get("exclude", {}).get("apk", []))
+            for group in plugin_entries:
+                package_name = f"rsyslog-{group}"
+                if package_name not in excluded and package_name not in required:
+                    required.append(package_name)
+            for name in shipped_by:
+                module_file = modules_by_name[name]["module_file"]
+                if module_file not in covered_files:
+                    covered_files.append(module_file)
+        listed = [
+            module_file.removesuffix(".so") for module_file in covered_files if module_file not in not_loadable
+        ]
+        text = text.rstrip() + "\n" + alpine_profile_function(profile, required, listed)
 
     path.write_text(text, encoding="utf-8")
 
@@ -637,6 +906,8 @@ def main():
     rpm.add_argument("spec")
     rpm.add_argument("contract")
     rpm.add_argument("flavor", choices=("rpm", "opensuse"))
+    rpm.add_argument("--addons", action="store_true",
+                     help="also apply bundles, optional add-on packages and resolved profiles")
     alpine = subparsers.add_parser("alpine")
     alpine.add_argument("apkbuild")
     alpine.add_argument("contract")
@@ -645,7 +916,7 @@ def main():
     if args.command == "debian":
         apply_debian(args.packaging_dir, args.contract)
     elif args.command == "rpm":
-        apply_rpm(args.spec, args.contract, args.flavor)
+        apply_rpm(args.spec, args.contract, args.flavor, args.addons)
     elif args.command == "alpine":
         apply_alpine(args.apkbuild, args.contract)
 
