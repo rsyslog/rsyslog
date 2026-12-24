@@ -137,6 +137,19 @@ static int consume_empty_read(void) {
     return left;
 }
 
+/* Only the session whose write was deferred sees the injected reads.
+ * nsd_ossl also reads on other sessions, for example when CheckConnection
+ * drains buffered records (close_notify, TLS 1.3 session tickets) of
+ * another target; such a read must reach OpenSSL and must not use up the
+ * injected results, or the deferred session ends up in a real blocking
+ * SSL_read with nothing to read. */
+static int is_owed(const SSL *ssl) {
+    pthread_mutex_lock(&state_mut);
+    const int owed = ssl != NULL && ssl == owed_ssl;
+    pthread_mutex_unlock(&state_mut);
+    return owed;
+}
+
 static void *real_symbol(const char *const name) {
     void *const sym = dlsym(RTLD_NEXT, name);
     if (sym == NULL) {
@@ -173,7 +186,9 @@ int SSL_write(SSL *ssl, const void *buf, int num) {
     if (partial > 0) return real(ssl, buf, partial);
     if (partial_pending()) return real(ssl, buf, num);
     if (state_is(ARMED)) {
+        pthread_mutex_lock(&state_mut);
         owed_ssl = ssl;
+        pthread_mutex_unlock(&state_mut);
         owed_buf = buf;
         owed_len = num;
         owed_sum = fnv1a(buf, num);
@@ -197,15 +212,20 @@ int SSL_write(SSL *ssl, const void *buf, int num) {
 /* A session torn down owes nothing; its address may be reused by the next. */
 void SSL_free(SSL *ssl) {
     static void (*real)(SSL *);
-    if (ssl != NULL && ssl == owed_ssl) owed_len = -1;
+    if (ssl != NULL && ssl == owed_ssl) {
+        pthread_mutex_lock(&state_mut);
+        owed_ssl = NULL;
+        pthread_mutex_unlock(&state_mut);
+        owed_len = -1;
+    }
     if (real == NULL) real = (void (*)(SSL *))real_symbol("SSL_free");
     real(ssl);
 }
 
 int SSL_read(SSL *ssl, void *buf, int num) {
     static int (*real)(SSL *, void *, int);
-    if (advance(READ_PENDING, READ_FAILED)) return -1;
-    if (num > 0 && advance(READ_DONE, PASSTHROUGH)) {
+    if (is_owed(ssl) && advance(READ_PENDING, READ_FAILED)) return -1;
+    if (num > 0 && is_owed(ssl) && advance(READ_DONE, PASSTHROUGH)) {
         ((char *)buf)[0] = '\n';
         return 1;
     }
@@ -215,6 +235,7 @@ int SSL_read(SSL *ssl, void *buf, int num) {
 
 int SSL_get_error(const SSL *ssl, int ret) {
     static int (*real)(const SSL *, int);
+    if (!is_owed(ssl)) goto passthrough;
     if (advance(WRITE_FAILED, READ_PENDING)) {
         const char *const count = getenv("OVERRIDE_OSSL_SEND_RETRY_COUNT");
         set_empty_reads((count != NULL && atoi(count) > 0) ? atoi(count) : 1);
@@ -228,6 +249,7 @@ int SSL_get_error(const SSL *ssl, int ret) {
             advance(READ_FAILED, READ_DONE);
         return SSL_ERROR_WANT_READ;
     }
+passthrough:
     if (real == NULL) real = (int (*)(const SSL *, int))real_symbol("SSL_get_error");
     return real(ssl, ret);
 }
