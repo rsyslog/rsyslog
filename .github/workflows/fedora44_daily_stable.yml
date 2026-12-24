@@ -62,6 +62,7 @@ jobs:
         id: decision
         env:
           EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_REF: ${{ github.ref }}
           MANUAL_PUBLISH: ${{ inputs.publish_to_archive }}
           MANUAL_SOURCE_REF: ${{ inputs.source_ref }}
           SCHEDULE_ENABLED: ${{ vars.FEDORA44_DAILY_STABLE_ENABLED || 'true' }}
@@ -101,6 +102,11 @@ jobs:
               exit 1
               ;;
           esac
+          if [ "$should_publish" = true ] &&
+            { [ "$WORKFLOW_REF" != refs/heads/main ] || [ "$source_ref" != main ]; }; then
+            echo "::error::Publication requires workflow and source from main"
+            exit 1
+          fi
           {
             echo "build_date=$(date -u +%Y%m%d)"
             echo "should_run=$should_run"
