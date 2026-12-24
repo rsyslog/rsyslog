@@ -2490,11 +2490,14 @@ if test "x$enable_imhttp" = "xyes"; then
     [civetweb.h],,
     [AC_MSG_FAILURE([civetweb is missing])]
   )
-  AC_SEARCH_LIBS(mg_version, civetweb)
-
   PKG_CHECK_MODULES(APU, apr-util-1 >= 1.0)
   save_CFLAGS="$CFLAGS"
   save_LIBS="$LIBS"
+
+  # Probe civetweb inside the LIBS save/restore block. AC_SEARCH_LIBS
+  # prepends the library to the global LIBS, which would link
+  # libcivetweb into rsyslogd and every module, not just imhttp.
+  AC_SEARCH_LIBS(mg_version, civetweb)
 
   CFLAGS="$CFLAGS $APU_CFLAGS"
   LIBS="$LIBS $APU_LIBS"
