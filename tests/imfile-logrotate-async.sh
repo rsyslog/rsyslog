@@ -2,15 +2,17 @@
 # SPDX-License-Identifier: Apache-2.0
 # This is part of the rsyslog testbench, licensed under ASL 2.0
 # Verify that imfile's inotify mode follows rapid wildcard log rotations without
-# losing or duplicating records. The exact 10000-record sequence is the oracle;
-# rotations occur during active writes so the final close-flushed tail exercises
-# watch replacement rather than relying on a fixed delay.
+# losing or duplicating records. Before each rotation, receiving the first
+# record from the active file proves imfile has opened that generation while
+# its name still matches the input glob. The writer continues during rotation.
+# Require at least one rotation and check all 10000 IDs after shutdown.
 . $srcdir/diag.sh check-inotify-only
 . ${srcdir:=.}/diag.sh init
 check_command_available logrotate
 export NUMMESSAGES=10000
 export RETRIES=50
 export ROTATE_STOP_VISIBLE_LINES=$((NUMMESSAGES - 1000))
+rotations=0
 
 # Uncomment fdor debuglogs
 #export RSYSLOG_DEBUG="debug nostdout noprintmutexaction"
@@ -120,15 +122,29 @@ wait_input_nonempty() {
 rotate_and_wait_processed() {
 	local old_inode
 	local expected
+	local first_record
 
 	wait_input_nonempty
+	if ! read -r first_record < "$RSYSLOG_DYNNAME.input.log" ||
+		[[ ! $first_record =~ ^msgnum:([0-9]{8}):$ ]]; then
+		echo "cannot read the first record in $RSYSLOG_DYNNAME.input.log"
+		error_exit 1
+	fi
+	# Later records can satisfy a line-count wait even if imfile misses
+	# this entire generation. Wait for its own first ID before renaming it.
+	wait_content "^${BASH_REMATCH[1]}$" "$RSYSLOG_OUT_LOG"
 	if [ "$(count_input_lines)" -ge "$ROTATE_STOP_VISIBLE_LINES" ]; then
+		if [ "$rotations" -eq 0 ]; then
+			echo "inputfilegen reached the final message range before the first rotation"
+			error_exit 1
+		fi
 		echo "inputfilegen is in the final message range, skipping further rotation"
 		return
 	fi
 	old_inode=$(ls -i "$RSYSLOG_DYNNAME.input.log" 2>/dev/null | awk '{print $1}')
-	logrotate --state $RSYSLOG_DYNNAME.logrotate.state -f $RSYSLOG_DYNNAME.logrotate
+	logrotate --state $RSYSLOG_DYNNAME.logrotate.state -f $RSYSLOG_DYNNAME.logrotate || error_exit $?
 	wait_inputfilegen_reopen "$old_inode"
+	rotations=$((rotations + 1))
 	expected=$(count_rotated_input_lines)
 	if [ "$expected" -gt 1 ]; then
 		# A just-closed rotated file can expose one final buffered record
