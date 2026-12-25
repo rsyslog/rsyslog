@@ -35,13 +35,13 @@ requires a current-upstream delta.
 | Alpine | 3.25 | x86_64, aarch64 | `apk/daily-stable/alpine/3.25` | `alpine325_daily_stable.yml` |
 
 Debian 13, Debian 12, Ubuntu 26.04, Ubuntu 22.04, Ubuntu 24.04, Fedora 44,
-Fedora 45, Amazon Linux 2023, openSUSE Leap 16.0, EL 10 and EL 8 are
-scheduled. For
+Fedora 45, Amazon Linux 2023, openSUSE Leap 16.0, EL 10, EL 9 and
+EL 8 are scheduled. For
 the targets scheduled since 2026-12-24 the schedule switch variable defaults
 to `true` when unset, and `false` pauses the schedule. The
 [legacy RPM migration matrix](DAILY_STABLE_RPM_MIGRATION.md) lists the separate
 RHEL and EPEL candidates; the EL10, EL9 and EL8 builds (legacy Adiscon layout
-on AlmaLinux + EPEL) cover only the EPEL rows. EL 9 is dispatch-only.
+on AlmaLinux + EPEL) cover only the EPEL rows.
 The other workflows are disabled until each target has moved to
 `packages.rsyslog.com` (see below).
 
