@@ -14,11 +14,11 @@ APKBUILD. It publishes to `apk/daily-stable/alpine/3.25` as the artifact
 `archive-publication-alpine-3.25` and signs with the same Alpine RSA key.
 Everything below that names 3.24 applies to 3.25 with the version changed.
 
-Package construction does not run for pull requests. Both workflows are
-dispatch-only for now, like every new target: they have no `schedule:`
-trigger until the maintainer approves one, so enabling them in GitHub starts
-no daily runs. Manual dispatch remains available for recovery and controlled
-end-to-end verification.
+Package construction does not run for pull requests. Both workflows run and
+publish daily since 2026-12-25 (06:07 and 06:17 UTC), after their first
+publication passed install verification on both architectures. Manual
+dispatch remains available for recovery and controlled end-to-end
+verification.
 
 ## Archive layout and retention
 
@@ -73,13 +73,10 @@ Add this environment secret:
 - `ALPINE_DAILY_STABLE_RSA_PRIVATE_KEY`: PEM-encoded RSA private key used by
   `abuild` to sign APK packages and their APKINDEX.
 
-Add this repository variable:
-
-- `ALPINE324_DAILY_STABLE_ENABLED`: `true` only after the first end-to-end
-  publication succeeds.
-
-The scheduled workflow fails preflight if this switch is missing or is not
-exactly `true` or `false`, so a configuration error cannot appear successful.
+The repository variables `ALPINE324_DAILY_STABLE_ENABLED` and
+`ALPINE325_DAILY_STABLE_ENABLED` default to `true` when unset; set one to
+`false` to pause that schedule. Any other value fails preflight, so a
+configuration error cannot appear successful.
 
 Add these variables to the `debian-daily-stable` environment:
 
