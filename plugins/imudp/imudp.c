@@ -419,7 +419,8 @@ static rsRetVal addListner(instanceConf_t *inst) {
                "imudp: input maxMessageSize %d exceeds global maxMessageSize %d - the global limit is used",
                inst->max_msg_size, glbl.GetMaxLine(runModConf->pConf));
     }
-    newSocks = net.create_udp_socket(bindAddr, port, 1, inst->rcvbuf, 0, inst->freebind_mode, inst->pszBindDevice);
+    newSocks = net.netns_create_udp_socket(bindAddr, port, 1, 1, inst->rcvbuf, 0, inst->freebind_mode,
+                                           inst->pszBindDevice, NULL);
     if (newSocks != NULL) {
         if (inst->pszLstnPortFileName != NULL && newSocks[0] != 1) {
             LogError(0, RS_RET_INVALID_PARAMS,

@@ -143,15 +143,15 @@ static rsRetVal setupTls(nsd_mbedtls_t *stream, int role) {
     return RS_RET_OK;
 }
 
-static rsRetVal connectStream(nsd_t *driver, int family, uchar *port, uchar *host, char *device) {
+static rsRetVal connectStream2(nsd_t *driver, const nsd_connect_params_t *params) {
     nsd_mbedtls_t *stream = streamOf(driver);
-    rsRetVal status = nsd_ptcp.Connect(stream->pTcp, family, port, host, device);
+    rsRetVal status = nsd_ptcp.Connect2(stream->pTcp, params);
     if (status != RS_RET_OK) return status;
     if (!stream->iMode) {
         stream->state = MBED_STREAM_PLAIN;
         return RS_RET_OK;
     }
-    stream->pszConnectHost = (uchar *)strdup((const char *)host);
+    stream->pszConnectHost = (uchar *)strdup((const char *)params->host);
     if (stream->pszConnectHost == NULL) return RS_RET_OUT_OF_MEMORY;
     status = setupTls(stream, MBEDTLS_SSL_IS_CLIENT);
     if (status != RS_RET_OK) return status;
@@ -160,6 +160,11 @@ static rsRetVal connectStream(nsd_t *driver, int family, uchar *port, uchar *hos
     /* The NSD Connect interface has no readiness output. Subsequent I/O will
      * resume a pending handshake before accessing its caller's buffer. */
     return status == RS_RET_RETRY ? RS_RET_OK : status;
+}
+
+static rsRetVal connectStream(nsd_t *driver, int family, uchar *port, uchar *host, char *device) {
+    const nsd_connect_params_t params = {NSD_CONNECT_PARAMS_VERSION, family, port, host, device, NULL, NULL, 0};
+    return connectStream2(driver, &params);
 }
 
 static rsRetVal acceptStream(nsd_t *driver, nsd_t **result, char *info) {
@@ -259,6 +264,7 @@ BEGINobjQueryInterface(nsd_mbedtls)
     pIf->FmtRemotePortStr = nsd_ptcp.FmtRemotePortStr;
     pIf->AcceptConnReq = acceptStream;
     pIf->Connect = connectStream;
+    pIf->Connect2 = connectStream2;
     pIf->Rcv = receiveStream;
     pIf->Send = sendStream;
     pIf->Abort = abortStream;

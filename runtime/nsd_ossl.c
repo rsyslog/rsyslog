@@ -622,7 +622,7 @@ BEGINobjDestruct(nsd_ossl) /* be sure to specify the object type also in END and
         if (pThis->pTcp == NULL) {
             BIO *bio = SSL_get_rbio(ssl);
             if (bio != NULL) {
-                BIO_set_close(bio, BIO_CLOSE);
+                (void)BIO_set_close(bio, BIO_CLOSE);
             }
         }
         pThis->pNetOssl->ssl = NULL;
@@ -1113,6 +1113,18 @@ finalize_it:
 }
 
 
+static rsRetVal set_session_exdata(nsd_ossl_t *stream) {
+    SSL *const ssl = stream->pNetOssl->ssl;
+    if (!net_ossl.set_exdata(ssl, NET_OSSL_EXDATA_PTCP, stream->pTcp) ||
+        !net_ossl.set_exdata(ssl, NET_OSSL_EXDATA_PERMITEXPIREDCERTS, &stream->permitExpiredCerts) ||
+        !net_ossl.set_exdata(ssl, NET_OSSL_EXDATA_TLSREVOCATIONCHECK, &stream->DrvrTlsRevocationCheck) ||
+        !net_ossl.set_exdata(ssl, NET_OSSL_EXDATA_NET_OSSL, stream->pNetOssl)) {
+        LogError(0, RS_RET_OUT_OF_MEMORY, "nsd_ossl: unable to store certificate verification settings");
+        return RS_RET_OUT_OF_MEMORY;
+    }
+    return RS_RET_OK;
+}
+
 /* accept an incoming connection request - here, we do the usual accept
  * handling. TLS specific handling is done thereafter (and if we run in TLS
  * mode at this time).
@@ -1148,12 +1160,8 @@ static rsRetVal AcceptConnReq(nsd_t *pNsd, nsd_t **ppNew, char *const connInfo) 
     pNew->pNetOssl->ctx_is_copy = 1;  // do not free on pNew Destruction
     CHKiRet(osslInitSession(pNew, osslServer));
 
-    /* Store nsd_ossl_t* reference in SSL obj
-     * Index allocation: 0=pTcp, 1=permitExpiredCerts, 2=imdtls instance, 3=revocationCheck
-     */
-    SSL_set_ex_data(pNew->pNetOssl->ssl, 0, pNew->pTcp);
-    SSL_set_ex_data(pNew->pNetOssl->ssl, 1, &pNew->permitExpiredCerts);
-    SSL_set_ex_data(pNew->pNetOssl->ssl, 3, &pNew->DrvrTlsRevocationCheck);
+    /* Store connection references through shared allocated ex-data indices. */
+    CHKiRet(set_session_exdata(pNew));
 
     /* We now do the handshake */
     CHKiRet(osslHandshakeCheck(pNew));
@@ -1417,18 +1425,38 @@ static rsRetVal EnableKeepAlive(nsd_t *pNsd) {
 }
 
 
-/* open a connection to a remote host (server). With OpenSSL, we always
- * open a plain tcp socket and then, if in TLS mode, do a handshake on it.
+/**
+ * @brief Open an OpenSSL network stream using versioned parameters.
+ * @param pNsd OpenSSL driver instance that will own the TCP and TLS state.
+ * @param params Borrowed parameters with lifetimes defined by nsd_connect_params_t.
+ * @param route_ocsp Use the connection's routing settings for OCSP lookups.
+ * @return RS_RET_OK on success or an rsRetVal parameter, TCP, or TLS error.
+ * @details The aggregated plain-TCP driver creates and binds the socket. In TLS
+ *        mode this function then performs the client handshake. Connection
+ *        routing values are also exposed to synchronous OCSP requests.
  */
-static rsRetVal Connect(nsd_t *pNsd, int family, uchar *port, uchar *host, char *device) {
+static rsRetVal connect_with_params(nsd_t *pNsd, const nsd_connect_params_t *params, sbool route_ocsp) {
     DEFiRet;
-    DBGPRINTF("openssl: entering Connect family=%d, device=%s\n", family, device);
     nsd_ossl_t *pThis = (nsd_ossl_t *)pNsd;
     uchar *fromHostIP = NULL;
 
     ISOBJ_TYPE_assert(pThis, nsd_ossl);
-    assert(port != NULL);
-    assert(host != NULL);
+    if (params == NULL || params->version != NSD_CONNECT_PARAMS_VERSION || params->port == NULL ||
+        params->host == NULL) {
+        ABORT_FINALIZE(RS_RET_PARAM_ERROR);
+    }
+    DBGPRINTF("openssl: entering Connect family=%d, device=%s\n", params->family, params->device);
+    assert(params != NULL);
+    assert(params->version == NSD_CONNECT_PARAMS_VERSION);
+    assert(params->port != NULL);
+    assert(params->host != NULL);
+
+    if (route_ocsp) {
+        pThis->pNetOssl->device = params->device;
+        pThis->pNetOssl->network_namespace = params->network_namespace;
+        pThis->pNetOssl->source_policy = params->source_policy;
+        pThis->pNetOssl->ipfreebind = params->ipfreebind;
+    }
 
     /* Create main CTX Object. Use SSLv23_method for < Openssl 1.1.0 and TLS_method for all newer versions! */
 #if OPENSSL_VERSION_NUMBER < 0x10100000L
@@ -1440,7 +1468,7 @@ static rsRetVal Connect(nsd_t *pNsd, int family, uchar *port, uchar *host, char 
     applyGnutlsPriorityString(pThis);
 
     // Perform TCP Connect
-    CHKiRet(nsd_ptcp.Connect(pThis->pTcp, family, port, host, device));
+    CHKiRet(nsd_ptcp.Connect2(pThis->pTcp, params));
 
     if (pThis->iMode == 0) {
         /*we are in non-TLS mode, so we are done */
@@ -1461,14 +1489,9 @@ static rsRetVal Connect(nsd_t *pNsd, int family, uchar *port, uchar *host, char 
     /* Do SSL Session init */
     CHKiRet(osslInitSession(pThis, osslClient));
 
-    CHKiRet(SetServerNameIfPresent(pThis, host));
+    CHKiRet(SetServerNameIfPresent(pThis, params->host));
 
-    /* Store nsd_ossl_t* reference in SSL obj
-     * Index allocation: 0=pTcp, 1=permitExpiredCerts, 2=imdtls instance, 3=revocationCheck
-     */
-    SSL_set_ex_data(pThis->pNetOssl->ssl, 0, pThis->pTcp);
-    SSL_set_ex_data(pThis->pNetOssl->ssl, 1, &pThis->permitExpiredCerts);
-    SSL_set_ex_data(pThis->pNetOssl->ssl, 3, &pThis->DrvrTlsRevocationCheck);
+    CHKiRet(set_session_exdata(pThis));
 
     /* We now do the handshake */
     iRet = osslHandshakeCheck(pThis);
@@ -1491,6 +1514,25 @@ finalize_it:
         }
     }
     RETiRet;
+}
+
+/**
+ * @brief Adapt the legacy OpenSSL Connect interface to the shared connection code.
+ * @param pNsd OpenSSL driver instance.
+ * @param family Resolver address family.
+ * @param port Borrowed destination service or numeric port.
+ * @param host Borrowed destination host name or address.
+ * @param device Borrowed optional SO_BINDTODEVICE name.
+ * @return Result from connect_with_params().
+ * @details Uses the current namespace, OS source selection, and disabled free-bind.
+ */
+static rsRetVal Connect(nsd_t *pNsd, int family, uchar *port, uchar *host, char *device) {
+    const nsd_connect_params_t params = {NSD_CONNECT_PARAMS_VERSION, family, port, host, device, NULL, NULL, 0};
+    return connect_with_params(pNsd, &params, RSFALSE);
+}
+
+static rsRetVal Connect2(nsd_t *pNsd, const nsd_connect_params_t *params) {
+    return connect_with_params(pNsd, params, RSTRUE);
 }
 
 static rsRetVal SetGnutlsPriorityString(nsd_t *const pNsd, uchar *const gnutlsPriorityString) {
@@ -1781,6 +1823,7 @@ BEGINobjQueryInterface(nsd_ossl)
     pIf->GetRemotePort = GetRemotePort;
     pIf->FmtRemotePortStr = FmtRemotePortStr;
     pIf->SetRemoteSNI = SetRemoteSNI;
+    pIf->Connect2 = Connect2;
 
 finalize_it:
 ENDobjQueryInterface(nsd_ossl)

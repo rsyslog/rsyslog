@@ -148,11 +148,16 @@ static rsRetVal open_stream(nsd_gssapi_t *self, enum gss_stream_role role, const
     return RS_RET_OK;
 }
 
-static rsRetVal connect_stream(nsd_t *nsd, int family, uchar *port, uchar *host, char *device) {
+static rsRetVal connect_stream2(nsd_t *nsd, const nsd_connect_params_t *params) {
     nsd_gssapi_t *self = driver(nsd);
-    rsRetVal rc = nsd_ptcp.Connect(self->tcp, family, port, host, device);
+    rsRetVal rc = nsd_ptcp.Connect2(self->tcp, params);
     if (rc != RS_RET_OK) return rc;
-    return open_stream(self, GSS_STREAM_INITIATOR, (const char *)host);
+    return open_stream(self, GSS_STREAM_INITIATOR, (const char *)params->host);
+}
+
+static rsRetVal connect_stream(nsd_t *nsd, int family, uchar *port, uchar *host, char *device) {
+    const nsd_connect_params_t params = {NSD_CONNECT_PARAMS_VERSION, family, port, host, device, NULL, NULL, 0};
+    return connect_stream2(nsd, &params);
 }
 
 /** Create a separate protection context for each accepted connection. */
@@ -426,6 +431,7 @@ BEGINobjQueryInterface(nsd_gssapi)
     pIf->Rcv = receive;
     pIf->Send = send_stream;
     pIf->Connect = connect_stream;
+    pIf->Connect2 = connect_stream2;
     pIf->AcceptConnReq = accept_stream;
     pIf->LstnInit = nsd_ptcp.LstnInit;
     pIf->GetRemoteHName = GetRemoteHName;

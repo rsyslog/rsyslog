@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Control one synthetic UDP target's DNS order and an optional dual-stack
- * local name. Numeric source and unrelated lookups use libc. Socket binding
+ * local name. Unrelated lookups use libc in both test builds. Socket binding
  * and delivery remain real. Own nodes are tagged for the paired free override. */
 #include "config.h"
 #include <arpa/inet.h>
@@ -92,8 +92,18 @@ int getaddrinfo(const char *node, const char *service, const struct addrinfo *hi
     return *result == NULL ? EAI_NONAME : 0;
 }
 
-/* Observe only actual successful UDP binds in the dual-source sender. No bind
- * result or socket behavior is changed; both families must really bind. */
+int nsgai_getaddrinfo_ns(
+    const char *ns, const char *node, const char *service, const struct addrinfo *hints, struct addrinfo **result) {
+    if (ns != NULL) return EAI_NONAME;
+    return getaddrinfo(node, service, hints, result);
+}
+
+void nsgai_freeaddrinfo(struct addrinfo *result) {
+    freeaddrinfo(result);
+}
+
+/* Record the family and blocking mode of successful UDP binds in the
+ * dual-source sender. The fixture leaves socket behavior unchanged. */
 int bind(int fd, const struct sockaddr *address, socklen_t length) {
     int (*real_bind)(int, const struct sockaddr *, socklen_t) = dlsym(RTLD_NEXT, "bind");
     if (real_bind == NULL) abort();
@@ -103,7 +113,14 @@ int bind(int fd, const struct sockaddr *address, socklen_t length) {
         int type;
         socklen_t type_length = sizeof(type);
         if (getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &type_length) == 0 && type == SOCK_DGRAM) {
-            const char *text = address->sa_family == AF_INET6 ? "AF_INET6\n" : "AF_INET\n";
+            const int flags = fcntl(fd, F_GETFL);
+            if (flags < 0) _exit(2);
+            const char *text;
+            if (address->sa_family == AF_INET6) {
+                text = (flags & O_NONBLOCK) ? "AF_INET6 nonblocking\n" : "AF_INET6 blocking\n";
+            } else {
+                text = (flags & O_NONBLOCK) ? "AF_INET nonblocking\n" : "AF_INET blocking\n";
+            }
             const size_t size = strlen(text);
             const int output = open(marker, O_WRONLY | O_CREAT | O_APPEND, 0600);
             if (output < 0 || write(output, text, size) != (ssize_t)size || close(output) != 0) _exit(2);
