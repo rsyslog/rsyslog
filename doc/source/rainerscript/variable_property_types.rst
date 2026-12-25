@@ -108,3 +108,23 @@ originally contained or if it was even set. Eg.
    reset $.x = "quux";
    # results in $. = { "x": "quux", "y": { "two": "val_2" }, "z": { "var": { "two": "val_2" } } }
 
+The same applies to a whole tree (``$!``, ``$.`` or ``$/``): **reset**
+replaces the complete tree, while **set** merges an object into it.
+
+::
+
+   set $!a = 1;
+   set $.new!c = 3;
+   reset $! = $.new;
+   # results in $! = { "c": 3 }
+
+.. note::
+
+   Before version 8.2702.0, **reset** on a whole tree merged the new value
+   into the existing one, as **set** does.
+
+   A variable that does not exist evaluates to an empty string. So
+   ``reset $! = $.missing;`` replaces the tree by an empty string. A later
+   ``set $!x = 1;`` is then refused, because ``$!`` is no longer an object.
+   Use ``unset $!;`` to empty a tree that should be filled again.
+
