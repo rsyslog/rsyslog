@@ -842,7 +842,7 @@ jobs:
               package="${package_file%%:*}"
               module_file="${package_file#*:}"
               module_file="${module_file//./\\.}"
-              grep -Eq "/rsyslog/$module_file$" < <(rpm -ql "$package")
+              rpm -ql "$package" | grep -E "/rsyslog/$module_file$" >/dev/null
             done
             for module_owner in lmnsd_gssapi.so:rsyslog-gssapi omhttp.so:rsyslog-omhttp; do
               module="${module_owner%%:*}"
