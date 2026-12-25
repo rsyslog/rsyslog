@@ -24,9 +24,11 @@ name: el9 daily stable
         required: false
         default: false
         type: boolean
-  # No schedule while the target is being brought up: the cron (with
-  # EL9_DAILY_STABLE_ENABLED) comes back only with the maintainer's go,
-  # so enabling the workflow for manual dispatches starts no daily runs.
+  # Daily schedule enabled with the maintainer's go (2026-12-24). The
+  # EL9_DAILY_STABLE_ENABLED variable defaults to true when unset;
+  # set it to false to pause scheduled runs without a code change.
+  schedule:
+    - cron: '37 5 * * *'
 
 concurrency:
   group: el9-daily-stable
@@ -64,7 +66,7 @@ jobs:
           WORKFLOW_REF: ${{ github.ref }}
           MANUAL_PUBLISH: ${{ inputs.publish_to_archive }}
           MANUAL_SOURCE_REF: ${{ inputs.source_ref }}
-          SCHEDULE_ENABLED: ${{ vars.EL9_DAILY_STABLE_ENABLED }}
+          SCHEDULE_ENABLED: ${{ vars.EL9_DAILY_STABLE_ENABLED || 'true' }}
         run: |
           set -euo pipefail
           should_run=false
@@ -79,7 +81,7 @@ jobs:
               fi
               ;;
             schedule)
-              case "${SCHEDULE_ENABLED:-false}" in
+              case "${SCHEDULE_ENABLED:-}" in
                 true)
                   should_run=true
                   should_publish=true
@@ -840,7 +842,7 @@ jobs:
               package="${package_file%%:*}"
               module_file="${package_file#*:}"
               module_file="${module_file//./\\.}"
-              rpm -ql "$package" | grep -Eq "/rsyslog/$module_file$"
+              grep -Eq "/rsyslog/$module_file$" < <(rpm -ql "$package")
             done
             for module_owner in lmnsd_gssapi.so:rsyslog-gssapi omhttp.so:rsyslog-omhttp; do
               module="${module_owner%%:*}"
