@@ -750,7 +750,7 @@ jobs:
               grep -Fxq "$package = $EXPECTED_EVR" <<<"$actual_full_requirements"
             done
             # Every module a profile lists must be installed with it.
-            rpm -qa 'rsyslog*' | xargs rpm -ql > /tmp/rsyslog-installed-files
+            rpm -qa -l 'rsyslog*' > /tmp/rsyslog-installed-files
             for profile in rsyslog-standard rsyslog-full; do
               module_list="/usr/share/rsyslog/profiles/$profile.modules"
               [ -s "$module_list" ]
