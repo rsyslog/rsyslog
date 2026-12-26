@@ -70,6 +70,9 @@ jobs:
       source_ref: ${{ inputs.source_ref || 'main' }}
       publish_to_archive: ${{ inputs.publish_to_archive || false }}
       skip_unchanged: ${{ inputs.skip_unchanged || false }}
+      # Build against our own libraries (apt/libs/<distro>/<version>) and
+      # ship them in this daily-stable index.
+      own_libraries: true
       schedule_enabled: ${{ vars.UBUNTU2404_DAILY_STABLE_ENABLED || 'true' }}
       schedule_enabled_variable: UBUNTU2404_DAILY_STABLE_ENABLED
       distro: ubuntu
