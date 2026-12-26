@@ -255,9 +255,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/el9-build"
-          evidence_log=".ci/flake-evidence/logs/el9-package-build.log"
-          mkdir -p "$(dirname "$evidence_log")"
-          devtools/ci-flake-phase.sh begin el9-package-build custom
+          # Packaging only (the spec has no %check): kept outside
+          # ci-flake-phase.sh, so a failed build never counts as a flake.
           # Mock needs our own libraries next to AlmaLinux 9 + EPEL; being
           # newer, they win over the distribution's.
           cat > "$RUNNER_TEMP/el9-mock.cfg" <<EOF
@@ -328,16 +327,9 @@ jobs:
                 /runner-temp/el9-build.log \
                 "$EXPECTED_EVR" \
                 "$RPM_ARCH"
-            ' 2>&1 | tee "$evidence_log"
-          pipeline_status=("${PIPESTATUS[@]}")
-          build_status="${pipeline_status[0]}"
-          tee_status="${pipeline_status[1]}"
-          if [ "$build_status" -eq 0 ] && [ "$tee_status" -ne 0 ]; then
-            build_status="$tee_status"
-          fi
+            ' 2>&1
+          build_status=$?
           set -e
-          devtools/ci-flake-phase.sh end \
-            el9-package-build custom "$build_status" || true
           # A failed build may not have created these; avoid chown noise
           # next to the real error at the end of the log.
           for path in "$RUNNER_TEMP/el9-artifacts" "$RUNNER_TEMP/el9-build.log"; do
@@ -361,15 +353,9 @@ jobs:
               else
                 echo 'EL9 Mock result directory is unavailable.'
               fi
-            } >> "$evidence_log"
+            }
           fi
           exit "$build_status"
-
-      - name: Upload package-build failure evidence
-        if: failure() && steps.package_build.outcome == 'failure'
-        uses: $/.github/actions/upload-flake-evidence
-        with:
-          job-name: EL9 daily stable package build
 
       - name: Generate artifact manifest
         env:
