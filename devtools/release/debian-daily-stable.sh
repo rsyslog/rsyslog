@@ -482,6 +482,12 @@ cmd_generate_repo() {
     "$sources_file.merged" source
   mv "$packages_file.merged" "$packages_file"
   mv "$sources_file.merged" "$sources_file"
+  # Drop expired daily versions from the indexes (only when the workflow
+  # sets ARCHIVE_RETENTION=daily-stable); the host GC deletes their files.
+  python3 "$(dirname "${BASH_SOURCE[0]}")/daily-retention.py" \
+    filter-deb822 binary "$packages_file"
+  python3 "$(dirname "${BASH_SOURCE[0]}")/daily-retention.py" \
+    filter-deb822 source "$sources_file"
   rm -f "$packages_file.new" "$sources_file.new"
   compress_index "$packages_file"
   compress_index "$sources_file"

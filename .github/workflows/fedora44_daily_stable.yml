@@ -35,6 +35,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # Publishing drops expired daily versions from the signed indexes
+  # (devtools/release/daily-retention.py; rule in DAILY_STABLE_PACKAGE_ARCHIVE.md).
+  ARCHIVE_RETENTION: daily-stable
   FEDORA_DAILY_STABLE_HELPER: devtools/release/fedora-daily-stable.sh
   FEDORA_POLICY_FILE: .github/fedora44-daily-stable-policy.yml
   PACKAGE_FEATURE_CONTRACT: .github/daily-stable-package-features.yml
@@ -750,7 +753,7 @@ jobs:
             for package in rsyslog rsyslog-openssl rsyslog-gnutls rsyslog-omotel \
               rsyslog-omazuredce; do
               printf '%s\n' "$actual_full_requirements" |
-                grep -Fxq "$package = $EXPECTED_EVR"
+                grep -Fx "$package = $EXPECTED_EVR" >/dev/null
             done
             # Every module a profile lists must be installed with it.
             for profile in rsyslog-standard rsyslog-full; do
@@ -780,7 +783,7 @@ jobs:
               package="${package_file%%:*}"
               module_file="${package_file#*:}"
               module_file="${module_file//./\\.}"
-              rpm -ql "$package" | grep -Eq "/rsyslog/$module_file$"
+              rpm -ql "$package" | grep -E "/rsyslog/$module_file$" >/dev/null
             done
             rsyslogd -v
             devtools/release/package-feature-smoke.sh

@@ -35,6 +35,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # Publishing drops expired daily versions from the signed indexes
+  # (devtools/release/daily-retention.py; rule in DAILY_STABLE_PACKAGE_ARCHIVE.md).
+  ARCHIVE_RETENTION: daily-stable
   FEDORA_DAILY_STABLE_HELPER: devtools/release/fedora-daily-stable.sh
   FEDORA_RELEASE: '45'
   FEDORA_POLICY_FILE: .github/fedora45-daily-stable-policy.yml

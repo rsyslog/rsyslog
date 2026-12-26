@@ -38,6 +38,18 @@ jobs:
         run: |
           devtools/ci-flake-phase.sh run daily-build-inputs custom -- \
             python3 devtools/release/test-daily-build-inputs.py
+      - name: Install daily stable retention test tools
+        run: |
+          # The RPM filter test builds and merges real repositories.
+          if ! command -v createrepo_c >/dev/null || ! command -v rpmbuild >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends createrepo-c rpm
+          fi
+      - name: Test daily stable retention and archive garbage collection
+        id: daily_retention_test
+        run: |
+          devtools/ci-flake-phase.sh run daily-retention custom -- \
+            python3 devtools/release/test-daily-retention.py
       - name: Check flake-evidence coverage
         run: python3 devtools/check-flake-evidence-coverage.py
       - name: Upload daily stable change detection failure evidence
@@ -45,3 +57,8 @@ jobs:
         uses: $/.github/actions/upload-flake-evidence
         with:
           job-name: daily stable change detection tests
+      - name: Upload daily stable retention failure evidence
+        if: ${{ failure() && steps.daily_retention_test.outcome == 'failure' }}
+        uses: $/.github/actions/upload-flake-evidence
+        with:
+          job-name: daily stable retention tests

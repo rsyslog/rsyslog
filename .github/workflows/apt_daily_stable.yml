@@ -91,6 +91,9 @@ name: apt daily stable
         required: false
 
 env:
+  # Publishing drops expired daily versions from the signed indexes
+  # (devtools/release/daily-retention.py; rule in DAILY_STABLE_PACKAGE_ARCHIVE.md).
+  ARCHIVE_RETENTION: daily-stable
   DEBIAN_CI_POLICY_FILE: ${{ inputs.policy_file }}
   PACKAGE_FEATURE_CONTRACT: .github/daily-stable-package-features.yml
   DEBIAN_CI_HELPER: .github/scripts/debian_package_build.sh
@@ -993,7 +996,7 @@ jobs:
             fi
             for package in rsyslog rsyslog-openssl rsyslog-gnutls rsyslog-omotel \
               rsyslog-omazuredce; do
-              printf '%s\n' "$actual_full_dependencies" | grep -Fxq "$package (= $VERSION)"
+              printf '%s\n' "$actual_full_dependencies" | grep -Fx "$package (= $VERSION)" >/dev/null
             done
             # Every module a profile lists must be installed with it.
             for profile in rsyslog-standard rsyslog-full; do
@@ -1024,7 +1027,7 @@ jobs:
               package="${package_file%%:*}"
               module_file="${package_file#*:}"
               module_file="${module_file//./\\.}"
-              dpkg-query -L "$package" | grep -Eq "/rsyslog/$module_file$"
+              dpkg-query -L "$package" | grep -E "/rsyslog/$module_file$" >/dev/null
             done
             rsyslogd -v
             devtools/release/package-feature-smoke.sh
