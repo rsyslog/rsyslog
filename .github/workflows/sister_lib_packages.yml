@@ -27,6 +27,10 @@ name: sister library packages
         type: choice
         options:
           - el-8
+          - el-9
+          - el-10
+          - fedora-44
+          - fedora-45
           - amazonlinux-2023
       libraries:
         description: >-
@@ -234,8 +238,21 @@ jobs:
             el-8)
               images='[{"name":"AlmaLinux","image":"almalinux:8"},{"name":"Rocky Linux","image":"quay.io/rockylinux/rockylinux:8"},{"name":"Oracle Linux","image":"container-registry.oracle.com/os/oraclelinux:8"}]'
               ;;
+            el-9)
+              images='[{"name":"AlmaLinux","image":"almalinux:9"},{"name":"Rocky Linux","image":"quay.io/rockylinux/rockylinux:9"},{"name":"Oracle Linux","image":"container-registry.oracle.com/os/oraclelinux:9"}]'
+              ;;
+            el-10)
+              images='[{"name":"AlmaLinux","image":"almalinux:10"},{"name":"Rocky Linux","image":"quay.io/rockylinux/rockylinux:10"},{"name":"Oracle Linux","image":"container-registry.oracle.com/os/oraclelinux:10"}]'
+              ;;
+            fedora-44 | fedora-45)
+              images="[{\"name\":\"Fedora\",\"image\":\"fedora:${TARGET#fedora-}\"}]"
+              ;;
             amazonlinux-2023)
               images='[{"name":"Amazon Linux","image":"amazonlinux:2023"}]'
+              ;;
+            *)
+              echo "::error::no verification images for $TARGET"
+              exit 1
               ;;
           esac
           verify_matrix="$(python3 -I -c 'import json, sys
@@ -315,24 +332,35 @@ jobs:
           name: sister-lib-sources-${{ needs.plan.outputs.target }}
           path: sister-lib-sources
 
-      - name: Build with Mock
+      - name: Build the packages
         run: |
           set -euo pipefail
           (cd sister-lib-sources && sha256sum -c SHA256SUMS)
+          eval "$("$HELPER" target-config "$TARGET")"
+          export TARGET_BUILD_MODE
           # A package build, not a test phase: failures here are build or
           # dependency problems and stay outside ci-flake-phase.sh.
+          # TARGET_BUILD_MODE mock: Mock in an EL container (needs
+          # --privileged); container: rpmbuild in the target's own image.
           set +e
           # shellcheck disable=SC2016 # expanded inside the container
           docker run --rm --privileged \
             -e TARGET -e BUILD_LIST -e DEP_REPO_URL -e RPM_ARCH -e HELPER \
-            -v "$GITHUB_WORKSPACE:/workspace" -v "$RUNNER_TEMP:/runner-temp" \
+            -e TARGET_BUILD_MODE \
+            -v "$GITHUB_WORKSPACE:/workspace:ro" -v "$RUNNER_TEMP/build-out:/build-out" \
             -w /workspace \
-            quay.io/rockylinux/rockylinux:10 bash -lc '
+            "$TARGET_BUILD_IMAGE" bash -lc '
               set -euo pipefail
               for attempt in 1 2 3; do
-                if dnf -q -y install epel-release &&
-                  dnf -q -y install mock mock-core-configs rpm-build; then
-                  break
+                if [ "$TARGET_BUILD_MODE" = mock ]; then
+                  dnf -q -y install epel-release &&
+                    dnf -q -y install mock mock-core-configs rpm-build &&
+                    break
+                else
+                  # --allowerasing: Amazon Linux ships curl-minimal and
+                  # gnupg2-minimal.
+                  dnf -q -y install --allowerasing findutils gzip rpm-build \
+                    tar "dnf-command(builddep)" && break
                 fi
                 [ "$attempt" -lt 3 ] || exit 1
                 dnf -q clean all || true
@@ -340,24 +368,33 @@ jobs:
               done
               # shellcheck disable=SC2086 # build list is word-split
               "$HELPER" build "$TARGET" "$RPM_ARCH" /workspace/sister-lib-sources \
-                /runner-temp/artifacts /runner-temp/build.log "$DEP_REPO_URL" $BUILD_LIST
+                /build-out/raw /build-out/build.log "$DEP_REPO_URL" $BUILD_LIST
             '
           build_status=$?
           set -e
-          for path in "$RUNNER_TEMP/artifacts" "$RUNNER_TEMP/build.log"; do
-            if [ -e "$path" ]; then
-              sudo chown -R "$(id -u):$(id -g)" "$path" || true
-            fi
-          done
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/build-out" || true
           if [ "$build_status" -ne 0 ]; then
-            if [ -f "$RUNNER_TEMP/build.log" ]; then
-              echo "::group::Mock build log"
-              cat "$RUNNER_TEMP/build.log"
+            if [ -f "$RUNNER_TEMP/build-out/build.log" ]; then
+              echo "::group::Package build log"
+              cat "$RUNNER_TEMP/build-out/build.log"
               echo "::endgroup::"
             fi
             exit "$build_status"
           fi
-          cp -a "$RUNNER_TEMP/artifacts" sister-lib-artifacts
+
+      - name: Collect the packages to publish
+        run: |
+          set -euo pipefail
+          # On the host: the build container could write anything into
+          # build-out, so only the packages the build list names, with
+          # matching headers, go on to signing.
+          command -v rpm >/dev/null || {
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends rpm
+          }
+          # shellcheck disable=SC2086 # build list is word-split
+          "$HELPER" collect "$TARGET" "$RPM_ARCH" "$RUNNER_TEMP/build-out/raw" \
+            sister-lib-artifacts $BUILD_LIST
           cp sister-lib-sources/SHA256SUMS sister-lib-artifacts/sources.sha256
 
       - name: Generate artifact manifest
@@ -718,17 +755,17 @@ jobs:
             curl -fsSL "$ARCHIVE_PUBLIC_URL/rsyslog-libs-$TARGET.repo" \
               -o /etc/yum.repos.d/rsyslog-libs.repo
             dnf -y makecache --refresh
-            dist_tag="$(devtools/release/sister-lib-packages.sh target-config "$TARGET" |
-              sed -n 's/^TARGET_DIST_TAG="\(.*\)"$/\1/p')"
-            [ -n "$dist_tag" ]
+            eval "$(devtools/release/sister-lib-packages.sh target-config "$TARGET")"
+            [ -n "$TARGET_DIST_TAG" ]
             packages=()
             for entry in $BUILD_LIST; do
               library="${entry%%=*}"
               version="${entry#*=}"
               # A requested package release (0.1.11-2) is matched exactly,
-              # with the target's dist tag (0.1.11-2.el8).
+              # with the target's release prefix and dist tag
+              # (0.1.11-100.2.el9).
               case "$version" in
-                *-*) request="$version$dist_tag" ;;
+                *-*) request="${version%%-*}-$TARGET_RELEASE_PREFIX${version#*-}$TARGET_DIST_TAG" ;;
                 *) request="$version" ;;
               esac
               name="$(devtools/release/sister-lib-packages.sh package-name "$TARGET" "$library")"
@@ -743,8 +780,9 @@ jobs:
               # $version may carry a package release (0.1.11-2).
               installed="$(rpm -q --qf '%{VERSION}-%{RELEASE}\n' "$name")"
               case "$version" in
-                *-*) want="$version." ;;
-                *) want="$version-" ;;
+                *-*) want="${version%%-*}-$TARGET_RELEASE_PREFIX${version#*-}." ;;
+                # Ours, not the distribution's package of the same version.
+                *) want="$version-$TARGET_RELEASE_PREFIX" ;;
               esac
               [ "${installed#"$want"}" != "$installed" ] || {
                 echo "$name: installed $installed, expected $version" >&2
@@ -752,7 +790,7 @@ jobs:
               }
               echo "$name $installed installed from the archive"
             done
-            ldconfig -p | grep -E 'lib(estr|fastjson|lognorm|relp)\.so' || true
+            ldconfig -p | grep -E 'lib(estr|fastjson|lognorm|relp|logging-[a-z0-9]+)\.so' || true
             case " $BUILD_LIST " in
               *" liblognorm="*)
                 # Normalize one line with a minimal rulebase: proves that

@@ -29,7 +29,7 @@ SPEC_DIR="${SISTER_LIB_SPEC_DIR:-$REPO_ROOT/packaging/rpm/archive-libs}"
 
 # Build order: a library only depends on libraries listed before it
 # (must follow .github/package-build-graph.yml, see tests/package-build-graph.sh).
-ALL_LIBRARIES="libestr libfastjson liblognorm librelp"
+ALL_LIBRARIES="libestr libfastjson liblognorm librelp liblogging"
 
 usage() {
   cat >&2 <<'EOF'
@@ -37,7 +37,8 @@ usage: sister-lib-packages.sh <command> [args]
 
   target-config <target>
       Print the target's settings as shell assignments (libraries,
-      archive prefix, Mock config template, repository architectures).
+      archive prefix, build mode and image, Mock config template,
+      repository architectures, dist tag, release prefix).
   latest-version <library>
       Print the highest vX.Y.Z release tag of the library, without "v".
   package-name <target> <library>
@@ -55,10 +56,19 @@ usage: sister-lib-packages.sh <command> [args]
       when it exists (checked against its .sha256 asset), otherwise a
       "make dist" tarball generated from the release tag.
   build <target> <arch> <sources-dir> <artifact-dir> <build-log> <dep-repo-url> <library=version[-release]>...
-      Build source and binary RPMs with Mock in dependency order (run
-      inside an EL container with mock installed).  <dep-repo-url> is the
+      Build source and binary RPMs in dependency order, inside
+      TARGET_BUILD_IMAGE: with Mock (TARGET_BUILD_MODE=mock, an EL
+      container with mock installed) or with rpmbuild in the target's own
+      container (TARGET_BUILD_MODE=container), installing each library
+      before the next one builds.  <dep-repo-url> is the
       target's public library repository for build dependencies that are
       not part of this build, or "-" when the prefix is still empty.
+      The packages land in <artifact-dir>/srpm and /rpms unfiltered.
+  collect <target> <arch> <raw-dir> <artifact-dir> <library=version[-release]>...
+      On the runner host, outside the build container: copy from the
+      build's raw output only the packages these entries produce, after
+      checking each package header (name, version, release, arch, source
+      RPM), and write the spec copies again from the checkout.
 EOF
 }
 
@@ -69,30 +79,74 @@ die() {
 
 cmd_target_config() {
   local target="$1"
+  # Common settings.  TARGET_RELEASE_PREFIX goes in front of the package
+  # release: our package must sort above the distribution's when both
+  # package the same upstream version (libestr 0.1.11 everywhere), so
+  # targets that ship the libraries use release 100.<n> (distribution
+  # releases there are below 20).
   case "$target" in
     el-8)
       # EL8 lacks libfastjson, liblognorm and librelp (no -devel either),
       # and its libestr 0.1.10 is older than the legacy rsyslog spec's
       # runtime requirement.  Package names follow the old Adiscon EL8 repo.
       cat <<'EOF'
-TARGET_LIBRARIES="libestr libfastjson liblognorm librelp"
+TARGET_LIBRARIES="libestr libfastjson liblognorm librelp liblogging"
 TARGET_PREFIX="rpm/libs/el/8"
 TARGET_DISTRO_NAME="Enterprise Linux 8"
+TARGET_BUILD_MODE="mock"
+TARGET_BUILD_IMAGE="quay.io/rockylinux/rockylinux:10"
 TARGET_MOCK_TEMPLATE="alma+epel-8-@ARCH@"
 TARGET_ARCHITECTURES="x86_64 aarch64"
 TARGET_DIST_TAG=".el8"
+TARGET_RELEASE_PREFIX=""
+EOF
+      ;;
+    el-9 | el-10)
+      # The legacy rsyslog spec requires the distribution's package names
+      # on EL9 and newer (CRB ships libestr, libfastjson, liblognorm and
+      # librelp); ours replace them as newer packages.
+      local v="${target#el-}"
+      cat <<EOF
+TARGET_LIBRARIES="libestr libfastjson liblognorm librelp liblogging"
+TARGET_PREFIX="rpm/libs/el/$v"
+TARGET_DISTRO_NAME="Enterprise Linux $v"
+TARGET_BUILD_MODE="mock"
+TARGET_BUILD_IMAGE="quay.io/rockylinux/rockylinux:10"
+TARGET_MOCK_TEMPLATE="alma+epel-$v-@ARCH@"
+TARGET_ARCHITECTURES="x86_64 aarch64"
+TARGET_DIST_TAG=".el$v"
+TARGET_RELEASE_PREFIX="100."
+EOF
+      ;;
+    fedora-44 | fedora-45)
+      local v="${target#fedora-}"
+      cat <<EOF
+TARGET_LIBRARIES="libestr libfastjson liblognorm librelp liblogging"
+TARGET_PREFIX="rpm/libs/fedora/$v"
+TARGET_DISTRO_NAME="Fedora $v"
+TARGET_BUILD_MODE="container"
+TARGET_BUILD_IMAGE="fedora:$v"
+TARGET_MOCK_TEMPLATE=""
+TARGET_ARCHITECTURES="x86_64 aarch64"
+TARGET_DIST_TAG=".fc$v"
+TARGET_RELEASE_PREFIX="100."
 EOF
       ;;
     amazonlinux-2023)
       # Amazon Linux 2023 ships libestr, libfastjson and liblognorm, but no
-      # librelp.
+      # librelp.  librelp 2.0.1 was first published with release 1, before
+      # the release prefix; the plan does not count that build, so the next
+      # publication replaces it with 100.1.
       cat <<'EOF'
-TARGET_LIBRARIES="librelp"
+TARGET_LIBRARIES="libestr libfastjson liblognorm librelp liblogging"
 TARGET_PREFIX="rpm/libs/amazonlinux/2023"
 TARGET_DISTRO_NAME="Amazon Linux 2023"
-TARGET_MOCK_TEMPLATE="amazonlinux-2023-@ARCH@"
+TARGET_BUILD_MODE="container"
+TARGET_BUILD_IMAGE="amazonlinux:2023"
+TARGET_MOCK_TEMPLATE=""
 TARGET_ARCHITECTURES="x86_64 aarch64"
 TARGET_DIST_TAG=".amzn2023"
+TARGET_RELEASE_PREFIX="100."
 EOF
       ;;
     *) die "unknown target: $target" ;;
@@ -109,7 +163,7 @@ spec_name() {
   case "$target:$library" in
     el-8:libfastjson) echo libfastjson4 ;;
     el-8:liblognorm) echo liblognorm5 ;;
-    *:libestr | *:libfastjson | *:liblognorm | *:librelp) echo "$library" ;;
+    *:libestr | *:libfastjson | *:liblognorm | *:librelp | *:liblogging) echo "$library" ;;
     *) die "unknown library: $library" ;;
   esac
 }
@@ -215,9 +269,15 @@ cmd_plan() {
     if [ "$force" != true ]; then
       missing=false
       for subdir in $TARGET_ARCHITECTURES; do
-        awk -v s="$subdir" -v p="$package" -v v="$version" -v r="$release" '
+        # Without an explicit release only a package with the target's
+        # release prefix counts: an older build without it (Amazon Linux
+        # librelp 2.0.1-1) is rebuilt as 100.1, which sorts above it.
+        awk -v s="$subdir" -v p="$package" -v v="$version" \
+          -v r="${release:+$TARGET_RELEASE_PREFIX$release}" \
+          -v pre="$TARGET_RELEASE_PREFIX" '
           $1 == s && $2 == p && $3 == v &&
-            (r == "" || index($4, r ".") == 1) { found = 1 }
+            (r != "" ? index($4, r ".") == 1 :
+              (pre == "" || index($4, pre) == 1)) { found = 1 }
           END { exit !found }' <<< "$published" || missing=true
       done
       if [ "$missing" = false ]; then
@@ -265,7 +325,13 @@ cmd_fetch_source() {
     else
       autoreconf -fi
     fi
-    ./configure --quiet
+    # liblogging would need rst2man for its man pages; the packages
+    # build without them.
+    if [ "$library" = liblogging ]; then
+      ./configure --quiet --disable-man-pages
+    else
+      ./configure --quiet
+    fi
     make --quiet dist
   )
   [ -f "$work/src/$tarball" ] || die "make dist did not produce $tarball"
@@ -296,49 +362,225 @@ EOF
   } > "$config"
 }
 
+# Container mode: the target's own library repository for build
+# dependencies that are not part of this build.
+write_dnf_repo() {
+  local dep_repo_url="$1" file="$2"
+  cat > "$file" <<EOF
+[rsyslog-own-libraries]
+name=rsyslog project libraries
+baseurl=$dep_repo_url/\$basearch
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=$dep_repo_url/rsyslog-archive-keyring.asc
+EOF
+}
+
+# Split "library=version[-release]" into the globals entry_library,
+# entry_version and entry_release (default 1).
+parse_entry() {
+  entry_library="${1%%=*}"
+  entry_version="${1#*=}"
+  entry_release=1
+  case "$entry_version" in
+    *-*) entry_release="${entry_version#*-}"; entry_version="${entry_version%%-*}" ;;
+  esac
+  valid_library "$entry_library" || die "unknown library: $entry_library"
+  valid_version "$entry_version" ||
+    die "invalid version for $entry_library: $entry_version"
+  valid_release "$entry_release" ||
+    die "invalid package release for $entry_library: $entry_release"
+}
+
+# cmd_collect: runs on the runner host, outside the build container, and
+# copies from the build's raw output (written by code from the release
+# tarballs, so not trusted to pick what is published) to the artifact
+# directory that is later signed.
+# The spec as built: version and release of the current entry (set by
+# parse_entry) in front of the checked-in spec.
+write_spec() {
+  printf '%%global upstream_version %s\n' "$entry_version"
+  printf '%%global pkg_release %s%s\n' "$TARGET_RELEASE_PREFIX" "$entry_release"
+  cat "$SPEC_DIR/$1.spec"
+}
+
+cmd_collect() {
+  local target="$1" arch="$2" raw_dir="$3" artifact_dir="$4"
+  shift 4
+  local entry spec
+  [ "$#" -gt 0 ] || die "nothing to collect"
+  command -v rpm >/dev/null || die "rpm is not installed"
+  load_target "$target"
+  [ ! -e "$artifact_dir" ] || die "$artifact_dir already exists"
+  mkdir -p "$artifact_dir/srpm" "$artifact_dir/rpms" "$artifact_dir/specs"
+  collect_built "$target" "$arch" "$raw_dir/srpm" "$raw_dir/rpms" \
+    "$artifact_dir" "$@"
+  for entry in "$@"; do
+    parse_entry "$entry"
+    spec="$(spec_name "$target" "$entry_library")"
+    [ -n "$(find "$artifact_dir/rpms" -maxdepth 1 \
+      -name "$spec-$entry_version-$TARGET_RELEASE_PREFIX$entry_release${TARGET_DIST_TAG}.$arch.rpm" \
+      -print -quit)" ] ||
+      die "the build did not produce $spec $entry_version-$TARGET_RELEASE_PREFIX$entry_release for $arch"
+    [ -n "$(find "$artifact_dir/srpm" -maxdepth 1 \
+      -name "$spec-$entry_version-$TARGET_RELEASE_PREFIX$entry_release${TARGET_DIST_TAG}.src.rpm" \
+      -print -quit)" ] ||
+      die "the build did not produce the $spec $entry_version source RPM"
+  done
+  # The spec copies are written again from the checkout, not taken from
+  # the build.
+  for entry in "$@"; do
+    parse_entry "$entry"
+    spec="$(spec_name "$target" "$entry_library")"
+    write_spec "$spec" > "$artifact_dir/specs/$spec.spec"
+  done
+  if [ -f "$raw_dir/build.log" ] && [ ! -L "$raw_dir/build.log" ]; then
+    cp "$raw_dir/build.log" "$artifact_dir/build.log"
+  fi
+}
+
+# The binary package names a checked-in spec declares (one per line):
+# the main package and each "%package <suffix>" sub-package.  Debuginfo and
+# debugsource packages are not published.  "%package -n" is refused, so
+# every name starts with the spec's own.
+spec_packages() {
+  local spec="$1" sub
+  grep -q '^%package[[:space:]]\+-n' "$SPEC_DIR/$spec.spec" &&
+    die "$spec.spec: %package -n is not supported"
+  printf '%s\n' "$spec"
+  while IFS= read -r sub; do
+    case "$sub" in
+      debuginfo | debugsource | *-debuginfo | *-debugsource)
+        die "$spec.spec: debug package names are not published" ;;
+    esac
+    printf '%s\n' "$spec-$sub"
+  done < <(sed -n 's/^%package[[:space:]]\+\([A-Za-z0-9_+.-]\+\)[[:space:]]*$/\1/p' \
+    "$SPEC_DIR/$spec.spec")
+}
+
+# Copy only the packages that the requested builds may produce: for each
+# entry, the spec's own and sub-package RPMs of exactly that version and
+# release (and the dist tag of the target).  Anything else the build left in
+# its output directories is ignored, so it can never reach signing and the
+# archive.
+collect_built() {
+  local target="$1" arch="$2" srpm_root="$3" rpm_root="$4" artifact_dir="$5"
+  shift 5
+  local entry spec evr file base header allowed
+  for entry in "$@"; do
+    parse_entry "$entry"
+    spec="$(spec_name "$target" "$entry_library")"
+    evr="$entry_version-$TARGET_RELEASE_PREFIX$entry_release$TARGET_DIST_TAG"
+    allowed="$(spec_packages "$spec" | tr "\n" " ")"
+    while IFS= read -r -d '' file; do
+      base="${file##*/}"
+      [ "$base" = "$spec-$evr.src.rpm" ] || continue
+      header="$(rpm -qp --nosignature \
+        --qf '%{NAME}-%{VERSION}-%{RELEASE}.src.rpm %{SOURCERPM}' "$file")" ||
+        die "cannot read the package header of $base"
+      # A source package has no SOURCERPM of its own.
+      [ "$header" = "$base (none)" ] ||
+        die "package header of $base does not match ($header)"
+      cp "$file" "$artifact_dir/srpm/"
+    done < <(find "$srpm_root" -type f -name '*.src.rpm' -print0)
+    while IFS= read -r -d '' file; do
+      base="${file##*/}"
+      case "$base" in
+        *.src.rpm) continue ;;
+        *-"$evr".*.rpm) ;;
+        *) continue ;;
+      esac
+      # Only the package names the checked-in spec declares.
+      case " $allowed " in
+        *" ${base%-"$evr".*.rpm} "*) ;;
+        *) continue ;;
+      esac
+      case "${base%.rpm}" in
+        *."$arch" | *.noarch) ;;
+        *) continue ;;
+      esac
+      # The file name is only a name: the package header must say the
+      # same, and the package must come from this entry's source RPM.
+      header="$(rpm -qp --nosignature \
+        --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}.rpm %{SOURCERPM}' "$file")" ||
+        die "cannot read the package header of $base"
+      [ "$header" = "$base $spec-$evr.src.rpm" ] ||
+        die "package header of $base does not match ($header)"
+      cp "$file" "$artifact_dir/rpms/"
+    done < <(find "$rpm_root" -type f -name '*.rpm' -print0)
+  done
+}
+
 cmd_build() {
   local target="$1" arch="$2" sources_dir="$3" artifact_dir="$4" build_log="$5"
   local dep_repo_url="$6"
   shift 6
-  local entry library version release spec srpm_dir config work chain_dir rc
+  local entry spec srpm_dir config work chain_dir rc built
+  local entry_library entry_version entry_release
   local srpms=()
   [ "$#" -gt 0 ] || die "nothing to build"
   load_target "$target"
-  command -v mock >/dev/null || die "mock is not installed"
+  case "$TARGET_BUILD_MODE" in
+    mock) command -v mock >/dev/null || die "mock is not installed" ;;
+    container)
+      command -v rpmbuild >/dev/null || die "rpmbuild is not installed"
+      command -v dnf >/dev/null || die "dnf is not installed"
+      ;;
+    *) die "unknown build mode: $TARGET_BUILD_MODE" ;;
+  esac
 
   rm -rf "$artifact_dir"
   mkdir -p "$artifact_dir/srpm" "$artifact_dir/rpms" "$(dirname "$build_log")"
   : > "$build_log"
   work="$(mktemp -d)"
-  config="$work/sister-libs-$target-$arch.cfg"
-  write_mock_config "${TARGET_MOCK_TEMPLATE//@ARCH@/$arch}" \
-    "$dep_repo_url" "$arch" "$config"
+  if [ "$TARGET_BUILD_MODE" = mock ]; then
+    config="$work/sister-libs-$target-$arch.cfg"
+    write_mock_config "${TARGET_MOCK_TEMPLATE//@ARCH@/$arch}" \
+      "$dep_repo_url" "$arch" "$config"
+  elif [ "$dep_repo_url" != - ]; then
+    write_dnf_repo "$dep_repo_url" /etc/yum.repos.d/rsyslog-own-libraries.repo
+  fi
 
   for entry in "$@"; do
-    library="${entry%%=*}"
-    version="${entry#*=}"
-    release=1
-    case "$version" in
-      *-*) release="${version#*-}"; version="${version%%-*}" ;;
-    esac
-    valid_library "$library" || die "unknown library: $library"
-    valid_version "$version" || die "invalid version for $library: $version"
-    valid_release "$release" || die "invalid package release for $library: $release"
-    spec="$(spec_name "$target" "$library")"
-    srpm_dir="$work/srpm-$library"
-    mkdir -p "$srpm_dir" "$work/sources-$library"
-    cp "$sources_dir/$library-$version.tar.gz" "$work/sources-$library/"
+    parse_entry "$entry"
+    spec="$(spec_name "$target" "$entry_library")"
+    srpm_dir="$work/srpm-$entry_library"
+    mkdir -p "$srpm_dir" "$work/sources-$entry_library"
+    cp "$sources_dir/$entry_library-$entry_version.tar.gz" \
+      "$work/sources-$entry_library/"
     # Mock also reads the spec outside the build root, where --define
     # does not reach, so version and release go into the spec copy itself.
-    {
-      printf '%%global upstream_version %s\n' "$version"
-      printf '%%global pkg_release %s\n' "$release"
-      cat "$SPEC_DIR/$spec.spec"
-    } > "$work/$spec.spec"
+    write_spec "$spec" > "$work/$spec.spec"
+
+    if [ "$TARGET_BUILD_MODE" = container ]; then
+      # Build in the target's own container, then install the result so
+      # that later libraries build against it (the order is the build
+      # graph's, see ALL_LIBRARIES).
+      set +e
+      {
+        dnf -y builddep "$work/$spec.spec" &&
+          rpmbuild -ba \
+            --define "_topdir $work/rpmbuild" \
+            --define "_sourcedir $work/sources-$entry_library" \
+            "$work/$spec.spec"
+      } >> "$build_log" 2>&1
+      rc=$?
+      set -e
+      [ "$rc" -eq 0 ] || { tail -n 80 "$build_log" >&2; return "$rc"; }
+      built="$(find "$work/rpmbuild/RPMS" -type f -name "$spec*-$entry_version-*.rpm" \
+        ! -name '*-debuginfo-*' ! -name '*-debugsource-*')"
+      [ -n "$built" ] || die "rpmbuild did not produce $spec $entry_version"
+      # shellcheck disable=SC2086 # one path per line, no spaces in names
+      dnf -y install $built >> "$build_log" 2>&1 ||
+        die "cannot install the $spec packages just built"
+      continue
+    fi
+
     set +e
     mock -r "$config" --buildsrpm \
       --spec "$work/$spec.spec" \
-      --sources "$work/sources-$library" \
+      --sources "$work/sources-$entry_library" \
       --resultdir "$srpm_dir" >> "$build_log" 2>&1
     rc=$?
     set -e
@@ -346,34 +588,30 @@ cmd_build() {
     srpms+=("$(find "$srpm_dir" -maxdepth 1 -name '*.src.rpm' -print -quit)")
   done
 
-  # One chain build: later libraries build against the RPMs of earlier
-  # ones from this run (Mock's local chain repository).
-  chain_dir="$work/chain"
-  set +e
-  mock -r "$config" --chain --localrepo="$chain_dir" "${srpms[@]}" \
-    >> "$build_log" 2>&1
-  rc=$?
-  set -e
-  [ "$rc" -eq 0 ] || {
-    find "$chain_dir" -name build.log -exec sh -c 'echo "== $1"; tail -n 80 "$1"' sh {} \; >&2 || true
-    return "$rc"
-  }
+  if [ "$TARGET_BUILD_MODE" = container ]; then
+    find "$work/rpmbuild/SRPMS" -type f -name '*.src.rpm' \
+      -exec cp {} "$artifact_dir/srpm/" \;
+    find "$work/rpmbuild/RPMS" -type f -name '*.rpm' \
+      -exec cp {} "$artifact_dir/rpms/" \;
+  else
+    # One chain build: later libraries build against the RPMs of earlier
+    # ones from this run (Mock's local chain repository).
+    chain_dir="$work/chain"
+    set +e
+    mock -r "$config" --chain --localrepo="$chain_dir" "${srpms[@]}" \
+      >> "$build_log" 2>&1
+    rc=$?
+    set -e
+    [ "$rc" -eq 0 ] || {
+      find "$chain_dir" -name build.log -exec sh -c 'echo "== $1"; tail -n 80 "$1"' sh {} \; >&2 || true
+      return "$rc"
+    }
+    # The source RPMs Mock built first, not the chain's own copies.
+    cp "${srpms[@]}" "$artifact_dir/srpm/"
+    find "$chain_dir/results" -type f -name '*.rpm' ! -name '*.src.rpm' \
+      -exec cp {} "$artifact_dir/rpms/" \;
+  fi
 
-  cp "${srpms[@]}" "$artifact_dir/srpm/"
-  find "$chain_dir/results" -type f -name '*.rpm' ! -name '*.src.rpm' \
-    -exec cp {} "$artifact_dir/rpms/" \;
-  for entry in "$@"; do
-    library="${entry%%=*}"
-    version="${entry#*=}"
-    release=1
-    case "$version" in
-      *-*) release="${version#*-}"; version="${version%%-*}" ;;
-    esac
-    spec="$(spec_name "$target" "$library")"
-    [ -n "$(find "$artifact_dir/rpms" -maxdepth 1 \
-      -name "$spec-$version-$release${TARGET_DIST_TAG}.$arch.rpm" -print -quit)" ] ||
-      die "Mock did not produce $spec $version-$release for $arch"
-  done
   cp "$build_log" "$artifact_dir/build.log"
   mkdir -p "$artifact_dir/specs"
   for entry in "$@"; do
@@ -390,6 +628,7 @@ case "$command" in
   latest-version) [ "$#" -eq 1 ] || { usage; exit 2; }; cmd_latest_version "$@" ;;
   package-name) [ "$#" -eq 2 ] || { usage; exit 2; }; cmd_package_name "$@" ;;
   plan) [ "$#" -eq 4 ] || { usage; exit 2; }; cmd_plan "$@" ;;
+  collect) [ "$#" -ge 5 ] || { usage; exit 2; }; cmd_collect "$@" ;;
   fetch-source) [ "$#" -eq 3 ] || { usage; exit 2; }; cmd_fetch_source "$@" ;;
   build) [ "$#" -ge 7 ] || { usage; exit 2; }; cmd_build "$@" ;;
   *) usage; exit 2 ;;

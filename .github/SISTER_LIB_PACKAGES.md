@@ -10,15 +10,22 @@ built here.
 
 ## Targets
 
-| Target | Libraries | Package names | Archive prefix |
-|---|---|---|---|
-| `el-8` | libestr, libfastjson, liblognorm, librelp | `libestr`, `libfastjson4`, `liblognorm5`, `librelp` (each with `-devel`; liblognorm also `-utils`) | `rpm/libs/el/8` |
-| `amazonlinux-2023` | librelp | `librelp`, `librelp-devel` | `rpm/libs/amazonlinux/2023` |
+| Target | Libraries | Package names | Archive prefix | Build |
+|---|---|---|---|---|
+| `el-8` | all | `libestr`, `libfastjson4`, `liblognorm5`, `librelp`, `liblogging` | `rpm/libs/el/8` | Mock |
+| `el-9`, `el-10` | all | distribution names: `libestr`, `libfastjson`, `liblognorm`, `librelp`, `liblogging` | `rpm/libs/el/<9\|10>` | Mock |
+| `fedora-44`, `fedora-45` | all | distribution names | `rpm/libs/fedora/<44\|45>` | target container |
+| `amazonlinux-2023` | all | distribution names | `rpm/libs/amazonlinux/2023` | target container |
 
-The EL8 names are those of the old Adiscon EL repository, which the legacy
-rsyslog spec requires on EL7 to EL9.  EL9 and newer use the distribution's
-libraries.  Targets are defined in `devtools/release/sister-lib-packages.sh`
-(`target-config`), the specs in `packaging/rpm/archive-libs/`.
+"All" is libestr, libfastjson, liblognorm, librelp and liblogging, built in
+the order of the build graph.  Each package has `-devel`; liblognorm also
+`-utils`.  The EL8 names are those of the old Adiscon EL repository, which
+the legacy rsyslog spec requires there.  From EL9 on, our packages use the
+distribution's names and replace its packages as newer versions.  Targets
+are defined in `devtools/release/sister-lib-packages.sh` (`target-config`),
+the specs in `packaging/rpm/archive-libs/`.  "Mock" builds in an EL
+container with Mock; "target container" builds with rpmbuild in the
+target's own image and installs each library before the next one builds.
 
 Each target has its own prefix, separate from the rsyslog prefixes: the
 server poller binds every prefix to one workflow, and every publication
@@ -53,6 +60,10 @@ against its `.sha256` asset, or, when the release has no checksummed asset
 `1`; a library version that is already in the target's signed index is not
 built again (package files are immutable).  To rebuild a published version,
 request it with a higher package release, for example `libestr=0.1.11-2`.
+On targets whose distribution ships the libraries, the release gets the
+prefix `100.` (`libestr-0.1.11-100.1.el9`): distribution and our package
+often have the same upstream version (libestr 0.1.11), and ours must sort
+higher.  Distribution releases there are far below 100.
 The source checksums, specs and build log are kept in the run's snapshot
 below
 `snapshots/<date>/run-<id>-<attempt>/`.
