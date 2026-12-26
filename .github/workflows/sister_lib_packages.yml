@@ -34,6 +34,7 @@ name: sister library packages
           - amazonlinux-2023
           - opensuse-leap-16.0
           - opensuse-leap-16.1
+          - sles-15.7
           - alpine-3.23
           - alpine-3.24
           - alpine-3.25
@@ -283,6 +284,9 @@ jobs:
               ;;
             opensuse-leap-16.0 | opensuse-leap-16.1)
               images="[{\"name\":\"openSUSE Leap\",\"image\":\"opensuse/leap:${TARGET#opensuse-leap-}\"}]"
+              ;;
+            sles-15.7)
+              images="[{\"name\":\"SLES 15 SP7 BCI\",\"image\":\"registry.suse.com/bci/bci-base:15.7\"}]"
               ;;
             *)
               echo "::error::no verification images for $TARGET"
