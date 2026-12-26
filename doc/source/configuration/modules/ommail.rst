@@ -128,6 +128,10 @@ Input Parameters
      - .. include:: ../../reference/parameters/ommail-sendmail-binary.rst
         :start-after: .. summary-start
         :end-before: .. summary-end
+   * - :ref:`param-ommail-smtp-timeout`
+     - .. include:: ../../reference/parameters/ommail-smtp-timeout.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
 
 .. toctree::
    :hidden:
@@ -142,6 +146,7 @@ Input Parameters
    ../../reference/parameters/ommail-body-enable
    ../../reference/parameters/ommail-template
    ../../reference/parameters/ommail-sendmail-binary
+   ../../reference/parameters/ommail-smtp-timeout
 
 
 Caveats/Known Bugs

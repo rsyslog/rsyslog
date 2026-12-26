@@ -207,6 +207,11 @@ service, pysnmp, or MIB package.
 
 - `tests/ommail-smtp-reject-close.sh` checks that ommail closes its connection
   when the server rejects a recipient. It uses a loopback Python helper only.
+- `tests/ommail-smtp-timeout.sh` (with its YAML companion) and
+  `tests/ommail-smtp-trickle.sh` check that `smtp.timeout` ends a session with
+  a silent server and with one that keeps sending continuation lines.
+- `tests/ommail-smtp-quit-timeout.sh` checks that a mail the server accepted is
+  not sent again when the server then never answers `QUIT`.
 
 ## mmsnmptrapd validation coverage
 

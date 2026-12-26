@@ -146,6 +146,10 @@ skip yaml-mmexternal-reply-eof.sh
 # ommail SMTP connection cleanup and session limit: module logic, covered on
 # Linux; ommail-smtp.sh keeps covering the SMTP dialog on Solaris.
 skip ommail-smtp-reject-close.sh
+skip ommail-smtp-timeout.sh
+skip ommail-smtp-trickle.sh
+skip ommail-smtp-quit-timeout.sh
+skip yaml-ommail-smtp-timeout.sh
 
 # omhttp HUP during a POST: YAML companion uses the same backend path as
 # omhttp-hup-during-post.sh, which keeps covering it.
