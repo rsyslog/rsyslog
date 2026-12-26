@@ -39,6 +39,9 @@ env:
   # (devtools/release/daily-retention.py; rule in DAILY_STABLE_PACKAGE_ARCHIVE.md).
   ARCHIVE_RETENTION: daily-stable
   ALPINE_DAILY_STABLE_HELPER: devtools/release/alpine-daily-stable.sh
+  # Public half of the archive signing key, also used by scheduled stable.
+  ALPINE_ARCHIVE_PUBLIC_KEY: packaging/scheduled-stable/keys/rsyslog-alpine-archive.rsa.pub
+  ALPINE_INDEX_DESCRIPTION: rsyslog Alpine daily stable
   ALPINE_POLICY_FILE: .github/alpine325-daily-stable-policy.yml
   PACKAGE_FEATURE_CONTRACT: .github/daily-stable-package-features.yml
   ALPINE_BRANCH: 3.25-stable
@@ -146,7 +149,6 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 150
-    environment: debian-daily-stable
     permissions:
       contents: read
     env:
@@ -265,35 +267,19 @@ jobs:
             "$PACKAGE_FEATURE_CONTRACT" \
             "$PKGVER" "$PKGREL"
 
-      - name: Prepare Alpine package signing key
-        env:
-          # The archive key only enters runs that publish, and those are
-          # limited to workflow and source from main (see preflight).  Every
-          # other run builds code that may come from any branch, so it signs
-          # with a key made for this run only.
-          SHOULD_PUBLISH: ${{ needs.preflight.outputs.should_publish }}
-          ALPINE_RSA_PRIVATE_KEY: ${{ needs.preflight.outputs.should_publish == 'true' && secrets.ALPINE_DAILY_STABLE_RSA_PRIVATE_KEY || '' }}
-          EXPECTED_PUBLIC_KEY_SHA256: ${{ vars.ALPINE_DAILY_STABLE_RSA_PUBLIC_KEY_SHA256 }}
+      - name: Prepare per-run package signing key
         run: |
           set -euo pipefail
-          private_key="$RUNNER_TEMP/rsyslog-alpine-archive.rsa"
-          public_key="$RUNNER_TEMP/rsyslog-alpine-archive.rsa.pub"
+          # The build runs the Alpine recipe, our build system and Alpine
+          # tooling, so it never sees the archive key.  abuild signs with a
+          # key made for this run; the sign_packages job replaces that
+          # signature on the runner host (DAILY_STABLE_PACKAGE_ARCHIVE.md,
+          # "Signing jobs").
+          private_key="$RUNNER_TEMP/rsyslog-alpine-build.rsa"
+          public_key="$RUNNER_TEMP/rsyslog-alpine-build.rsa.pub"
           install -m 600 /dev/null "$private_key"
-          if [ "$SHOULD_PUBLISH" = true ]; then
-            [ -n "$ALPINE_RSA_PRIVATE_KEY" ]
-            [ -n "$EXPECTED_PUBLIC_KEY_SHA256" ]
-            printf '%s\n' "$ALPINE_RSA_PRIVATE_KEY" > "$private_key"
-            openssl rsa -in "$private_key" -pubout -out "$public_key"
-            actual_sha256="$(sha256sum "$public_key" | awk '{print $1}')"
-            [ "$actual_sha256" = "$EXPECTED_PUBLIC_KEY_SHA256" ]
-          else
-            [ -z "$ALPINE_RSA_PRIVATE_KEY" ]
-            openssl genrsa -out "$private_key" 2048 2>/dev/null
-            openssl rsa -in "$private_key" -pubout -out "$public_key"
-            echo "Build-only run: packages are signed with a throwaway key."
-          fi
-          echo "ALPINE_PRIVATE_KEY_FILE=$private_key" >> "$GITHUB_ENV"
-          echo "ALPINE_PUBLIC_KEY_FILE=$public_key" >> "$GITHUB_ENV"
+          openssl genrsa -out "$private_key" 2048 2>/dev/null
+          openssl rsa -in "$private_key" -pubout -out "$public_key"
 
       - name: Build signed Alpine packages
         id: package_build
@@ -323,20 +309,20 @@ jobs:
                 /runner-temp/alpine-package-output
               install -d -m 700 -o builder -g builder /home/builder/.abuild
               install -m 600 -o builder -g builder \
-                /runner-temp/rsyslog-alpine-archive.rsa \
-                /home/builder/.abuild/rsyslog-alpine-archive.rsa
+                /runner-temp/rsyslog-alpine-build.rsa \
+                /home/builder/.abuild/rsyslog-alpine-build.rsa
               install -m 644 -o builder -g builder \
-                /runner-temp/rsyslog-alpine-archive.rsa.pub \
-                /home/builder/.abuild/rsyslog-alpine-archive.rsa.pub
-              install -m 644 /runner-temp/rsyslog-alpine-archive.rsa.pub \
-                /etc/apk/keys/rsyslog-alpine-archive.rsa.pub
+                /runner-temp/rsyslog-alpine-build.rsa.pub \
+                /home/builder/.abuild/rsyslog-alpine-build.rsa.pub
+              install -m 644 /runner-temp/rsyslog-alpine-build.rsa.pub \
+                /etc/apk/keys/rsyslog-alpine-build.rsa.pub
               su builder -c "
                 set -e
                 cd /runner-temp/prepared-aports/main/rsyslog
                 abuild checksum
                 APORTSDIR=/runner-temp/prepared-aports \\
                   REPODEST=/runner-temp/alpine-package-output \\
-                  PACKAGER_PRIVKEY=/home/builder/.abuild/rsyslog-alpine-archive.rsa \\
+                  PACKAGER_PRIVKEY=/home/builder/.abuild/rsyslog-alpine-build.rsa \\
                   abuild -r
               "
               mkdir -p /runner-temp/alpine-artifacts
@@ -344,8 +330,6 @@ jobs:
                 /runner-temp/alpine-artifacts/
               cp /runner-temp/prepared-aports/main/rsyslog/APKBUILD \
                 /runner-temp/alpine-artifacts/APKBUILD
-              cp /runner-temp/rsyslog-alpine-archive.rsa.pub \
-                /runner-temp/alpine-artifacts/rsyslog-alpine-archive.rsa.pub
               "$ALPINE_DAILY_STABLE_HELPER" verify-artifacts \
                 /runner-temp/alpine-artifacts "$EXPECTED_VERSION" "$ALPINE_ARCH"
             ' 2>&1 | tee "$RUNNER_TEMP/alpine-build.log"
@@ -401,23 +385,17 @@ jobs:
             echo "- Archive prefix: \`$ARCHIVE_PREFIX\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  publish:
-    name: prepare signed Alpine archive publication
+  sign_packages:
+    # Signing jobs run only our scripts and host tools of the runner: no
+    # container, no build (DAILY_STABLE_PACKAGE_ARCHIVE.md, "Signing jobs").
+    name: sign Alpine 3.25 packages with the archive key
     needs: [preflight, build]
     if: needs.preflight.outputs.should_publish == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     environment: debian-daily-stable
     permissions:
       contents: read
-    outputs:
-      manifest_sha256: ${{ steps.bundle.outputs.manifest_sha256 }}
-      run_attempt: ${{ steps.bundle.outputs.run_attempt }}
-      public_key_sha256: ${{ steps.bundle.outputs.public_key_sha256 }}
-    env:
-      ARCHIVE_PUBLICATION_PUBLIC_KEY: >-
-        ssh-ed25519
-        AAAAC3NzaC1lZDI1NTE5AAAAICavKojThGK0MaNgezhI6qnU8dlrjC9d+Pqv8nQ60QnB
     steps:
       - name: Checkout archive automation
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -450,48 +428,209 @@ jobs:
             fi
             baseline="$current"
           done
+          echo "BASELINE_SHA=$baseline" >> "$GITHUB_ENV"
 
-      - name: Fetch and verify installed archive generation
-        env:
-          EXPECTED_PUBLIC_KEY_SHA256: ${{ vars.ALPINE_DAILY_STABLE_RSA_PUBLIC_KEY_SHA256 }}
-          EXPECTED_VERSION: ${{ needs.build.outputs.expected_version }}
-        run: |
-          set -euo pipefail
-          docker run --rm \
-            -e ARCHIVE_PUBLIC_URL -e EXPECTED_PUBLIC_KEY_SHA256 -e EXPECTED_VERSION \
-            -v "$GITHUB_WORKSPACE:/workspace" -w /workspace alpine:3.25 sh -ec '
-              apk add --no-cache bash curl ca-certificates >/dev/null
-              bash devtools/release/apk-fetch-daily-indexes.sh "$ARCHIVE_PUBLIC_URL" \
-                current-repository alpine-daily-stable-artifacts "$EXPECTED_PUBLIC_KEY_SHA256" "$EXPECTED_VERSION"
-            '
-
-      - name: Generate signed incremental APK repository
+      - name: Re-sign the packages with the archive key
         env:
           ALPINE_RSA_PRIVATE_KEY: ${{ secrets.ALPINE_DAILY_STABLE_RSA_PRIVATE_KEY }}
+          EXPECTED_PUBLIC_KEY_SHA256: ${{ vars.ALPINE_DAILY_STABLE_RSA_PUBLIC_KEY_SHA256 }}
+          EXPECTED_VERSION: ${{ needs.build.outputs.expected_version }}
+          SOURCE_GIT_SHA: ${{ needs.build.outputs.source_sha }}
         run: |
           set -euo pipefail
-          private_key="$RUNNER_TEMP/rsyslog-alpine-archive.rsa"
-          install -m 600 /dev/null "$private_key"
-          printf '%s\n' "$ALPINE_RSA_PRIVATE_KEY" > "$private_key"
+          key="$ALPINE_ARCHIVE_PUBLIC_KEY"
+          printf '%s  %s\n' "${EXPECTED_PUBLIC_KEY_SHA256:?}" "$key" | sha256sum -c -
+          [ -n "${ALPINE_RSA_PRIVATE_KEY:-}" ] || {
+            echo "ALPINE_DAILY_STABLE_RSA_PRIVATE_KEY is empty" >&2
+            exit 1
+          }
+          key_name="$(basename "$key")"
           for arch in $PACKAGE_REPOSITORY_ARCHITECTURES; do
-            docker run --rm \
-              -e "ALPINE_ARCH=$arch" -e ALPINE_DAILY_STABLE_HELPER \
-              -e ARCHIVE_RETENTION \
-              -v "$GITHUB_WORKSPACE:/workspace" \
-              -v "$RUNNER_TEMP:/runner-temp" \
-              -w /workspace \
-              alpine:3.25 sh -lc '
-                set -euo pipefail
-                apk add --no-cache abuild bash python3 >/dev/null
-                "$ALPINE_DAILY_STABLE_HELPER" generate-index \
-                  "alpine-daily-stable-artifacts/$ALPINE_ARCH" \
-                  "current-repository/$ALPINE_ARCH/APKINDEX.tar.gz" \
-                  apk-repo "$ALPINE_ARCH" \
-                  /runner-temp/rsyslog-alpine-archive.rsa \
-                  "alpine-daily-stable-artifacts/$ALPINE_ARCH/rsyslog-alpine-archive.rsa.pub"
-              '
+            artifact_dir="alpine-daily-stable-artifacts/$arch"
+            for apk in "$artifact_dir"/*.apk; do
+              # Replaces the per-run signature; control and data stay unchanged.
+              printf '%s\n' "$ALPINE_RSA_PRIVATE_KEY" |
+                python3 -I devtools/release/apk-host-sign.py sign-apk --key-stdin "$key_name" "$apk"
+              python3 -I devtools/release/apk-host-sign.py verify "$key" "$apk"
+            done
+            "$ALPINE_DAILY_STABLE_HELPER" manifest \
+              "$artifact_dir" \
+              "$EXPECTED_VERSION" "$arch" "$PACKAGE_CHANNEL" \
+              "$PACKAGE_DISTRO" "$PACKAGE_DISTRO_VERSION"
           done
-          sudo chown -R "$(id -u):$(id -g)" apk-repo
+
+      - name: Upload archive-signed packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: alpine325-daily-stable-signed-${{ needs.build.outputs.expected_version }}
+          path: alpine-daily-stable-artifacts/
+          retention-days: 14
+          if-no-files-found: error
+
+  apk_index:
+    # Keyless: Alpine tooling builds the unsigned indexes here.  The publish
+    # job checks every entry against the signed packages and the published
+    # index, which it fetches and verifies itself, and signs on the host.
+    name: build unsigned Alpine 3.25 indexes
+    needs: [preflight, build, sign_packages]
+    if: needs.preflight.outputs.should_publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout archive automation
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download archive-signed packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: alpine325-daily-stable-signed-${{ needs.build.outputs.expected_version }}
+          path: alpine-daily-stable-artifacts
+
+      - name: Build unsigned indexes
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/apk-work"
+          key_name="$(basename "$ALPINE_ARCHIVE_PUBLIC_KEY")"
+          mkdir -p "$work/keys" "$work/previous" "$work/out/repo"
+          cp "$ALPINE_ARCHIVE_PUBLIC_KEY" "$work/keys/$key_name"
+          # shellcheck disable=SC2086 # architecture list is word-split
+          bash devtools/release/apk-previous-index.sh "$ARCHIVE_PUBLIC_URL" \
+            "$work/keys/$key_name" "$work/previous" $PACKAGE_REPOSITORY_ARCHITECTURES
+          for arch in $PACKAGE_REPOSITORY_ARCHITECTURES; do
+            mkdir -p "$work/out/repo/$arch"
+            cp "alpine-daily-stable-artifacts/$arch"/*.apk "$work/out/repo/$arch/"
+          done
+          docker run --rm --network none \
+            -e PACKAGE_REPOSITORY_ARCHITECTURES -e ALPINE_INDEX_DESCRIPTION \
+            -v "$work/keys:/keys:ro" -v "$work/previous:/previous:ro" \
+            -v "$work/out:/out" -w /out \
+            alpine:3.25 sh -ec '
+              for arch in $PACKAGE_REPOSITORY_ARCHITECTURES; do
+                set --
+                if [ -s "/previous/$arch/APKINDEX.tar.gz" ]; then
+                  set -- --merge --index "/previous/$arch/APKINDEX.tar.gz"
+                fi
+                apk --keys-dir /keys index "$@" --no-warnings \
+                  --description "$ALPINE_INDEX_DESCRIPTION" \
+                  --output "repo/$arch/APKINDEX.tar.gz" "repo/$arch"/*.apk
+              done
+            '
+          sudo chown -R "$(id -u):$(id -g)" "$work/out"
+          out="$(realpath -e "$work/out")"
+          for arch in $PACKAGE_REPOSITORY_ARCHITECTURES; do
+            # The container is not trusted: take only a regular file at the
+            # expected place, so a planted link cannot copy a runner file
+            # into the public artifact.
+            index="$out/repo/$arch/APKINDEX.tar.gz"
+            if [ -L "$index" ] || [ ! -f "$index" ] ||
+              [ "$(realpath -e "$index")" != "$index" ]; then
+              echo "::error::$arch: APKINDEX.tar.gz is not a regular file in the output directory"
+              exit 1
+            fi
+            mkdir -p "unsigned-indexes/$arch"
+            cp "$index" "unsigned-indexes/$arch/"
+          done
+
+      - name: Upload unsigned indexes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: alpine325-daily-stable-unsigned-index-${{ needs.build.outputs.expected_version }}
+          path: unsigned-indexes/
+          retention-days: 7
+          if-no-files-found: error
+
+  publish:
+    name: prepare signed Alpine archive publication
+    needs: [preflight, build, sign_packages, apk_index]
+    if: needs.preflight.outputs.should_publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: debian-daily-stable
+    permissions:
+      contents: read
+    outputs:
+      manifest_sha256: ${{ steps.bundle.outputs.manifest_sha256 }}
+      run_attempt: ${{ steps.bundle.outputs.run_attempt }}
+      public_key_sha256: ${{ steps.bundle.outputs.public_key_sha256 }}
+    env:
+      ARCHIVE_PUBLICATION_PUBLIC_KEY: >-
+        ssh-ed25519
+        AAAAC3NzaC1lZDI1NTE5AAAAICavKojThGK0MaNgezhI6qnU8dlrjC9d+Pqv8nQ60QnB
+    steps:
+      - name: Checkout archive automation
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download archive-signed packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: alpine325-daily-stable-signed-${{ needs.build.outputs.expected_version }}
+          path: alpine-daily-stable-artifacts
+
+      - name: Download unsigned indexes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: alpine325-daily-stable-unsigned-index-${{ needs.build.outputs.expected_version }}
+          path: unsigned-indexes
+
+      - name: Verify artifact checksums
+        run: |
+          set -euo pipefail
+          for arch in $PACKAGE_REPOSITORY_ARCHITECTURES; do
+            (cd "alpine-daily-stable-artifacts/$arch" && sha256sum -c SHA256SUMS)
+          done
+
+      - name: Check and sign the APK indexes on the host
+        env:
+          ALPINE_RSA_PRIVATE_KEY: ${{ secrets.ALPINE_DAILY_STABLE_RSA_PRIVATE_KEY }}
+          EXPECTED_PUBLIC_KEY_SHA256: ${{ vars.ALPINE_DAILY_STABLE_RSA_PUBLIC_KEY_SHA256 }}
+        run: |
+          set -euo pipefail
+          # The index from the keyless job is checked entry by entry against
+          # the signed packages and the published index (fetched and
+          # verified here again), then signed with the host openssl.
+          key="$ALPINE_ARCHIVE_PUBLIC_KEY"
+          key_name="$(basename "$key")"
+          printf '%s  %s\n' "${EXPECTED_PUBLIC_KEY_SHA256:?}" "$key" | sha256sum -c -
+          [ -n "${ALPINE_RSA_PRIVATE_KEY:-}" ] || {
+            echo "ALPINE_DAILY_STABLE_RSA_PRIVATE_KEY is empty" >&2
+            exit 1
+          }
+          previous_dir="$RUNNER_TEMP/apk-previous"
+          # shellcheck disable=SC2086 # architecture list is word-split
+          bash devtools/release/apk-previous-index.sh "$ARCHIVE_PUBLIC_URL" "$key" \
+            "$previous_dir" $PACKAGE_REPOSITORY_ARCHITECTURES
+          rm -rf apk-repo
+          for arch in $PACKAGE_REPOSITORY_ARCHITECTURES; do
+            mkdir -p "apk-repo/$arch"
+            cp "alpine-daily-stable-artifacts/$arch"/*.apk "apk-repo/$arch/"
+            for apk in "apk-repo/$arch"/*.apk; do
+              python3 -I devtools/release/apk-host-sign.py verify "$key" "$apk"
+            done
+            index="apk-repo/$arch/APKINDEX.tar.gz"
+            cp "unsigned-indexes/$arch/APKINDEX.tar.gz" "$index"
+            previous="$previous_dir/$arch/APKINDEX.tar.gz"
+            set -- --description "$ALPINE_INDEX_DESCRIPTION"
+            if [ -s "$previous" ]; then
+              set -- "$@" --previous "$previous" --public-key "$key" \
+                --keep-previous --newer-than-previous rsyslog
+            fi
+            python3 -I devtools/release/apk-host-sign.py check-index "$@" \
+              "$index" "apk-repo/$arch"/*.apk
+            # Drop expired daily versions before signing (only when the
+            # workflow sets ARCHIVE_RETENTION=daily-stable); the host GC
+            # deletes the files.
+            python3 -I devtools/release/daily-retention.py filter-apkindex "$index"
+            printf '%s\n' "$ALPINE_RSA_PRIVATE_KEY" |
+              python3 -I devtools/release/apk-host-sign.py sign --key-stdin "$key_name" "$index"
+            python3 -I devtools/release/apk-host-sign.py verify "$key" "$index"
+          done
+          cp "$key" "apk-repo/$key_name"
 
       - name: Generate snapshot
         env:
@@ -627,7 +766,7 @@ jobs:
 
   report_failure:
     name: report failure
-    needs: [preflight, build, publish, verify]
+    needs: [preflight, build, sign_packages, apk_index, publish, verify]
     if: >-
       always() &&
       github.event_name == 'schedule' &&

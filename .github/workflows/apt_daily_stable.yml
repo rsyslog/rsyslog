@@ -640,8 +640,6 @@ jobs:
       ARCHIVE_PUBLICATION_PUBLIC_KEY: >-
         ssh-ed25519
         AAAAC3NzaC1lZDI1NTE5AAAAICavKojThGK0MaNgezhI6qnU8dlrjC9d+Pqv8nQ60QnB
-      DEBIAN_DAILY_STABLE_GPG_PRIVATE_KEY: ${{ secrets.DEBIAN_DAILY_STABLE_GPG_PRIVATE_KEY }}
-      DEBIAN_DAILY_STABLE_GPG_PASSPHRASE: ${{ secrets.DEBIAN_DAILY_STABLE_GPG_PASSPHRASE }}
     steps:
       - name: Checkout archive automation
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -664,8 +662,7 @@ jobs:
           for variable in \
             ARCHIVE_GPG_FINGERPRINT \
             ARCHIVE_PREFIX \
-            ARCHIVE_PUBLIC_URL \
-            DEBIAN_DAILY_STABLE_GPG_PRIVATE_KEY; do
+            ARCHIVE_PUBLIC_URL; do
             [ -n "${!variable:-}" ] || {
               echo "$variable is empty" >&2
               exit 1
@@ -691,8 +688,15 @@ jobs:
           done
 
       - name: Import archive signing key
+        env:
+          # Only this step sees the private key.
+          DEBIAN_DAILY_STABLE_GPG_PRIVATE_KEY: ${{ secrets.DEBIAN_DAILY_STABLE_GPG_PRIVATE_KEY }}
         run: |
           set -euo pipefail
+          [ -n "${DEBIAN_DAILY_STABLE_GPG_PRIVATE_KEY:-}" ] || {
+            echo "DEBIAN_DAILY_STABLE_GPG_PRIVATE_KEY is empty" >&2
+            exit 1
+          }
           install -m 700 -d "$HOME/.gnupg"
           printf '%s\n' "$DEBIAN_DAILY_STABLE_GPG_PRIVATE_KEY" |
             gpg --batch --import
@@ -718,6 +722,8 @@ jobs:
             $PACKAGE_REPOSITORY_ARCHITECTURES
 
       - name: Generate signed incremental APT repository
+        env:
+          DEBIAN_DAILY_STABLE_GPG_PASSPHRASE: ${{ secrets.DEBIAN_DAILY_STABLE_GPG_PASSPHRASE }}
         run: |
           for arch in $PACKAGE_REPOSITORY_ARCHITECTURES; do
             "$GITHUB_WORKSPACE/$DEBIAN_DAILY_STABLE_HELPER" generate-repo \
