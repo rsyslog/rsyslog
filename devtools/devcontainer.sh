@@ -70,7 +70,21 @@ if [ "$no_pull" == "yes" ]; then
 	printf 'not pulling container (--no-pull)\n'
 else
 	printf 'pulling container...\n'
-	docker pull "$RSYSLOG_DEV_CONTAINER"
+	# Registry and CDN errors are usually transient, so retry before failing
+	# the whole job. A permanent error still fails, about 30 seconds later.
+	pull_attempt=1
+	pull_max_attempts=3
+	until docker pull "$RSYSLOG_DEV_CONTAINER"; do
+		if [ "$pull_attempt" -ge "$pull_max_attempts" ]; then
+			printf 'container pull failed after %d attempts\n' "$pull_attempt" >&2
+			exit 1
+		fi
+		pull_delay=$((pull_attempt * 10))
+		printf 'container pull failed (attempt %d of %d), retrying in %d seconds\n' \
+			"$pull_attempt" "$pull_max_attempts" "$pull_delay" >&2
+		sleep "$pull_delay"
+		pull_attempt=$((pull_attempt + 1))
+	done
 fi
 container_uid_args=
 container_uid_spec=
