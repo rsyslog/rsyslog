@@ -41,6 +41,17 @@ Package construction does not run for pull requests. Scheduled publishing is
 enabled; manual dispatch remains available for recovery and controlled
 end-to-end verification.
 
+openSUSE Leap 16.1 uses the same procedure through
+`opensuse_leap161_daily_stable.yml` and
+`opensuse-leap161-daily-stable-policy.yml`, which starts as a copy of the
+16.0 policy and follows Leap 16.1's own source RPM. Both callers share
+`devtools/release/opensuse-daily-stable.sh`; its `OPENSUSE_LEAP_RELEASE`
+variable (default `16.0`) selects the `.lp161`-style dist tag and the
+changelog text. Leap 16.1 publishes to `rpm/daily-stable/opensuse/leap/16.1`
+as the artifact `archive-publication-opensuse-leap-16.1` and is dispatch-only
+until its first publication passed install verification and the schedule is
+approved. Everything below that names 16.0 applies to 16.1 with the version
+changed.
 ## Archive layout and retention
 
 The repository URL ends in:

@@ -31,6 +31,8 @@ requires a current-upstream delta.
 | Fedora | 45 | x86_64, aarch64 | `rpm/daily-stable/fedora/45` | `fedora45_daily_stable.yml` |
 | Amazon Linux | 2023 | x86_64, aarch64 | `rpm/daily-stable/amazonlinux/2023` | `amazonlinux2023_daily_stable.yml` |
 | openSUSE Leap | 16.0 | x86_64, aarch64 | `rpm/daily-stable/opensuse/leap/16.0` | `opensuse_leap160_daily_stable.yml` |
+| openSUSE Leap | 16.1 | x86_64, aarch64 | `rpm/daily-stable/opensuse/leap/16.1` | `opensuse_leap161_daily_stable.yml` |
+| Alpine | 3.23 | x86_64, aarch64 | `apk/daily-stable/alpine/3.23` | `alpine323_daily_stable.yml` |
 | Alpine | 3.24 | x86_64, aarch64 | `apk/daily-stable/alpine/3.24` | `alpine324_daily_stable.yml` |
 | Alpine | 3.25 | x86_64, aarch64 | `apk/daily-stable/alpine/3.25` | `alpine325_daily_stable.yml` |
 
