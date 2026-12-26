@@ -34,6 +34,7 @@ name: collect flake evidence
       - fedora 45 daily stable
       - opensuse leap 16.0 daily stable
       - opensuse leap 16.1 daily stable
+      - scheduled stable import
       - sister library packages
       - distro security data
       - container image build

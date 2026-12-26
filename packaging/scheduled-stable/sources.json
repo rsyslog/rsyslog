@@ -1,0 +1,569 @@
+{
+  "_comment": [
+    "Sources of scheduled-stable releases, read by devtools/release/scheduled-stable-import.py.",
+    "Origin 'daily' promotes a tested daily unchanged; a release is never rebuilt.",
+    "Each repository is trusted only through its pinned key file (packaging/scheduled-stable/keys) and fingerprint.",
+    "See .github/SCHEDULED_STABLE_ARCHIVE.md."
+  ],
+  "repositories": {
+    "daily-alpine-3.23": {
+      "url": "https://packages.rsyslog.com/apk/daily-stable/alpine/3.23/{arch}/",
+      "key_file": "rsyslog-alpine-archive.rsa.pub",
+      "key_sha256": "91f85e18c2ec0b877392aba2c5fe14bba3205d90728f93b20a2cdf710209c28c",
+      "library_sources": [
+        "libestr",
+        "libfastjson",
+        "liblognorm",
+        "librelp",
+        "liblogging"
+      ]
+    },
+    "daily-alpine-3.24": {
+      "url": "https://packages.rsyslog.com/apk/daily-stable/alpine/3.24/{arch}/",
+      "key_file": "rsyslog-alpine-archive.rsa.pub",
+      "key_sha256": "91f85e18c2ec0b877392aba2c5fe14bba3205d90728f93b20a2cdf710209c28c",
+      "library_sources": [
+        "libestr",
+        "libfastjson",
+        "liblognorm",
+        "librelp",
+        "liblogging"
+      ]
+    },
+    "daily-alpine-3.25": {
+      "url": "https://packages.rsyslog.com/apk/daily-stable/alpine/3.25/{arch}/",
+      "key_file": "rsyslog-alpine-archive.rsa.pub",
+      "key_sha256": "91f85e18c2ec0b877392aba2c5fe14bba3205d90728f93b20a2cdf710209c28c",
+      "library_sources": [
+        "libestr",
+        "libfastjson",
+        "liblognorm",
+        "librelp",
+        "liblogging"
+      ]
+    },
+    "daily-amazonlinux-2023": {
+      "url": "https://packages.rsyslog.com/rpm/daily-stable/amazonlinux/2023/{arch}/",
+      "package_key_file": "rsyslog-archive-poc.asc",
+      "package_key_fingerprint": "47F0AD6D15F4EF9C406755D3BFA0FB9486074E4D",
+      "key_file": "rsyslog-archive-poc.asc",
+      "key_fingerprint": "47F0AD6D15F4EF9C406755D3BFA0FB9486074E4D",
+      "srpm_url": "https://packages.rsyslog.com/rpm/daily-stable/amazonlinux/2023/SRPMS/",
+      "library_sources": [
+        "libestr",
+        "libfastjson4",
+        "liblognorm5",
+        "librelp",
+        "liblogging"
+      ]
+    },
+    "daily-debian-12": {
+      "url": "https://packages.rsyslog.com/apt/daily-stable/debian/12/",
+      "layout": "dists",
+      "suite": "bookworm",
+      "component": "main",
+      "key_file": "rsyslog-archive-poc.asc",
+      "key_fingerprint": "47F0AD6D15F4EF9C406755D3BFA0FB9486074E4D",
+      "library_sources": [
+        "libestr",
+        "libfastjson",
+        "liblognorm",
+        "librelp",
+        "liblogging"
+      ]
+    },
+    "daily-debian-13": {
+      "url": "https://packages.rsyslog.com/apt/daily-stable/debian/13/",
+      "layout": "dists",
+      "suite": "trixie",
+      "component": "main",
+      "key_file": "rsyslog-archive-poc.asc",
+      "key_fingerprint": "47F0AD6D15F4EF9C406755D3BFA0FB9486074E4D",
+      "library_sources": [
+        "libestr",
+        "libfastjson",
+        "liblognorm",
+        "librelp",
+        "liblogging"
+      ]
+    },
+    "daily-el-10": {
+      "url": "https://packages.rsyslog.com/rpm/daily-stable/el/10/{arch}/",
+      "package_key_file": "rsyslog-archive-poc.asc",
+      "package_key_fingerprint": "47F0AD6D15F4EF9C406755D3BFA0FB9486074E4D",
+      "key_file": "rsyslog-archive-poc.asc",
+      "key_fingerprint": "47F0AD6D15F4EF9C406755D3BFA0FB9486074E4D",
+      "srpm_url": "https://packages.rsyslog.com/rpm/daily-stable/el/10/SRPMS/",
+      "library_sources": [
+        "libestr",
+        "libfastjson4",
+        "liblognorm5",
+        "librelp",
+        "liblogging"
+      ]
+    },
+    "daily-el-8": {
+      "url": "https://packages.rsyslog.com/rpm/daily-stable/el/8/{arch}/",
+      "package_key_file": "rsyslog-archive-poc.asc",
+      "package_key_fingerprint": "47F0AD6D15F4EF9C406755D3BFA0FB9486074E4D",
+      "key_file": "rsyslog-archive-poc.asc",
+      "key_fingerprint": "47F0AD6D15F4EF9C406755D3BFA0FB9486074E4D",
+      "srpm_url": "https://packages.rsyslog.com/rpm/daily-stable/el/8/SRPMS/",
+      "library_sources": [
+        "libestr",
+        "libfastjson4",
+        "liblognorm5",
+        "librelp",
+        "liblogging"
+      ]
+    },
+    "daily-el-9": {
+      "url": "https://packages.rsyslog.com/rpm/daily-stable/el/9/{arch}/",
+      "package_key_file": "rsyslog-archive-poc.asc",
+      "package_key_fingerprint": "47F0AD6D15F4EF9C406755D3BFA0FB9486074E4D",
+      "key_file": "rsyslog-archive-poc.asc",
+      "key_fingerprint": "47F0AD6D15F4EF9C406755D3BFA0FB9486074E4D",
+      "srpm_url": "https://packages.rsyslog.com/rpm/daily-stable/el/9/SRPMS/",
+      "library_sources": [
+        "libestr",
+        "libfastjson4",
+        "liblognorm5",
+        "librelp",
+        "liblogging"
+      ]
+    },
+    "daily-fedora-44": {
+      "url": "https://packages.rsyslog.com/rpm/daily-stable/fedora/44/{arch}/",
+      "package_key_file": "rsyslog-archive-poc.asc",
+      "package_key_fingerprint": "47F0AD6D15F4EF9C406755D3BFA0FB9486074E4D",
+      "key_file": "rsyslog-archive-poc.asc",
+      "key_fingerprint": "47F0AD6D15F4EF9C406755D3BFA0FB9486074E4D",
+      "srpm_url": "https://packages.rsyslog.com/rpm/daily-stable/fedora/44/SRPMS/",
+      "library_sources": [
+        "libestr",
+        "libfastjson4",
+        "liblognorm5",
+        "librelp",
+        "liblogging"
+      ]
+    },
+    "daily-fedora-45": {
+      "url": "https://packages.rsyslog.com/rpm/daily-stable/fedora/45/{arch}/",
+      "package_key_file": "rsyslog-archive-poc.asc",
+      "package_key_fingerprint": "47F0AD6D15F4EF9C406755D3BFA0FB9486074E4D",
+      "key_file": "rsyslog-archive-poc.asc",
+      "key_fingerprint": "47F0AD6D15F4EF9C406755D3BFA0FB9486074E4D",
+      "srpm_url": "https://packages.rsyslog.com/rpm/daily-stable/fedora/45/SRPMS/",
+      "library_sources": [
+        "libestr",
+        "libfastjson4",
+        "liblognorm5",
+        "librelp",
+        "liblogging"
+      ]
+    },
+    "daily-opensuse-leap-16.0": {
+      "url": "https://packages.rsyslog.com/rpm/daily-stable/opensuse/leap/16.0/{arch}/",
+      "package_key_file": "rsyslog-archive-poc.asc",
+      "package_key_fingerprint": "47F0AD6D15F4EF9C406755D3BFA0FB9486074E4D",
+      "key_file": "rsyslog-archive-poc.asc",
+      "key_fingerprint": "47F0AD6D15F4EF9C406755D3BFA0FB9486074E4D",
+      "srpm_url": "https://packages.rsyslog.com/rpm/daily-stable/opensuse/leap/16.0/SRPMS/",
+      "library_sources": [
+        "libestr",
+        "libfastjson4",
+        "liblognorm5",
+        "librelp",
+        "liblogging"
+      ]
+    },
+    "daily-opensuse-leap-16.1": {
+      "url": "https://packages.rsyslog.com/rpm/daily-stable/opensuse/leap/16.1/{arch}/",
+      "package_key_file": "rsyslog-archive-poc.asc",
+      "package_key_fingerprint": "47F0AD6D15F4EF9C406755D3BFA0FB9486074E4D",
+      "srpm_url": "https://packages.rsyslog.com/rpm/daily-stable/opensuse/leap/16.1/SRPMS/",
+      "library_sources": [
+        "libestr",
+        "libfastjson4",
+        "liblognorm5",
+        "librelp",
+        "liblogging"
+      ],
+      "key_file": "rsyslog-archive-poc.asc",
+      "key_fingerprint": "47F0AD6D15F4EF9C406755D3BFA0FB9486074E4D"
+    },
+    "daily-ubuntu-22.04": {
+      "url": "https://packages.rsyslog.com/apt/daily-stable/ubuntu/22.04/",
+      "layout": "dists",
+      "suite": "jammy",
+      "component": "main",
+      "key_file": "rsyslog-archive-poc.asc",
+      "key_fingerprint": "47F0AD6D15F4EF9C406755D3BFA0FB9486074E4D",
+      "library_sources": [
+        "libestr",
+        "libfastjson",
+        "liblognorm",
+        "librelp",
+        "liblogging"
+      ]
+    },
+    "daily-ubuntu-24.04": {
+      "url": "https://packages.rsyslog.com/apt/daily-stable/ubuntu/24.04/",
+      "layout": "dists",
+      "suite": "noble",
+      "component": "main",
+      "key_file": "rsyslog-archive-poc.asc",
+      "key_fingerprint": "47F0AD6D15F4EF9C406755D3BFA0FB9486074E4D",
+      "library_sources": [
+        "libestr",
+        "libfastjson",
+        "liblognorm",
+        "librelp",
+        "liblogging"
+      ]
+    },
+    "daily-ubuntu-26.04": {
+      "url": "https://packages.rsyslog.com/apt/daily-stable/ubuntu/26.04/",
+      "layout": "dists",
+      "suite": "resolute",
+      "component": "main",
+      "key_file": "rsyslog-archive-poc.asc",
+      "key_fingerprint": "47F0AD6D15F4EF9C406755D3BFA0FB9486074E4D",
+      "library_sources": [
+        "libestr",
+        "libfastjson",
+        "liblognorm",
+        "librelp",
+        "liblogging"
+      ]
+    },
+    "libs-amazonlinux-2023": {
+      "url": "https://packages.rsyslog.com/rpm/libs/amazonlinux/2023/{arch}/",
+      "provides_rsyslog": false,
+      "library_sources": [
+        "libestr",
+        "libfastjson4",
+        "liblognorm5",
+        "librelp",
+        "liblogging",
+        "adisconbuild-librdkafka"
+      ],
+      "package_key_file": "rsyslog-archive-poc.asc",
+      "package_key_fingerprint": "47F0AD6D15F4EF9C406755D3BFA0FB9486074E4D",
+      "key_file": "rsyslog-archive-poc.asc",
+      "key_fingerprint": "47F0AD6D15F4EF9C406755D3BFA0FB9486074E4D",
+      "srpm_url": "https://packages.rsyslog.com/rpm/libs/amazonlinux/2023/SRPMS/"
+    },
+    "libs-el-8": {
+      "url": "https://packages.rsyslog.com/rpm/libs/el/8/{arch}/",
+      "provides_rsyslog": false,
+      "library_sources": [
+        "libestr",
+        "libfastjson4",
+        "liblognorm5",
+        "librelp",
+        "liblogging",
+        "adisconbuild-librdkafka"
+      ],
+      "package_key_file": "rsyslog-archive-poc.asc",
+      "package_key_fingerprint": "47F0AD6D15F4EF9C406755D3BFA0FB9486074E4D",
+      "key_file": "rsyslog-archive-poc.asc",
+      "key_fingerprint": "47F0AD6D15F4EF9C406755D3BFA0FB9486074E4D",
+      "srpm_url": "https://packages.rsyslog.com/rpm/libs/el/8/SRPMS/"
+    }
+  },
+  "targets": {
+    "alpine-3.23": {
+      "family": "apk",
+      "label": "Alpine 3.23",
+      "prefix": "apk/scheduled-stable/alpine/3.23",
+      "image": "alpine:3.23",
+      "origins": {
+        "daily": {
+          "architectures": [
+            "x86_64",
+            "aarch64"
+          ],
+          "repositories": [
+            "daily-alpine-3.23"
+          ]
+        }
+      }
+    },
+    "alpine-3.24": {
+      "family": "apk",
+      "label": "Alpine 3.24",
+      "prefix": "apk/scheduled-stable/alpine/3.24",
+      "image": "alpine:3.24",
+      "origins": {
+        "daily": {
+          "architectures": [
+            "x86_64",
+            "aarch64"
+          ],
+          "repositories": [
+            "daily-alpine-3.24"
+          ]
+        }
+      }
+    },
+    "alpine-3.25": {
+      "family": "apk",
+      "label": "Alpine 3.25",
+      "prefix": "apk/scheduled-stable/alpine/3.25",
+      "image": "alpine:3.25",
+      "origins": {
+        "daily": {
+          "architectures": [
+            "x86_64",
+            "aarch64"
+          ],
+          "repositories": [
+            "daily-alpine-3.25"
+          ]
+        }
+      }
+    },
+    "amazonlinux-2023": {
+      "family": "rpm",
+      "label": "Amazon Linux 2023",
+      "prefix": "rpm/scheduled-stable/amazonlinux/2023",
+      "repo_name": "amazonlinux2023",
+      "image": "amazonlinux:2023",
+      "origins": {
+        "daily": {
+          "architectures": [
+            "x86_64",
+            "aarch64"
+          ],
+          "repositories": [
+            "daily-amazonlinux-2023",
+            "libs-amazonlinux-2023"
+          ]
+        }
+      }
+    },
+    "debian-12": {
+      "family": "apt",
+      "label": "Debian 12",
+      "prefix": "apt/scheduled-stable/debian/12",
+      "suite": "bookworm",
+      "component": "main",
+      "image": "debian:12",
+      "origins": {
+        "daily": {
+          "architectures": [
+            "amd64",
+            "arm64"
+          ],
+          "repositories": [
+            "daily-debian-12"
+          ]
+        }
+      }
+    },
+    "debian-13": {
+      "family": "apt",
+      "label": "Debian 13",
+      "prefix": "apt/scheduled-stable/debian/13",
+      "suite": "trixie",
+      "component": "main",
+      "image": "debian:13",
+      "origins": {
+        "daily": {
+          "architectures": [
+            "amd64",
+            "arm64"
+          ],
+          "repositories": [
+            "daily-debian-13"
+          ]
+        }
+      }
+    },
+    "el-10": {
+      "family": "rpm",
+      "label": "Enterprise Linux 10",
+      "prefix": "rpm/scheduled-stable/el/10",
+      "repo_name": "el10",
+      "image": "almalinux:10",
+      "origins": {
+        "daily": {
+          "architectures": [
+            "x86_64",
+            "aarch64"
+          ],
+          "repositories": [
+            "daily-el-10"
+          ]
+        }
+      }
+    },
+    "el-8": {
+      "family": "rpm",
+      "label": "Enterprise Linux 8",
+      "prefix": "rpm/scheduled-stable/el/8",
+      "repo_name": "el8",
+      "image": "almalinux:8",
+      "origins": {
+        "daily": {
+          "architectures": [
+            "x86_64",
+            "aarch64"
+          ],
+          "repositories": [
+            "daily-el-8",
+            "libs-el-8"
+          ]
+        }
+      }
+    },
+    "el-9": {
+      "family": "rpm",
+      "label": "Enterprise Linux 9",
+      "prefix": "rpm/scheduled-stable/el/9",
+      "repo_name": "el9",
+      "image": "almalinux:9",
+      "origins": {
+        "daily": {
+          "architectures": [
+            "x86_64",
+            "aarch64"
+          ],
+          "repositories": [
+            "daily-el-9"
+          ]
+        }
+      }
+    },
+    "fedora-44": {
+      "family": "rpm",
+      "label": "Fedora 44",
+      "prefix": "rpm/scheduled-stable/fedora/44",
+      "repo_name": "fedora44",
+      "image": "fedora:44",
+      "origins": {
+        "daily": {
+          "architectures": [
+            "x86_64",
+            "aarch64"
+          ],
+          "repositories": [
+            "daily-fedora-44"
+          ]
+        }
+      }
+    },
+    "fedora-45": {
+      "family": "rpm",
+      "label": "Fedora 45",
+      "prefix": "rpm/scheduled-stable/fedora/45",
+      "repo_name": "fedora45",
+      "image": "fedora:45",
+      "origins": {
+        "daily": {
+          "architectures": [
+            "x86_64",
+            "aarch64"
+          ],
+          "repositories": [
+            "daily-fedora-45"
+          ]
+        }
+      }
+    },
+    "opensuse-leap-16.0": {
+      "family": "rpm",
+      "label": "openSUSE Leap 16.0",
+      "prefix": "rpm/scheduled-stable/opensuse/leap/16.0",
+      "repo_name": "opensuse-leap16.0",
+      "image": "opensuse/leap:16.0",
+      "origins": {
+        "daily": {
+          "architectures": [
+            "x86_64",
+            "aarch64"
+          ],
+          "repositories": [
+            "daily-opensuse-leap-16.0"
+          ]
+        }
+      }
+    },
+    "opensuse-leap-16.1": {
+      "family": "rpm",
+      "label": "openSUSE Leap 16.1",
+      "prefix": "rpm/scheduled-stable/opensuse/leap/16.1",
+      "repo_name": "opensuse-leap16.1",
+      "image": "opensuse/leap:16.1",
+      "origins": {
+        "daily": {
+          "architectures": [
+            "x86_64",
+            "aarch64"
+          ],
+          "repositories": [
+            "daily-opensuse-leap-16.1"
+          ]
+        }
+      }
+    },
+    "ubuntu-22.04": {
+      "family": "apt",
+      "label": "Ubuntu 22.04",
+      "prefix": "apt/scheduled-stable/ubuntu/22.04",
+      "suite": "jammy",
+      "component": "main",
+      "image": "ubuntu:22.04",
+      "origins": {
+        "daily": {
+          "architectures": [
+            "amd64",
+            "arm64"
+          ],
+          "repositories": [
+            "daily-ubuntu-22.04"
+          ]
+        }
+      }
+    },
+    "ubuntu-24.04": {
+      "family": "apt",
+      "label": "Ubuntu 24.04",
+      "prefix": "apt/scheduled-stable/ubuntu/24.04",
+      "suite": "noble",
+      "component": "main",
+      "image": "ubuntu:24.04",
+      "origins": {
+        "daily": {
+          "architectures": [
+            "amd64",
+            "arm64"
+          ],
+          "repositories": [
+            "daily-ubuntu-24.04"
+          ]
+        }
+      }
+    },
+    "ubuntu-26.04": {
+      "family": "apt",
+      "label": "Ubuntu 26.04",
+      "prefix": "apt/scheduled-stable/ubuntu/26.04",
+      "suite": "resolute",
+      "component": "main",
+      "image": "ubuntu:26.04",
+      "origins": {
+        "daily": {
+          "architectures": [
+            "amd64",
+            "arm64"
+          ],
+          "repositories": [
+            "daily-ubuntu-26.04"
+          ]
+        }
+      }
+    }
+  }
+}
