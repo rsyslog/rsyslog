@@ -17,6 +17,7 @@ built here.
 | `fedora-44`, `fedora-45` | all | distribution names | `rpm/libs/fedora/<44\|45>` | target container |
 | `amazonlinux-2023` | all | distribution names | `rpm/libs/amazonlinux/2023` | target container |
 | `opensuse-leap-16.0`, `opensuse-leap-16.1` | all | openSUSE names: `libestr0`, `libfastjson4`, `liblognorm5`, `librelp0`, `liblogging0` (plus `-devel`) | `rpm/libs/opensuse/leap/<16.0\|16.1>` | target container (zypper) |
+| `sles-15.7` | all | openSUSE names (as Leap) | `rpm/libs/sles/15.7` | SLE BCI 15 SP7 container (zypper) |
 
 "All" is libestr, libfastjson, liblognorm, librelp and liblogging, built in
 the order of the build graph.  Each package has `-devel`; liblognorm also
@@ -65,8 +66,8 @@ On targets whose distribution ships the libraries, the release gets the
 prefix `100.` (`libestr-0.1.11-100.1.el9`): distribution and our package
 often have the same upstream version (libestr 0.1.11), and ours must sort
 higher.  Distribution releases there are far below 100.
-Leap releases are `160000.<n>` (16.0) and `160100.<n>` (16.1), so the Leap
-targets use the prefix `200000.` (`libestr0-0.1.11-200000.1.lp160`); their
+Leap releases are `160000.<n>` (16.0) and `160100.<n>` (16.1), SLES 15 SP7
+releases `150700.<n>`, so the SUSE targets use the prefix `200000.` (`libestr0-0.1.11-200000.1.lp160`); their
 specs are in `packaging/rpm/archive-libs/suse/` (openSUSE has no
 `liblognorm-utils`: `lognormalizer` is in `liblognorm5`, as in openSUSE).
 The source checksums, specs and build log are kept in the run's snapshot

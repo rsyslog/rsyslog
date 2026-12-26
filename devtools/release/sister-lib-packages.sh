@@ -168,6 +168,24 @@ TARGET_RELEASE_PREFIX="200000."
 TARGET_SPEC_SUBDIR="suse"
 EOF
       ;;
+    sles-15.7)
+      # SLES 15 SP7, built in the free SLE BCI image (its SLE_BCI
+      # repository is a subset of SLES).  The openSUSE specs and names
+      # apply; SLES 15 SP7 releases are 150700.<n>, so ours start at
+      # 200000.
+      cat <<'EOF'
+TARGET_LIBRARIES="libestr libfastjson liblognorm librelp liblogging"
+TARGET_PREFIX="rpm/libs/sles/15.7"
+TARGET_DISTRO_NAME="SUSE Linux Enterprise Server 15 SP7"
+TARGET_BUILD_MODE="zypper"
+TARGET_BUILD_IMAGE="registry.suse.com/bci/bci-base:15.7"
+TARGET_MOCK_TEMPLATE=""
+TARGET_ARCHITECTURES="x86_64 aarch64"
+TARGET_DIST_TAG=".sles157"
+TARGET_RELEASE_PREFIX="200000."
+TARGET_SPEC_SUBDIR="suse"
+EOF
+      ;;
     *) die "unknown target: $target" ;;
   esac
 }
@@ -197,11 +215,11 @@ spec_name() {
 cmd_package_name() {
   local target="$1" library="$2"
   case "$target:$library" in
-    opensuse-*:libestr) echo libestr0 ;;
-    opensuse-*:libfastjson) echo libfastjson4 ;;
-    opensuse-*:liblognorm) echo liblognorm5 ;;
-    opensuse-*:librelp) echo librelp0 ;;
-    opensuse-*:liblogging) echo liblogging0 ;;
+    opensuse-*:libestr | sles-*:libestr) echo libestr0 ;;
+    opensuse-*:libfastjson | sles-*:libfastjson) echo libfastjson4 ;;
+    opensuse-*:liblognorm | sles-*:liblognorm) echo liblognorm5 ;;
+    opensuse-*:librelp | sles-*:librelp) echo librelp0 ;;
+    opensuse-*:liblogging | sles-*:liblogging) echo liblogging0 ;;
     *) spec_name "$target" "$library" ;;
   esac
 }
