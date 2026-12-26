@@ -11,6 +11,9 @@ ARG UBUNTU_VERSION="24.04"
 ARG RSYSLOG_IMG_VERSION="unset"
 ARG BUILD_DATE="unknown"
 ARG VCS_REF="unknown"
+# Packages this layer adds. The Makefile overrides the list when the image
+# family is built from the package archive (PACKAGE_SOURCE=archive).
+ARG RSYSLOG_PACKAGES="rsyslog-elasticsearch rsyslog-kafka rsyslog-omhttp rsyslog-relp rsyslog-openssl"
 
 # Use the rsyslog/rsyslog (standard) image as the base.
 # This ensures common modules, core rsyslog setup, and imhttp are inherited.
@@ -22,6 +25,7 @@ ARG RSYSLOG_IMG_VERSION
 ARG BASE_IMAGE_TAG
 ARG BUILD_DATE
 ARG VCS_REF
+ARG RSYSLOG_PACKAGES
 
 # The standard base image defaults to syslog:adm; collector installs extra
 # packages and still needs root at runtime for low default listener ports and
@@ -49,12 +53,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 # Install additional rsyslog modules/packages specific to the collector's role.
 # Includes TLS support via OpenSSL (rsyslog-openssl) for secure log collection.
 RUN apt-get -o APT::Update::Error-Mode=any update && \
-    apt-get install -y --no-install-recommends \
-        rsyslog-elasticsearch \
-        rsyslog-kafka \
-        rsyslog-omhttp \
-        rsyslog-relp \
-        rsyslog-openssl \
+    apt-get install -y --no-install-recommends ${RSYSLOG_PACKAGES} \
     && apt-get clean && \
     rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 

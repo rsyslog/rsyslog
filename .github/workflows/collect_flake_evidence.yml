@@ -34,6 +34,7 @@ name: collect flake evidence
       - opensuse leap 16.0 daily stable
       - sister library packages
       - distro security data
+      - container image build
     types: [completed]
   workflow_dispatch:
     inputs:

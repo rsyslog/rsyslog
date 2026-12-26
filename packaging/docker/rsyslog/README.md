@@ -69,6 +69,34 @@ channel explicitly:
 make all PPA_CHANNEL=daily-stable
 ```
 
+### Building from the project package archive
+
+The same image family can be built from the project's own package archive
+instead of the PPA:
+
+```bash
+make all PACKAGE_SOURCE=archive
+```
+
+This uses Ubuntu 26.04 and the daily-stable packages from
+`packages.rsyslog.com`, which follow the distribution-native package layout.
+The images are then composed from the profile packages: the minimal image
+installs `rsyslog` and `rsyslog-extras`, the standard image adds
+`rsyslog-standard` and `rsyslog-imhttp`, the collector adds `rsyslog-kafka`,
+and the Docker-logs image adds `rsyslog-docker`.
+
+The archive signing key is fetched from the archive over HTTPS and checked
+against a pinned fingerprint (`ARCHIVE_APT_KEY_FINGERPRINT` in the Makefile).
+The build fails unless the served key file holds exactly that one key. After
+a key rotation, update the Makefile default or pass the new value:
+
+```bash
+make all PACKAGE_SOURCE=archive ARCHIVE_APT_KEY_FINGERPRINT=<fingerprint>
+```
+
+This source is for local builds and CI. Release-tagged images keep using the
+PPA, and the release targets refuse `PACKAGE_SOURCE=archive`.
+
 Stable container tags are expected to follow the rsyslog release train:
 
 - rsyslog release version `8.2602.0`

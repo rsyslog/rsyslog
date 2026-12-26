@@ -98,3 +98,78 @@ jobs:
             -e VESPA_PORT=8080 \
             "rsyslog/rsyslog-etl:${tag}" \
             rsyslogd -N1 -f /etc/rsyslog.conf
+
+      - name: Build rsyslog container family from the package archive
+        # Second, non-release build of the same family from the project's
+        # own package archive (Ubuntu 26.04, distribution-native layout).
+        # The PPA-backed build above stays the release path.
+        env:
+          IMAGE_TAG_SUFFIX: ${{ steps.build_containers.outputs.short_sha }}
+          ARCHIVE_APT_KEY_FINGERPRINT: ${{ vars.DEBIAN_DAILY_STABLE_GPG_FINGERPRINT }}
+        run: |
+          make -C packaging/docker/rsyslog all \
+            PACKAGE_SOURCE=archive VERSION="ci-archive-${IMAGE_TAG_SUFFIX}" \
+            ${ARCHIVE_APT_KEY_FINGERPRINT:+"ARCHIVE_APT_KEY_FINGERPRINT=$ARCHIVE_APT_KEY_FINGERPRINT"}
+
+      - name: Smoke-test archive-based container family
+        id: archive_smoke
+        # Same contracts as above. The numeric id of the packaged syslog
+        # user is a property of the base image, so this checks the name.
+        # The standard image must carry every module of rsyslog-standard
+        # plus imhttp, which is what the profile lists and the load test
+        # assert.
+        env:
+          IMAGE_TAG_SUFFIX: ${{ steps.build_containers.outputs.short_sha }}
+        run: |
+          set -euo pipefail
+          tag="ci-archive-${IMAGE_TAG_SUFFIX}"
+          devtools/ci-flake-phase.sh begin container-archive-smoke custom
+          set +e
+          (
+            set -euo pipefail
+            for image in rsyslog-minimal rsyslog; do
+              user="$(docker run --rm --entrypoint id "rsyslog/${image}:${tag}" -un)"
+              [ "$user" = syslog ]
+              docker run --rm "rsyslog/${image}:${tag}" \
+                rsyslogd -N1 -f /etc/rsyslog.conf
+            done
+
+            docker run --rm --entrypoint sh "rsyslog/rsyslog:${tag}" -c '
+              set -e
+              test -s /usr/share/rsyslog/profiles/rsyslog-standard.modules
+              for module in $(cat /usr/share/rsyslog/profiles/rsyslog-standard.modules) imhttp; do
+                printf "module(load=\"%s\")\naction(type=\"omfile\" file=\"/dev/null\")\n" \
+                  "$module" > /tmp/load.conf
+                rsyslogd -N1 -f /tmp/load.conf
+              done'
+
+            docker run --rm \
+              -e ENABLE_RELP=on \
+              "rsyslog/rsyslog-collector:${tag}" \
+              rsyslogd -N1 -f /etc/rsyslog.conf
+
+            docker run --rm \
+              -e REMOTE_SERVER_NAME=collector \
+              -e REMOTE_SERVER_PORT=514 \
+              "rsyslog/rsyslog-dockerlogs:${tag}" \
+              rsyslogd -N1 -f /etc/rsyslog.conf
+
+            docker run --rm \
+              -e VESPA_NAMESPACE=default \
+              -e VESPA_DOCTYPE=logs \
+              -e VESPA_SERVER=vespa \
+              -e VESPA_PORT=8080 \
+              "rsyslog/rsyslog-etl:${tag}" \
+              rsyslogd -N1 -f /etc/rsyslog.conf
+          )
+          smoke_status=$?
+          set -e
+          devtools/ci-flake-phase.sh end \
+            container-archive-smoke custom "$smoke_status"
+          exit "$smoke_status"
+
+      - name: Upload archive smoke-test failure evidence
+        if: failure() && steps.archive_smoke.outcome == 'failure'
+        uses: $/.github/actions/upload-flake-evidence
+        with:
+          job-name: container image build from the package archive

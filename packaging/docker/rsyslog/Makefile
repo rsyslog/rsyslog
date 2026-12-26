@@ -48,6 +48,43 @@ RELEASE_VERSION = $(strip $(shell \
 # Default OCI metadata values for local builds.
 BUILD_DATE ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 VCS_REF ?= $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)
+# Package source for local and CI builds.
+#   ppa      (default) the Adiscon PPA selected by PPA_CHANNEL.
+#   archive  the project's own package archive (daily stable, Ubuntu 26.04)
+#            with the distribution-native package layout: the images are
+#            composed from the rsyslog-extras and rsyslog-standard packages.
+# The release targets keep using the PPA; see check_release_package_source.
+PACKAGE_SOURCE ?= ppa
+ARCHIVE_UBUNTU_VERSION ?= 26.04
+ARCHIVE_APT_SUITE ?= resolute
+ARCHIVE_APT_URL ?= https://packages.rsyslog.com/apt/daily-stable/ubuntu/$(ARCHIVE_UBUNTU_VERSION)
+# Pinned fingerprint of the archive signing key. The build fails unless the
+# key file served by the archive holds exactly this key. Update on rotation.
+ARCHIVE_APT_KEY_FINGERPRINT ?= 47F0AD6D15F4EF9C406755D3BFA0FB9486074E4D
+ifeq ($(PACKAGE_SOURCE),archive)
+RSYSLOG_APT_PPA =
+RSYSLOG_APT_ORIGIN = Adiscon
+SOURCE_BUILD_ARGS = --build-arg UBUNTU_VERSION="$(ARCHIVE_UBUNTU_VERSION)" \
+                    --build-arg RSYSLOG_APT_ARCHIVE_URL="$(ARCHIVE_APT_URL)" \
+                    --build-arg RSYSLOG_APT_SUITE="$(ARCHIVE_APT_SUITE)" \
+                    --build-arg RSYSLOG_APT_KEY_FINGERPRINT="$(ARCHIVE_APT_KEY_FINGERPRINT)" \
+                    --build-arg RSYSLOG_PACKAGES="rsyslog rsyslog-extras"
+STANDARD_PACKAGE_ARGS = --build-arg UBUNTU_VERSION="$(ARCHIVE_UBUNTU_VERSION)" \
+                        --build-arg RSYSLOG_PACKAGES="rsyslog-standard rsyslog-imhttp"
+COLLECTOR_PACKAGE_ARGS = --build-arg UBUNTU_VERSION="$(ARCHIVE_UBUNTU_VERSION)" \
+                         --build-arg RSYSLOG_PACKAGES="rsyslog-kafka"
+DOCKERLOGS_PACKAGE_ARGS = --build-arg UBUNTU_VERSION="$(ARCHIVE_UBUNTU_VERSION)" \
+                          --build-arg RSYSLOG_PACKAGES="rsyslog-docker"
+ETL_PACKAGE_ARGS = --build-arg UBUNTU_VERSION="$(ARCHIVE_UBUNTU_VERSION)" \
+                   --build-arg RSYSLOG_PACKAGES=""
+else
+SOURCE_BUILD_ARGS =
+STANDARD_PACKAGE_ARGS =
+COLLECTOR_PACKAGE_ARGS =
+DOCKERLOGS_PACKAGE_ARGS =
+ETL_PACKAGE_ARGS =
+endif
+
 OCI_BUILD_ARGS = --build-arg BUILD_DATE="$(BUILD_DATE)" \
                  --build-arg VCS_REF="$(VCS_REF)"
 PPA_BUILD_ARGS = --build-arg RSYSLOG_APT_PPA="$(RSYSLOG_APT_PPA)" \
@@ -159,6 +196,15 @@ etl: build_etl_image
 # --- Core Build Logic ---
 
 check_build_channel:
+	@case "$(PACKAGE_SOURCE)" in \
+		ppa) ;; \
+		archive) \
+			echo "Using the package archive $(ARCHIVE_APT_URL) ($(ARCHIVE_APT_SUITE))" ;; \
+		*) \
+			echo "ERROR: invalid PACKAGE_SOURCE=$(PACKAGE_SOURCE)." >&2; \
+			echo "Expected one of: ppa, archive" >&2; \
+			exit 1 ;; \
+	esac
 	@case "$(PPA_CHANNEL)" in \
 		stable|daily-stable) \
 			echo "Using container PPA channel $(PPA_CHANNEL) ($(RSYSLOG_APT_PPA))" ;; \
@@ -181,6 +227,7 @@ build_minimal_image: check_build_channel \
 		              -t $(MINIMAL_IMAGE_TAG) \
 		              $(OCI_BUILD_ARGS) \
 		              $(PPA_BUILD_ARGS) \
+		              $(SOURCE_BUILD_ARGS) \
 		              --build-arg RSYSLOG_IMG_VERSION=$(VERSION) \
 		              -f ./minimal/Dockerfile ./minimal
 
@@ -193,6 +240,7 @@ build_standard_image: build_minimal_image ./standard/Dockerfile # Add ./standard
 		              -t $(STANDARD_IMAGE_TAG) \
 		              --build-arg BASE_IMAGE_TAG=$(MINIMAL_IMAGE_TAG) \
 		              $(OCI_BUILD_ARGS) \
+		              $(STANDARD_PACKAGE_ARGS) \
 		              --build-arg RSYSLOG_IMG_VERSION=$(VERSION) \
 		              -f ./standard/Dockerfile ./standard
 
@@ -208,6 +256,7 @@ build_collector_image: build_standard_image \
 		              -t $(COLLECTOR_IMAGE_TAG) \
 		              --build-arg BASE_IMAGE_TAG=$(STANDARD_IMAGE_TAG) \
 		              $(OCI_BUILD_ARGS) \
+		              $(COLLECTOR_PACKAGE_ARGS) \
 		              --build-arg RSYSLOG_IMG_VERSION=$(VERSION) \
 		              -f ./collector/Dockerfile ./collector
 
@@ -222,6 +271,7 @@ build_dockerlogs_image: build_standard_image \
 		              -t $(DOCKERLOGS_IMAGE_TAG) \
 		              --build-arg BASE_IMAGE_TAG=$(STANDARD_IMAGE_TAG) \
 		              $(OCI_BUILD_ARGS) \
+		              $(DOCKERLOGS_PACKAGE_ARGS) \
 		              --build-arg RSYSLOG_IMG_VERSION=$(VERSION) \
 		              -f ./dockerlogs/Dockerfile ./dockerlogs
 
@@ -237,6 +287,7 @@ build_etl_image: build_standard_image \
 		              -t $(ETL_IMAGE_TAG) \
 		              --build-arg BASE_IMAGE_TAG=$(STANDARD_IMAGE_TAG) \
 		              $(OCI_BUILD_ARGS) \
+		              $(ETL_PACKAGE_ARGS) \
 		              --build-arg RSYSLOG_IMG_VERSION=$(VERSION) \
 		              -f ./etl/Dockerfile ./etl
 
@@ -286,7 +337,15 @@ check_release_inputs:
 	@if [ -n "$(RSYSLOG_VERSION)" ]; then echo "Using rsyslog release version $(RSYSLOG_VERSION)"; fi
 	@echo "Derived container tag $(RELEASE_VERSION)"
 
-check_ppa_release_ready: check_release_inputs
+# Release-tagged images are downstream of PPA readiness. The archive source
+# is for local and CI builds until the archive is declared production-ready.
+check_release_package_source:
+	@if [ "$(PACKAGE_SOURCE)" != "ppa" ]; then \
+		echo "ERROR: release targets require PACKAGE_SOURCE=ppa." >&2; \
+		exit 1; \
+	fi
+
+check_ppa_release_ready: check_release_package_source check_release_inputs
 	@echo "--- Checking Adiscon PPA readiness for VERSION=$(RELEASE_VERSION) ---"
 	@docker run --rm ubuntu:$(RELEASE_UBUNTU_VERSION) bash -lc " \
 		set -e; \
