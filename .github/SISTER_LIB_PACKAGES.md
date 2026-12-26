@@ -85,6 +85,51 @@ below
 
 The server poller accepts only `schedule` and `workflow_dispatch` runs.
 
+## Alpine targets
+
+The Alpine targets `alpine-3.23`, `alpine-3.24` and `alpine-3.25` carry
+all five libraries and publish to `apk/libs/alpine/<version>` as the artifact
+`archive-publication-libs-alpine-<version>`.  The dispatch inputs are the
+same as for the RPM targets; the APK work runs in the reusable workflow
+`.github/workflows/sister_lib_apk.yml` with the helper
+`devtools/release/sister-lib-apk.sh`.
+
+- Layout: native.  Each library starts from Alpine's own `main/<library>`
+  APKBUILD of the target's aports branch (`<version>-stable`); only the
+  source (our release tarball), `pkgver` and `pkgrel` change, so package
+  names, subpackages and configure options stay Alpine's and our packages
+  replace the distribution's in place.  Alpine's patches are kept only when
+  Alpine packages the same upstream version; for an older Alpine version
+  our release already contains or supersedes them.  The aports commit,
+  prepared APKBUILDs, source checksums and build log are kept in the run's
+  snapshot.
+- Versions: the upstream version, with `_p1` appended when Alpine packages
+  the same upstream version (`0.1.11_p1-r0` sorts above Alpine's
+  `0.1.11-r4`).  A package release `N` becomes `pkgrel=N-1`.  A later
+  Alpine update to a newer upstream version would win, which is acceptable
+  because the sonames stay the same.
+- Dependency order: one container builds the libraries of a run in graph
+  order, each against the ones built before it; publishing runs also use
+  the target's published library prefix for libraries not rebuilt.
+  Build-only runs always build the whole set.
+- ABI: every build compares each shared object with the one of the same
+  soname in Alpine's package (`abidiff` and the exported symbol list).  A
+  changed soname, a removed symbol or an incompatible change fails the
+  build.
+- Signing: the build jobs never have the archive key.  abuild signs with
+  a key made for the run; only the publish job, which runs no build
+  recipe, reads the archive's Alpine RSA key from the protected
+  environment (and only from `main`), replaces the package signatures
+  (control and data stay byte for byte the same) and signs the indexes.
+  Pull requests that change the APK packaging run a build-only check of
+  all three targets.
+- Install test: before publication in a clean container with the built
+  APK files, and after publication from the archive, the packages and
+  their `-dev` packages are installed, then Alpine's own `rsyslog`, `rsyslog-relp`
+  and `rsyslog-mmnormalize` must keep our versions installed and pass
+  `rsyslogd -N1` with imrelp, omrelp and mmnormalize loaded; `lognormalizer`
+  must normalize a sample line.
+
 ## Follow-up work
 
 Starting the build right when a release tag is pushed, building candidate
