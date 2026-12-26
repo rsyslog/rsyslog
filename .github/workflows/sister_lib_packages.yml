@@ -32,6 +32,11 @@ name: sister library packages
           - fedora-44
           - fedora-45
           - amazonlinux-2023
+          - debian-12
+          - debian-13
+          - ubuntu-22.04
+          - ubuntu-24.04
+          - ubuntu-26.04
       libraries:
         description: >-
           Libraries to build, space separated, each optionally with
@@ -147,7 +152,9 @@ jobs:
     name: plan ${{ inputs.target || 'el-8' }} libraries
     if: >-
       github.repository == 'rsyslog/rsyslog' &&
-      github.event_name != 'schedule'
+      github.event_name != 'schedule' &&
+      !startsWith(inputs.target || '', 'debian-') &&
+      !startsWith(inputs.target || '', 'ubuntu-')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -814,9 +821,31 @@ jobs:
         with:
           job-name: ${{ matrix.distro.name }} sister library verification
 
+  # Debian and Ubuntu targets: .deb build, publication and verification
+  # live in their own reusable workflow.  Its publication artifact belongs
+  # to this run, so the server poller binds the apt/libs/<distro>/<version>
+  # prefixes to this workflow.
+  deb:
+    name: ${{ inputs.target }} libraries
+    if: >-
+      github.repository == 'rsyslog/rsyslog' &&
+      github.event_name == 'workflow_dispatch' &&
+      (startsWith(inputs.target, 'debian-') || startsWith(inputs.target, 'ubuntu-'))
+    uses: ./.github/workflows/sister_lib_deb.yml # zizmor: ignore[self-repository] actionlint rejects $/ for reusable workflows
+    secrets:
+      DEBIAN_DAILY_STABLE_GPG_PRIVATE_KEY: ${{ secrets.DEBIAN_DAILY_STABLE_GPG_PRIVATE_KEY }}
+      DEBIAN_DAILY_STABLE_GPG_PASSPHRASE: ${{ secrets.DEBIAN_DAILY_STABLE_GPG_PASSPHRASE }}
+      ARCHIVE_PUBLICATION_SIGNING_KEY: ${{ secrets.ARCHIVE_PUBLICATION_SIGNING_KEY }}
+    with:
+      target: ${{ inputs.target }}
+      libraries: ${{ inputs.libraries }}
+      publish_to_archive: ${{ inputs.publish_to_archive }}
+      verify_only: ${{ inputs.verify_only }}
+      event_name: ${{ github.event_name }}
+
   report_failure:
     name: report failure
-    needs: [check, plan, build, publish, verify]
+    needs: [check, plan, build, publish, verify, deb]
     if: >-
       always() &&
       (github.event_name == 'schedule' ||
@@ -837,13 +866,14 @@ jobs:
       - name: Create or update failure issue
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
-          TARGET: ${{ needs.plan.outputs.target || 'check' }}
+          TARGET: ${{ needs.plan.outputs.target || inputs.target || 'check' }}
           VERSION: ${{ needs.plan.outputs.build_list }}
           CHECK_RESULT: ${{ needs.check.result }}
           PLAN_RESULT: ${{ needs.plan.result }}
           BUILD_RESULT: ${{ needs.build.result }}
           PUBLISH_RESULT: ${{ needs.publish.result }}
           VERIFY_RESULT: ${{ needs.verify.result }}
+          DEB_RESULT: ${{ needs.deb.result }}
         with:
           script: |
             const report = require('./.github/scripts/report-daily-stable-failure.js');
@@ -857,6 +887,7 @@ jobs:
                 plan: process.env.PLAN_RESULT,
                 build: process.env.BUILD_RESULT,
                 publish: process.env.PUBLISH_RESULT,
-                verify: process.env.VERIFY_RESULT
+                verify: process.env.VERIFY_RESULT,
+                deb: process.env.DEB_RESULT
               }
             });

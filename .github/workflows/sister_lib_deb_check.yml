@@ -1,0 +1,52 @@
+# Copyright 2026 Rainer Gerhards and Others
+#
+# https://github.com/rsyslog/rsyslog
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+---
+# Build-only check of the .deb library packaging on every Debian and Ubuntu
+# target when a pull request changes it.  Nothing is signed or published;
+# publications run from sister_lib_packages.yml on main.
+name: sister library deb check
+
+'on':
+  pull_request:
+    paths:
+      - .github/workflows/sister_lib_deb.yml
+      - .github/workflows/sister_lib_deb_check.yml
+      - .github/package-build-graph.yml
+      - devtools/release/sister-lib-deb.sh
+      - devtools/release/sister-lib-packages.sh
+      - devtools/release/debian-daily-stable.sh
+      - packaging/deb/archive-libs/**
+
+concurrency:
+  group: sister-lib-deb-check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    if: github.repository == 'rsyslog/rsyslog'
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [debian-12, debian-13, ubuntu-22.04, ubuntu-24.04, ubuntu-26.04]
+    uses: ./.github/workflows/sister_lib_deb.yml # zizmor: ignore[self-repository] actionlint rejects $/ for reusable workflows
+    with:
+      target: ${{ matrix.target }}
+      event_name: pull_request

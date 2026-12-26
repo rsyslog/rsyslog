@@ -91,3 +91,62 @@ Starting the build right when a release tag is pushed, building candidate
 packages before the release, and rebuilding rsyslog when a library release
 needs it are tracked in the packaging follow-up issue
 https://github.com/rsyslog/rsyslog/issues/8349.
+
+## Debian and Ubuntu targets
+
+The targets `debian-12`, `debian-13`, `ubuntu-22.04`, `ubuntu-24.04` and
+`ubuntu-26.04` get all five libraries (libestr, libfastjson, librelp,
+liblogging, liblognorm) as `.deb` packages below `apt/libs/<distro>/<version>`
+(suite = the distribution's codename, component `main`).  The dispatch of
+`sister_lib_packages.yml` hands these targets to the reusable workflow
+`.github/workflows/sister_lib_deb.yml`; its helper is
+`devtools/release/sister-lib-deb.sh`.  Pull requests that change the deb
+packaging run a build-only check of every target
+(`sister_lib_deb_check.yml`).
+
+Packaging follows the rsyslog layout rule of each target:
+
+| Target | Packaging taken from |
+|---|---|
+| Debian 12, 13, Ubuntu 26.04 | the distribution's own source package (`apt-get source`), with our release tarball |
+| Ubuntu 22.04, 24.04 | the old Adiscon PPA packaging, `rsyslog-pkg-ubuntu` `<library>/<series>/v8-stable` (read only) |
+| liblogging, all targets | `packaging/deb/archive-libs/liblogging` (no distribution ships liblogging any more) |
+
+So the binary package names stay the ones users have installed
+(`libestr0`, `libfastjson4`, `librelp0`, `liblognorm5`, ... and their
+`-dev` packages), and an upgrade replaces the distribution's package in
+place.  Distribution patches that the release already contains are dropped,
+the others are kept; a patch that neither applies nor is contained fails the
+build.  The few known adjustments of reused packaging to newer releases are
+in `adjust_packaging` of the helper.
+
+Versions always sort above the distribution's (and above the old PPA's):
+
+- newer upstream than the distribution: `<upstream>-0+rsyslog<N>~<tag>`,
+  for example `2.0.1-0+rsyslog1~deb13`
+- same upstream: the distribution's version plus `+rsyslog<N>~<tag>`, for
+  example `0.1.11-1build1+rsyslog1~ubuntu24.04`
+- older upstream than the distribution: refused
+
+`<tag>` is `deb12`, `deb13`, `ubuntu22.04`, `ubuntu24.04` or `ubuntu26.04`.
+`<N>` is the package revision: 1 for a new release, the next free one for a
+rebuild (`libraries: liblognorm=2.1.1-2` requests one explicitly).  A library
+that needs a rebuilt library (liblognorm needs libestr and libfastjson,
+`.github/package-build-graph.yml`) is rebuilt in the same run.
+
+Each build, in a container of the target, builds the libraries in graph
+order and installs each one before the next, so liblognorm builds against
+our libestr and libfastjson.  It then checks that
+
+- every shared library has the distribution's soname and `abidiff` finds no
+  removed or incompatibly changed symbols against the distribution's
+  package of the same name (added symbols are fine),
+- every library of ours that a package links against comes from our
+  packages, not from the distribution.
+
+Publication and the install test work like the RPM targets: the signed
+bundle is the artifact `archive-publication-libs-<target>`, and the verify
+job installs every binary package at the published version from
+`rsyslog-libs-<target>.sources` and compiles and runs a program against all
+of them.  The library test suites run during the build, except for those
+listed in `SISTER_LIB_DEB_NOCHECK`.
