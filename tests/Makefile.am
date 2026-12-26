@@ -1887,9 +1887,13 @@ TESTS_OMKINESIS = \
 TESTS_OMKINESIS_YAML = \
 	yaml-omkinesis-mock.sh
 
-TESTS_IMDOCKER_MOCK = imdocker-defaultfacility.sh
+TESTS_IMDOCKER_MOCK = \
+	imdocker-burst.sh \
+	imdocker-defaultfacility.sh
 TESTS_IMDOCKER_MOCK_YAML = yaml-imdocker-defaultfacility.sh
-EXTRA_DIST += $(TESTS_IMDOCKER_MOCK) $(TESTS_IMDOCKER_MOCK_YAML) imdocker-facility-server.py
+EXTRA_DIST += $(TESTS_IMDOCKER_MOCK) $(TESTS_IMDOCKER_MOCK_YAML) \
+	imdocker-burst-server.py \
+	imdocker-facility-server.py
 
 TESTS_IMDOCKER = \
 	imdocker-basic.sh \

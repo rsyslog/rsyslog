@@ -114,6 +114,8 @@ typedef submitmsg_funcptr SubmitMsgFuncPtr;
 
 /* curl request instance */
 typedef struct docker_cont_logs_req_s {
+    uchar partial_hdr[8]; /* frame header split across two curl chunks */
+    size_t partial_hdr_len;
     CURL *curl;
     docker_cont_logs_buf_t *data_bufs[dst_stream_type_count];
     SubmitMsgFuncPtr submitMsg;
@@ -1448,6 +1450,7 @@ static size_t imdocker_container_logs_curlCB(void *data, size_t size, size_t nme
     DEFiRet;
 
     const uint8_t frame_size = 8;
+    const size_t docker_full_frame_size = 16 * 1024;
     const char imdocker_eol_char = '\n';
     int8_t stream_type = dst_invalid;
 
@@ -1513,33 +1516,65 @@ static size_t imdocker_container_logs_curlCB(void *data, size_t size, size_t nme
         return (pdata - (const uchar *)data);
     }
 
-    size_t payload_size = 0;
-    const uchar *pread = pdata + frame_size;
-    docker_cont_logs_buf_t *pDataBuf = NULL;
+    /* a single curl chunk may carry several docker frames; process all of them */
+    while ((size_t)(pdata - (const uchar *)data) < realsize) {
+        size_t avail = realsize - (size_t)(pdata - (const uchar *)data);
+        size_t payload_size = 0;
+        const uchar *pread;
+        docker_cont_logs_buf_t *pDataBuf = NULL;
+        sbool split_hdr = 0;
 
-    if (get_stream_info(pdata, realsize, &stream_type, &payload_size) && is_valid_stream_type(stream_type)) {
-        pDataBuf = req->data_bufs[stream_type];
-        pDataBuf->stream_type = stream_type;
-        pDataBuf->bytes_remaining = payload_size;
-        write_size = MIN(payload_size, realsize - frame_size);
-    } else {
-        /* copy all the data and submit to prevent data loss */
-        stream_type = req->data_bufs[dst_stderr]->bytes_remaining ? dst_stderr : dst_stdout;
+        /* header left incomplete by the previous chunk, or cut by the end of this one */
+        if (req->partial_hdr_len > 0 || (avail < frame_size && is_valid_stream_type((int8_t)pdata[0]))) {
+            const size_t take = MIN(frame_size - req->partial_hdr_len, avail);
+            memcpy(req->partial_hdr + req->partial_hdr_len, pdata, take);
+            req->partial_hdr_len += take;
+            pdata += take;
+            if (req->partial_hdr_len < frame_size) {
+                break; /* the rest comes with the next chunk */
+            }
+            req->partial_hdr_len = 0;
+            split_hdr = 1;
+            get_stream_info(req->partial_hdr, frame_size, &stream_type, &payload_size);
+            avail -= take;
+            pread = pdata;
+            write_size = MIN(payload_size, avail);
+            pDataBuf = req->data_bufs[stream_type];
+            pDataBuf->stream_type = stream_type;
+            pDataBuf->bytes_remaining = payload_size;
+        } else if (get_stream_info(pdata, avail, &stream_type, &payload_size) && is_valid_stream_type(stream_type)) {
+            pread = pdata + frame_size;
+            write_size = MIN(payload_size, avail - frame_size);
+            pDataBuf = req->data_bufs[stream_type];
+            pDataBuf->stream_type = stream_type;
+            pDataBuf->bytes_remaining = payload_size;
+        } else {
+            /* copy all the data and submit to prevent data loss */
+            stream_type = req->data_bufs[dst_stderr]->bytes_remaining ? dst_stderr : dst_stdout;
+            pDataBuf = req->data_bufs[stream_type];
+            pDataBuf->stream_type = stream_type;
 
-        pDataBuf = req->data_bufs[stream_type];
-        pDataBuf->stream_type = stream_type;
+            /* just write everything out */
+            pDataBuf->bytes_remaining = 0;
+            write_size = avail;
+            pread = pdata;
+        }
 
-        /* just write everything out */
-        pDataBuf->bytes_remaining = 0;
-        write_size = realsize;
-        pread = pdata;
-    }
+        pdata = pread + write_size;
+        if (write_size == 0) {
+            continue;
+        }
 
-    /* allocate the expected payload size */
-    CHKiRet(dockerContLogsBufWrite(pDataBuf, pread, write_size));
-    if (pDataBuf->bytes_remaining == 0) {
-        DBGPRINTF("%s() - write size is same as payload_size\n", __FUNCTION__);
-        CHKiRet(req->submitMsg(pInst, pDataBuf, (const uchar *)DOCKER_TAG_NAME));
+        /* allocate the expected payload size */
+        CHKiRet(dockerContLogsBufWrite(pDataBuf, pread, write_size));
+        /* Docker cuts long lines into full-sized frames, so a full frame without EOL is part of a longer
+         * line. After a split header it could arrive whole if libcurl was built with a larger
+         * CURL_MAX_WRITE_SIZE. A shorter frame is a message of its own, with or without EOL. */
+        if (pDataBuf->bytes_remaining == 0 &&
+            (!split_hdr || payload_size < docker_full_frame_size || pread[write_size - 1] == imdocker_eol_char)) {
+            DBGPRINTF("%s() - write size is same as payload_size\n", __FUNCTION__);
+            CHKiRet(req->submitMsg(pInst, pDataBuf, (const uchar *)DOCKER_TAG_NAME));
+        }
     }
 
 finalize_it:
