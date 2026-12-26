@@ -256,7 +256,8 @@ jobs:
               # resolved by zypper source-install on Leap 16.0.
               zypper -n install autoconf-archive libnet-devel librdkafka-devel \
                 net-snmp-devel qpid-proton-devel \
-                libyaml-devel protobuf-c-devel snappy-devel
+                libyaml-devel protobuf-c-devel snappy-devel \
+                libmaxminddb-devel libpcap-devel civetweb-devel apr-util-devel
               mkdir -p /runner-temp/opensuse-leap160-baseline/rpmbuild
               baseline_srpm="$(
                 find /var/cache/zypp/packages -type f \

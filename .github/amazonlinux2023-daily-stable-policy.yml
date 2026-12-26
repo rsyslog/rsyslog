@@ -50,6 +50,10 @@
     {
       "feature": "gnutls",
       "reason": "The daily-stable feature contract requires the GnuTLS network stream driver."
+    },
+    {
+      "feature": "relp",
+      "reason": "RELP is part of the rsyslog-standard profile. librelp comes from the project library repository because Amazon Linux 2023 does not ship it."
     }
   ],
   "supplemental_build_requires": [

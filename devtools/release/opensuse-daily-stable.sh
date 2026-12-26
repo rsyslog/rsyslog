@@ -113,6 +113,24 @@ def has_manifest_path(path):
             return True
     return False
 
+# A feature the native spec already knows but leaves off is enabled through
+# its own build condition, so the configure flag the spec guards becomes active.
+enabled_bconds = policy.get("enabled_bconds", [])
+features = [entry.get("feature", "").strip() for entry in enabled_bconds]
+if any(not feature for feature in features):
+    raise SystemExit("policy contains an empty enabled bcond feature")
+if len(features) != len(set(features)):
+    raise SystemExit("policy contains duplicate enabled bcond features")
+for feature in features:
+    spec, count = re.subn(
+        rf"(?m)^%bcond_with\s+{re.escape(feature)}\s*$",
+        f"%bcond_without {feature}",
+        spec,
+        count=1,
+    )
+    if count != 1:
+        raise SystemExit(f"could not enable openSUSE bcond: {feature}")
+
 build_requires = policy.get("supplemental_build_requires", [])
 packages = [entry.get("package", "").strip() for entry in build_requires]
 if any(not package for package in packages):
