@@ -23,17 +23,25 @@ die() {
 	exit 1
 }
 
-# OPENSUSE_LEAP_RELEASE selects the Leap target; 16.0 keeps the original
-# caller as is.  The dist tag follows it: 16.0 -> .lp160, 16.1 -> .lp161.
+# OPENSUSE_LEAP_RELEASE selects the target; 16.0 keeps the original caller
+# as is.  The dist tag follows it: 16.0 -> .lp160, 16.1 -> .lp161, and the
+# build-only Tumbleweed target ("tumbleweed") -> .tw.
 export OPENSUSE_LEAP_RELEASE="${OPENSUSE_LEAP_RELEASE:-16.0}"
 case "$OPENSUSE_LEAP_RELEASE" in
-	[1-9][0-9].[0-9]) ;;
-	*) die "OPENSUSE_LEAP_RELEASE must look like 16.1: $OPENSUSE_LEAP_RELEASE" ;;
+	[1-9][0-9].[0-9])
+		opensuse_dist_tag=".lp${OPENSUSE_LEAP_RELEASE//./}"
+		export OPENSUSE_TARGET_NAME="openSUSE Leap $OPENSUSE_LEAP_RELEASE"
+		;;
+	tumbleweed)
+		opensuse_dist_tag=".tw"
+		export OPENSUSE_TARGET_NAME="openSUSE Tumbleweed"
+		;;
+	*) die "OPENSUSE_LEAP_RELEASE must look like 16.1 or be tumbleweed: $OPENSUSE_LEAP_RELEASE" ;;
 esac
 
 cmd_version() {
 	"$(dirname "${BASH_SOURCE[0]}")/daily-rpm-version.sh" \
-		".lp${OPENSUSE_LEAP_RELEASE//./}" ''
+		"$opensuse_dist_tag" ''
 }
 
 cmd_prepare_sources() {
@@ -252,7 +260,7 @@ stamp = datetime.now(timezone.utc).strftime("%a %b %d %Y")
 entry = (
     f"%changelog\n* {stamp} Adiscon package maintainers "
     f"<release-bot@adiscon.com> - {version}-{release}\n"
-    f"- Automated rsyslog openSUSE Leap {os.environ['OPENSUSE_LEAP_RELEASE']} daily stable build.\n\n"
+    f"- Automated rsyslog {os.environ['OPENSUSE_TARGET_NAME']} daily stable build.\n\n"
 )
 spec, changelog_count = re.subn(r"(?m)^%changelog\s*$", entry.rstrip(), spec, count=1)
 if changelog_count != 1:
@@ -323,8 +331,8 @@ cmd_build_package() {
 	local package
 	for package in module-ossl module-gtls module-omhttp module-omotel module-omazuredce \
 		standard full; do
-		find "$artifact_dir/rpms" -maxdepth 1 -type f \
-			-name "rsyslog-${package}-[0-9]*.rpm" -print -quit | grep -q . ||
+		[ -n "$(find "$artifact_dir/rpms" -maxdepth 1 -type f \
+			-name "rsyslog-${package}-[0-9]*.rpm" -print -quit)" ] ||
 			die "rsyslog-$package RPM was not produced"
 	done
 

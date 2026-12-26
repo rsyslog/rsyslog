@@ -35,6 +35,7 @@ name: collect flake evidence
       - opensuse leap 16.0 daily stable
       - opensuse leap 16.1 daily stable
       - scheduled stable import
+      - opensuse tumbleweed daily stable test build
       - sister library packages
       - distro security data
       - container image build
