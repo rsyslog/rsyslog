@@ -12,6 +12,18 @@
     {
       "package": "yaml-dev",
       "reason": "rsyslog requires libyaml; the Alpine 3.23 rsyslog APKBUILD predates that and does not declare yaml-dev."
+    },
+    {
+      "package": "protobuf-c-dev",
+      "reason": "impstats push and omotel need protobuf-c and protoc-c; the Alpine 3.23 rsyslog APKBUILD predates them and does not declare them."
+    },
+    {
+      "package": "protobuf-c-compiler",
+      "reason": "impstats push and omotel need protobuf-c and protoc-c; the Alpine 3.23 rsyslog APKBUILD predates them and does not declare them."
+    },
+    {
+      "package": "snappy-dev",
+      "reason": "impstats push needs snappy; the Alpine 3.23 rsyslog APKBUILD predates it and does not declare it."
     }
   ]
 }
