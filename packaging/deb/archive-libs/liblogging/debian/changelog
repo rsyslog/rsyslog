@@ -1,0 +1,6 @@
+liblogging (1.0.8-0+rsyslog0) unstable; urgency=medium
+
+  * Packaging for the rsyslog package archive.  The build replaces this
+    entry's version with the release that it packages.
+
+ -- rsyslog project <rsyslog@lists.adiscon.com>  Sat, 26 Dec 2026 18:00:00 +0100

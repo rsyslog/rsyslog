@@ -1,0 +1,4 @@
+usr/include/liblogging/*
+usr/lib/*/liblogging-stdlog.so
+usr/lib/*/pkgconfig/liblogging-stdlog.pc
+usr/bin/stdlogctl

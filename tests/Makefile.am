@@ -110,6 +110,7 @@ TESTS_RELEASE_PACKAGING = \
 	daily-stable-rpm-import-packages.sh \
 	package-build-graph.sh \
 	daily-stable-apk-sister-libs.sh \
+	sister-lib-deb.sh \
 	daily-stable-failure-report.sh
 FUZZING_CORPUS = \
 	fuzz/README.md \

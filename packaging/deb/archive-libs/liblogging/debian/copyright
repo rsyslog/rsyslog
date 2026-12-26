@@ -1,0 +1,14 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: liblogging
+Source: https://github.com/rsyslog/liblogging
+
+Files: *
+Copyright: 2002-2014 Adiscon GmbH and Rainer Gerhards
+License: BSD-2-clause
+ See the COPYING file of the upstream source.
+
+Files: debian/*
+Copyright: 2026 Rainer Gerhards and Others
+License: Apache-2.0
+ On Debian systems, the full text of the Apache License, Version 2.0 can be
+ found in /usr/share/common-licenses/Apache-2.0.

@@ -1,0 +1,699 @@
+# Copyright 2026 Rainer Gerhards and Others
+#
+# https://github.com/rsyslog/rsyslog
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+---
+# Packages the project's own libraries (libestr, libfastjson, librelp,
+# liblogging, liblognorm) as .deb packages for one Debian or Ubuntu target
+# of the package archive, published below apt/libs/<distro>/<version>.
+# Called by sister_lib_packages.yml, whose run the server poller binds to
+# the library prefixes; the artifact archive-publication-libs-<target>
+# uploaded here counts as that run's publication.  See
+# .github/SISTER_LIB_PACKAGES.md.
+name: sister library deb packages
+
+'on':
+  workflow_call:
+    inputs:
+      target:
+        description: Deb library target (debian-12, ..., ubuntu-26.04)
+        required: true
+        type: string
+      libraries:
+        description: Libraries to build (empty - latest release of each)
+        required: false
+        default: ''
+        type: string
+      publish_to_archive:
+        description: Publish a signed bundle to packages.rsyslog.com
+        required: false
+        default: false
+        type: boolean
+      verify_only:
+        description: Only re-run the install test of the published libraries
+        required: false
+        default: false
+        type: boolean
+      event_name:
+        description: Event of the calling run (pull_request, workflow_dispatch, schedule)
+        required: true
+        type: string
+    secrets:
+      DEBIAN_DAILY_STABLE_GPG_PRIVATE_KEY:
+        required: false
+      DEBIAN_DAILY_STABLE_GPG_PASSPHRASE:
+        required: false
+      ARCHIVE_PUBLICATION_SIGNING_KEY:
+        required: false
+
+env:
+  HELPER: devtools/release/sister-lib-deb.sh
+  RPM_LIB_HELPER: devtools/release/sister-lib-packages.sh
+  APT_HELPER: devtools/release/debian-daily-stable.sh
+  ARCHIVE_BASE_URL: https://packages.rsyslog.com
+  # Any published prefix serves the shared archive public key; its
+  # fingerprint is checked against the repository variable before use.
+  ARCHIVE_KEY_URL: https://packages.rsyslog.com/apt/daily-stable/debian/13/rsyslog-archive-keyring.asc
+  # Library packages get their own pool directory and index label.
+  ARCHIVE_POOL_PATH: r/rsyslog-libs
+  ARCHIVE_RELEASE_LABEL: rsyslog project libraries
+  ARCHIVE_RELEASE_DESCRIPTION: rsyslog project libraries
+  PPA_PACKAGING_REPOSITORY: rsyslog/rsyslog-pkg-ubuntu
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: plan ${{ inputs.target }} libraries
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      TARGET: ${{ inputs.target }}
+      REQUESTED: ${{ inputs.libraries }}
+      MANUAL_PUBLISH: ${{ inputs.publish_to_archive }}
+      VERIFY_ONLY: ${{ inputs.verify_only }}
+      EVENT_NAME: ${{ inputs.event_name }}
+      WORKFLOW_REF: ${{ github.ref }}
+      ARCHIVE_GPG_FINGERPRINT: ${{ vars.DEBIAN_DAILY_STABLE_GPG_FINGERPRINT }}
+    outputs:
+      build_list: ${{ steps.plan.outputs.build_list }}
+      should_build: ${{ steps.plan.outputs.should_build }}
+      should_publish: ${{ steps.plan.outputs.should_publish }}
+      should_verify: ${{ steps.plan.outputs.should_verify }}
+      prefix: ${{ steps.plan.outputs.prefix }}
+      suite: ${{ steps.plan.outputs.suite }}
+      image: ${{ steps.plan.outputs.image }}
+      layout: ${{ steps.plan.outputs.layout }}
+      archive_date: ${{ steps.plan.outputs.archive_date }}
+    steps:
+      - name: Checkout archive automation
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install source tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            autoconf automake libtool make pkg-config xz-utils
+
+      - name: Import the archive public key
+        run: |
+          set -euo pipefail
+          curl -fsSL "$ARCHIVE_KEY_URL" -o "$RUNNER_TEMP/archive-key.asc"
+          gpg --batch --import "$RUNNER_TEMP/archive-key.asc"
+          gpg --batch --list-keys "$ARCHIVE_GPG_FINGERPRINT" >/dev/null
+
+      - name: Decide what to build
+        id: plan
+        run: |
+          set -euo pipefail
+          should_publish=false
+          force=false
+          case "$EVENT_NAME" in
+            workflow_dispatch | schedule)
+              [ "${MANUAL_PUBLISH:-false}" != true ] || should_publish=true
+              ;;
+            pull_request)
+              force=true
+              ;;
+          esac
+          if [ "$should_publish" = true ] && [ "$WORKFLOW_REF" != refs/heads/main ]; then
+            echo "::error::Publication requires the workflow from main"
+            exit 1
+          fi
+          [ "$should_publish" = true ] || force=true
+          verify_only=false
+          if [ "${VERIFY_ONLY:-false}" = true ]; then
+            verify_only=true
+            should_publish=false
+            force=true
+          fi
+          eval "$("$HELPER" target-config "$TARGET")"
+          repo_dir="$RUNNER_TEMP/repo"
+          # shellcheck disable=SC2086 # architecture list is word-split
+          "$APT_HELPER" fetch-verified-indexes \
+            "$ARCHIVE_BASE_URL/$TARGET_PREFIX" "$repo_dir" "$TARGET_SUITE" main \
+            "$ARCHIVE_GPG_FINGERPRINT" $TARGET_ARCHITECTURES
+          if [ "$verify_only" = true ]; then
+            # Re-test what is published: the newest published version of
+            # each library.
+            build_list="$("$HELPER" published "$repo_dir" "$TARGET_SUITE" |
+              sort -k1,1 -k2,2V -k3,3n | awk '{ last[$1] = $1 "=" $2 "-" $3 } END { for (l in last) print last[l] }' |
+              sort | tr '\n' ' ')"
+          else
+            build_list="$("$HELPER" plan "$TARGET" "$repo_dir" "$REQUESTED" "$force" | tr '\n' ' ')"
+          fi
+          build_list="${build_list% }"
+          should_build=true
+          should_verify="$should_publish"
+          if [ "$verify_only" = true ]; then
+            should_build=false
+            should_verify=true
+          fi
+          if [ -z "$build_list" ]; then
+            should_build=false
+            should_publish=false
+            should_verify=false
+            echo "Nothing to build: every requested library is already published."
+          fi
+          {
+            echo "build_list=$build_list"
+            echo "should_build=$should_build"
+            echo "should_publish=$should_publish"
+            echo "should_verify=$should_verify"
+            echo "prefix=$TARGET_PREFIX"
+            echo "suite=$TARGET_SUITE"
+            echo "image=$TARGET_IMAGE"
+            echo "layout=$TARGET_LAYOUT"
+            echo "archive_date=$(TZ=Europe/Berlin date +%F)"
+          } | tee -a "$GITHUB_OUTPUT"
+
+      - name: Fetch library sources
+        if: steps.plan.outputs.should_build == 'true'
+        env:
+          BUILD_LIST: ${{ steps.plan.outputs.build_list }}
+        run: |
+          set -euo pipefail
+          for entry in $BUILD_LIST; do
+            library="${entry%%=*}"
+            rest="${entry#*=}"
+            "$RPM_LIB_HELPER" fetch-source "$library" "${rest%-*}" sister-lib-sources
+          done
+          (cd sister-lib-sources && sha256sum ./*.tar.gz | tee SHA256SUMS)
+
+      - name: Fetch published prerequisites
+        if: steps.plan.outputs.should_build == 'true'
+        env:
+          BUILD_LIST: ${{ steps.plan.outputs.build_list }}
+        run: |
+          set -euo pipefail
+          eval "$("$HELPER" target-config "$TARGET")"
+          # Libraries that the build list needs but does not rebuild come
+          # from our published packages, never from the distribution.
+          "$HELPER" prerequisites "$RUNNER_TEMP/repo" "$TARGET_SUITE" \
+            "$ARCHIVE_BASE_URL/$TARGET_PREFIX" sister-lib-sources/prerequisites \
+            "$TARGET_ARCHITECTURES" "$BUILD_LIST"
+
+      - name: Upload library sources
+        if: steps.plan.outputs.should_build == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sister-lib-deb-sources-${{ inputs.target }}
+          path: sister-lib-sources/
+          retention-days: 7
+          if-no-files-found: error
+
+  build:
+    name: build ${{ inputs.target }} ${{ matrix.arch }} libraries
+    needs: plan
+    if: needs.plan.outputs.should_build == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      TARGET: ${{ inputs.target }}
+      BUILD_LIST: ${{ needs.plan.outputs.build_list }}
+      TARGET_IMAGE: ${{ needs.plan.outputs.image }}
+      DEB_ARCH: ${{ matrix.arch }}
+    steps:
+      - name: Checkout archive automation
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkout the old PPA packaging
+        if: needs.plan.outputs.layout == 'ppa'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.PPA_PACKAGING_REPOSITORY }}
+          ref: master
+          path: ppa-packaging
+          persist-credentials: false
+
+      - name: Download library sources
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sister-lib-deb-sources-${{ inputs.target }}
+          path: sister-lib-sources
+
+      - name: Build in a ${{ inputs.target }} container
+        run: |
+          set -euo pipefail
+          (cd sister-lib-sources && sha256sum -c SHA256SUMS)
+          ppa_dir=-
+          if [ -d ppa-packaging ]; then
+            ppa_dir=/workspace/ppa-packaging
+            echo "PPA packaging commit: $(git -C ppa-packaging rev-parse HEAD)"
+          fi
+          # A package build, not a test phase: failures here are build or
+          # dependency problems and stay outside ci-flake-phase.sh.
+          set +e
+          # shellcheck disable=SC2086 # build list is word-split
+          docker run --rm \
+            -e HELPER -e DEB_BUILD_OPTIONS -e SISTER_LIB_DEB_NOCHECK \
+            -e SISTER_LIB_DEB_PREREQ_DIR="/workspace/sister-lib-sources/prerequisites/$DEB_ARCH" \
+            -v "$GITHUB_WORKSPACE:/workspace" -v "$RUNNER_TEMP:/runner-temp" \
+            -w /workspace "$TARGET_IMAGE" \
+            "/workspace/$HELPER" build "$TARGET" "$DEB_ARCH" \
+              /workspace/sister-lib-sources /runner-temp/artifacts \
+              /runner-temp/build.log "$ppa_dir" $BUILD_LIST
+          build_status=$?
+          set -e
+          for path in "$RUNNER_TEMP/artifacts" "$RUNNER_TEMP/build.log"; do
+            if [ -e "$path" ]; then
+              sudo chown -R "$(id -u):$(id -g)" "$path" || true
+            fi
+          done
+          if [ "$build_status" -ne 0 ]; then
+            if [ -f "$RUNNER_TEMP/build.log" ]; then
+              echo "::group::Package build log"
+              cat "$RUNNER_TEMP/build.log"
+              echo "::endgroup::"
+            fi
+            exit "$build_status"
+          fi
+          cp -a "$RUNNER_TEMP/artifacts" sister-lib-artifacts
+          cp sister-lib-sources/SHA256SUMS sister-lib-artifacts/sources.sha256
+          if [ -d ppa-packaging ]; then
+            git -C ppa-packaging rev-parse HEAD > sister-lib-artifacts/ppa-packaging.commit
+          fi
+
+      - name: Generate artifact manifest
+        run: '"$HELPER" manifest sister-lib-artifacts "$TARGET" "$DEB_ARCH" "$BUILD_LIST"'
+
+      - name: Upload package artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sister-lib-deb-packages-${{ inputs.target }}-${{ matrix.arch }}
+          path: sister-lib-artifacts/
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Summarize build
+        run: |
+          {
+            echo "### $TARGET $DEB_ARCH library packages"
+            echo
+            echo "- Libraries: \`$BUILD_LIST\`"
+            echo
+            find sister-lib-artifacts -maxdepth 1 -name '*.deb' \
+              ! -name '*-dbgsym_*' -printf '%f\n' | sort | sed 's/.*/- &/'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: build signed ${{ inputs.target }} library publication
+    needs: [plan, build]
+    if: needs.plan.outputs.should_publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # This legacy-named environment is the security boundary for the shared
+    # package archive, not a Debian-only destination.
+    environment: debian-daily-stable
+    outputs:
+      manifest_sha256: ${{ steps.bundle.outputs.manifest_sha256 }}
+      run_attempt: ${{ steps.bundle.outputs.run_attempt }}
+    env:
+      TARGET: ${{ inputs.target }}
+      ARCHIVE_PREFIX: ${{ needs.plan.outputs.prefix }}
+      ARCHIVE_PUBLIC_URL: https://packages.rsyslog.com/${{ needs.plan.outputs.prefix }}
+      SUITE: ${{ needs.plan.outputs.suite }}
+      PACKAGE_REPOSITORY_ARCHITECTURES: amd64 arm64
+      BUILD_LIST: ${{ needs.plan.outputs.build_list }}
+      ARCHIVE_GPG_FINGERPRINT: ${{ vars.DEBIAN_DAILY_STABLE_GPG_FINGERPRINT }}
+      # Secrets are passed only to the steps that need them.
+      # Library indexes do not expire: libraries are published rarely.
+      # Public half of ARCHIVE_PUBLICATION_SIGNING_KEY; the server poller
+      # trusts it for principal and namespace rsyslog-archive-publication.
+      ARCHIVE_PUBLICATION_PUBLIC_KEY: >-
+        ssh-ed25519
+        AAAAC3NzaC1lZDI1NTE5AAAAICavKojThGK0MaNgezhI6qnU8dlrjC9d+Pqv8nQ60QnB
+    steps:
+      - name: Checkout archive automation
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare repository tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            apt-utils curl gnupg openssh-client xz-utils
+
+      - name: Download package artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: sister-lib-deb-packages-${{ inputs.target }}-*
+          path: downloaded
+
+      - name: Verify artifact checksums
+        run: |
+          set -euo pipefail
+          for arch in $PACKAGE_REPOSITORY_ARCHITECTURES; do
+            artifact_dir="downloaded/sister-lib-deb-packages-$TARGET-$arch"
+            (cd "$artifact_dir" && sha256sum -c SHA256SUMS)
+            mkdir -p lib-artifacts
+            mv "$artifact_dir" "lib-artifacts/$arch"
+          done
+
+      - name: Import archive signing key
+        env:
+          DEBIAN_DAILY_STABLE_GPG_PRIVATE_KEY: ${{ secrets.DEBIAN_DAILY_STABLE_GPG_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          [ -n "$DEBIAN_DAILY_STABLE_GPG_PRIVATE_KEY" ] || {
+            echo "DEBIAN_DAILY_STABLE_GPG_PRIVATE_KEY is empty" >&2
+            exit 1
+          }
+          install -m 700 -d "$HOME/.gnupg"
+          printf '%s\n' "$DEBIAN_DAILY_STABLE_GPG_PRIVATE_KEY" | gpg --batch --import
+          gpg --batch --list-secret-keys "$ARCHIVE_GPG_FINGERPRINT" >/dev/null
+
+      - name: Check archive signing key expiry
+        run: >-
+          devtools/release/check-signing-key-expiry.sh
+          "$ARCHIVE_GPG_FINGERPRINT" 60
+
+      - name: Download and verify current indexes
+        run: |
+          # shellcheck disable=SC2086 # architecture list is word-split
+          "$APT_HELPER" fetch-verified-indexes "$ARCHIVE_PUBLIC_URL" apt-repo \
+            "$SUITE" main "$ARCHIVE_GPG_FINGERPRINT" $PACKAGE_REPOSITORY_ARCHITECTURES
+
+      - name: Generate signed incremental APT repository
+        env:
+          PACKAGE_DISTRO_LABEL: ${{ inputs.target }}
+          DEBIAN_DAILY_STABLE_GPG_PASSPHRASE: ${{ secrets.DEBIAN_DAILY_STABLE_GPG_PASSPHRASE }}
+        run: |
+          for arch in $PACKAGE_REPOSITORY_ARCHITECTURES; do
+            "$APT_HELPER" generate-repo "lib-artifacts/$arch" apt-repo "$SUITE" main "$arch"
+          done
+
+      - name: Generate repository configuration and snapshot
+        env:
+          ARCHIVE_DATE: ${{ needs.plan.outputs.archive_date }}
+        run: |
+          set -euo pipefail
+          # Library publications are rare and may share a day with another
+          # one, so the snapshot is named after the run, not a version.
+          snapshot_dir="apt-repo/snapshots/$ARCHIVE_DATE/run-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          for arch in $PACKAGE_REPOSITORY_ARCHITECTURES; do
+            mkdir -p "$snapshot_dir/$arch"
+            find "lib-artifacts/$arch" -maxdepth 1 -type f \
+              \( -name 'manifest.json' -o -name 'SHA256SUMS' -o -name '*.changes' \
+                 -o -name '*.buildinfo' -o -name 'build.log' -o -name 'sources.sha256' \
+                 -o -name 'ppa-packaging.commit' \) \
+              -exec cp -a {} "$snapshot_dir/$arch/" \;
+          done
+          cat > "apt-repo/rsyslog-libs-$TARGET.sources" <<EOF
+          Types: deb
+          URIs: $ARCHIVE_PUBLIC_URL
+          Suites: $SUITE
+          Components: main
+          Signed-By: /etc/apt/keyrings/rsyslog-archive-keyring.asc
+          EOF
+
+      - name: Collect archive publication
+        run: |
+          set -euo pipefail
+          tool="$GITHUB_WORKSPACE/devtools/release/archive-publication.sh"
+          bundle="$GITHUB_WORKSPACE/archive-publication"
+          dists="dists/$SUITE"
+          "$tool" init "$bundle" "$ARCHIVE_PREFIX" \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+
+          add() {
+            "$tool" add "$1" "$bundle" "apt-repo/$2" "$2"
+          }
+          add_found() {
+            local kind="$1" path
+            shift
+            while IFS= read -r -d '' path; do
+              add "$kind" "${path#apt-repo/}"
+            done < <(find "$@" -print0 | sort -z)
+          }
+
+          # Immutable objects first, then metadata with Release, Release.gpg
+          # and InRelease last.
+          add_found immutable apt-repo/pool -type f
+          add_found immutable apt-repo/snapshots -type f
+          add_found immutable "apt-repo/$dists" -type f -path '*/by-hash/*'
+          add metadata rsyslog-archive-keyring.asc
+          add metadata "rsyslog-libs-$TARGET.sources"
+          add_found metadata "apt-repo/$dists" -type f \
+            ! -path '*/by-hash/*' ! -name Release ! -name Release.gpg ! -name InRelease
+          add metadata "$dists/Release"
+          add metadata "$dists/Release.gpg"
+          add metadata "$dists/InRelease"
+
+      - name: Sign archive publication
+        id: bundle
+        env:
+          ARCHIVE_PUBLICATION_SIGNING_KEY: ${{ secrets.ARCHIVE_PUBLICATION_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          tool="$GITHUB_WORKSPACE/devtools/release/archive-publication.sh"
+          bundle="$GITHUB_WORKSPACE/archive-publication"
+          [ -n "${ARCHIVE_PUBLICATION_SIGNING_KEY:-}" ] || {
+            echo "ARCHIVE_PUBLICATION_SIGNING_KEY is empty" >&2
+            exit 1
+          }
+          key_file="$RUNNER_TEMP/archive-publication-key"
+          trap 'rm -f "$key_file"' EXIT
+          (
+            umask 077
+            printf '%s\n' "$ARCHIVE_PUBLICATION_SIGNING_KEY" > "$key_file"
+          )
+          "$tool" sign "$bundle" "$key_file"
+          rm -f "$key_file"
+
+          # Check the bundle the way the server poller will.
+          printf 'rsyslog-archive-publication namespaces="rsyslog-archive-publication" %s\n' \
+            "$ARCHIVE_PUBLICATION_PUBLIC_KEY" > "$RUNNER_TEMP/allowed_signers"
+          "$tool" verify "$bundle" "$RUNNER_TEMP/allowed_signers"
+
+          manifest_sha256="$(sha256sum "$bundle/manifest" | awk '{print $1}')"
+          {
+            echo "manifest_sha256=$manifest_sha256"
+            echo "run_attempt=$GITHUB_RUN_ATTEMPT"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### $TARGET library archive publication"
+            echo
+            echo "- Artifact: \`archive-publication-libs-$TARGET\`"
+            echo "- Prefix: \`$ARCHIVE_PREFIX\`"
+            echo "- Libraries: \`$BUILD_LIST\`"
+            echo "- Manifest SHA-256: \`$manifest_sha256\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload archive publication
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: archive-publication-libs-${{ inputs.target }}
+          path: archive-publication/
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
+
+  verify:
+    name: verify ${{ inputs.target }} ${{ matrix.arch }} libraries
+    needs: [plan, publish]
+    # A verify-only run has no publish job; any other run verifies only
+    # after its publication succeeded.
+    if: >-
+      always() &&
+      needs.plan.outputs.should_verify == 'true' &&
+      (needs.publish.result == 'success' ||
+       (needs.publish.result == 'skipped' && needs.plan.outputs.should_publish != 'true'))
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    container:
+      # The image comes from the helper's fixed per-target list.
+      image: ${{ needs.plan.outputs.image }} # zizmor: ignore[unpinned-images]
+      options: --user root
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ inputs.target }}
+      BUILD_LIST: ${{ needs.plan.outputs.build_list }}
+      SUITE: ${{ needs.plan.outputs.suite }}
+      ARCHIVE_PUBLIC_URL: https://packages.rsyslog.com/${{ needs.plan.outputs.prefix }}
+      EXPECTED_GPG_FINGERPRINT: ${{ vars.DEBIAN_DAILY_STABLE_GPG_FINGERPRINT }}
+    steps:
+      - name: Install verification tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates curl gcc gnupg libc6-dev pkg-config python3
+
+      - name: Checkout archive automation
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Wait for the server to apply this publication
+        if: needs.plan.outputs.should_publish == 'true'
+        env:
+          PUBLICATION_ATTEMPT: ${{ needs.publish.outputs.run_attempt }}
+          PUBLICATION_MANIFEST_SHA256: ${{ needs.publish.outputs.manifest_sha256 }}
+        run: |
+          set -euo pipefail
+          # Service readiness, not a test phase: kept outside ci-flake-phase.sh.
+          # The poller writes publication-status.json after it has verified
+          # and applied a publication; wait up to 30 minutes for this one.
+          status_file="$RUNNER_TEMP/publication-status.json"
+          expected="$GITHUB_RUN_ID $PUBLICATION_ATTEMPT $PUBLICATION_MANIFEST_SHA256"
+          for attempt in $(seq 1 60); do
+            applied=""
+            if curl -fsSL -H 'Cache-Control: no-cache' -o "$status_file" \
+              "$ARCHIVE_PUBLIC_URL/publication-status.json"; then
+              applied="$(python3 -I -c 'import json, sys
+          d = json.load(open(sys.argv[1], encoding="utf-8"))
+          print(d.get("run"), d.get("attempt"), d.get("manifest_sha256"))' "$status_file")" || applied=""
+            fi
+            if [ "$applied" = "$expected" ]; then
+              echo "Publication applied: run $expected"
+              exit 0
+            fi
+            echo "Publication not applied yet (server reports: ${applied:-none}), waiting ($attempt/60)..."
+            [ "$attempt" -eq 60 ] || sleep 30
+          done
+          echo "The server did not apply this run's publication within 30 minutes." >&2
+          exit 1
+
+      - name: Install and smoke-test the exact published packages
+        id: published_install
+        run: |
+          set -euo pipefail
+          mkdir -p .ci/flake-evidence/logs
+          devtools/ci-flake-phase.sh begin sister-lib-deb-published-install custom
+          set +e
+          (
+            set -euo pipefail
+            install -d -m 755 /etc/apt/keyrings
+            curl -fsSL "$ARCHIVE_PUBLIC_URL/rsyslog-archive-keyring.asc" \
+              -o /etc/apt/keyrings/rsyslog-archive-keyring.asc
+            key_fpr="$(gpg --batch --with-colons --show-keys /etc/apt/keyrings/rsyslog-archive-keyring.asc |
+              awk -F: '$1=="pub" {want=1} $1=="fpr" && want {print $10; want=0}')"
+            [ "$key_fpr" = "$EXPECTED_GPG_FINGERPRINT" ]
+            curl -fsSL "$ARCHIVE_PUBLIC_URL/rsyslog-libs-$TARGET.sources" \
+              -o /etc/apt/sources.list.d/rsyslog-libs.sources
+            # The source index tells which binary packages each library has.
+            sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/rsyslog-libs.sources
+            apt-get update
+            # Every binary package of each published library source, at
+            # exactly the published version, from this repository.
+            packages=()
+            for entry in $BUILD_LIST; do
+              library="${entry%%=*}"
+              rest="${entry#*=}"
+              read -r version names <<<"$("$HELPER" installable "$library" "${rest%-*}" "${rest##*-}")"
+              if [ -z "${version:-}" ] || [ -z "${names:-}" ]; then
+                echo "$library $rest is not in the repository" >&2
+                exit 1
+              fi
+              for name in $names; do
+                case "$name" in *-doc) continue ;; esac
+                packages+=("$name=$version")
+              done
+            done
+            printf 'Installing %s\n' "${packages[@]}"
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${packages[@]}"
+            dpkg-query -W -f '${Package} ${Version}\n' | grep '+rsyslog'
+            ldconfig -p | grep -E 'lib(estr|fastjson|lognorm|relp|logging-stdlog)\.so' || true
+            # Compile and run a program against each installed library:
+            # proves that the headers, pkg-config files and shared
+            # libraries of our packages work together.
+            cat > /tmp/smoke.c <<'EOF'
+          #include <stdio.h>
+          #ifdef HAVE_ESTR
+          #include <libestr.h>
+          #endif
+          #ifdef HAVE_FASTJSON
+          #include <json.h>
+          #endif
+          #ifdef HAVE_RELP
+          #include <librelp.h>
+          #endif
+          #ifdef HAVE_LOGNORM
+          #include <liblognorm.h>
+          #endif
+          #ifdef HAVE_STDLOG
+          #include <liblogging/stdlog.h>
+          #endif
+          int main(void) {
+          #ifdef HAVE_ESTR
+            printf("libestr %s\n", es_version());
+          #endif
+          #ifdef HAVE_FASTJSON
+            struct fjson_object *o = fjson_object_new_object();
+            fjson_object_object_add(o, "k", fjson_object_new_string("v"));
+            printf("libfastjson %s\n", fjson_object_to_json_string(o));
+            fjson_object_put(o);
+          #endif
+          #ifdef HAVE_RELP
+            printf("librelp %s\n", relpEngineGetVersion());
+          #endif
+          #ifdef HAVE_LOGNORM
+            printf("liblognorm %s\n", ln_version());
+          #endif
+          #ifdef HAVE_STDLOG
+            printf("liblogging-stdlog %s\n", stdlog_version());
+          #endif
+            return 0;
+          }
+          EOF
+            defines=()
+            modules=()
+            for entry in $BUILD_LIST; do
+              case "${entry%%=*}" in
+                libestr) defines+=(-DHAVE_ESTR); modules+=(libestr) ;;
+                libfastjson) defines+=(-DHAVE_FASTJSON); modules+=(libfastjson) ;;
+                librelp) defines+=(-DHAVE_RELP); modules+=(relp) ;;
+                liblognorm) defines+=(-DHAVE_LOGNORM); modules+=(lognorm) ;;
+                liblogging) defines+=(-DHAVE_STDLOG); modules+=(liblogging-stdlog) ;;
+              esac
+            done
+            # shellcheck disable=SC2046 # pkg-config output is word-split
+            gcc "${defines[@]}" -o /tmp/smoke /tmp/smoke.c $(pkg-config --cflags --libs "${modules[@]}")
+            /tmp/smoke
+          ) 2>&1 | tee .ci/flake-evidence/logs/sister-lib-deb-published-install.log
+          install_status="${PIPESTATUS[0]}"
+          set -e
+          devtools/ci-flake-phase.sh end sister-lib-deb-published-install custom "$install_status"
+          exit "$install_status"
+
+      - name: Upload publication failure evidence
+        if: failure() && steps.published_install.outcome == 'failure'
+        uses: $/.github/actions/upload-flake-evidence
+        with:
+          job-name: ${{ inputs.target }} sister library deb verification

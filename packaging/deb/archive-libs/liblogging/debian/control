@@ -1,0 +1,34 @@
+Source: liblogging
+Section: libs
+Priority: optional
+Maintainer: rsyslog project <rsyslog@lists.adiscon.com>
+Build-Depends: debhelper-compat (= 13),
+               libsystemd-dev,
+               pkgconf | pkg-config
+Standards-Version: 4.6.2
+Homepage: https://github.com/rsyslog/liblogging
+Rules-Requires-Root: no
+
+Package: liblogging-stdlog0
+Architecture: any
+Multi-Arch: same
+Depends: ${misc:Depends}, ${shlibs:Depends}
+# The old Adiscon PPA shipped the same library file as liblogging-stdlog1.
+Breaks: liblogging-stdlog1
+Replaces: liblogging-stdlog1
+Description: easy to use and lightweight signal-safe logging library
+ libstdlog is a signal-safe logging library that can log to syslog,
+ the systemd journal and files.
+ .
+ This package contains the shared library.
+
+Package: liblogging-stdlog-dev
+Section: libdevel
+Architecture: any
+Multi-Arch: same
+Depends: liblogging-stdlog0 (= ${binary:Version}), ${misc:Depends}
+Description: easy to use and lightweight signal-safe logging library - development files
+ libstdlog is a signal-safe logging library that can log to syslog,
+ the systemd journal and files.
+ .
+ This package contains the development files and the stdlogctl test tool.
