@@ -1208,6 +1208,7 @@ EXTRA_DIST = \
     source/reference/parameters/ommail-mode.rst \
     source/reference/parameters/ommail-port.rst \
     source/reference/parameters/ommail-sendmail-binary.rst \
+    source/reference/parameters/ommail-smtp-timeout.rst \
     source/reference/parameters/ommail-server.rst \
     source/reference/parameters/ommail-subject-template.rst \
     source/reference/parameters/ommail-subject-text.rst \

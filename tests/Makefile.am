@@ -1454,12 +1454,18 @@ TESTS_MMAITAG = \
 TESTS_MAIL = \
 	ommail_errmsg_no_params.sh \
 	ommail-smtp.sh \
+	ommail-smtp-reject-close.sh \
+	ommail-smtp-timeout.sh \
+	ommail-smtp-trickle.sh \
+	ommail-smtp-quit-timeout.sh \
 	ommail-sendmail.sh \
 	ommail-sendmail-body-off.sh \
 	ommail-sendmail-fail.sh \
 	ommail-sendmail-bad-binary.sh \
 	ommail-sendmail-exec-fail.sh \
 	ommail-sendmail-default-binary.sh
+
+TESTS_MAIL_YAML = yaml-ommail-smtp-timeout.sh
 
 TESTS_MAIL_MMJSONPARSE = \
 	ommail-subject-template-header-sendmail.sh \
@@ -3231,6 +3237,7 @@ EXTRA_DIST += $(TESTS_MMUTF8FIX_YAML)
 EXTRA_DIST += $(TESTS_MMUTF8FIX_SD)
 EXTRA_DIST += $(TESTS_MMAITAG)
 EXTRA_DIST += $(TESTS_MAIL)
+EXTRA_DIST += $(TESTS_MAIL_YAML)
 EXTRA_DIST += $(TESTS_MAIL_MMJSONPARSE)
 EXTRA_DIST += $(TESTS_MMANON)
 EXTRA_DIST += $(TESTS_CLICKHOUSE_LIBYAML)
@@ -4424,6 +4431,9 @@ endif
 
 if ENABLE_MAIL
 TESTS += $(TESTS_MAIL)
+if HAVE_LIBYAML
+TESTS += $(TESTS_MAIL_YAML)
+endif # if HAVE_LIBYAML
 if ENABLE_MMJSONPARSE
 TESTS += $(TESTS_MAIL_MMJSONPARSE)
 endif # if ENABLE_MMJSONPARSE

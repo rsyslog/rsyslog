@@ -49,6 +49,7 @@
 #include <netdb.h>
 #include <time.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <sys/wait.h>
 #if defined(HAVE_LINUX_CLOSE_RANGE_H)
     #include <linux/close_range.h>
@@ -105,6 +106,7 @@ typedef struct _instanceData {
         struct {
             uchar *pszSrv;
             uchar *pszSrvPort;
+            int timeout; /* max. seconds for one SMTP session, 0 = no limit */
         } smtp;
         struct {
             uchar *szBinary;
@@ -120,6 +122,8 @@ typedef struct wrkrInstanceData {
             size_t lenRcvBuf;
             size_t iRcvBuf; /* current index into the rcvBuf (buf empty if iRcvBuf == lenRcvBuf) */
             int sock; /* socket to this server (most important when we do multiple msgs per mail) */
+            struct timespec deadline; /* when smtp.timeout is used up for the current session */
+            sbool hasDeadline; /* 0 if smtp.timeout is 0 (no limit) */
         } smtp;
     } md; /* mode-specific data */
 } wrkrInstanceData_t;
@@ -145,7 +149,8 @@ static struct cnfparamdescr actpdescr[] = {{"server", eCmdHdlrGetWord, 0},
                                            {"body.enable", eCmdHdlrBinary, 0},
                                            {"template", eCmdHdlrGetWord, 0},
                                            {"mode", eCmdHdlrGetWord, 0},
-                                           {"sendmail.binary", eCmdHdlrString, 0}};
+                                           {"sendmail.binary", eCmdHdlrString, 0},
+                                           {"smtp.timeout", eCmdHdlrNonNegInt, 0}};
 static struct cnfparamblk actpblk = {CNFPARAMBLK_VERSION, sizeof(actpdescr) / sizeof(struct cnfparamdescr), actpdescr};
 
 
@@ -160,7 +165,7 @@ BEGINinitConfVars /* (re)set config variables to default values */
 ENDinitConfVars
 
 /* forward definitions (as few as possible) */
-static rsRetVal Send(int sock, const char *msg, size_t len);
+static rsRetVal Send(wrkrInstanceData_t *pWrkrData, const char *msg, size_t len);
 static rsRetVal readResponse(wrkrInstanceData_t *pWrkrData, int *piState, int iExpected);
 typedef rsRetVal (*mailWriteFunc_t)(void *ctx, const char *msg, size_t len);
 
@@ -225,10 +230,10 @@ static rsRetVal WriteRcpts(wrkrInstanceData_t *pWrkrData, uchar *pszOp, size_t l
 
     for (pRcpt = pWrkrData->pData->lstRcpt; pRcpt != NULL; pRcpt = pRcpt->pNext) {
         DBGPRINTF("Sending '%s: <%s>'\n", pszOp, pRcpt->pszTo);
-        CHKiRet(Send(pWrkrData->md.smtp.sock, (char *)pszOp, lenOp));
-        CHKiRet(Send(pWrkrData->md.smtp.sock, ":<", sizeof(":<") - 1));
-        CHKiRet(Send(pWrkrData->md.smtp.sock, (char *)pRcpt->pszTo, strlen((char *)pRcpt->pszTo)));
-        CHKiRet(Send(pWrkrData->md.smtp.sock, ">\r\n", sizeof(">\r\n") - 1));
+        CHKiRet(Send(pWrkrData, (char *)pszOp, lenOp));
+        CHKiRet(Send(pWrkrData, ":<", sizeof(":<") - 1));
+        CHKiRet(Send(pWrkrData, (char *)pRcpt->pszTo, strlen((char *)pRcpt->pszTo)));
+        CHKiRet(Send(pWrkrData, ">\r\n", sizeof(">\r\n") - 1));
         if (iStatusToCheck >= 0) CHKiRet(readResponse(pWrkrData, &iState, iStatusToCheck));
     }
 
@@ -244,6 +249,7 @@ BEGINcreateInstance
     pData->mode = OMMailModeSMTP;
     pData->constSubject = NULL;
     pData->bEnableBody = 1;
+    pData->md.smtp.timeout = 60;
 ENDcreateInstance
 
 
@@ -282,6 +288,33 @@ BEGINdbgPrintInstInfo
 ENDdbgPrintInstInfo
 
 
+/* smtp.timeout limits the whole SMTP session, not each read or write: a server
+ * that trickles continuation lines ("220-...") or reads very slowly would
+ * otherwise restart a plain socket timeout again and again. Before each read
+ * and write the socket timeouts are set to the time left; once it is used up,
+ * the session fails.
+ */
+static rsRetVal applySessionDeadline(wrkrInstanceData_t *pWrkrData) {
+    DEFiRet;
+    struct timespec now;
+    if (!pWrkrData->md.smtp.hasDeadline) FINALIZE;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    const long long leftMs = (long long)(pWrkrData->md.smtp.deadline.tv_sec - now.tv_sec) * 1000 +
+                             (pWrkrData->md.smtp.deadline.tv_nsec - now.tv_nsec) / 1000000;
+    if (leftMs <= 0) {
+        LogError(0, RS_RET_IO_ERROR, "ommail: SMTP session exceeded smtp.timeout (%d seconds)",
+                 pWrkrData->pData->md.smtp.timeout);
+        ABORT_FINALIZE(RS_RET_IO_ERROR);
+    }
+    const struct timeval tv = {.tv_sec = (time_t)(leftMs / 1000), .tv_usec = (suseconds_t)((leftMs % 1000) * 1000)};
+    if (setsockopt(pWrkrData->md.smtp.sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) != 0 ||
+        setsockopt(pWrkrData->md.smtp.sock, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv)) != 0) {
+        ABORT_FINALIZE(RS_RET_IO_ERROR);
+    }
+finalize_it:
+    RETiRet;
+}
+
 /* TCP support code, should probably be moved to net.c or some place else... -- rgerhards, 2008-04-04 */
 
 /* "receive" a character from the remote server. A single character
@@ -297,11 +330,13 @@ static rsRetVal getRcvChar(wrkrInstanceData_t *pWrkrData, char *pC) {
     if (pWrkrData->md.smtp.iRcvBuf == pWrkrData->md.smtp.lenRcvBuf) { /* buffer empty? */
         /* yes, we need to read the next server response */
         do {
+            CHKiRet(applySessionDeadline(pWrkrData));
             lenBuf = recv(pWrkrData->md.smtp.sock, pWrkrData->md.smtp.RcvBuf, sizeof(pWrkrData->md.smtp.RcvBuf), 0);
             if (lenBuf == 0) {
                 ABORT_FINALIZE(RS_RET_NO_MORE_DATA);
             } else if (lenBuf < 0) {
-                if (errno != EAGAIN) {
+                /* EAGAIN: time is (nearly) used up, applySessionDeadline() reports it */
+                if (errno != EINTR && errno != EAGAIN) {
                     ABORT_FINALIZE(RS_RET_IO_ERROR);
                 }
             } else {
@@ -351,6 +386,8 @@ static rsRetVal serverConnect(wrkrInstanceData_t *pWrkrData) {
 
     pData = pWrkrData->pData;
 
+    /* drop leftovers of the previous session, they are not replies of this one */
+    pWrkrData->md.smtp.iRcvBuf = pWrkrData->md.smtp.lenRcvBuf = 0;
     if (pData->md.smtp.pszSrv == NULL)
         smtpSrv = "127.0.0.1";
     else
@@ -374,6 +411,14 @@ static rsRetVal serverConnect(wrkrInstanceData_t *pWrkrData) {
         ABORT_FINALIZE(RS_RET_IO_ERROR);
     }
 
+    /* the time limit starts here, so that it covers connect() as well */
+    pWrkrData->md.smtp.hasDeadline = pData->md.smtp.timeout > 0;
+    if (pWrkrData->md.smtp.hasDeadline) {
+        clock_gettime(CLOCK_MONOTONIC, &pWrkrData->md.smtp.deadline);
+        pWrkrData->md.smtp.deadline.tv_sec += pData->md.smtp.timeout;
+    }
+    CHKiRet(applySessionDeadline(pWrkrData));
+
     if (connect(pWrkrData->md.smtp.sock, res->ai_addr, res->ai_addrlen) != 0) {
         DBGPRINTF("create tcp connection failed, reason %s", rs_strerror_r(errno, errStr, sizeof(errStr)));
         ABORT_FINALIZE(RS_RET_IO_ERROR);
@@ -394,7 +439,7 @@ finalize_it:
 
 
 /* send text to the server, blocking send */
-static rsRetVal Send(const int sock, const char *const __restrict__ msg, const size_t len) {
+static rsRetVal Send(wrkrInstanceData_t *const pWrkrData, const char *const __restrict__ msg, const size_t len) {
     DEFiRet;
     size_t offsBuf = 0;
     ssize_t lenSend;
@@ -405,9 +450,10 @@ static rsRetVal Send(const int sock, const char *const __restrict__ msg, const s
         FINALIZE;
 
     do {
-        lenSend = send(sock, msg + offsBuf, len - offsBuf, 0);
+        CHKiRet(applySessionDeadline(pWrkrData));
+        lenSend = send(pWrkrData->md.smtp.sock, msg + offsBuf, len - offsBuf, 0);
         if (lenSend == -1) {
-            if (errno != EAGAIN) {
+            if (errno != EINTR && errno != EAGAIN) {
                 DBGPRINTF("message not (smtp/tcp)send, errno %d", errno);
                 ABORT_FINALIZE(RS_RET_TCP_SEND_ERROR);
             }
@@ -503,7 +549,7 @@ static void mkSMTPTimestamp(uchar *pszBuf, size_t lenBuf) {
 
 static rsRetVal writeSMTP(void *ctx, const char *msg, size_t len) {
     wrkrInstanceData_t *const pWrkrData = (wrkrInstanceData_t *)ctx;
-    return Send(pWrkrData->md.smtp.sock, msg, len);
+    return Send(pWrkrData, msg, len);
 }
 
 
@@ -679,34 +725,37 @@ static rsRetVal sendSMTP(wrkrInstanceData_t *pWrkrData, uchar *body, uchar *subj
     CHKiRet(serverConnect(pWrkrData));
     CHKiRet(readResponse(pWrkrData, &iState, 220));
 
-    CHKiRet(Send(pWrkrData->md.smtp.sock, "HELO ", 5));
-    CHKiRet(Send(pWrkrData->md.smtp.sock, (char *)glbl.GetLocalHostName(), strlen((char *)glbl.GetLocalHostName())));
-    CHKiRet(Send(pWrkrData->md.smtp.sock, "\r\n", sizeof("\r\n") - 1));
+    CHKiRet(Send(pWrkrData, "HELO ", 5));
+    CHKiRet(Send(pWrkrData, (char *)glbl.GetLocalHostName(), strlen((char *)glbl.GetLocalHostName())));
+    CHKiRet(Send(pWrkrData, "\r\n", sizeof("\r\n") - 1));
     CHKiRet(readResponse(pWrkrData, &iState, 250));
 
-    CHKiRet(Send(pWrkrData->md.smtp.sock, "MAIL FROM:<", sizeof("MAIL FROM:<") - 1));
-    CHKiRet(Send(pWrkrData->md.smtp.sock, (char *)pData->pszFrom, strlen((char *)pData->pszFrom)));
-    CHKiRet(Send(pWrkrData->md.smtp.sock, ">\r\n", sizeof(">\r\n") - 1));
+    CHKiRet(Send(pWrkrData, "MAIL FROM:<", sizeof("MAIL FROM:<") - 1));
+    CHKiRet(Send(pWrkrData, (char *)pData->pszFrom, strlen((char *)pData->pszFrom)));
+    CHKiRet(Send(pWrkrData, ">\r\n", sizeof(">\r\n") - 1));
     CHKiRet(readResponse(pWrkrData, &iState, 250));
 
     CHKiRet(WriteRcpts(pWrkrData, (uchar *)"RCPT TO", sizeof("RCPT TO") - 1, 250));
 
-    CHKiRet(Send(pWrkrData->md.smtp.sock, "DATA\r\n", sizeof("DATA\r\n") - 1));
+    CHKiRet(Send(pWrkrData, "DATA\r\n", sizeof("DATA\r\n") - 1));
     CHKiRet(readResponse(pWrkrData, &iState, 354));
 
     CHKiRet(writeMailMessage(pData, writeSMTP, pWrkrData, body, subject, 1));
 
     /* end of data, back to envelope transaction */
-    CHKiRet(Send(pWrkrData->md.smtp.sock, "\r\n.\r\n", sizeof("\r\n.\r\n") - 1));
+    CHKiRet(Send(pWrkrData, "\r\n.\r\n", sizeof("\r\n.\r\n") - 1));
     CHKiRet(readResponse(pWrkrData, &iState, 250));
 
-    CHKiRet(Send(pWrkrData->md.smtp.sock, "QUIT\r\n", sizeof("QUIT\r\n") - 1));
-    CHKiRet(readResponse(pWrkrData, &iState, 221));
-
-    /* we are finished, a new connection is created for each request, so let's close it now */
-    CHKiRet(serverDisconnect(pWrkrData));
+    /* The server has accepted the mail. Errors from here on, including a used-up
+     * time limit, must not make the action retry: that would deliver it again.
+     */
+    if (Send(pWrkrData, "QUIT\r\n", sizeof("QUIT\r\n") - 1) == RS_RET_OK) {
+        (void)readResponse(pWrkrData, &iState, 221);
+    }
 
 finalize_it:
+    /* a new connection is created for each request, so close it on success and on every error */
+    (void)serverDisconnect(pWrkrData);
     RETiRet;
 }
 
@@ -1190,6 +1239,8 @@ BEGINnewActInst
             CHKiRet(setMode(pData, &pvals[i]));
         } else if (!strcmp(actpblk.descr[i].name, "sendmail.binary")) {
             CHKmalloc(pData->md.sendmail.szBinary = (uchar *)es_str2cstr(pvals[i].val.d.estr, NULL));
+        } else if (!strcmp(actpblk.descr[i].name, "smtp.timeout")) {
+            pData->md.smtp.timeout = (int)pvals[i].val.d.n;
         } else {
             DBGPRINTF(
                 "ommail: program error, non-handled "
