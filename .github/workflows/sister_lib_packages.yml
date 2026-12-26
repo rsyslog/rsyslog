@@ -31,7 +31,8 @@ name: sister library packages
       libraries:
         description: >-
           Libraries to build, space separated, each optionally with
-          =version (empty: latest release tag of every target library)
+          =version or =version-release (empty: latest release tag of every
+          target library; a release above 1 rebuilds a published version)
         required: false
         default: ''
         type: string
@@ -62,6 +63,8 @@ name: sister library packages
     paths:
       - .github/workflows/sister_lib_packages.yml
       - devtools/release/sister-lib-packages.sh
+      - devtools/release/rpm-daily-stable.sh
+      - .github/package-build-graph.yml
       - packaging/rpm/archive-libs/**
 
 concurrency:
@@ -272,7 +275,8 @@ jobs:
         run: |
           set -euo pipefail
           for entry in $BUILD_LIST; do
-            "$HELPER" fetch-source "${entry%%=*}" "${entry#*=}" sister-lib-sources
+            version="${entry#*=}"
+            "$HELPER" fetch-source "${entry%%=*}" "${version%%-*}" sister-lib-sources
           done
           (cd sister-lib-sources && sha256sum ./*.tar.gz | tee SHA256SUMS)
 
@@ -714,21 +718,35 @@ jobs:
             curl -fsSL "$ARCHIVE_PUBLIC_URL/rsyslog-libs-$TARGET.repo" \
               -o /etc/yum.repos.d/rsyslog-libs.repo
             dnf -y makecache --refresh
+            dist_tag="$(devtools/release/sister-lib-packages.sh target-config "$TARGET" |
+              sed -n 's/^TARGET_DIST_TAG="\(.*\)"$/\1/p')"
+            [ -n "$dist_tag" ]
             packages=()
             for entry in $BUILD_LIST; do
               library="${entry%%=*}"
               version="${entry#*=}"
+              # A requested package release (0.1.11-2) is matched exactly,
+              # with the target's dist tag (0.1.11-2.el8).
+              case "$version" in
+                *-*) request="$version$dist_tag" ;;
+                *) request="$version" ;;
+              esac
               name="$(devtools/release/sister-lib-packages.sh package-name "$TARGET" "$library")"
-              packages+=("$name-$version" "$name-devel-$version")
-              [ "$library" != liblognorm ] || packages+=("$name-utils-$version")
+              packages+=("$name-$request" "$name-devel-$request")
+              [ "$library" != liblognorm ] || packages+=("$name-utils-$request")
             done
             dnf -y install "${packages[@]}"
             for entry in $BUILD_LIST; do
               library="${entry%%=*}"
               version="${entry#*=}"
               name="$(devtools/release/sister-lib-packages.sh package-name "$TARGET" "$library")"
-              installed="$(rpm -q --qf '%{VERSION}\n' "$name")"
-              [ "$installed" = "$version" ] || {
+              # $version may carry a package release (0.1.11-2).
+              installed="$(rpm -q --qf '%{VERSION}-%{RELEASE}\n' "$name")"
+              case "$version" in
+                *-*) want="$version." ;;
+                *) want="$version-" ;;
+              esac
+              [ "${installed#"$want"}" != "$installed" ] || {
                 echo "$name: installed $installed, expected $version" >&2
                 exit 1
               }

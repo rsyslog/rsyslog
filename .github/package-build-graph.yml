@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Build graph of the packages that the rsyslog project publishes itself in
+# the package archive (packages.rsyslog.com).  A package is built only after
+# every package it "needs", and on each target it builds against our own
+# packages of those, never against the distribution's.
+#
+# Used by:
+# - devtools/release/sister-lib-packages.sh: its ALL_LIBRARIES build order
+#   must be a valid order of this graph (checked by
+#   tests/package-build-graph.sh)
+# - the rsyslog daily-stable workflows: rsyslog is built last, against the
+#   libraries published under the target's rpm/libs/... prefix, and each of
+#   its publications copies the newest of them into the daily-stable index
+#   (EL8 first, see .github/SISTER_LIB_PACKAGES.md)
+#
+# Format, kept deliberately simple so that tools can read it without a YAML
+# library: one "  <name>:" line per package below "packages:", followed by
+# "    needs: [<name>, ...]" and "    repository: <owner>/<repo>".
+# "liblogging" is listed for completeness; it is not packaged yet.
+
+packages:
+  libestr:
+    needs: []
+    repository: rsyslog/libestr
+  libfastjson:
+    needs: []
+    repository: rsyslog/libfastjson
+  librelp:
+    needs: []
+    repository: rsyslog/librelp
+  liblogging:
+    needs: []
+    repository: rsyslog/liblogging
+  liblognorm:
+    needs: [libestr, libfastjson]
+    repository: rsyslog/liblognorm
+  rsyslog:
+    needs: [libestr, libfastjson, liblognorm, librelp, liblogging]
+    repository: rsyslog/rsyslog

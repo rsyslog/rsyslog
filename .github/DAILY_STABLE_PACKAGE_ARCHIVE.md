@@ -242,7 +242,10 @@ clean container, exact-version install and smoke test against
 
 The project's own libraries (libestr, libfastjson, liblognorm, librelp) are
 published as separate packages in their own prefixes `rpm/libs/<distro>/<version>`
-for targets whose distribution lacks them; see
+for targets whose distribution lacks them.  rsyslog builds against them, and
+on EL8 (pilot) each rsyslog publication also copies the newest of them into
+its own index, so users need one repository only.  The build order comes
+from `.github/package-build-graph.yml`; see
 [SISTER_LIB_PACKAGES.md](SISTER_LIB_PACKAGES.md).  Follow-up and improvement
 work for the archive is collected in
 https://github.com/rsyslog/rsyslog/issues/8349.

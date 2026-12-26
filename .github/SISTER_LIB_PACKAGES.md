@@ -22,10 +22,27 @@ libraries.  Targets are defined in `devtools/release/sister-lib-packages.sh`
 
 Each target has its own prefix, separate from the rsyslog prefixes: the
 server poller binds every prefix to one workflow, and every publication
-carries the full signed index of its prefix.  rsyslog builds that need the
-libraries add the library repository to their build root and verification
-containers; users install `rsyslog-libs-<target>.repo` from the prefix next
-to the rsyslog repository file.
+carries the full signed index of its prefix.  The library prefix is the
+source of record.  rsyslog builds add the library repository to their build
+root, so rsyslog is built against our libraries, not the distribution's.
+
+## Build graph and one repository for users
+
+`.github/package-build-graph.yml` lists the packages we publish ourselves
+and what each needs: liblognorm needs libestr and libfastjson, rsyslog needs
+all libraries.  The library build order of the helper (`ALL_LIBRARIES`)
+must follow it; `tests/package-build-graph.sh` checks that.
+
+Users need only the rsyslog daily-stable repository.  Each rsyslog
+publication copies the newest package of every library name from the
+target's library prefix into its own index (`rpm-daily-stable.sh
+import-packages`): the downloads must match the signed library index, the
+packages keep their bytes and signatures, and a package the index already
+lists is skipped.  The rsyslog verification installs from that one
+repository and checks that the installed providers of libestr, libfastjson,
+liblognorm and librelp are signed by the archive key, so rsyslog does not
+run on the distribution's libraries.  EL8 is the first target that works
+this way (pilot); the other targets follow.
 
 ## Versions and sources
 
@@ -34,14 +51,17 @@ Libraries have releases only, no dailies.  A build packages a release tag
 against its `.sha256` asset, or, when the release has no checksummed asset
 (libestr), a `make dist` tarball generated from the tag.  Package release is
 `1`; a library version that is already in the target's signed index is not
-built again (package files are immutable).  The source checksums, specs and
-build log are kept in the run's snapshot below
+built again (package files are immutable).  To rebuild a published version,
+request it with a higher package release, for example `libestr=0.1.11-2`.
+The source checksums, specs and build log are kept in the run's snapshot
+below
 `snapshots/<date>/run-<id>-<attempt>/`.
 
 ## Triggers
 
 - Manual: `workflow_dispatch` with `target`, optional `libraries`
-  (`librelp` or `librelp=2.0.1`, space separated; empty means the latest
+  (`librelp`, `librelp=2.0.1` or `librelp=2.0.1-2`, space separated; empty
+  means the latest
   release of every target library) and `publish_to_archive`.  Publication
   needs the workflow from `main`.  `verify_only` re-runs only the install
   test of the published libraries (no build, no publication).

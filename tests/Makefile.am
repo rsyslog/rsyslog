@@ -107,6 +107,8 @@ TESTS_RELEASE_PACKAGING = \
 	daily-stable-archive-store.sh \
 	daily-stable-archive-publication.sh \
 	daily-stable-rpm-metadata-fetch.sh \
+	daily-stable-rpm-import-packages.sh \
+	package-build-graph.sh \
 	daily-stable-failure-report.sh
 FUZZING_CORPUS = \
 	fuzz/README.md \

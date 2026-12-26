@@ -27,7 +27,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 SPEC_DIR="${SISTER_LIB_SPEC_DIR:-$REPO_ROOT/packaging/rpm/archive-libs}"
 
-# Build order: a library only depends on libraries listed before it.
+# Build order: a library only depends on libraries listed before it
+# (must follow .github/package-build-graph.yml, see tests/package-build-graph.sh).
 ALL_LIBRARIES="libestr libfastjson liblognorm librelp"
 
 usage() {
@@ -42,16 +43,18 @@ usage: sister-lib-packages.sh <command> [args]
   package-name <target> <library>
       Print the binary package name the target uses for the library.
   plan <target> <repo-dir> <requested> <force>
-      Print "library=version" for each library that must be built.
-      <requested> is empty (latest release of each target library) or a
-      space-separated list of library[=version].  Libraries whose package
-      version is already in the verified metadata below <repo-dir> are
-      skipped unless <force> is true (build-only runs).
+      Print "library=version[-release]" for each library that must be
+      built.  <requested> is empty (latest release of each target library)
+      or a space-separated list of library[=version[-release]].  The
+      package release defaults to 1; give a higher one to rebuild a
+      version that is already published.  Libraries whose package version
+      (and release, when given) is already in the verified metadata below
+      <repo-dir> are skipped unless <force> is true (build-only runs).
   fetch-source <library> <version> <out-dir>
       Put <tarball-name>-<version>.tar.gz into <out-dir>: the release asset
       when it exists (checked against its .sha256 asset), otherwise a
       "make dist" tarball generated from the release tag.
-  build <target> <arch> <sources-dir> <artifact-dir> <build-log> <dep-repo-url> <library=version>...
+  build <target> <arch> <sources-dir> <artifact-dir> <build-log> <dep-repo-url> <library=version[-release]>...
       Build source and binary RPMs with Mock in dependency order (run
       inside an EL container with mock installed).  <dep-repo-url> is the
       target's public library repository for build dependencies that are
@@ -126,6 +129,10 @@ valid_version() {
   [[ "$1" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]
 }
 
+valid_release() {
+  [[ "$1" =~ ^[1-9][0-9]{0,3}$ ]]
+}
+
 cmd_latest_version() {
   local library="$1" version
   valid_library "$library" || die "unknown library: $library"
@@ -138,7 +145,7 @@ cmd_latest_version() {
   printf '%s\n' "$version"
 }
 
-# Print "name version" of every package in the primary metadata of
+# Print "name version release" of every package in the primary metadata of
 # <repo-dir>/<subdir>.  fetch-verified-metadata of rpm-daily-stable.sh has
 # already checked the files against the signed repomd.xml.
 published_packages() {
@@ -163,14 +170,14 @@ with gzip.open(primary, "rb") as stream:
         if element.tag != common + "package":
             continue
         version = element.find(common + "version")
-        print(element.findtext(common + "name"), version.get("ver"))
+        print(element.findtext(common + "name"), version.get("ver"), version.get("rel"))
         element.clear()
 PY
 }
 
 cmd_plan() {
   local target="$1" repo_dir="$2" requested="$3" force="$4"
-  local entry library version package published subdir missing
+  local entry library version release package published subdir missing
   local -A wanted=()
   load_target "$target"
   if [ -z "$requested" ]; then
@@ -196,21 +203,29 @@ cmd_plan() {
   for library in $ALL_LIBRARIES; do
     [ -n "${wanted[$library]+set}" ] || continue
     version="${wanted[$library]}"
+    release=""
+    case "$version" in
+      *-*) release="${version#*-}"; version="${version%%-*}" ;;
+    esac
     [ -n "$version" ] || version="$(cmd_latest_version "$library")"
     valid_version "$version" || die "invalid version for $library: $version"
+    [ -z "$release" ] || valid_release "$release" ||
+      die "invalid package release for $library: $release"
     package="$(spec_name "$target" "$library")"
     if [ "$force" != true ]; then
       missing=false
       for subdir in $TARGET_ARCHITECTURES; do
-        grep -Fxq "$subdir $package $version" <<< "$published" ||
-          missing=true
+        awk -v s="$subdir" -v p="$package" -v v="$version" -v r="$release" '
+          $1 == s && $2 == p && $3 == v &&
+            (r == "" || index($4, r ".") == 1) { found = 1 }
+          END { exit !found }' <<< "$published" || missing=true
       done
       if [ "$missing" = false ]; then
-        echo "$package $version is already published for $target; skipping" >&2
+        echo "$package $version${release:+-$release} is already published for $target; skipping" >&2
         continue
       fi
     fi
-    printf '%s=%s\n' "$library" "$version"
+    printf '%s=%s%s\n' "$library" "$version" "${release:+-$release}"
   done
 }
 
@@ -285,7 +300,7 @@ cmd_build() {
   local target="$1" arch="$2" sources_dir="$3" artifact_dir="$4" build_log="$5"
   local dep_repo_url="$6"
   shift 6
-  local entry library version spec srpm_dir config work chain_dir rc
+  local entry library version release spec srpm_dir config work chain_dir rc
   local srpms=()
   [ "$#" -gt 0 ] || die "nothing to build"
   load_target "$target"
@@ -302,16 +317,22 @@ cmd_build() {
   for entry in "$@"; do
     library="${entry%%=*}"
     version="${entry#*=}"
+    release=1
+    case "$version" in
+      *-*) release="${version#*-}"; version="${version%%-*}" ;;
+    esac
     valid_library "$library" || die "unknown library: $library"
     valid_version "$version" || die "invalid version for $library: $version"
+    valid_release "$release" || die "invalid package release for $library: $release"
     spec="$(spec_name "$target" "$library")"
     srpm_dir="$work/srpm-$library"
     mkdir -p "$srpm_dir" "$work/sources-$library"
     cp "$sources_dir/$library-$version.tar.gz" "$work/sources-$library/"
     # Mock also reads the spec outside the build root, where --define
-    # does not reach, so the version goes into the spec copy itself.
+    # does not reach, so version and release go into the spec copy itself.
     {
       printf '%%global upstream_version %s\n' "$version"
+      printf '%%global pkg_release %s\n' "$release"
       cat "$SPEC_DIR/$spec.spec"
     } > "$work/$spec.spec"
     set +e
@@ -344,10 +365,14 @@ cmd_build() {
   for entry in "$@"; do
     library="${entry%%=*}"
     version="${entry#*=}"
+    release=1
+    case "$version" in
+      *-*) release="${version#*-}"; version="${version%%-*}" ;;
+    esac
     spec="$(spec_name "$target" "$library")"
     [ -n "$(find "$artifact_dir/rpms" -maxdepth 1 \
-      -name "$spec-$version-*${TARGET_DIST_TAG}.$arch.rpm" -print -quit)" ] ||
-      die "Mock did not produce $spec $version for $arch"
+      -name "$spec-$version-$release${TARGET_DIST_TAG}.$arch.rpm" -print -quit)" ] ||
+      die "Mock did not produce $spec $version-$release for $arch"
   done
   cp "$build_log" "$artifact_dir/build.log"
   mkdir -p "$artifact_dir/specs"
