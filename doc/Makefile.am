@@ -1048,6 +1048,8 @@ EXTRA_DIST = \
     source/reference/parameters/omelasticsearch-bulkid.rst \
     source/reference/parameters/omelasticsearch-bulkmode.rst \
     source/reference/parameters/omelasticsearch-dynbulkid.rst \
+    source/reference/parameters/omelasticsearch-dynerrorfile.rst \
+    source/reference/parameters/omelasticsearch-dynerrorfilecachesize.rst \
     source/reference/parameters/omelasticsearch-dynparent.rst \
     source/reference/parameters/omelasticsearch-dynpipelinename.rst \
     source/reference/parameters/omelasticsearch-dynsearchindex.rst \

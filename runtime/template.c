@@ -84,7 +84,7 @@ static rsRetVal tplJsonRenderChildren(
 static rsRetVal tplAddSize(size_t a, size_t b, size_t *sum);
 
 /** Returns true when at least one field lacks explicit secure path handling. */
-static int tplNeedsDynafileSecureDefault(const struct template *const pTpl) {
+int tplNeedsDynafileSecureDefault(const struct template *const pTpl) {
     const struct templateEntry *pTpe;
 
     assert(pTpl != NULL);
