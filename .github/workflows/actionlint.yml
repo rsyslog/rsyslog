@@ -57,6 +57,21 @@ jobs:
             python3 devtools/release/test-apk-host-sign.py
       - name: Check flake-evidence coverage
         run: python3 devtools/check-flake-evidence-coverage.py
+      - name: Install signing-key isolation check tools
+        run: |
+          if ! python3 -c 'import yaml' 2>/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends python3-yaml
+          fi
+      - name: Check signing-key isolation of package workflows
+        id: signing_isolation_test
+        run: |
+          # Static check (DAILY_STABLE_PACKAGE_ARCHIVE.md, "Signing jobs"):
+          # jobs that can read archive signing keys run no container, no
+          # build and no third-party action, and get secrets only as step env.
+          devtools/ci-flake-phase.sh run signing-isolation custom -- \
+            sh -c 'python3 -m unittest -v devtools/tests/test_signing_isolation.py &&
+              python3 devtools/check-signing-isolation.py'
       - name: Upload daily stable change detection failure evidence
         if: ${{ failure() && steps.daily_build_inputs_test.outcome == 'failure' }}
         uses: $/.github/actions/upload-flake-evidence
@@ -72,3 +87,8 @@ jobs:
         uses: $/.github/actions/upload-flake-evidence
         with:
           job-name: APK host signing tests
+      - name: Upload signing-key isolation failure evidence
+        if: ${{ failure() && steps.signing_isolation_test.outcome == 'failure' }}
+        uses: $/.github/actions/upload-flake-evidence
+        with:
+          job-name: signing-key isolation checks

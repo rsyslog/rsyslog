@@ -77,8 +77,19 @@ Despite its legacy name, it is not limited to Debian packages.
 
 Add this environment secret:
 
-- `ALPINE_DAILY_STABLE_RSA_PRIVATE_KEY`: PEM-encoded RSA private key used by
-  `abuild` to sign APK packages and their APKINDEX.
+- `ALPINE_DAILY_STABLE_RSA_PRIVATE_KEY`: PEM-encoded RSA private key that
+  signs the published APK packages and their APKINDEX.
+
+The key never enters a build or a container (see "Signing jobs" in
+DAILY_STABLE_PACKAGE_ARCHIVE.md).  The build job signs with a key made for
+the run.  The `sign_packages` job replaces that signature with the archive
+key on the runner host (`devtools/release/apk-host-sign.py sign-apk`).  The
+keyless `apk_index` job merges the new packages into the published index
+with `apk index`; the publish job checks that unsigned index entry by entry,
+drops expired daily versions and signs it on the host.  The public half is
+pinned in `packaging/scheduled-stable/keys/rsyslog-alpine-archive.rsa.pub`;
+the signing jobs check it against `ALPINE_DAILY_STABLE_RSA_PUBLIC_KEY_SHA256`.
+A key rotation replaces the secret, the variable and that file together.
 
 The repository variables `ALPINE324_DAILY_STABLE_ENABLED` and
 `ALPINE325_DAILY_STABLE_ENABLED` default to `true` when unset; set one to
