@@ -83,6 +83,11 @@ skip yaml-omhttp-retry-ratelimit-threads.sh
 skip imbeats-session-close-logging.sh
 skip yaml-imbeats-session-close-logging.sh
 
+# imbeats escaping of oversize events: platform-independent text handling;
+# both frontends stay covered on Linux.
+skip imbeats-oversize-escape.sh
+skip yaml-imbeats-oversize-escape.sh
+
 # imbeats non-object metadata regression: platform-independent JSON handling in
 # the module, one loopback window; no Solaris-specific oracle.
 skip imbeats-metadata-non-object.sh

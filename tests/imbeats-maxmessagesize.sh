@@ -5,9 +5,11 @@
 # maxMessageSize for one input. Two inputs share a global limit of 600 bytes;
 # "capped" limits the stored raw message to 60 bytes, "uncapped" has no own limit.
 #
-# Oracle: both inputs receive the same 194-byte JSON event. The raw message of
-# the capped input must be exactly 60 bytes long, the one of the uncapped input
-# the full 194 bytes, and the parsed field $!message must carry the complete
+# Oracle: both inputs receive the same 195-byte JSON event, which starts with
+# "{" and a line feed. Escaping turns the line feed into "#012" and must not
+# push the text over the limit of the input: the raw message of the capped
+# input must be exactly 60 bytes long, the one of the uncapped input the full
+# 198 bytes, and the parsed field $!message must carry the complete
 # value in both cases (only the raw text is cut, not the parsed event).
 . ${srcdir:=.}/diag.sh init
 generate_conf
@@ -36,10 +38,10 @@ import socket
 import struct
 import sys
 
-# 194-byte JSON event with a 180-byte message value
+# 195-byte JSON event with a 180-byte message value
 value = "x" * 180
-payload = ('{"message":"%s"}' % value).encode()
-assert len(payload) == 194
+payload = ('{\n"message":"%s"}' % value).encode()
+assert len(payload) == 195
 for port in (int(sys.argv[1]), int(sys.argv[2])):
     wire = b"2W" + struct.pack(">I", 1) + b"2J" + struct.pack(">II", 1, len(payload)) + payload
     with socket.create_connection(("127.0.0.1", port), timeout=15) as sock:
@@ -72,7 +74,7 @@ check_len() { # input field expected
 }
 check_len capped 2 60
 check_len capped 3 180
-check_len uncapped 2 194
+check_len uncapped 2 198
 check_len uncapped 3 180
 
 # per-input oversizemsg.errorfile: the oversize message of the capped input (and only that

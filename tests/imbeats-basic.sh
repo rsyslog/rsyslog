@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # Verify a basic JSON event is submitted with its Beats fields, reserved
-# metadata, and cumulative ACK intact.
+# metadata, and cumulative ACK intact. JSON whitespace must be escaped in msg only.
 . ${srcdir:=.}/diag.sh init
 
 generate_conf
@@ -31,7 +31,7 @@ import struct
 import sys
 
 port = int(sys.argv[1])
-payload = json.dumps({"message": "hello", "host": {"name": "web01"}}, separators=(",", ":")).encode()
+payload = json.dumps({"message": "hello", "host": {"name": "web01"}}, separators=(",\n", ":")).encode()
 batch = b"2W" + struct.pack(">I", 1)
 event = b"2J" + struct.pack(">I", 1) + struct.pack(">I", len(payload)) + payload
 
@@ -46,7 +46,7 @@ shutdown_when_empty
 wait_shutdown
 
 # shellcheck disable=SC2034
-EXPECTED='{"message":"hello","host":{"name":"web01"}}|hello|web01|lumberjack-v2|1'
+EXPECTED='{"message":"hello",#012"host":{"name":"web01"}}|hello|web01|lumberjack-v2|1'
 cmp_exact
 
 test "$(cat "$RSYSLOG_DYNNAME.imbeats.ack")" = "324100000001"

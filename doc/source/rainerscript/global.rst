@@ -738,6 +738,16 @@ The following parameters can be set:
     be sent in another message.
   - accept: Oversized messages will still be accepted.
 
+  The size is checked before control characters are escaped
+  (``parser.escapeControlCharactersOnReceive``). This mode therefore also
+  applies to oversized messages that contain control characters. Before
+  8.2702.0, escaping cut such a message to *maxMessageSize*, so that it was
+  not reported as oversized, and not kept with ``accept``. With
+  ``accept``, escaping may make an oversized message longer by *maxMessageSize*
+  at most; the rest is cut. Plan the memory of receivers and the size of
+  database fields for this. A message that exceeds the limit only because of
+  the escaping is cut at *maxMessageSize*, as before.
+
 - **oversizemsg.report** [boolean (on/off)] available 8.35.0+
 
   This parameter specifies if an error shall be reported when an oversized

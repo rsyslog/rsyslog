@@ -2174,6 +2174,7 @@ TESTS_IMBEATS = \
 	imbeats-maxsessions-cap-warning.sh \
 	imbeats-default-window-size.sh \
 	imbeats-maxmessagesize.sh \
+	imbeats-oversize-escape.sh \
 	imbeats-session-close-logging.sh \
 	imbeats-idle-between-windows.sh \
 	imbeats-multiplex-idle-sessions.sh \
@@ -2197,6 +2198,7 @@ TESTS_IMBEATS_IMPSTATS = \
 TESTS_IMBEATS_YAML = \
 	yaml-imbeats-basic.sh \
 	yaml-imbeats-maxmessagesize.sh \
+	yaml-imbeats-oversize-escape.sh \
 	yaml-imbeats-default-window-size.sh \
 	yaml-imbeats-session-close-logging.sh \
 	yaml-imbeats-session-timeouts.sh

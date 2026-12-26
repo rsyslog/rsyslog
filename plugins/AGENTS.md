@@ -197,6 +197,16 @@ records. `tests/yaml-mmaudit-auditid.sh` runs the same oracle through a YAML
 ruleset. These tests use mmaudit's supported legacy action syntax; they do not
 exercise the separately documented quoted-value limitation.
 
+### imbeats control characters
+
+`tests/imbeats-basic.sh` and `tests/yaml-imbeats-basic.sh` send one event whose
+JSON contains a line feed. They verify that the line feed is escaped in `msg`, as
+`parser.escapeControlCharactersOnReceive` asks for, while the decoded fields
+and the cumulative ACK stay unchanged.
+`tests/imbeats-oversize-escape.sh` and its YAML companion verify that an event
+larger than the global `maxMessageSize` still reaches the core's oversize
+handling when its text is escaped.
+
 ### imbeats non-object metadata
 
 `tests/imbeats-metadata-non-object.sh` (run with

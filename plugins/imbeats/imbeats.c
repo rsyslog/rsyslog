@@ -6,6 +6,38 @@
  * Transport and TLS are delegated to the netstrm subsystem. Protocol parsing,
  * JSON decoding, and ACK timing live here.
  */
+
+/* Concurrency & Locking
+ *
+ * Each input instance has one listener thread and a pool of worker threads
+ * (workerThreads). Instances share only the module's statistics counters.
+ *
+ * Session ownership: exactly one party may use a session's protocol state
+ * (buffers, batch, stream, state) at a time, so those fields need no lock.
+ *   - awaitingNetwork != 0: nobody processes the session. Whoever clears the
+ *     flag under mutSessions becomes the owner (sessionClaimAwaitingNetwork()).
+ *   - queued: owned by the work queue, inWorkQueue prevents double entries.
+ *   - dequeued: owned by that worker, which requeues it, hands it back to the
+ *     network wait (sessionRearmForNetwork()) or closes it.
+ * Only the owner calls closeSession(). The timeout scan runs in the listener
+ * thread and only shuts down the socket of a session that waits for the
+ * network; the resulting event then closes the session the normal way.
+ *
+ * mutSessions protects the session list, activeSessions, inFlightBytes,
+ *   shuttingDown, the sessions' done/awaitingNetwork/timedOut flags and
+ *   timestamps, and the log limiter state.
+ * mutWork with condWork protects the work queue and workShutdown.
+ * mut_startup with cond_startup protects the startup handshake.
+ * Lock order: mutSessions before mutWork. Only builds without epoll nest them,
+ *   when sessionRearmForNetwork() requeues the session directly.
+ *
+ * Events are parsed and submitted by the owning worker with no instance mutex
+ * held. The message belongs to that worker until it is submitted.
+ *
+ * Shutdown: shuttingDown is set, all session sockets are shut down, and the
+ * listener thread joins the workers before it closes the epoll descriptor.
+ * Remaining sessions are destroyed after the listener thread was joined.
+ */
 #include "config.h"
 #include <stdio.h>
 #include <stdarg.h>
@@ -42,6 +74,7 @@
 #include "prop.h"
 #include "statsobj.h"
 #include "msg.h"
+#include "parser.h"
 #include "dirty.h"
 #include "glbl.h"
 #include "ratelimit.h"
@@ -84,7 +117,7 @@ MODULE_CNFNAME("imbeats")
 
 DEF_IMOD_STATIC_DATA;
 DEFobjCurrIf(glbl) DEFobjCurrIf(net) DEFobjCurrIf(netstrm) DEFobjCurrIf(netstrms) DEFobjCurrIf(prop)
-    DEFobjCurrIf(ruleset) DEFobjCurrIf(statsobj)
+    DEFobjCurrIf(ruleset) DEFobjCurrIf(statsobj) DEFobjCurrIf(parser)
 
         typedef struct session_s session_t;
 typedef struct imbeats_io_s imbeats_io_t;
@@ -737,13 +770,13 @@ static rsRetVal submitEvent(session_t *const sess, const struct lj_event_s *cons
     MsgSetFlowControlType(pMsg, eFLOWCTL_LIGHT_DELAY);
     MsgSetInputName(pMsg, (sess->inst->pInputName != NULL) ? sess->inst->pInputName : pInputName);
     MsgSetRawMsg(pMsg, (const char *)event->payload, event->payload_len);
+    const instanceConf_t *const oinst = sess->inst;
+    size_t lim = (size_t)glblGetMaxLine(runConf);
     {
         /* A per-input maxMessageSize may only lower the global limit. If the input has its own limit
          * or oversizemsg.* overrides, the oversize event is handled here: it is reported and logged
          * as configured for the input and the raw message text is cut (like the core's truncate
          * mode). The parsed JSON fields below stay complete. Otherwise the core handles it. */
-        const instanceConf_t *const oinst = sess->inst;
-        size_t lim = (size_t)glblGetMaxLine(runConf);
         if (oinst->max_message_size > 0 && oinst->max_message_size < lim) lim = oinst->max_message_size;
         if ((oinst->max_message_size > 0 || oversizeOptsActive(&oinst->oversize)) && event->payload_len > lim) {
             if (oversizeOptsReport(&oinst->oversize, glblReportOversizeMessage(runConf))) {
@@ -755,6 +788,13 @@ static rsRetVal submitEvent(session_t *const sess, const struct lj_event_s *cons
             writeOversizeMessageLogOpts(&oinst->oversize, pMsg);
             MsgSetRawMsg(pMsg, (const char *)event->payload, lim);
         }
+    }
+    /* The JSON object is already parsed. Apply receive policy to the text copy only. */
+    CHKiRet(parser.SanitizeMsg(pMsg));
+    /* Escaping can make the text longer, but SanitizeMsg() knows only the global limit. */
+    if (oinst->max_message_size > 0 && (size_t)pMsg->iLenRawMsg > lim) {
+        pMsg->iLenRawMsg = (int)lim;
+        pMsg->pszRawMsg[lim] = '\0';
     }
     MsgSetMSGoffs(pMsg, 0);
     if (sess->fromHostFQDN != NULL) {
@@ -2447,6 +2487,7 @@ BEGINmodExit
         statsobj.Destruct(&statsCounter.stats);
     }
     objRelease(statsobj, CORE_COMPONENT);
+    objRelease(parser, CORE_COMPONENT);
     objRelease(glbl, CORE_COMPONENT);
     objRelease(net, LM_NET_FILENAME);
     objRelease(netstrm, LM_NETSTRMS_FILENAME);
@@ -2481,6 +2522,7 @@ BEGINmodInit()
     CHKiRet(objUse(prop, CORE_COMPONENT));
     CHKiRet(objUse(ruleset, CORE_COMPONENT));
     CHKiRet(objUse(statsobj, CORE_COMPONENT));
+    CHKiRet(objUse(parser, CORE_COMPONENT));
 
     CHKiRet(prop.Construct(&pInputName));
     CHKiRet(prop.SetString(pInputName, UCHAR_CONSTANT("imbeats"), sizeof("imbeats") - 1));

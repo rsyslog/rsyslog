@@ -44,7 +44,8 @@ The first implementation supports:
 The first implementation intentionally optimizes the internal event shape for
 common Elasticsearch-oriented pipelines:
 
-- ``msg`` keeps the original JSON payload
+- ``msg`` keeps the original JSON payload, with control characters handled by
+  the global ``parser.escapeControlCharactersOnReceive`` policy (see below)
 - decoded Beat event fields are added under top-level ``$!``
 - transport and protocol metadata is stored under ``$!metadata!imbeats``
 - listener-side size limits reject oversized windows, frames, batches, and
@@ -234,6 +235,16 @@ object. Leading and trailing JSON whitespace is accepted. Malformed JSON,
 arrays, scalar values, concatenated values, and any trailing non-whitespace
 bytes are rejected. The original accepted JSON text remains available in
 ``msg``, while the decoded object fields are mapped into ``$!``.
+
+Like other network inputs, imbeats applies the receive policy for control
+characters to the text in ``msg`` and ``rawmsg``: with the default
+``parser.escapeControlCharactersOnReceive="on"``, a line feed, tab or other
+control character in the payload, including JSON whitespace between tokens,
+is stored escaped (for example ``#012``), and a trailing line feed is
+dropped. ``msg`` is then not always valid JSON. Use the decoded fields under
+``$!`` when the event must be processed as JSON; they keep the original
+values. Setting ``parser.escapeControlCharactersOnReceive="off"`` restores the
+unmodified text, but applies to all inputs.
 
 Malformed frames, resource-limit violations, decompression-limit violations,
 and session, frame, or window timeouts fail closed. ``imbeats`` closes the affected

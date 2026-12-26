@@ -333,6 +333,7 @@ finalize_it:
 /* sanitize a received message
  * if a message gets to large during sanitization, it is truncated. This is
  * as specified in the upcoming syslog RFC series.
+ * This does not apply to a message that was larger than the limit before.
  * rgerhards, 2008-10-09
  * We check if we have a NUL character at the very end of the
  * message. This seems to be a frequent problem with a number of senders.
@@ -437,7 +438,17 @@ static rsRetVal SanitizeMsg(smsg_t *pMsg) {
     iMaxLine = glbl.GetMaxLine(runConf);
     maxDest = lenMsg * 4; /* message can grow at most four-fold */
 
-    if (maxDest > iMaxLine) maxDest = iMaxLine; /* but not more than the max size! */
+    /* A message must not grow beyond the max size. One that is larger already
+     * stays larger: submitMsg2() did or will apply the oversize policy to it,
+     * and with a text cut to the max size it would no longer see the message
+     * as oversize. Such a message may grow by the max size at most, so that
+     * escaping cannot multiply the memory needed for a very large record.
+     */
+    if (lenMsg <= iMaxLine) {
+        if (maxDest > iMaxLine) maxDest = iMaxLine;
+    } else if (maxDest > lenMsg + iMaxLine) {
+        maxDest = lenMsg + iMaxLine;
+    }
     if (maxDest < sizeof(szSanBuf))
         pDst = szSanBuf;
     else

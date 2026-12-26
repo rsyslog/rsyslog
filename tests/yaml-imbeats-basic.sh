@@ -1,7 +1,8 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # Verify YAML configuration accepts a basic imbeats event and preserves JSON
-# fields, reserved metadata, and the cumulative ACK. Under default best-effort
+# fields, reserved metadata, and the cumulative ACK. A line feed between JSON
+# tokens must be escaped in msg only. Under default best-effort
 # startup, malformed peer arrays must not publish listener port files. A valid
 # event/ACK plus synchronized shutdown makes absence a deterministic oracle.
 . ${srcdir:=.}/diag.sh init
@@ -48,7 +49,7 @@ import struct
 import sys
 
 port = int(sys.argv[1])
-payload = json.dumps({"message": "yaml"}, separators=(",", ":")).encode()
+payload = json.dumps({"message": "yaml"}, separators=(",", ":\n")).encode()
 wire = b"2W" + struct.pack(">I", 1) + b"2J" + struct.pack(">I", 1) + struct.pack(">I", len(payload)) + payload
 
 sock = socket.create_connection(("127.0.0.1", port))
@@ -61,7 +62,7 @@ shutdown_when_empty
 wait_shutdown
 
 # shellcheck disable=SC2034
-EXPECTED='{"message":"yaml"}|yaml|1'
+EXPECTED='{"message":#012"yaml"}|yaml|1'
 cmp_exact
 
 for port_file in "$RSYSLOG_DYNNAME.invalid-first.port" "$RSYSLOG_DYNNAME.invalid-tail.port"; do
