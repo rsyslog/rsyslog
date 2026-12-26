@@ -117,10 +117,15 @@ same as for the RPM targets; the APK work runs in the reusable workflow
   changed soname, a removed symbol or an incompatible change fails the
   build.
 - Signing: the build jobs never have the archive key.  abuild signs with
-  a key made for the run; only the publish job, which runs no build
-  recipe, reads the archive's Alpine RSA key from the protected
-  environment (and only from `main`), replaces the package signatures
-  (control and data stay byte for byte the same) and signs the indexes.
+  a key made for the run.  The `sign_packages` job checks each package
+  against that run key and replaces its signature with the archive key on
+  the runner host (`devtools/release/apk-host-sign.py sign-apk`; control
+  and data stay byte for byte the same).  The keyless `apk_index` job
+  merges the packages into the published index with `apk index`; the
+  publish job checks that unsigned index entry by entry and signs it on
+  the host.  The jobs that read the key run no container and no build
+  recipe, and only from `main` (see "Signing jobs" in
+  DAILY_STABLE_PACKAGE_ARCHIVE.md).
   Pull requests that change the APK packaging run a build-only check of
   all three targets.
 - Install test: before publication in a clean container with the built

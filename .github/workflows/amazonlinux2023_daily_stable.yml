@@ -357,8 +357,6 @@ jobs:
       manifest_sha256: ${{ steps.bundle.outputs.manifest_sha256 }}
       run_attempt: ${{ steps.bundle.outputs.run_attempt }}
     env:
-      ARCHIVE_GPG_PRIVATE_KEY: ${{ secrets.DEBIAN_DAILY_STABLE_GPG_PRIVATE_KEY }}
-      ARCHIVE_GPG_PASSPHRASE: ${{ secrets.DEBIAN_DAILY_STABLE_GPG_PASSPHRASE }}
       ARCHIVE_GPG_FINGERPRINT: ${{ vars.DEBIAN_DAILY_STABLE_GPG_FINGERPRINT }}
       # Public half of ARCHIVE_PUBLICATION_SIGNING_KEY; the server poller
       # trusts it for principal and namespace rsyslog-archive-publication.
@@ -381,7 +379,7 @@ jobs:
         run: |
           set -euo pipefail
           for variable in \
-            ARCHIVE_PREFIX ARCHIVE_PUBLIC_URL ARCHIVE_GPG_PRIVATE_KEY \
+            ARCHIVE_PREFIX ARCHIVE_PUBLIC_URL \
             ARCHIVE_GPG_FINGERPRINT; do
             [ -n "${!variable:-}" ] || {
               echo "$variable is empty" >&2
@@ -408,8 +406,17 @@ jobs:
           done
 
       - name: Import signing key and unlock its agent
+        env:
+          # Only this step sees the key and its passphrase; later steps
+          # sign through the unlocked agent and the 0600 passphrase file.
+          ARCHIVE_GPG_PRIVATE_KEY: ${{ secrets.DEBIAN_DAILY_STABLE_GPG_PRIVATE_KEY }}
+          ARCHIVE_GPG_PASSPHRASE: ${{ secrets.DEBIAN_DAILY_STABLE_GPG_PASSPHRASE }}
         run: |
           set -euo pipefail
+          [ -n "${ARCHIVE_GPG_PRIVATE_KEY:-}" ] || {
+            echo "ARCHIVE_GPG_PRIVATE_KEY is empty" >&2
+            exit 1
+          }
           install -m 700 -d "$HOME/.gnupg"
           echo allow-preset-passphrase > "$HOME/.gnupg/gpg-agent.conf"
           gpgconf --kill gpg-agent || true

@@ -36,7 +36,8 @@ APK_LIBRARIES="libestr libfastjson liblognorm librelp liblogging"
 # as the rsyslog Alpine daily stable repositories).
 APK_KEY_NAME=rsyslog-alpine-archive.rsa.pub
 # Builds never see the archive key: they sign with a key made for the run,
-# and the publish job re-signs the finished packages (see resign).
+# and the sign_packages job re-signs the finished packages on the host
+# (devtools/release/apk-host-sign.py sign-apk).
 BUILD_KEY=rsyslog-alpine-build.rsa
 
 usage() {
@@ -72,20 +73,11 @@ usage: sister-lib-apk.sh <command> [args]
       objects of ours and of Alpine's packages (for the ABI check) below
       <out-dir>.  With a <dep-repo-url>, /runner-temp/rsyslog-alpine-archive.rsa.pub
       must hold the verified archive public key.
-  resign <in-dir> <out-dir> <private-key> <public-key> <build-public-key>
-      Run inside an Alpine container with abuild: check that every APK in
-      <in-dir> carries a valid signature of the build's run key
-      <build-public-key>, replace it by one made with <private-key> (named
-      after <public-key>) and write the packages to <out-dir>; package
-      content and control data stay byte for byte the same.
   abi-check <abi-dir>
       Compare every shared object of our packages with the one of the same
       soname in Alpine's package (abidiff and the exported symbol list).
       Fails when a soname changes, a symbol is removed or abidiff reports
       an incompatible change.
-  generate-index <apk-dir> <previous-index|-> <repo-dir> <arch> <private-key> <public-key>
-      Copy the APKs to <repo-dir>/<arch> and write the signed index there,
-      merged with the previous index.
   apk-versions <baseline-dir> <library=version[-release]>...
       Print "library=<pkgver>-r<pkgrel>" for each entry.
   fetch-index <repo-url> <out-dir> <public-key-sha256> <arch>...
@@ -504,95 +496,6 @@ cmd_abi_check() {
   [ "$failed" -eq 0 ] || die "ABI check failed"
 }
 
-cmd_resign() {
-  local in_dir="$1" out_dir="$2" private_key="$3" public_key="$4" build_key="$5"
-  local apk work name keys_dir build_keys
-  [ -f "$private_key" ] || die "missing private key"
-  [ -f "$public_key" ] || die "missing public key"
-  [ -f "$build_key" ] || die "missing build public key"
-  [ "$(basename "$build_key")" = "$BUILD_KEY.pub" ] || die "unexpected build key name"
-  mkdir -p "$out_dir"
-  work="$(mktemp -d)"
-  # shellcheck disable=SC2064 # expand the temporary path now
-  trap "rm -rf -- '$work'" RETURN
-  # Only packages the build signed get the archive signature.
-  build_keys="$(mktemp -d)"
-  cp "$build_key" "$build_keys/"
-  apk --keys-dir "$build_keys" verify "$in_dir"/*.apk ||
-    die "packages in $in_dir do not verify with the build's key"
-  rm -rf "$build_keys"
-  for apk in "$in_dir"/*.apk; do
-    [ -f "$apk" ] || continue
-    name="$(basename "$apk")"
-    rm -rf "${work:?}"/*
-    # An APK is three concatenated gzip streams: signature, control, data.
-    # Keep control and data, sign the control stream anew (as abuild does).
-    python3 -I - "$apk" "$work" <<'PY'
-import io
-import pathlib
-import sys
-import tarfile
-import zlib
-
-data = pathlib.Path(sys.argv[1]).read_bytes()
-work = pathlib.Path(sys.argv[2])
-members = []
-pos = 0
-while pos < len(data):
-    stream = zlib.decompressobj(31)
-    stream.decompress(data[pos:])
-    if not stream.eof:
-        raise SystemExit(f"{sys.argv[1]}: truncated gzip stream")
-    end = len(data) - len(stream.unused_data)
-    members.append(data[pos:end])
-    pos = end
-if len(members) != 3:
-    raise SystemExit(f"{sys.argv[1]}: expected 3 gzip streams, found {len(members)}")
-names = tarfile.open(fileobj=io.BytesIO(zlib.decompress(members[0], 31) + b"\0" * 1024)).getnames()
-if len(names) != 1 or not names[0].startswith(".SIGN.RSA"):
-    raise SystemExit(f"{sys.argv[1]}: first stream is not a single signature: {names}")
-sig_type = names[0].split(".")[2]
-(work / "control.tar.gz").write_bytes(members[1])
-(work / "data.tar.gz").write_bytes(members[2])
-(work / "type").write_text(sig_type)
-PY
-    abuild-sign -q --type "$(cat "$work/type")" --private "$private_key" \
-      --public "$(basename "$public_key")" "$work/control.tar.gz"
-    cat "$work/control.tar.gz" "$work/data.tar.gz" > "$out_dir/$name"
-  done
-  keys_dir="$work/keys"
-  mkdir -p "$keys_dir"
-  cp "$public_key" "$keys_dir/"
-  apk --keys-dir "$keys_dir" verify "$out_dir"/*.apk ||
-    die "re-signed APKs do not verify with $(basename "$public_key")"
-}
-
-cmd_generate_index() {
-  local apk_dir="$1" previous_index="$2" repo_dir="$3" arch="$4"
-  local private_key="$5" public_key="$6" index_path keys_dir
-  [ -f "$private_key" ] || die "missing Alpine repository private key"
-  [ -f "$public_key" ] || die "missing Alpine repository public key"
-  mkdir -p "$repo_dir/$arch"
-  find "$apk_dir" -maxdepth 1 -name '*.apk' -exec cp -a {} "$repo_dir/$arch/" \;
-  index_path="$repo_dir/$arch/APKINDEX.tar.gz"
-  keys_dir="$(mktemp -d)"
-  # shellcheck disable=SC2064 # expand the temporary path now
-  trap "rm -rf -- '$keys_dir'" RETURN
-  cp "$public_key" "$keys_dir/$(basename "$public_key")"
-  if [ "$previous_index" != - ] && [ -s "$previous_index" ]; then
-    apk --keys-dir "$keys_dir" index --merge --index "$previous_index" \
-      --no-warnings --description "rsyslog project libraries" \
-      --output "$index_path" "$repo_dir/$arch"/*.apk
-  else
-    apk --keys-dir "$keys_dir" index --no-warnings \
-      --description "rsyslog project libraries" \
-      --output "$index_path" "$repo_dir/$arch"/*.apk
-  fi
-  abuild-sign --type RSA256 --private "$private_key" \
-    --public "$(basename "$public_key")" "$index_path"
-  cp "$public_key" "$repo_dir/$(basename "$public_key")"
-}
-
 cmd_apk_versions() {
   local baseline_dir="$1" entry pkgver pkgrel
   shift
@@ -742,8 +645,6 @@ case "$command" in
   prepare) cmd_prepare "$@" ;;
   build) cmd_build "$@" ;;
   abi-check) cmd_abi_check "$@" ;;
-  resign) cmd_resign "$@" ;;
-  generate-index) cmd_generate_index "$@" ;;
   apk-versions) cmd_apk_versions "$@" ;;
   fetch-index) cmd_fetch_index "$@" ;;
   verify-published) cmd_verify_published "$@" ;;

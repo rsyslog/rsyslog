@@ -269,6 +269,41 @@ clean container, exact-version install and smoke test against
   report through their Actions run and should be reviewed before enabling or
   changing a schedule.
 
+## Signing jobs
+
+Only jobs that run in the protected `debian-daily-stable` environment can
+read the archive signing keys (the OpenPGP key and its passphrase, the
+Alpine RSA key and the publication key).  The environment accepts
+deployments from `main` only, and every publish workflow additionally
+requires the workflow and the packaged source to come from `main` before it
+starts a signing job.
+
+A signing job must not run code that this repository did not review:
+
+- No build.  Packages are built in keyless jobs.  Alpine builds sign with a
+  key made for the run; the `sign_packages` job replaces that signature
+  with the archive key.
+- No container, no `docker run`, no package tooling of the target
+  distribution and no package scripts.  A signing job runs only
+  `actions/checkout` (its own commit, `persist-credentials: false`),
+  `actions/download-artifact`, `actions/upload-artifact`, our scripts from
+  that checkout, and host tools of the GitHub runner (gpg, openssl,
+  ssh-keygen, apt-ftparchive, rpm, createrepo_c, python3).
+- Output of target-distribution tools is made in a keyless job and checked
+  on the host before it is signed.  For Alpine, the `apk_index` job builds
+  the unsigned `APKINDEX.tar.gz`; the publish job checks every entry with
+  `devtools/release/apk-host-sign.py check-index` against the signed
+  packages and the published index, which it fetches and verifies itself,
+  applies retention and signs with `apk-host-sign.py sign`.
+- Secrets are set only as `env` of the step that uses them, never on the
+  job or workflow.  Key material is read from stdin or a 0600 file that is
+  removed after use, never from a command line argument.
+- Signing jobs declare read-only `permissions`.
+
+`devtools/check-signing-isolation.py` checks these rules for every workflow
+in the Workflow Lint job.  A change that needs an exception changes the
+checker in the same reviewed pull request.
+
 ## Own libraries
 
 The project's own libraries (libestr, libfastjson, liblognorm, librelp) are
