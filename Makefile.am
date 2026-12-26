@@ -32,6 +32,8 @@ EXTRA_DIST = \
 	devtools/release/archive-store-server.sh \
 	devtools/release/archive-publication.sh \
 	devtools/release/sister-lib-apk.sh \
+	devtools/release/apk-own-libraries.py \
+	devtools/release/apk-host-sign.py \
 	devtools/release/debian-daily-stable.sh \
 	devtools/release/rpm-daily-stable.sh \
 	devtools/release/sister-lib-packages.sh \

@@ -51,6 +51,9 @@ env:
   PACKAGE_DISTRO_VERSION: '3.25'
   ARCHIVE_PREFIX: apk/daily-stable/alpine/3.25
   ARCHIVE_PUBLIC_URL: https://packages.rsyslog.com/apk/daily-stable/alpine/3.25
+  # Our own libraries (.github/SISTER_LIB_PACKAGES.md): rsyslog builds
+  # against them, and the publication carries them in this index too.
+  OWN_LIBRARIES_URL: https://packages.rsyslog.com/apk/libs/alpine/3.25
 
 jobs:
   preflight:
@@ -157,6 +160,7 @@ jobs:
       archive_date: ${{ steps.version.outputs.archive_date }}
       expected_version: ${{ steps.version.outputs.expected_version }}
       source_sha: ${{ steps.source.outputs.source_sha }}
+      own_libraries: ${{ steps.own_libraries.outputs.own_libraries }}
     steps:
       - name: Checkout archive automation
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -267,6 +271,29 @@ jobs:
             "$PACKAGE_FEATURE_CONTRACT" \
             "$PKGVER" "$PKGREL"
 
+      - name: Pick our own library packages
+        id: own_libraries
+        run: |
+          set -euo pipefail
+          # rsyslog builds against our own libraries, never against the
+          # distribution's copies: pin the newest published version of
+          # each package for the build and for the publication.
+          index_dir="$RUNNER_TEMP/own-library-index"
+          # shellcheck disable=SC2086 # architecture list is word-split
+          bash devtools/release/apk-previous-index.sh "$OWN_LIBRARIES_URL" \
+            "$ALPINE_ARCHIVE_PUBLIC_KEY" "$index_dir" $PACKAGE_REPOSITORY_ARCHITECTURES
+          # shellcheck disable=SC2086 # architecture list is word-split
+          python3 -I devtools/release/apk-own-libraries.py resolve "$index_dir" \
+            $PACKAGE_REPOSITORY_ARCHITECTURES > "$RUNNER_TEMP/own-libraries.txt"
+          cat "$RUNNER_TEMP/own-libraries.txt"
+          dev_pins="$(grep -E '^[a-z0-9._+-]+-dev=' "$RUNNER_TEMP/own-libraries.txt" | tr '\n' ' ')"
+          [ -n "$dev_pins" ] || {
+            echo "::error::the library channel has no -dev packages"
+            exit 1
+          }
+          echo "OWN_LIBRARY_DEV_PINS=${dev_pins% }" >> "$GITHUB_ENV"
+          echo "own_libraries=$(tr '\n' ' ' < "$RUNNER_TEMP/own-libraries.txt" | sed 's/ $//')" >> "$GITHUB_OUTPUT"
+
       - name: Prepare per-run package signing key
         run: |
           set -euo pipefail
@@ -292,13 +319,20 @@ jobs:
           set +e
           docker run --rm \
             -e ALPINE_ARCH -e ALPINE_DAILY_STABLE_HELPER -e EXPECTED_VERSION \
+            -e ALPINE_ARCHIVE_PUBLIC_KEY -e OWN_LIBRARIES_URL -e OWN_LIBRARY_DEV_PINS \
             -v "$GITHUB_WORKSPACE:/workspace" \
             -v "$RUNNER_TEMP:/runner-temp" \
             -w /workspace \
             alpine:3.25 sh -lc '
               set -euo pipefail
+              # apk checks the library channel with the archive key.  Our
+              # versions sort above the distribution ones, and the pinned
+              # -dev packages make sure that the makedepends are ours.
+              cp "$ALPINE_ARCHIVE_PUBLIC_KEY" /etc/apk/keys/
+              echo "$OWN_LIBRARIES_URL" >> /etc/apk/repositories
               apk update >/dev/null
               apk add alpine-sdk bash python3 sudo >/dev/null
+              apk add $OWN_LIBRARY_DEV_PINS
               adduser -D builder
               addgroup builder abuild
               echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder
@@ -341,6 +375,7 @@ jobs:
             sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/alpine-artifacts"
             cp "$RUNNER_TEMP/alpine-build.log" \
               "$RUNNER_TEMP/alpine-artifacts/build.log"
+            cp "$RUNNER_TEMP/own-libraries.txt" "$RUNNER_TEMP/alpine-artifacts/own-libraries.txt"
             cp -a "$RUNNER_TEMP/alpine-artifacts" alpine-daily-stable-artifacts
           fi
           exit "$build_status"
@@ -418,9 +453,16 @@ jobs:
         run: |
           set -euo pipefail
           baseline=
+          libraries=
           for arch in $PACKAGE_REPOSITORY_ARCHITECTURES; do
             artifact_dir="alpine-daily-stable-artifacts/$arch"
             (cd "$artifact_dir" && sha256sum -c SHA256SUMS)
+            current_libraries="$(cat "$artifact_dir/own-libraries.txt")"
+            if [ -n "$libraries" ] && [ "$current_libraries" != "$libraries" ]; then
+              echo "::error::Architecture builds used different versions of our own libraries"
+              exit 1
+            fi
+            libraries="$current_libraries"
             current="$(jq -er '.packaging_baseline | select(test("^[a-f0-9]{40}$"))' "$artifact_dir/manifest.json")"
             if [ -n "$baseline" ] && [ "$current" != "$baseline" ]; then
               echo "::error::Architecture artifacts have different packaging baseline commits"
@@ -500,9 +542,21 @@ jobs:
           # shellcheck disable=SC2086 # architecture list is word-split
           bash devtools/release/apk-previous-index.sh "$ARCHIVE_PUBLIC_URL" \
             "$work/keys/$key_name" "$work/previous" $PACKAGE_REPOSITORY_ARCHITECTURES
+          # Our own library packages, exactly the versions the build used,
+          # checked against the library index and the archive key.
+          # shellcheck disable=SC2086 # architecture list is word-split
+          bash devtools/release/apk-previous-index.sh "$OWN_LIBRARIES_URL" \
+            "$work/keys/$key_name" "$work/own-library-index" $PACKAGE_REPOSITORY_ARCHITECTURES
           for arch in $PACKAGE_REPOSITORY_ARCHITECTURES; do
             mkdir -p "$work/out/repo/$arch"
             cp "alpine-daily-stable-artifacts/$arch"/*.apk "$work/out/repo/$arch/"
+            mapfile -t pins < "alpine-daily-stable-artifacts/$arch/own-libraries.txt"
+            python3 -I devtools/release/apk-own-libraries.py fetch "$OWN_LIBRARIES_URL" \
+              "$work/own-library-index" "$work/keys/$key_name" \
+              "$work/own-libraries/$arch" "$arch" "${pins[@]}"
+            cp "$work/own-libraries/$arch"/*.apk "$work/out/repo/$arch/"
+            mkdir -p "unsigned-indexes/$arch/own-libraries"
+            cp "$work/own-libraries/$arch"/*.apk "unsigned-indexes/$arch/own-libraries/"
           done
           docker run --rm --network none \
             -e PACKAGE_REPOSITORY_ARCHITECTURES -e ALPINE_INDEX_DESCRIPTION \
@@ -609,6 +663,22 @@ jobs:
           for arch in $PACKAGE_REPOSITORY_ARCHITECTURES; do
             mkdir -p "apk-repo/$arch"
             cp "alpine-daily-stable-artifacts/$arch"/*.apk "apk-repo/$arch/"
+            # Our own library packages: only the pinned ones, and each must
+            # carry the archive signature (checked below with the rest).
+            libraries=0
+            while IFS= read -r pin; do
+              file="unsigned-indexes/$arch/own-libraries/${pin%%=*}-${pin#*=}.apk"
+              if [ -L "$file" ] || [ ! -f "$file" ]; then
+                echo "::error::$arch: $pin is missing from the index job's library packages"
+                exit 1
+              fi
+              cp "$file" "apk-repo/$arch/"
+              libraries=$((libraries + 1))
+            done < "alpine-daily-stable-artifacts/$arch/own-libraries.txt"
+            if [ "$(find "unsigned-indexes/$arch/own-libraries" -type f | wc -l)" -ne "$libraries" ]; then
+              echo "::error::$arch: the index job handed over library packages that were not pinned"
+              exit 1
+            fi
             for apk in "apk-repo/$arch"/*.apk; do
               python3 -I devtools/release/apk-host-sign.py verify "$key" "$apk"
             done
@@ -645,6 +715,7 @@ jobs:
               "$artifact_dir/SHA256SUMS" \
               "$artifact_dir/build.log" \
               "$artifact_dir/APKBUILD" \
+              "$artifact_dir/own-libraries.txt" \
               "$snapshot_dir/$arch/"
           done
 
@@ -710,6 +781,7 @@ jobs:
       ALPINE_ARCH: ${{ matrix.arch }}
       EXPECTED_PUBLIC_KEY_SHA256: ${{ needs.publish.outputs.public_key_sha256 }}
       EXPECTED_VERSION: ${{ needs.build.outputs.expected_version }}
+      OWN_LIBRARIES: ${{ needs.build.outputs.own_libraries }}
     steps:
       - name: Checkout archive automation
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -743,7 +815,7 @@ jobs:
           docker run --rm \
             -e ALPINE_ARCH -e ALPINE_DAILY_STABLE_HELPER \
             -e EXPECTED_PUBLIC_KEY_SHA256 \
-            -e EXPECTED_VERSION -e ARCHIVE_PUBLIC_URL \
+            -e EXPECTED_VERSION -e ARCHIVE_PUBLIC_URL -e OWN_LIBRARIES \
             -v "$GITHUB_WORKSPACE:/workspace" \
             -w /workspace \
             alpine:3.25 sh -lc '

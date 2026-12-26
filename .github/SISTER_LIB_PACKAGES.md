@@ -137,6 +137,10 @@ same as for the RPM targets; the APK work runs in the reusable workflow
   and `rsyslog-mmnormalize` must keep our versions installed and pass
   `rsyslogd -N1` with imrelp, omrelp and mmnormalize loaded; `lognormalizer`
   must normalize a sample line.
+- rsyslog: the Alpine daily stable builds install these libraries'
+  `-dev` packages before building rsyslog and carry the library packages
+  in their own index (ALPINE_DAILY_STABLE.md).  A library release reaches
+  rsyslog's index with the next daily build.
 
 ## Follow-up work
 

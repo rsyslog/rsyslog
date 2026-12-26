@@ -21,6 +21,19 @@ dispatch-only until its first publication passed install verification and the
 schedule is approved. Alpine 3.22 is not a target: its support ends in May
 2027.
 
+rsyslog builds against our own libraries (libestr, libfastjson, liblognorm,
+librelp, liblogging), never against Alpine's copies.  The build job pins the
+newest version of every package in the library channel
+`apk/libs/alpine/<version>` (`devtools/release/apk-own-libraries.py resolve`,
+from the index checked with the archive key) and installs the pinned `-dev`
+packages before `abuild`.  The publication carries exactly those library
+packages in the rsyslog index as well, so users need only the daily-stable
+repository line.  The index job fetches them, checks each against the library
+index and the archive signature, and the publish job takes only the pinned
+files and checks their signatures again.  Each snapshot records the pins in
+`own-libraries.txt`, and the published install test checks that the installed
+libraries are those versions.
+
 Package construction does not run for pull requests. Both workflows run and
 publish daily since 2026-12-25 (06:07 and 06:17 UTC), after their first
 publication passed install verification on both architectures. Manual
