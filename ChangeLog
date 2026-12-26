@@ -1,6 +1,19 @@
 --------------------------------------------------------------------------------------
 Scheduled Release 8.2702.0 (aka 2027.02) 2027-02-16
 
+- 2026-12-26: omelasticsearch: add dynErrorFile for template-based error files
+  The errorFile name can now be built from a template per message, like
+  dynSearchIndex does for the index, e.g. one error file per index or
+  per day. Only the secure form is accepted: every property of the
+  template needs secpath-replace/secpath-drop (or strict secure
+  defaults), and rendered names must stay below the template's fixed
+  leading directory, using the same path checks as omfile dynaFile,
+  which now live in a shared runtime helper. Open files are kept in a
+  small LRU cache (dynErrorFileCacheSize) and closed on HUP. In bulk
+  mode a request is submitted early when the error file name changes.
+  Missing parent directories of error files are now created.
+  See https://github.com/rsyslog/rsyslog/pull/8379
+
 - 2026-12-26: core: add size limit for the oversize message error file
   The new parameter oversizemsg.errorfile.rotation.sizelimit (global and
   per input for imtcp, imptcp, imudp and imbeats) bounds the oversize

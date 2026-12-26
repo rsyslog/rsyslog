@@ -58,6 +58,7 @@
 #include "obj-types.h"
 #include "ratelimit.h"
 #include "ruleset.h"
+#include "dynafile_path.h"
 
 #ifndef O_LARGEFILE
     #define O_LARGEFILE 0
@@ -152,6 +153,17 @@ typedef enum {
  */
 /* bulk API uses /_bulk */
 typedef struct curl_slist HEADER;
+
+#define DFLT_DYN_ERRFILE_CACHE_SIZE 10
+#define MAX_DYN_ERRFILE_CACHE_SIZE 1000
+
+/* one open file of the dynErrorFile cache */
+typedef struct errFileCacheEntry_s {
+    uchar *name; /* rendered file name, NULL if the slot is unused */
+    int fd;
+    uint64_t lastUsed; /* LRU clock value of last use */
+} errFileCacheEntry_t;
+
 typedef struct instanceConf_s {
     int defaultPort;
     int fdErrFile; /* error file fd or -1 if not open */
@@ -173,7 +185,12 @@ typedef struct instanceConf_s {
     uchar *tplName;
     uchar *timeout;
     uchar *bulkId;
-    uchar *errorFile;
+    uchar *errorFile; /* file name, or template name if dynErrorFile is set */
+    sbool dynErrorFile;
+    int dynErrorFileCacheSize;
+    uchar *errFileBasePath; /* normalized fixed leading directory of the dynErrorFile template */
+    errFileCacheEntry_t *errFileCache; /* dynErrorFile open files, guarded by mutErrFile */
+    uint64_t errFileCacheClock; /* LRU clock, guarded by mutErrFile */
     int esVersion;
     int detectedMajorVersion;
     int detectedMinorVersion;
@@ -235,7 +252,9 @@ typedef struct wrkrInstanceData {
         int nmemb; /* number of messages in batch (for statistics counting) */
         uchar *currTpl1;
         uchar *currTpl2;
+        uchar *errFile; /* rendered dynErrorFile name shared by all batch members */
     } batch;
+    const uchar *currErrFile; /* dynErrorFile name of the request being processed */
     int nOperations; /* counter used with rebindInterval */
 } wrkrInstanceData_t;
 
@@ -262,6 +281,8 @@ static struct cnfparamdescr actpdescr[] = {{"server", eCmdHdlrArray, 0},
                                            {"usehttps", eCmdHdlrBinary, 0},
                                            {"timeout", eCmdHdlrGetWord, 0},
                                            {"errorfile", eCmdHdlrGetWord, 0},
+                                           {"dynerrorfile", eCmdHdlrBinary, 0},
+                                           {"dynerrorfilecachesize", eCmdHdlrPositiveInt, 0},
                                            {"erroronly", eCmdHdlrBinary, 0},
                                            {"interleaved", eCmdHdlrBinary, 0},
                                            {"template", eCmdHdlrGetWord, 0},
@@ -290,6 +311,7 @@ static rsRetVal ATTR_NONNULL() curlSetup(wrkrInstanceData_t *pWrkrData);
 static void ATTR_NONNULL() curlSetupTlsOptions(instanceData *const pData, CURL *const handle);
 static rsRetVal ATTR_NONNULL() detectTargetPlatformAndVersion(instanceData *const pData);
 static rsRetVal ATTR_NONNULL() applyVersionRequirements(instanceData *const pData);
+static void ATTR_NONNULL() closeDynErrFiles(instanceData *const pData);
 
 BEGINcreateInstance
     CODESTARTcreateInstance;
@@ -323,6 +345,7 @@ BEGINcreateWrkrInstance
     if (pData->bulkmode) {
         pWrkrData->batch.currTpl1 = NULL;
         pWrkrData->batch.currTpl2 = NULL;
+        pWrkrData->batch.errFile = NULL;
         if ((pWrkrData->batch.data = es_newStr(1024)) == NULL) {
             LogError(0, RS_RET_OUT_OF_MEMORY,
                      "omelasticsearch: error creating batch string "
@@ -330,6 +353,7 @@ BEGINcreateWrkrInstance
             pData->bulkmode = 0; /* at least it works */
         }
     }
+    pWrkrData->currErrFile = NULL;
     pWrkrData->nOperations = 0;
     pWrkrData->reply = NULL;
     pWrkrData->replyLen = 0;
@@ -347,6 +371,9 @@ BEGINfreeInstance
     int i;
     CODESTARTfreeInstance;
     if (pData->fdErrFile != -1) close(pData->fdErrFile);
+    closeDynErrFiles(pData);
+    free(pData->errFileCache);
+    free(pData->errFileBasePath);
 
     if (loadModConf != NULL) {
         /* we keep our instances in our own internal list - this also
@@ -418,6 +445,7 @@ BEGINfreeWrkrInstance
         pWrkrData->restURL = NULL;
     }
     es_deleteStr(pWrkrData->batch.data);
+    free(pWrkrData->batch.errFile);
     free(pWrkrData->reply);
 ENDfreeWrkrInstance
 
@@ -452,6 +480,8 @@ BEGINdbgPrintInstInfo
     dbgprintf("\tallowUnsignedCerts=%d\n", pData->allowUnsignedCerts);
     dbgprintf("\tskipVerifyHost=%d\n", pData->skipVerifyHost);
     dbgprintf("\terrorfile='%s'\n", pData->errorFile == NULL ? (uchar *)"(not configured)" : pData->errorFile);
+    dbgprintf("\tdynErrorFile=%d\n", pData->dynErrorFile);
+    dbgprintf("\tdynErrorFileCacheSize=%d\n", pData->dynErrorFileCacheSize);
     dbgprintf("\terroronly=%d\n", pData->errorOnly);
     dbgprintf("\tinterleaved=%d\n", pData->interleaved);
     dbgprintf("\tdynbulkid=%d\n", pData->dynBulkId);
@@ -1026,6 +1056,7 @@ static void ATTR_NONNULL(1) getIndexTypeAndParent(const instanceData *const pDat
         *pipelineName = tpls[iNumTpls];
         ++iNumTpls;
     }
+    /* dynErrorFile, if set, is always the last template, see getErrorFileTplIdx() */
 
 done:
     return;
@@ -1039,8 +1070,15 @@ static int ATTR_NONNULL(1) getTemplateCount(const instanceData *const pData) {
     if (pData->dynParent) ++iNumTpls;
     if (pData->dynBulkId) ++iNumTpls;
     if (pData->dynPipelineName) ++iNumTpls;
+    if (pData->dynErrorFile) ++iNumTpls;
 
     return iNumTpls;
+}
+
+
+/* The dynErrorFile template is always requested last. */
+static int ATTR_NONNULL(1) getErrorFileTplIdx(const instanceData *const pData) {
+    return getTemplateCount(pData) - 1;
 }
 
 
@@ -1962,6 +2000,166 @@ finalize_it:
 }
 
 
+/* Close all files of the dynErrorFile cache. Caller must hold mutErrFile
+ * or otherwise guarantee exclusive access (freeInstance).
+ */
+static void ATTR_NONNULL() closeDynErrFiles(instanceData *const pData) {
+    if (pData->errFileCache == NULL) return;
+
+    for (int i = 0; i < pData->dynErrorFileCacheSize; ++i) {
+        errFileCacheEntry_t *const entry = &pData->errFileCache[i];
+        if (entry->name == NULL) continue;
+        close(entry->fd);
+        free(entry->name);
+        entry->name = NULL;
+        entry->fd = -1;
+    }
+}
+
+
+/* Copy a rendered error file name into buf for use in diagnostics. A
+ * dynErrorFile name is built from message data, so control characters are
+ * escaped as #ooo, like rsyslog does on receive, and the copy is truncated
+ * to fit buf. lenBuf must be at least 1.
+ */
+#define ERRFILE_LOGNAME_LEN 512
+static const char *ATTR_NONNULL() errFileNameForLog(const uchar *const name, char *const buf, const size_t lenBuf) {
+    static const char octal[] = "01234567";
+    size_t o = 0;
+
+    for (const uchar *p = name; *p != '\0'; ++p) {
+        if (*p < 0x20 || *p == 0x7f) {
+            if (o + 4 >= lenBuf) break;
+            buf[o++] = '#';
+            buf[o++] = octal[(*p >> 6) & 07];
+            buf[o++] = octal[(*p >> 3) & 07];
+            buf[o++] = octal[*p & 07];
+        } else {
+            if (o + 1 >= lenBuf) break;
+            buf[o++] = (char)*p;
+        }
+    }
+    buf[o] = '\0';
+    return buf;
+}
+
+
+/* Open an error file, creating missing parent directories like omfile does
+ * with its createDirs default.
+ */
+static int ATTR_NONNULL() openErrFile(const uchar *const name) {
+    const int flags = O_WRONLY | O_CREAT | O_APPEND | O_LARGEFILE | O_CLOEXEC;
+    const mode_t mode = S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP;
+    int fd;
+
+    fd = open((const char *)name, flags, mode);
+    if (fd == -1 && errno == ENOENT) {
+        if (makeFileParentDirs(name, ustrlen(name), 0700, (uid_t)-1, (gid_t)-1, 0) == 0) {
+            fd = open((const char *)name, flags, mode);
+        }
+    }
+    return fd;
+}
+
+
+/* Check a rendered dynErrorFile name. The name is built from message data,
+ * so it must stay below the fixed leading directory of its template, using
+ * the same lexical rules as omfile dynaFile.
+ */
+static rsRetVal ATTR_NONNULL() checkDynErrFileName(const instanceData *const pData, const uchar *const name) {
+    dynafilePathVerdict_t verdict;
+    char logName[ERRFILE_LOGNAME_LEN];
+    DEFiRet;
+
+    if (name[0] == '\0') {
+        LogError(0, RS_RET_ERR,
+                 "omelasticsearch: dynErrorFile template '%s' rendered an empty file name "
+                 "- error record discarded",
+                 pData->errorFile);
+        ABORT_FINALIZE(RS_RET_DISCARDMSG);
+    }
+    CHKiRet(dynafilePathCheck(name, pData->errFileBasePath, &verdict));
+    if (verdict != DYNAFILE_PATH_OK) {
+        LogError(0, RS_RET_ERR,
+                 "omelasticsearch: dynErrorFile path traversal blocked: '%s' resolves outside "
+                 "base '%s' - error record discarded",
+                 errFileNameForLog(name, logName, sizeof(logName)),
+                 pData->errFileBasePath == NULL ? (uchar *)"(none)" : pData->errFileBasePath);
+        ABORT_FINALIZE(RS_RET_DISCARDMSG);
+    }
+
+finalize_it:
+    RETiRet;
+}
+
+
+/* Return the descriptor for an error file. For a static errorFile, the
+ * single descriptor is opened on first use. For dynErrorFile, a small LRU
+ * cache of open files is kept, like omfile does for dynaFile. Caller must
+ * hold mutErrFile.
+ */
+static rsRetVal ATTR_NONNULL() getErrFileFd(instanceData *const pData, const uchar *const name, int *const pFd) {
+    errFileCacheEntry_t *entry = NULL;
+    char logName[ERRFILE_LOGNAME_LEN];
+    int fd;
+    DEFiRet;
+
+    if (!pData->dynErrorFile) {
+        if (pData->fdErrFile == -1) {
+            pData->fdErrFile = openErrFile(name);
+            if (pData->fdErrFile == -1) {
+                LogError(errno, RS_RET_ERR, "omelasticsearch: error opening error file %s",
+                         errFileNameForLog(name, logName, sizeof(logName)));
+                ABORT_FINALIZE(RS_RET_ERR);
+            }
+        }
+        *pFd = pData->fdErrFile;
+        FINALIZE;
+    }
+
+    /* dynamic case: find the file or the slot to (re)use */
+    for (int i = 0; i < pData->dynErrorFileCacheSize; ++i) {
+        errFileCacheEntry_t *const candidate = &pData->errFileCache[i];
+        if (candidate->name != NULL && !ustrcmp(candidate->name, name)) {
+            candidate->lastUsed = ++pData->errFileCacheClock;
+            *pFd = candidate->fd;
+            FINALIZE;
+        }
+        if (entry == NULL ||
+            (entry->name != NULL && (candidate->name == NULL || candidate->lastUsed < entry->lastUsed))) {
+            entry = candidate;
+        }
+    }
+
+    if (entry == NULL) { /* cannot happen: cache size is at least 1 */
+        ABORT_FINALIZE(RS_RET_ERR);
+    }
+    fd = openErrFile(name);
+    if (fd == -1) {
+        LogError(errno, RS_RET_ERR, "omelasticsearch: error opening error file %s",
+                 errFileNameForLog(name, logName, sizeof(logName)));
+        ABORT_FINALIZE(RS_RET_ERR);
+    }
+    if (entry->name != NULL) {
+        DBGPRINTF("omelasticsearch: dynErrorFile cache full, closing '%s'\n",
+                  errFileNameForLog(entry->name, logName, sizeof(logName)));
+        close(entry->fd);
+        free(entry->name);
+        entry->name = NULL;
+    }
+    if ((entry->name = ustrdup(name)) == NULL) {
+        close(fd);
+        ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
+    }
+    entry->fd = fd;
+    entry->lastUsed = ++pData->errFileCacheClock;
+    *pFd = fd;
+
+finalize_it:
+    RETiRet;
+}
+
+
 /* write data error request/replies to separate error file
  * Note: we open the file but never close it before exit. If it
  * needs to be closed, HUP must be sent.
@@ -1973,7 +2171,10 @@ static rsRetVal ATTR_NONNULL() writeDataError(wrkrInstanceData_t *const pWrkrDat
     char *rendered = NULL;
     size_t toWrite;
     ssize_t wrRet;
+    int fdErrFile;
+    char logName[ERRFILE_LOGNAME_LEN];
     sbool bMutLocked = 0;
+    const uchar *const errFileName = pData->dynErrorFile ? pWrkrData->currErrFile : pData->errorFile;
     context ctx;
     ctx.errRoot = 0;
     ctx.writeOperation = pWrkrData->pData->writeOperation;
@@ -1982,11 +2183,14 @@ static rsRetVal ATTR_NONNULL() writeDataError(wrkrInstanceData_t *const pWrkrDat
     ctx.jTokener = NULL;
     DEFiRet;
 
-    if (pData->errorFile == NULL) {
+    if (errFileName == NULL) {
         DBGPRINTF(
             "omelasticsearch: no local error logger defined - "
             "ignoring ES error information\n");
         FINALIZE;
+    }
+    if (pData->dynErrorFile) {
+        CHKiRet(checkDynErrFileName(pData, errFileName));
     }
 
     pthread_mutex_lock(&pData->mutErrFile);
@@ -2032,14 +2236,7 @@ static rsRetVal ATTR_NONNULL() writeDataError(wrkrInstanceData_t *const pWrkrDat
     }
 
 
-    if (pData->fdErrFile == -1) {
-        pData->fdErrFile = open((char *)pData->errorFile, O_WRONLY | O_CREAT | O_APPEND | O_LARGEFILE | O_CLOEXEC,
-                                S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP);
-        if (pData->fdErrFile == -1) {
-            LogError(errno, RS_RET_ERR, "omelasticsearch: error opening error file %s", pData->errorFile);
-            ABORT_FINALIZE(RS_RET_ERR);
-        }
-    }
+    CHKiRet(getErrFileFd(pData, errFileName, &fdErrFile));
 
     /* we do not do real error-handling on the err file, as this finally complicates
      * things way to much.
@@ -2050,10 +2247,10 @@ static rsRetVal ATTR_NONNULL() writeDataError(wrkrInstanceData_t *const pWrkrDat
      * caling malloc() -- write() does NOT need '\0'!
      */
     rendered[toWrite - 1] = '\n'; /* NO LONGER A STRING! */
-    wrRet = write(pData->fdErrFile, rendered, toWrite);
+    wrRet = write(fdErrFile, rendered, toWrite);
     if (wrRet != (ssize_t)toWrite) {
         LogError(errno, RS_RET_IO_ERROR, "omelasticsearch: error writing error file %s, write returned %lld",
-                 pData->errorFile, (long long)wrRet);
+                 errFileNameForLog(errFileName, logName, sizeof(logName)), (long long)wrRet);
     }
 
 finalize_it:
@@ -2131,6 +2328,8 @@ finalize_it:
 static void ATTR_NONNULL() initializeBatch(wrkrInstanceData_t *pWrkrData) {
     es_emptyStr(pWrkrData->batch.data);
     pWrkrData->batch.nmemb = 0;
+    free(pWrkrData->batch.errFile);
+    pWrkrData->batch.errFile = NULL;
 }
 
 static rsRetVal ATTR_NONNULL(1, 2)
@@ -2228,10 +2427,12 @@ static rsRetVal submitBatch(wrkrInstanceData_t *pWrkrData) {
     char *cstr = NULL;
     DEFiRet;
 
-    cstr = es_str2cstr(pWrkrData->batch.data, NULL);
+    CHKmalloc(cstr = es_str2cstr(pWrkrData->batch.data, NULL));
     dbgprintf("omelasticsearch: submitBatch, batch: '%s'\n", cstr);
 
-    CHKiRet(curlPost(pWrkrData, (uchar *)cstr, strlen(cstr), NULL, pWrkrData->batch.nmemb));
+    pWrkrData->currErrFile = pWrkrData->batch.errFile;
+    iRet = curlPost(pWrkrData, (uchar *)cstr, strlen(cstr), NULL, pWrkrData->batch.nmemb);
+    pWrkrData->currErrFile = NULL;
 
 finalize_it:
     free(cstr);
@@ -2257,6 +2458,21 @@ BEGINdoAction
     if (pWrkrData->pData->bulkmode) {
         const size_t nBytes = computeMessageSize(pWrkrData, ppString[0], ppString);
 
+        /* A bulk reply is written to the error file as one record, so all
+         * messages of a batch must share the same dynErrorFile name. Submit
+         * the current batch when the name changes. */
+        if (pWrkrData->pData->dynErrorFile) {
+            const uchar *const errFile = ppString[getErrorFileTplIdx(pWrkrData->pData)];
+            if (pWrkrData->batch.nmemb > 0 && ustrcmp(pWrkrData->batch.errFile, errFile)) {
+                dbgprintf(
+                    "omelasticsearch: dynErrorFile name changed, submitting partial "
+                    "batch of %d elements.\n",
+                    pWrkrData->batch.nmemb);
+                CHKiRet(submitBatch(pWrkrData));
+                initializeBatch(pWrkrData);
+            }
+        }
+
         /* If max bytes is set and this next message will put us over the limit,
          * submit the current buffer and reset */
         if (pWrkrData->batch.nmemb > 0 && pWrkrData->pData->maxbytes > 0 &&
@@ -2268,6 +2484,10 @@ BEGINdoAction
             CHKiRet(submitBatch(pWrkrData));
             initializeBatch(pWrkrData);
         }
+        /* set after all batch resets above, including the maxbytes split */
+        if (pWrkrData->pData->dynErrorFile && pWrkrData->batch.errFile == NULL) {
+            CHKmalloc(pWrkrData->batch.errFile = ustrdup(ppString[getErrorFileTplIdx(pWrkrData->pData)]));
+        }
         CHKiRet(buildBatch(pWrkrData, ppString[0], ppString));
 
         /* If there is only one item in the batch, all previous items have been
@@ -2276,7 +2496,11 @@ BEGINdoAction
          * are not replayed should a failure occur anywhere else in the transaction. */
         iRet = pWrkrData->batch.nmemb == 1 ? RS_RET_PREVIOUS_COMMITTED : RS_RET_DEFER_COMMIT;
     } else {
-        CHKiRet(curlPost(pWrkrData, ppString[0], strlen((char *)ppString[0]), ppString, 1));
+        if (pWrkrData->pData->dynErrorFile) {
+            pWrkrData->currErrFile = ppString[getErrorFileTplIdx(pWrkrData->pData)];
+        }
+        iRet = curlPost(pWrkrData, ppString[0], strlen((char *)ppString[0]), ppString, 1);
+        pWrkrData->currErrFile = NULL;
     }
 finalize_it:
 ENDdoAction
@@ -2455,6 +2679,11 @@ static void ATTR_NONNULL() setInstParamDefaults(instanceData *const pData) {
     pData->skipVerifyHost = 0;
     pData->tplName = NULL;
     pData->errorFile = NULL;
+    pData->dynErrorFile = 0;
+    pData->dynErrorFileCacheSize = DFLT_DYN_ERRFILE_CACHE_SIZE;
+    pData->errFileBasePath = NULL;
+    pData->errFileCache = NULL;
+    pData->errFileCacheClock = 0;
     pData->errorOnly = 0;
     pData->interleaved = 0;
     pData->dynBulkId = 0;
@@ -2503,6 +2732,10 @@ BEGINnewActInst
             servers = pvals[i].val.d.ar;
         } else if (!strcmp(actpblk.descr[i].name, "errorfile")) {
             CHKmalloc(pData->errorFile = (uchar *)es_str2cstr(pvals[i].val.d.estr, NULL));
+        } else if (!strcmp(actpblk.descr[i].name, "dynerrorfile")) {
+            pData->dynErrorFile = pvals[i].val.d.n;
+        } else if (!strcmp(actpblk.descr[i].name, "dynerrorfilecachesize")) {
+            pData->dynErrorFileCacheSize = (int)pvals[i].val.d.n;
         } else if (!strcmp(actpblk.descr[i].name, "erroronly")) {
             pData->errorOnly = pvals[i].val.d.n;
         } else if (!strcmp(actpblk.descr[i].name, "interleaved")) {
@@ -2731,6 +2964,25 @@ BEGINnewActInst
                  "name for pipelineName template given - action definition invalid");
         ABORT_FINALIZE(RS_RET_CONFIG_ERROR);
     }
+    if (pData->dynErrorFile && pData->errorFile == NULL) {
+        LogError(0, RS_RET_CONFIG_ERROR,
+                 "omelasticsearch: requested dynamic error file, but no "
+                 "name for errorFile template given - action definition invalid");
+        ABORT_FINALIZE(RS_RET_CONFIG_ERROR);
+    }
+    if (pData->dynErrorFile) {
+        if (pData->dynErrorFileCacheSize > MAX_DYN_ERRFILE_CACHE_SIZE) {
+            LogError(0, RS_RET_CONFIG_ERROR,
+                     "omelasticsearch: dynErrorFileCacheSize %d is larger than the maximum of %d, "
+                     "using the maximum",
+                     pData->dynErrorFileCacheSize, MAX_DYN_ERRFILE_CACHE_SIZE);
+            pData->dynErrorFileCacheSize = MAX_DYN_ERRFILE_CACHE_SIZE;
+        }
+        CHKmalloc(pData->errFileCache = calloc(pData->dynErrorFileCacheSize, sizeof(errFileCacheEntry_t)));
+        for (i = 0; i < pData->dynErrorFileCacheSize; ++i) {
+            pData->errFileCache[i].fd = -1;
+        }
+    }
 
     if (pData->uid != NULL && pData->apiKey == NULL)
         CHKiRet(computeAuthHeader((char *)pData->uid, (char *)pData->pwd, &pData->authBuf));
@@ -2766,6 +3018,11 @@ BEGINnewActInst
     }
     if (pData->dynPipelineName) {
         CHKiRet(OMSRsetEntry(*ppOMSR, iNumTpls, ustrdup(pData->pipelineName), OMSR_NO_RQD_TPL_OPTS));
+        ++iNumTpls;
+    }
+    /* must be last, see getErrorFileTplIdx() */
+    if (pData->dynErrorFile) {
+        CHKiRet(OMSRsetEntry(*ppOMSR, iNumTpls, ustrdup(pData->errorFile), OMSR_TPL_AS_DYNAFILE));
         ++iNumTpls;
     }
 
@@ -2899,6 +3156,53 @@ BEGINfreeCnf
 ENDfreeCnf
 
 
+/* The dynErrorFile name is built from message data. Like omfile dynaFile,
+ * derive the fixed leading directory of the template; rendered names must
+ * stay below it. As this is a new feature without legacy configurations,
+ * a template without such a directory is rejected.
+ */
+BEGINsetActionInfo
+    CODESTARTsetActionInfo;
+    if (pData->dynErrorFile) {
+        const struct template *const pTpl = pAction->ppTpl[getErrorFileTplIdx(pData)];
+        if (!dynafilePathTplIsInspectable(pTpl)) {
+            LogError(0, RS_RET_CONFIG_ERROR,
+                     "omelasticsearch: dynErrorFile template '%s' uses a template type that cannot be "
+                     "inspected for path traversal; use type=\"string\" or type=\"list\"",
+                     pData->errorFile);
+            ABORT_FINALIZE(RS_RET_CONFIG_ERROR);
+        }
+        free(pData->errFileBasePath);
+        pData->errFileBasePath = NULL;
+        CHKiRet(dynafilePathDeriveBase(pTpl, &pData->errFileBasePath));
+        if (pData->errFileBasePath == NULL) {
+            LogError(0, RS_RET_CONFIG_ERROR,
+                     "omelasticsearch: dynErrorFile template '%s' has no fixed leading directory; "
+                     "start the template with a directory such as /var/log/",
+                     pData->errorFile);
+            ABORT_FINALIZE(RS_RET_CONFIG_ERROR);
+        }
+        /* The lexical containment check is a second line of defense
+         * only. Unlike omfile dynaFile, which keeps unprotected templates
+         * for backward compatibility, a new feature only accepts templates
+         * whose message-derived fields are sanitized by secpath-replace or
+         * secpath-drop. In compatibility.defaults.secure="strict" mode,
+         * tplNoteUse() has already applied secpath-replace to such fields.
+         */
+        if (tplNeedsDynafileSecureDefault(pTpl)) {
+            LogError(0, RS_RET_CONFIG_ERROR,
+                     "omelasticsearch: dynErrorFile template '%s' has fields without secure path "
+                     "handling; add the secpath-replace or secpath-drop option (string templates) or "
+                     "securePath=\"replace\" or \"drop\" (list templates) to every property, or use "
+                     "global(compatibility.defaults.secure=\"strict\")",
+                     pData->errorFile);
+            ABORT_FINALIZE(RS_RET_CONFIG_ERROR);
+        }
+    }
+finalize_it:
+ENDsetActionInfo
+
+
 BEGINdoHUP
     CODESTARTdoHUP;
     pthread_mutex_lock(&pData->mutErrFile);
@@ -2906,6 +3210,7 @@ BEGINdoHUP
         close(pData->fdErrFile);
         pData->fdErrFile = -1;
     }
+    closeDynErrFiles(pData);
     pthread_mutex_unlock(&pData->mutErrFile);
 ENDdoHUP
 
@@ -2946,6 +3251,7 @@ BEGINqueryEtryPt
     CODEqueryEtryPt_STD_OMOD8_QUERIES;
     CODEqueryEtryPt_IsCompatibleWithFeature_IF_OMOD_QUERIES;
     CODEqueryEtryPt_STD_CONF2_OMOD_QUERIES;
+    CODEqueryEtryPt_SetActionInfo_IF_OMOD_QUERIES;
     CODEqueryEtryPt_doHUP CODEqueryEtryPt_TXIF_OMOD_QUERIES /* we support the transactional interface! */
         CODEqueryEtryPt_STD_CONF2_QUERIES;
 ENDqueryEtryPt

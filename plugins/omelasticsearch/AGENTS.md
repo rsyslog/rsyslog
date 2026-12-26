@@ -19,6 +19,11 @@
   `--enable-elasticsearch-tests=minimal` and run `make es-basic.log` (additional
   scenarios live beside it), but expect multi-minute startup overhead for the
   embedded Elasticsearch instance.
+- Mock-server tests that need no Elasticsearch node live in
+  `tests/omelasticsearch-*.sh` (for example `omelasticsearch-dynerrorfile.sh`
+  for `dynErrorFile`) and are cheap to run locally.
+- `dynErrorFile` shares its path containment checks with omfile `dynaFile`
+  via `runtime/dynafile_path.c`; keep both callers in step when changing them.
 
 ## Diagnostics & troubleshooting
 - impstats exposes the `omelasticsearch` counter set (submitted, fail.http,

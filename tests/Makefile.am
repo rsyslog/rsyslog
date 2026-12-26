@@ -795,6 +795,8 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	omelasticsearch-dynsearch-template.sh \
 	omelasticsearch-maxbytes-boundary.sh \
 	omelasticsearch-bulk-metadata-escape.sh \
+	omelasticsearch-dynerrorfile.sh \
+	omelasticsearch-dynerrorfile-secpath-required.sh \
 	omelasticsearch-searchtype-deprecated.sh \
 	omhttp_ratelimit_name.sh \
 	imhttp_ratelimit_name.sh \
@@ -1199,6 +1201,7 @@ TESTS_LIBYAML = \
 	yaml-filecreatemode-invalid-digits.sh \
 	yaml-omfile-dynafile-template-type-invalid.sh \
 	yaml-omfile-dynafile-relative-root.sh \
+	yaml-omelasticsearch-dynerrorfile-no-base.sh \
 	yaml-include.sh \
 	yaml-ruleset-script.sh \
 	yaml-error.sh \

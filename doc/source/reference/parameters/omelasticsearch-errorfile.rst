@@ -29,6 +29,13 @@ Description
 -----------
 Failed bulk records are appended to this file with error details for later inspection or resubmission.
 
+The file is opened on first use and kept open. Send a HUP signal to rsyslog
+to close it, for example after log rotation. Missing parent directories are
+created.
+
+If :ref:`param-omelasticsearch-dynerrorfile` is enabled, the value is not a
+file name but the name of a template that builds the file name per message.
+
 Action usage
 ------------
 .. _param-omelasticsearch-action-errorfile:

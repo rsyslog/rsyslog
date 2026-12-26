@@ -76,6 +76,7 @@
 #include "parserif.h"
 #include "janitor.h"
 #include "rsconf.h"
+#include "dynafile_path.h"
 
 MODULE_TYPE_OUTPUT;
 MODULE_TYPE_NOKEEP;
@@ -85,11 +86,6 @@ MODULE_CNFNAME("omfile")
 static rsRetVal resetConfigVariables(uchar __attribute__((unused)) * pp, void __attribute__((unused)) * pVal);
 static rsRetVal normalizeDynaFileCacheSize(int *const pNewVal);
 static rsRetVal local_queue_prepare_action(void *instance);
-
-typedef struct pathComponent_s {
-    const char *ptr;
-    size_t len;
-} pathComponent_t;
 
 /* internal structures
  */
@@ -241,150 +237,6 @@ typedef struct wrkrInstanceData {
     instanceData *pData;
 } wrkrInstanceData_t;
 
-static int pathIsMeaningfulBase(const uchar *const path) {
-    return path != NULL && path[0] != '\0' && ustrcmp(path, (uchar *)".");
-}
-
-static int pathStartsWithParentRef(const uchar *const path) {
-    return path[0] == '.' && path[1] == '.' && (path[2] == '\0' || path[2] == '/');
-}
-
-/**
- * @brief Normalize a path syntactically without touching the filesystem.
- *
- * omfile may create missing directories and files, so realpath(3) cannot be
- * used here. This helper removes duplicate separators and "." components, and
- * resolves standalone ".." path components lexically. Relative paths that still
- * escape above their starting point keep leading ".." components so callers can
- * reject them.
- *
- * @param path Path string to normalize.
- * @param ppNorm Receives a newly allocated normalized path on success.
- * @return RS_RET_OK on success, RS_RET_OUT_OF_MEMORY on allocation failure.
- */
-static rsRetVal normalizePathLexically(const uchar *const path, uchar **const ppNorm) {
-    pathComponent_t *components = NULL;
-    uchar *norm = NULL;
-    const char *pszPath;
-    const char *p;
-    const char *start;
-    uchar *dst;
-    size_t lenPath;
-    size_t maxComponents;
-    size_t nComponents = 0;
-    size_t lenComponent;
-    size_t lenNorm;
-    size_t i;
-    int isAbsolute;
-    DEFiRet;
-
-    assert(path != NULL);
-    assert(ppNorm != NULL);
-
-    pszPath = (const char *)path;
-    lenPath = strlen(pszPath);
-    maxComponents = lenPath / 2 + 2;
-    isAbsolute = pszPath[0] == '/';
-
-    CHKmalloc(components = calloc(maxComponents, sizeof(pathComponent_t)));
-
-    p = pszPath;
-    while (*p != '\0') {
-        while (*p == '/') {
-            ++p;
-        }
-        start = p;
-        while (*p != '\0' && *p != '/') {
-            ++p;
-        }
-        lenComponent = (size_t)(p - start);
-
-        if (lenComponent == 0 || (lenComponent == 1 && start[0] == '.')) {
-            continue;
-        }
-        if (lenComponent == 2 && start[0] == '.' && start[1] == '.') {
-            if (nComponents > 0 &&
-                !(components[nComponents - 1].len == 2 && components[nComponents - 1].ptr[0] == '.' &&
-                  components[nComponents - 1].ptr[1] == '.')) {
-                --nComponents;
-            } else if (!isAbsolute) {
-                components[nComponents].ptr = start;
-                components[nComponents].len = lenComponent;
-                ++nComponents;
-            }
-            continue;
-        }
-
-        components[nComponents].ptr = start;
-        components[nComponents].len = lenComponent;
-        ++nComponents;
-    }
-
-    if (nComponents == 0) {
-        CHKmalloc(norm = (uchar *)strdup(isAbsolute ? "/" : "."));
-        FINALIZE;
-    }
-
-    lenNorm = isAbsolute ? 1 : 0;
-    for (i = 0; i < nComponents; ++i) {
-        lenNorm += components[i].len;
-        if (i > 0) {
-            ++lenNorm;
-        }
-    }
-
-    CHKmalloc(norm = malloc(lenNorm + 1));
-    dst = norm;
-    if (isAbsolute) {
-        *dst++ = '/';
-    }
-    for (i = 0; i < nComponents; ++i) {
-        if (i > 0) {
-            *dst++ = '/';
-        }
-        memcpy(dst, components[i].ptr, components[i].len);
-        dst += components[i].len;
-    }
-    *dst = '\0';
-
-finalize_it:
-    free(components);
-    if (iRet == RS_RET_OK) {
-        *ppNorm = norm;
-    } else {
-        free(norm);
-    }
-    RETiRet;
-}
-
-static int normalizedPathIsBelowBase(const uchar *const normPath, const uchar *const normBase) {
-    const size_t lenBase = ustrlen(normBase);
-
-    if (!ustrcmp(normBase, (uchar *)"/")) {
-        return normPath[0] == '/';
-    }
-    if (!ustrcmp(normPath, normBase)) {
-        return 1;
-    }
-    return !strncmp((const char *)normPath, (const char *)normBase, lenBase) && normPath[lenBase] == '/';
-}
-
-/**
- * @brief Check whether the process working directory is the filesystem root.
- *
- * A buffer of two bytes holds exactly "/". Any longer working directory makes
- * getcwd(3) fail with ERANGE, so no full path needs to be retrieved. Other
- * failures are treated as "not root"; the open then fails or succeeds exactly
- * as it did before this check existed.
- *
- * @return nonzero if the working directory is "/", 0 otherwise.
- */
-static int work_dir_is_filesystem_root(void) {
-    char cwd[2];
-
-    return getcwd(cwd, sizeof(cwd)) != NULL && cwd[0] == '/' && cwd[1] == '\0';
-}
-
 /**
  * @brief Validate a rendered dynamic file name before it can be opened.
  *
@@ -403,118 +255,40 @@ static int work_dir_is_filesystem_root(void) {
  * @return RS_RET_OK if the path is acceptable, RS_RET_DISCARDMSG if it is blocked.
  */
 static rsRetVal validateDynaFilePath(instanceData *const pData, const uchar *const newFileName) {
-    uchar *normPath = NULL;
+    dynafilePathVerdict_t verdict;
     DEFiRet;
 
     assert(pData != NULL);
     assert(newFileName != NULL);
 
-    CHKiRet(normalizePathLexically(newFileName, &normPath));
-    if (pathIsMeaningfulBase(pData->dynaFileBasePath)) {
-        if (!normalizedPathIsBelowBase(normPath, pData->dynaFileBasePath)) {
+    CHKiRet(dynafilePathCheck(newFileName, pData->dynaFileBasePath, &verdict));
+    switch (verdict) {
+        case DYNAFILE_PATH_OK:
+            break;
+        case DYNAFILE_PATH_OUTSIDE_BASE:
             LogError(0, RS_RET_ERR, "omfile: dynafile path traversal blocked: '%s' resolves outside base '%s'",
                      newFileName, pData->dynaFileBasePath);
             ABORT_FINALIZE(RS_RET_DISCARDMSG);
-        }
-    } else if (normPath[0] == '/' || pathStartsWithParentRef(normPath)) {
-        LogError(0, RS_RET_ERR, "omfile: dynafile path traversal blocked: '%s'", newFileName);
-        ABORT_FINALIZE(RS_RET_DISCARDMSG);
-    } else if (work_dir_is_filesystem_root()) {
-        /* Logged once per action: every record of such a template is dropped,
-         * and the error message itself may be routed back to this action. */
-        if (!pData->rel_root_reject_logged) {
-            pData->rel_root_reject_logged = 1;
-            LogError(0, RS_RET_ERR,
-                     "omfile: dynafile path traversal blocked: relative path '%s' would resolve "
-                     "against the filesystem root because dynafile template '%s' has no fixed "
-                     "leading directory; start the template with a directory such as /var/log/. "
-                     "Further rejections of relative paths for this action are not logged",
-                     newFileName, pData->fname);
-        }
-        ABORT_FINALIZE(RS_RET_DISCARDMSG);
+        case DYNAFILE_PATH_ESCAPES:
+            LogError(0, RS_RET_ERR, "omfile: dynafile path traversal blocked: '%s'", newFileName);
+            ABORT_FINALIZE(RS_RET_DISCARDMSG);
+        case DYNAFILE_PATH_RELATIVE_TO_ROOT:
+        default:
+            /* Logged once per action: every record of such a template is dropped,
+             * and the error message itself may be routed back to this action. */
+            if (!pData->rel_root_reject_logged) {
+                pData->rel_root_reject_logged = 1;
+                LogError(0, RS_RET_ERR,
+                         "omfile: dynafile path traversal blocked: relative path '%s' would resolve "
+                         "against the filesystem root because dynafile template '%s' has no fixed "
+                         "leading directory; start the template with a directory such as /var/log/. "
+                         "Further rejections of relative paths for this action are not logged",
+                         newFileName, pData->fname);
+            }
+            ABORT_FINALIZE(RS_RET_DISCARDMSG);
     }
 
 finalize_it:
-    free(normPath);
-    RETiRet;
-}
-
-/**
- * @brief Derive the immutable base directory from a dynafile template.
- *
- * The trusted part of a dynafile template is the contiguous run of constant
- * template entries before the first property field. The last slash in that
- * trusted prefix defines the directory base that rendered file names may not
- * escape. For example, `/var/log/%HOSTNAME%/%APP-NAME%.log` derives `/var/log`.
- *
- * Templates backed by string generators or subtree output are intentionally not
- * inspected; in those cases runtime validation falls back to rejecting absolute
- * paths and leading parent traversal.
- *
- * @param pData omfile action instance data to receive the normalized base.
- * @param pTpl Resolved dynafile template.
- * @return RS_RET_OK on success, RS_RET_OUT_OF_MEMORY on allocation failure.
- */
-static rsRetVal deriveDynaFileBasePath(instanceData *const pData, const struct template *const pTpl) {
-    const struct templateEntry *entry;
-    uchar *prefix = NULL;
-    uchar *base = NULL;
-    uchar *normBase = NULL;
-    uchar *lastSlash;
-    size_t prefixLen = 0;
-    size_t baseLen;
-    uchar *dst;
-    DEFiRet;
-
-    assert(pData != NULL);
-
-    free(pData->dynaFileBasePath);
-    pData->dynaFileBasePath = NULL;
-
-    if (pTpl == NULL || pTpl->pStrgen != NULL || pTpl->bHaveSubtree) {
-        FINALIZE;
-    }
-
-    /* Only constants before the first field are trusted as admin-authored path. */
-    for (entry = pTpl->pEntryRoot; entry != NULL && entry->eEntryType == CONSTANT; entry = entry->pNext) {
-        prefixLen += (size_t)entry->data.constant.iLenConstant;
-    }
-    if (prefixLen == 0) {
-        FINALIZE;
-    }
-
-    CHKmalloc(prefix = malloc(prefixLen + 1));
-    dst = prefix;
-    for (entry = pTpl->pEntryRoot; entry != NULL && entry->eEntryType == CONSTANT; entry = entry->pNext) {
-        memcpy(dst, entry->data.constant.pConstant, (size_t)entry->data.constant.iLenConstant);
-        dst += entry->data.constant.iLenConstant;
-    }
-    *dst = '\0';
-
-    /* The base is the deepest complete directory in the trusted prefix. */
-    lastSlash = (uchar *)strrchr((const char *)prefix, '/');
-    if (lastSlash == NULL) {
-        FINALIZE;
-    }
-
-    baseLen = (size_t)(lastSlash - prefix);
-    if (baseLen == 0) {
-        baseLen = 1;
-    }
-    CHKmalloc(base = malloc(baseLen + 1));
-    memcpy(base, prefix, baseLen);
-    base[baseLen] = '\0';
-
-    CHKiRet(normalizePathLexically(base, &normBase));
-    if (pathIsMeaningfulBase(normBase)) {
-        pData->dynaFileBasePath = normBase;
-        normBase = NULL;
-    }
-
-finalize_it:
-    free(prefix);
-    free(base);
-    free(normBase);
     RETiRet;
 }
 
@@ -536,7 +310,7 @@ static rsRetVal checkDynaFileTemplateType(instanceData *const pData, const struc
 
     assert(pData != NULL);
 
-    if (pData->bRestrictDynaFileTplType && (pTpl == NULL || pTpl->pStrgen != NULL || pTpl->bHaveSubtree)) {
+    if (pData->bRestrictDynaFileTplType && !dynafilePathTplIsInspectable(pTpl)) {
         LogError(0, RS_RET_ERR,
                  "omfile: dynafile template '%s' uses a template type that cannot be "
                  "safely inspected for path traversal; use type=\"string\" or "
@@ -1657,8 +1431,11 @@ BEGINsetActionInfo
         if (iRet != RS_RET_OK) {
             RETiRet;
         }
-        iRet = deriveDynaFileBasePath(pData, pAction->ppTpl[1]);
-        if (iRet == RS_RET_OK && !pData->bPermitDynaFilePathEscape && !pathIsMeaningfulBase(pData->dynaFileBasePath)) {
+        free(pData->dynaFileBasePath);
+        pData->dynaFileBasePath = NULL;
+        iRet = dynafilePathDeriveBase(pAction->ppTpl[1], &pData->dynaFileBasePath);
+        if (iRet == RS_RET_OK && !pData->bPermitDynaFilePathEscape &&
+            !dynafilePathIsMeaningfulBase(pData->dynaFileBasePath)) {
             LogMsg(0, RS_RET_OK, LOG_WARNING,
                    "omfile: dynafile template '%s' has no fixed leading directory; "
                    "absolute paths and leading '..' are rejected, and while rsyslogd "

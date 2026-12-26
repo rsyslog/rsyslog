@@ -52,6 +52,8 @@ librsyslog_la_SOURCES = \
 	datetime.h \
 	srutils.c \
 	srUtils.h \
+	dynafile_path.c \
+	dynafile_path.h \
 	errmsg.c \
 	errmsg.h \
 	operatingstate.c \

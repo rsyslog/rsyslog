@@ -155,6 +155,14 @@ Action Parameters
      - .. include:: ../../reference/parameters/omelasticsearch-errorfile.rst
         :start-after: .. summary-start
         :end-before: .. summary-end
+   * - :ref:`param-omelasticsearch-dynerrorfile`
+     - .. include:: ../../reference/parameters/omelasticsearch-dynerrorfile.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
+   * - :ref:`param-omelasticsearch-dynerrorfilecachesize`
+     - .. include:: ../../reference/parameters/omelasticsearch-dynerrorfilecachesize.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
    * - :ref:`param-omelasticsearch-erroronly`
      - .. include:: ../../reference/parameters/omelasticsearch-erroronly.rst
         :start-after: .. summary-start
@@ -260,6 +268,8 @@ Action Parameters
    ../../reference/parameters/omelasticsearch-pwd
    ../../reference/parameters/omelasticsearch-apikey
    ../../reference/parameters/omelasticsearch-errorfile
+   ../../reference/parameters/omelasticsearch-dynerrorfile
+   ../../reference/parameters/omelasticsearch-dynerrorfilecachesize
    ../../reference/parameters/omelasticsearch-erroronly
    ../../reference/parameters/omelasticsearch-interleaved
    ../../reference/parameters/omelasticsearch-tls-cacert
