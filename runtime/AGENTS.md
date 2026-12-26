@@ -123,6 +123,10 @@ collection, and process orchestration).
 
 - Classic disk-queue serializer callback ABI and message round-trip coverage is
   in `tests/diskqueue-serializer-abi.sh`, including reduced macOS builds.
+- Legacy `z` compression warnings in `parser.c` (once per process for legacy
+  use and for delimiter-framed TCP input) are covered by
+  `tests/legacy-zlib-warnings.sh` (imtcp) and
+  `tests/imptcp-legacy-zlib-warnings.sh` (imptcp); both need imdiag.
 - Segmented-disk codec rejection and replay boundaries are covered by
   `tests/runtime_unit_segdisk_codec`: invalid severity, facility and offsets;
   the valid no-MSG boundary, legacy shifted facility and stale after-PRI offset.
