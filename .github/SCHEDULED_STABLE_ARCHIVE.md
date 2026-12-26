@@ -65,9 +65,17 @@ and aarch64/arm64.
      entry and, for RPM and APK, every package signature.  It copies the `rsyslog` source package of
      that version and the newest packages of our own libraries the daily
      repository holds (`library_sources`).  Any mismatch stops the run.
+   - `apk_index` (APK only, no keys): builds the unsigned `APKINDEX.tar.gz`
+     per architecture with the Alpine tooling, merged with the published
+     index.
    - `publish`: merges the packages into the verified current release
      indexes, signs them and builds the publication
      `archive-publication-scheduled-stable-<target>` for the server poller.
+     This job holds the signing keys and runs no container.  For APK it
+     fetches and verifies the published index itself, checks every entry
+     of the unsigned index against the verified packages and that index
+     (`devtools/release/apk-host-sign.py check-index`), and signs with the
+     host openssl (`apk-host-sign.py sign`).
    - `verify`: waits until the poller applied that publication, then
      installs the exact `rsyslog` version from the public channel in a clean
      container.  If the channel already holds an older release, it installs

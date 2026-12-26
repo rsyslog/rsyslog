@@ -176,9 +176,89 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  apk_index:
+    # Signing jobs run no container.  This keyless job builds the unsigned
+    # APK indexes with the Alpine tooling; the publish job checks every
+    # entry against the verified packages and the previous index that it
+    # fetches itself, and signs on the host.
+    name: build unsigned APK indexes
+    needs: [plan, collect]
+    if: needs.plan.outputs.family == 'apk'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      ARCHIVE_PUBLIC_URL: ${{ needs.plan.outputs.public_url }}
+      ARCHITECTURES: ${{ needs.plan.outputs.architectures }}
+      IMAGE: ${{ needs.plan.outputs.image }}
+      INDEX_DESCRIPTION: rsyslog Alpine scheduled stable
+    steps:
+      - name: Checkout archive automation
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download collected packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: scheduled-stable-${{ inputs.target }}-*
+          path: collected
+
+      - name: Build unsigned indexes
+        run: |
+          set -euo pipefail
+          key=packaging/scheduled-stable/keys/rsyslog-alpine-archive.rsa.pub
+          work="$RUNNER_TEMP/apk-work"
+          mkdir -p "$work/keys" "$work/previous" "$work/out/repo"
+          cp "$key" "$work/keys/"
+          # shellcheck disable=SC2086 # architecture list is word-split
+          bash devtools/release/apk-previous-index.sh "$ARCHIVE_PUBLIC_URL" "$work/keys/$(basename "$key")" \
+            "$work/previous" $ARCHITECTURES
+          for arch in $ARCHITECTURES; do
+            mkdir -p "$work/out/repo/$arch"
+            cp "collected/scheduled-stable-$TARGET-$arch"/*.apk "$work/out/repo/$arch/"
+          done
+          docker run --rm --network none \
+            -e ARCHITECTURES -e INDEX_DESCRIPTION \
+            -v "$work/keys:/keys:ro" -v "$work/previous:/previous:ro" -v "$work/out:/out" -w /out \
+            "$IMAGE" sh -ec '
+              for arch in $ARCHITECTURES; do
+                set --
+                if [ -s "/previous/$arch/APKINDEX.tar.gz" ]; then
+                  set -- --merge --index "/previous/$arch/APKINDEX.tar.gz"
+                fi
+                apk --keys-dir /keys index "$@" --no-warnings --description "$INDEX_DESCRIPTION" \
+                  --output "repo/$arch/APKINDEX.tar.gz" "repo/$arch"/*.apk
+              done
+            '
+          sudo chown -R "$(id -u):$(id -g)" "$work/out"
+          mkdir -p unsigned-indexes
+          out="$(realpath -e "$work/out")"
+          for arch in $ARCHITECTURES; do
+            # The container could leave a link to a runner file instead.
+            index="$out/repo/$arch/APKINDEX.tar.gz"
+            if [ -L "$index" ] || [ ! -f "$index" ] || [ "$(realpath -e "$index")" != "$index" ]; then
+              echo "$arch index is not a regular file inside the output directory" >&2
+              exit 1
+            fi
+            mkdir -p "unsigned-indexes/$arch"
+            cp "$index" "unsigned-indexes/$arch/"
+          done
+
+      - name: Upload unsigned indexes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apk-index-scheduled-stable-${{ inputs.target }}
+          path: unsigned-indexes/
+          retention-days: 7
+          if-no-files-found: error
+
   publish:
     name: build signed scheduled-stable publication
-    needs: [plan, collect]
+    needs: [plan, collect, apk_index]
+    if: >-
+      always() && needs.plan.result == 'success' && needs.collect.result == 'success' &&
+      (needs.apk_index.result == 'success' ||
+       (needs.apk_index.result == 'skipped' && needs.plan.outputs.family != 'apk'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: debian-daily-stable
@@ -331,72 +411,52 @@ jobs:
           gpgkey=$gpgkeys
           EOF
 
-      - name: Generate signed APK repository
+      - name: Download unsigned APK indexes
+        if: needs.plan.outputs.family == 'apk'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: apk-index-scheduled-stable-${{ inputs.target }}
+          path: unsigned-indexes
+
+      - name: Check and sign the APK repository on the host
         if: needs.plan.outputs.family == 'apk'
         env:
           ALPINE_RSA_PRIVATE_KEY: ${{ secrets.ALPINE_DAILY_STABLE_RSA_PRIVATE_KEY }}
-          IMAGE: ${{ needs.plan.outputs.image }}
-          PACKAGE_VERSION: ${{ needs.collect.outputs.package_version }}
+          INDEX_DESCRIPTION: rsyslog Alpine scheduled stable
         run: |
           set -euo pipefail
+          # Host tools only: the index from the keyless job is checked entry
+          # by entry against the verified packages and the published index
+          # (fetched and verified here again), then signed with the host
+          # openssl (devtools/release/apk-host-sign.py).
           key=packaging/scheduled-stable/keys/rsyslog-alpine-archive.rsa.pub
+          key_name="$(basename "$key")"
           key_sha256="$(python3 -I -c 'import json, sys
           d = json.load(open(sys.argv[1], encoding="utf-8"))
           print(d["repositories"]["daily-" + sys.argv[2]]["key_sha256"])' \
             packaging/scheduled-stable/sources.json "$TARGET")"
-          # The Alpine image and its packages are not pinned, so the
-          # container sees only what signing needs: the tools read-only,
-          # the inputs, an output directory, and the APK key file.  It gets
-          # no write access to the checkout that later steps execute with
-          # the publication key.
-          work="$RUNNER_TEMP/apk-work"
-          rm -rf "$work"
-          mkdir -p "$work/tools" "$work/out" "$work/key"
-          cp devtools/release/apk-fetch-daily-indexes.sh devtools/release/alpine-daily-stable.sh "$work/tools/"
-          for arch in $ARCHITECTURES; do
-            mkdir -p "$work/out/apk-artifacts/$arch"
-            cp "collected/scheduled-stable-$TARGET-$arch"/*.apk "$work/out/apk-artifacts/$arch/"
-            cp "$key" "$work/out/apk-artifacts/$arch/rsyslog-alpine-archive.rsa.pub"
-          done
-          private_key="$work/key/rsyslog-alpine-archive.rsa"
-          install -m 600 /dev/null "$private_key"
-          printf '%s\n' "$ALPINE_RSA_PRIVATE_KEY" > "$private_key"
-          docker run --rm \
-            -e ARCHIVE_PUBLIC_URL -e PACKAGE_VERSION -e ARCHITECTURES -e "KEY_SHA256=$key_sha256" \
-            -e ALPINE_INDEX_DESCRIPTION='rsyslog Alpine scheduled stable' \
-            -v "$work/tools:/tools:ro" -v "$work/key:/key:ro" -v "$work/out:/out" -w /out \
-            "$IMAGE" sh -ec '
-              apk add --no-cache abuild bash ca-certificates curl >/dev/null
-              bash /tools/apk-fetch-daily-indexes.sh "$ARCHIVE_PUBLIC_URL" \
-                current-repository apk-artifacts "$KEY_SHA256" "$PACKAGE_VERSION"
-              for arch in $ARCHITECTURES; do
-                bash /tools/alpine-daily-stable.sh generate-index \
-                  "apk-artifacts/$arch" "current-repository/$arch/APKINDEX.tar.gz" \
-                  repo "$arch" /key/rsyslog-alpine-archive.rsa \
-                  "apk-artifacts/$arch/rsyslog-alpine-archive.rsa.pub"
-              done
-            '
-          rm -f "$private_key"
-          sudo chown -R "$(id -u):$(id -g)" "$work/out"
-          # The container signs the index, but the packages it hands back
-          # must be exactly the verified ones from the collect job.
-          for arch in $ARCHITECTURES; do
-            expected="$(cd "collected/scheduled-stable-$TARGET-$arch" && sha256sum -- *.apk | sort)"
-            actual="$(cd "$work/out/repo/$arch" && sha256sum -- *.apk | sort)"
-            if [ "$expected" != "$actual" ]; then
-              echo "APK set for $arch differs from the verified import" >&2
-              exit 1
-            fi
-          done
-          unexpected="$(cd "$work/out/repo" && find . ! -type d ! -name '*.apk' \
-            ! -name APKINDEX.tar.gz ! -path ./rsyslog-alpine-archive.rsa.pub)"
-          if [ -n "$unexpected" ] || [ -n "$(find "$work/out/repo" -type l)" ]; then
-            echo "unexpected files in the APK repository: $unexpected" >&2
-            exit 1
-          fi
-          cmp "$key" "$work/out/repo/rsyslog-alpine-archive.rsa.pub"
+          printf '%s  %s\n' "$key_sha256" "$key" | sha256sum -c -
+          previous_dir="$RUNNER_TEMP/apk-previous"
+          # shellcheck disable=SC2086 # architecture list is word-split
+          bash devtools/release/apk-previous-index.sh "$ARCHIVE_PUBLIC_URL" "$key" "$previous_dir" $ARCHITECTURES
           rm -rf repo
-          cp -a "$work/out/repo" repo
+          for arch in $ARCHITECTURES; do
+            mkdir -p "repo/$arch"
+            cp "collected/scheduled-stable-$TARGET-$arch"/*.apk "repo/$arch/"
+            index="repo/$arch/APKINDEX.tar.gz"
+            cp "unsigned-indexes/$arch/APKINDEX.tar.gz" "$index"
+            previous="$previous_dir/$arch/APKINDEX.tar.gz"
+            set -- --description "$INDEX_DESCRIPTION"
+            if [ -s "$previous" ]; then
+              set -- "$@" --previous "$previous" --public-key "$key" \
+                --keep-previous --newer-than-previous rsyslog
+            fi
+            python3 -I devtools/release/apk-host-sign.py check-index "$@" "$index" "repo/$arch"/*.apk
+            printf '%s\n' "$ALPINE_RSA_PRIVATE_KEY" |
+              python3 -I devtools/release/apk-host-sign.py sign --key-stdin "$key_name" "$index"
+            python3 -I devtools/release/apk-host-sign.py verify "$key" "$index"
+          done
+          cp "$key" "repo/$key_name"
 
       - name: Record where the packages came from
         run: |

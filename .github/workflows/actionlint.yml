@@ -50,6 +50,11 @@ jobs:
         run: |
           devtools/ci-flake-phase.sh run daily-retention custom -- \
             python3 devtools/release/test-daily-retention.py
+      - name: Test host-side APK signing and index checks
+        id: apk_host_sign_test
+        run: |
+          devtools/ci-flake-phase.sh run apk-host-sign custom -- \
+            python3 devtools/release/test-apk-host-sign.py
       - name: Check flake-evidence coverage
         run: python3 devtools/check-flake-evidence-coverage.py
       - name: Upload daily stable change detection failure evidence
@@ -62,3 +67,8 @@ jobs:
         uses: $/.github/actions/upload-flake-evidence
         with:
           job-name: daily stable retention tests
+      - name: Upload APK host signing failure evidence
+        if: ${{ failure() && steps.apk_host_sign_test.outcome == 'failure' }}
+        uses: $/.github/actions/upload-flake-evidence
+        with:
+          job-name: APK host signing tests
