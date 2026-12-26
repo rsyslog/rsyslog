@@ -39,9 +39,9 @@ EXPECTED_UPLOADS = {
     "imhttp_prometheus_scrape.yml": 1,
     "impstats_push_victoriametrics.yml": 1,
     "apt_daily_stable.yml": 2,
-    "el10_daily_stable.yml": 2,
-    "el8_daily_stable.yml": 2,
-    "el9_daily_stable.yml": 2,
+    "el10_daily_stable.yml": 1,
+    "el8_daily_stable.yml": 1,
+    "el9_daily_stable.yml": 1,
 }
 TEST_COMMAND_RE = re.compile(
     r"run-ci\.sh|make\s+[^\n]*\b(?:check|distcheck)\b|devtools/test-[^\s]+\.sh"
