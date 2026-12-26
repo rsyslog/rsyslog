@@ -17,11 +17,15 @@ licenses, README, ChangeLog, and recovery-tool documentation remain in the
 core package.
 
 The policy also enables the `rsyslog-relp` subpackage that Amazon's spec
-defines but leaves off. Amazon Linux 2023 ships no librelp, so the build and
-the installed package use the project's own librelp from
-`https://packages.rsyslog.com/rpm/libs/amazonlinux/2023`. The published
-`.repo` file carries a second `[rsyslog-libs]` section for it, so one file
-gives users both repositories. No library is built into the rsyslog packages.
+defines but leaves off. rsyslog builds against the project's own libraries
+(libestr, libfastjson, liblognorm, librelp, liblogging) from
+`https://packages.rsyslog.com/rpm/libs/amazonlinux/2023`; Amazon Linux 2023
+ships no librelp at all. Each publication copies the newest of those library
+packages into the rsyslog index, so the published `.repo` file has one section
+and users need only this repository. Amazon's own repository has `priority=10`,
+which DNF prefers over any higher version elsewhere, so the build container's
+library repository and the published `.repo` file use `priority=5`; without it
+DNF would keep Amazon's libestr, libfastjson and liblognorm (and its rsyslog). No library is built into the rsyslog packages.
 
 Package construction does not run for pull requests. Scheduled publishing is
 enabled; manual dispatch remains available for recovery and controlled

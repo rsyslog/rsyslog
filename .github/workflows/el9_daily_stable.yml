@@ -47,6 +47,12 @@ env:
   PACKAGE_DISTRO_VERSION: '9'
   ARCHIVE_PREFIX: rpm/daily-stable/el/9
   ARCHIVE_PUBLIC_URL: https://packages.rsyslog.com/rpm/daily-stable/el/9
+  # Our own libestr/libfastjson/liblognorm/librelp/liblogging, built from
+  # their release tags by sister_lib_packages.yml (order:
+  # .github/package-build-graph.yml).  rsyslog builds against them, and
+  # each publication copies the newest of them into this index, so that
+  # users need only this one repository.
+  LIBS_ARCHIVE_URL: https://packages.rsyslog.com/rpm/libs/el/9
 
 jobs:
   preflight:
@@ -252,6 +258,22 @@ jobs:
           evidence_log=".ci/flake-evidence/logs/el9-package-build.log"
           mkdir -p "$(dirname "$evidence_log")"
           devtools/ci-flake-phase.sh begin el9-package-build custom
+          # Mock needs our own libraries next to AlmaLinux 9 + EPEL; being
+          # newer, they win over the distribution's.
+          cat > "$RUNNER_TEMP/el9-mock.cfg" <<EOF
+          include('/etc/mock/$RPM_MOCK_CONFIG.cfg')
+          config_opts['dnf.conf'] += """
+          [rsyslog-libs]
+          name=rsyslog libraries for Enterprise Linux 9
+          baseurl=$LIBS_ARCHIVE_URL/$RPM_ARCH
+          enabled=1
+          gpgcheck=1
+          repo_gpgcheck=1
+          gpgkey=$LIBS_ARCHIVE_URL/rsyslog-archive-keyring.asc
+          """
+          EOF
+          RPM_MOCK_CONFIG=/runner-temp/el9-mock.cfg
+          export RPM_MOCK_CONFIG
           set +e
           docker run --rm --privileged \
             -e EXPECTED_EVR -e RELEASE -e VERSION \
@@ -519,6 +541,24 @@ jobs:
             rpm-repo \
             "$ARCHIVE_GPG_FINGERPRINT" \
             $PACKAGE_REPOSITORY_ARCHITECTURES SRPMS
+
+      - name: Copy our library packages into the index
+        run: |
+          set -euo pipefail
+          # After signing: the library packages keep their own signatures
+          # and bytes.  Only the newest of each name that the index does not
+          # list yet is added; the source RPMs go in once, with the first
+          # architecture.
+          first_arch=""
+          for arch in $PACKAGE_REPOSITORY_ARCHITECTURES; do
+            "$RPM_DAILY_STABLE_HELPER" import-packages \
+              "$LIBS_ARCHIVE_URL" "$ARCHIVE_GPG_FINGERPRINT" rpm-repo "$arch" \
+              "el9-daily-stable-artifacts/$arch/rpms"
+            [ -n "$first_arch" ] || first_arch="$arch"
+          done
+          "$RPM_DAILY_STABLE_HELPER" import-packages \
+            "$LIBS_ARCHIVE_URL" "$ARCHIVE_GPG_FINGERPRINT" rpm-repo SRPMS \
+            "el9-daily-stable-artifacts/$first_arch/srpm"
 
       - name: Generate signed incremental RPM repositories
         run: |
@@ -856,6 +896,31 @@ jobs:
                 exit 1
               fi
             done
+            # rsyslog must run on our own libraries, not on those of EL9: every
+            # installed provider of their sonames must be signed by the
+            # archive key.  libestr and libfastjson are always required.
+            key_id="$(printf '%s' "$EXPECTED_GPG_FINGERPRINT" | cut -c25-40 | tr 'A-F' 'a-f')"
+            own_libs=""
+            for soname in libestr.so.0 libfastjson.so.4 liblognorm.so.5 librelp.so.0; do
+              provider="$(rpm -q --whatprovides "$soname()(64bit)" \
+                --qf '%{NAME}-%{VERSION}-%{RELEASE} %{RSAHEADER:pgpsig}\n' 2>/dev/null)" ||
+                continue
+              echo "$soname: $provider"
+              case "$provider" in
+                *"Key ID $key_id"*) own_libs="$own_libs $soname" ;;
+                *)
+                  echo "$soname is not provided by our own library package" >&2
+                  exit 1
+                  ;;
+              esac
+            done
+            case "$own_libs" in
+              *libestr.so.0*libfastjson.so.4*) ;;
+              *)
+                echo "rsyslog does not use our libestr and libfastjson:$own_libs" >&2
+                exit 1
+                ;;
+            esac
             rsyslogd -v
             devtools/release/package-feature-smoke.sh
             # The images have neither EPEL nor CRB enabled, so this lists

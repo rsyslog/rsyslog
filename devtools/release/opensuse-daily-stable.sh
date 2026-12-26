@@ -356,7 +356,7 @@ case "$command" in
 		shift
 		cmd_build_package "$@"
 		;;
-	sign-rpms | generate-repo | fetch-verified-metadata | verify-repo | manifest)
+	sign-rpms | generate-repo | fetch-verified-metadata | import-packages | verify-repo | manifest)
 		exec "$(dirname "$0")/rpm-daily-stable.sh" "$@"
 		;;
 	*)

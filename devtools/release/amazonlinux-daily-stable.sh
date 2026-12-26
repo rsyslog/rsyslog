@@ -278,6 +278,23 @@ PY
 	trap - RETURN
 }
 
+# builddep keeps an already installed library (the image may ship the
+# distribution's libestr), and a -devel package then follows that version.
+# With the project library repository configured, move every installed
+# library package to its newest version, which is ours (release 100.<n>),
+# and show what the build uses.
+upgrade_own_libraries() {
+	local packages
+	[ -e /etc/yum.repos.d/rsyslog-libs.repo ] || return 0
+	packages="$(rpm -qa --qf '%{NAME}\n' |
+		grep -E '^lib(estr|fastjson|lognorm|relp|logging)(-devel|-utils)?$' || true)"
+	[ -n "$packages" ] || return 0
+	# shellcheck disable=SC2086 # one package name per word
+	dnf -q -y upgrade $packages
+	# shellcheck disable=SC2086
+	rpm -q $packages
+}
+
 cmd_build_package() {
 	local prepared_dir="$1"
 	local artifact_dir="$2"
@@ -292,6 +309,7 @@ cmd_build_package() {
 	mkdir -p "$artifact_dir/srpm" "$artifact_dir/rpms"
 
 	dnf -q -y builddep "$prepared_dir/SPECS/rsyslog.spec"
+	upgrade_own_libraries
 	set +e
 	rpmbuild -bs --define "_topdir $prepared_dir" \
 		"$prepared_dir/SPECS/rsyslog.spec" 2>&1 | tee "$build_log"
@@ -351,7 +369,7 @@ case "$command" in
 		shift
 		cmd_build_package "$@"
 		;;
-	sign-rpms | generate-repo | fetch-verified-metadata | verify-repo | manifest)
+	sign-rpms | generate-repo | fetch-verified-metadata | import-packages | verify-repo | manifest)
 		exec "$(dirname "$0")/rpm-daily-stable.sh" "$@"
 		;;
 	*)
