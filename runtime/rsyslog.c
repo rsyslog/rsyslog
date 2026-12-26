@@ -59,7 +59,9 @@
 #include "config.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <assert.h>
+#include <pthread.h>
 #ifdef ENABLE_LIBLOGGING_STDLOG
     #include <liblogging/stdlog.h>
 #endif
@@ -100,6 +102,18 @@ void (*glblErrLogger)(const int, const int, const uchar *) = dfltErrLogger;
 static int iRefCount = 0; /* our refcount - it MUST exist only once inside a process (not thread)
             thus it is perfectly OK to use a static. MUST be initialized to 0! */
 
+/* cancellation cleanup handler for dfltErrLogger() */
+static void dfltErrLoggerFreeBuf(void *const buf) {
+    free(buf);
+}
+
+/* write the already sanitized message; frees heapBuf also on cancellation */
+static void dfltErrLoggerWrite(const int severity, const int iErr, const char *const buf, char *const heapBuf) {
+    pthread_cleanup_push(dfltErrLoggerFreeBuf, heapBuf);
+    fprintf(stderr, "rsyslog internal message (%d,%d): %s\n", severity, iErr, buf);
+    pthread_cleanup_pop(1);
+}
+
 /* This is the default instance of the error logger. It simply writes the message
  * to stderr. It is expected that this is replaced by the runtime user very early
  * during startup (at least if the default is unsuitable). However, we provide a
@@ -107,7 +121,36 @@ static int iRefCount = 0; /* our refcount - it MUST exist only once inside a pro
  * during initialization. -- rgerhards. 2008-04-17
  */
 void dfltErrLogger(const int severity, const int iErr, const uchar *errMsg) {
-    fprintf(stderr, "rsyslog internal message (%d,%d): %s\n", severity, iErr, errMsg);
+    /* Error messages may embed externally influenced text, e.g. file names
+     * built from message properties. Replace control characters by spaces,
+     * as logmsgInternal() does for the regular path, so that a message can
+     * neither span multiple lines nor inject terminal escape sequences when
+     * it reaches stderr (e.g. the journal under systemd).
+     * The sanitized copy is written with a single stdio call, so no stream
+     * lock is held by us and the write remains a cancellation point: a queue
+     * worker blocked on a stalled stderr can still be cancelled at shutdown.
+     */
+    char stackBuf[2048];
+    char *heapBuf = NULL;
+    char *buf = stackBuf;
+    const char *const msg = (errMsg == NULL) ? "" : (const char *)errMsg;
+    const size_t len = strlen(msg);
+
+    if (len >= sizeof(stackBuf)) {
+        heapBuf = malloc(len + 1);
+        if (heapBuf == NULL) {
+            fprintf(stderr, "rsyslog internal message (%d,%d): [message not shown: out of memory]\n", severity, iErr);
+            return;
+        }
+        buf = heapBuf;
+    }
+    for (size_t i = 0; i < len; ++i) {
+        const unsigned char c = (unsigned char)msg[i];
+        buf[i] = (c < 0x20 || c == 0x7f) ? ' ' : (char)c;
+    }
+    buf[len] = '\0';
+
+    dfltErrLoggerWrite(severity, iErr, buf, heapBuf);
 }
 
 
