@@ -71,6 +71,9 @@ collection, and process orchestration).
 - `runtime_unit_obj_construct` covers the object constructor macros in
   `obj-types.h`: an error in the constructor body must reach the caller of
   `Construct()`, and the caller's pointer must stay untouched.
+- `runtime_unit_net_cmphost` covers the sender comparison in
+  `net_cmphost.h`: equal link-local IPv6 addresses on different interfaces
+  are different hosts, and the port never matters.
 - `tests/lookup-regex-limit.sh` (RainerScript) and
   `tests/yaml-lookup-regex-limit.sh` (YAML) cover the `lookup.c`
   `regex.maxKeyLength` boundary: a key at the limit is still matched, a
