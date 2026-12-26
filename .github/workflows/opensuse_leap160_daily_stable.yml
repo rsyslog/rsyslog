@@ -47,6 +47,12 @@ env:
   PACKAGE_DISTRO_VERSION: '16.0'
   ARCHIVE_PREFIX: rpm/daily-stable/opensuse/leap/16.0
   ARCHIVE_PUBLIC_URL: https://packages.rsyslog.com/rpm/daily-stable/opensuse/leap/16.0
+  # Our own libestr/libfastjson/liblognorm/librelp/liblogging, built from
+  # their release tags by sister_lib_packages.yml (order:
+  # .github/package-build-graph.yml).  rsyslog builds against them, and
+  # each publication copies the newest of them into this index, so that
+  # users need only this one repository.
+  LIBS_ARCHIVE_URL: https://packages.rsyslog.com/rpm/libs/opensuse/leap/16.0
 
 jobs:
   preflight:
@@ -133,6 +139,7 @@ jobs:
       contents: read
     env:
       RPM_ARCH: ${{ matrix.arch }}
+      EXPECTED_GPG_FINGERPRINT: ${{ vars.DEBIAN_DAILY_STABLE_GPG_FINGERPRINT }}
     outputs:
       archive_date: ${{ steps.version.outputs.archive_date }}
       expected_evr: ${{ steps.version.outputs.expected_evr }}
@@ -230,7 +237,19 @@ jobs:
           EXPECTED_EVR: ${{ steps.version.outputs.expected_evr }}
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/opensuse-leap160-build"
+          mkdir -p "$RUNNER_TEMP/opensuse-leap160-build" "$RUNNER_TEMP/libs-key"
+          # The key of our library repository is checked against the pinned
+          # fingerprint here and handed to the build container read-only, so
+          # zypper never trusts a key it fetched itself.
+          curl -fsSL "$LIBS_ARCHIVE_URL/rsyslog-archive-keyring.asc" \
+            -o "$RUNNER_TEMP/libs-key/rsyslog-archive-keyring.asc"
+          key_fpr="$(gpg --batch --with-colons --show-keys \
+            "$RUNNER_TEMP/libs-key/rsyslog-archive-keyring.asc" |
+            awk -F: '$1=="pub" {n++} $1=="fpr" && n==1 && !done {print $10; done=1} END {if (n!=1) exit 1}')"
+          [ -n "$EXPECTED_GPG_FINGERPRINT" ] && [ "$key_fpr" = "$EXPECTED_GPG_FINGERPRINT" ] || {
+            echo "::error::library repository key does not match the pinned fingerprint"
+            exit 1
+          }
           devtools/ci-flake-phase.sh begin opensuse-leap160-package-build custom
           set +e
           docker run --rm \
@@ -242,6 +261,8 @@ jobs:
             -v "$GITHUB_WORKSPACE:/workspace" \
             -e RSYSLOG_UPSTREAM_COMMIT_INDEX=/runner-temp/upstream-commits.txt \
             -v "$RUNNER_TEMP:/runner-temp" \
+            -v "$RUNNER_TEMP/libs-key:/libs-key:ro" \
+            -e LIBS_ARCHIVE_URL \
             -w /workspace \
             opensuse/leap:16.0 bash -lc '
               set -euo pipefail
@@ -249,6 +270,15 @@ jobs:
               # to libressl-devel, which imdtls/omdtls do not build against.
               zypper -n install findutils gzip python3 rpm-build tar \
                 libopenssl-3-devel
+              # Our own libraries: their release (200000.<n>) sorts above
+              # that of the distribution, so the build dependencies use them.
+              rpm --import /libs-key/rsyslog-archive-keyring.asc
+              printf "%s\n" "[rsyslog-libs]" "name=rsyslog libraries for openSUSE Leap 16.0" \
+                "baseurl=$LIBS_ARCHIVE_URL/\$basearch" enabled=1 gpgcheck=1 \
+                repo_gpgcheck=1 pkg_gpgcheck=1 \
+                "gpgkey=file:///libs-key/rsyslog-archive-keyring.asc" \
+                > /etc/zypp/repos.d/rsyslog-libs.repo
+              zypper -n refresh rsyslog-libs
               zypper -n modifyrepo --enable openSUSE:repo-oss-source
               zypper -n refresh openSUSE:repo-oss-source
               # Keep the official source RPM for provenance and extraction;
@@ -261,6 +291,17 @@ jobs:
                 net-snmp-devel qpid-proton-devel \
                 libyaml-devel protobuf-c-devel snappy-devel \
                 libmaxminddb-devel libpcap-devel civetweb-devel apr-util-devel
+              # Packages of the image or pulled in by now stay with their
+              # vendor in zypper: switch them to our library builds.
+              own_libs="$(rpm -qa --qf "%{NAME}\n" |
+                grep -E "^lib(estr|fastjson|lognorm|relp|logging)([0-9]+|-devel)$" || true)"
+              if [ -n "$own_libs" ]; then
+                # shellcheck disable=SC2086 # one package name per word
+                zypper -n install --from rsyslog-libs --allow-vendor-change \
+                  --oldpackage $own_libs
+                # shellcheck disable=SC2086
+                rpm -q $own_libs
+              fi
               mkdir -p /runner-temp/opensuse-leap160-baseline/rpmbuild
               baseline_srpm="$(
                 find /var/cache/zypp/packages -type f \
@@ -479,6 +520,24 @@ jobs:
             rpm-repo \
             "$ARCHIVE_GPG_FINGERPRINT" \
             $PACKAGE_REPOSITORY_ARCHITECTURES SRPMS
+
+      - name: Copy our library packages into the index
+        run: |
+          set -euo pipefail
+          # After signing: the library packages keep their own signatures
+          # and bytes.  Only the newest of each name that the index does not
+          # list yet is added; the source RPMs go in once, with the first
+          # architecture.
+          first_arch=""
+          for arch in $PACKAGE_REPOSITORY_ARCHITECTURES; do
+            "$OPENSUSE_DAILY_STABLE_HELPER" import-packages \
+              "$LIBS_ARCHIVE_URL" "$ARCHIVE_GPG_FINGERPRINT" rpm-repo "$arch" \
+              "opensuse-leap160-daily-stable-artifacts/$arch/rpms"
+            [ -n "$first_arch" ] || first_arch="$arch"
+          done
+          "$OPENSUSE_DAILY_STABLE_HELPER" import-packages \
+            "$LIBS_ARCHIVE_URL" "$ARCHIVE_GPG_FINGERPRINT" rpm-repo SRPMS \
+            "opensuse-leap160-daily-stable-artifacts/$first_arch/srpm"
 
       - name: Generate signed incremental RPM repositories
         run: |
@@ -790,6 +849,31 @@ jobs:
               )"
               [ "$installed_evr" = "$EXPECTED_EVR" ]
             done
+            # rsyslog must run on our own libraries, not on those of Leap 16.0:
+            # every installed provider of their sonames must be signed by
+            # the archive key.  libestr and libfastjson are always required.
+            key_id="$(printf '%s' "$EXPECTED_GPG_FINGERPRINT" | cut -c25-40 | tr 'A-F' 'a-f')"
+            own_libs=""
+            for soname in libestr.so.0 libfastjson.so.4 liblognorm.so.5 librelp.so.0; do
+              provider="$(rpm -q --whatprovides "$soname()(64bit)" \
+                --qf '%{NAME}-%{VERSION}-%{RELEASE} %{RSAHEADER:pgpsig}\n' 2>/dev/null)" ||
+                continue
+              echo "$soname: $provider"
+              case "$provider" in
+                *"Key ID $key_id"*) own_libs="$own_libs $soname" ;;
+                *)
+                  echo "$soname is not provided by our own library package" >&2
+                  exit 1
+                  ;;
+              esac
+            done
+            case "$own_libs" in
+              *libestr.so.0*libfastjson.so.4*) ;;
+              *)
+                echo "rsyslog does not use our libestr and libfastjson:$own_libs" >&2
+                exit 1
+                ;;
+            esac
             if [ "$VERIFY_SYSTEM" = sles ]; then
               # The BCI subset lacks some add-on dependencies (qpid-proton),
               # so rsyslog-full and the profile checks are Leap-only for now.
