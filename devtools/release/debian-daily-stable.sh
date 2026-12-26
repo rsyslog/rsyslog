@@ -21,6 +21,10 @@ Environment:
   BUILD_INPUTS_FILE              manifest: embed this build-input record
                                  (daily-build-inputs.py record) as
                                  "build_inputs"
+  ARCHIVE_RELEASE_LABEL          generate-repo: Release Label (default
+                                 "rsyslog daily stable")
+  ARCHIVE_RELEASE_CHANNEL        generate-repo: channel name in the Release
+                                 Description (default "daily stable")
   ARCHIVE_RELEASE_VALID_SECONDS  generate-repo: add Valid-Until (now + seconds)
                                  to Release and InRelease; unset adds none
   ARCHIVE_REQUIRE_VALID_UNTIL    verify-repo: when "true", the signed
@@ -496,13 +500,13 @@ cmd_generate_repo() {
     cd "$repo_dir"
     apt-ftparchive \
       -o "APT::FTPArchive::Release::Origin=Adiscon" \
-      -o "APT::FTPArchive::Release::Label=rsyslog daily stable" \
+      -o "APT::FTPArchive::Release::Label=${ARCHIVE_RELEASE_LABEL:-rsyslog daily stable}" \
       -o "APT::FTPArchive::Release::Suite=$suite" \
       -o "APT::FTPArchive::Release::Codename=$suite" \
       -o "APT::FTPArchive::Release::Architectures=${PACKAGE_REPOSITORY_ARCHITECTURES:-$arch}" \
       -o "APT::FTPArchive::Release::Components=$component" \
       -o "APT::FTPArchive::Release::Acquire-By-Hash=yes" \
-      -o "APT::FTPArchive::Release::Description=rsyslog ${PACKAGE_DISTRO_LABEL:-Debian} daily stable packages" \
+      -o "APT::FTPArchive::Release::Description=rsyslog ${PACKAGE_DISTRO_LABEL:-Debian} ${ARCHIVE_RELEASE_CHANNEL:-daily stable} packages" \
       "${valid_args[@]}" \
       release "dists/$suite" > "dists/$suite/Release"
   )

@@ -240,7 +240,8 @@ clean container, exact-version install and smoke test against
   daily-stable package versions and snapshots are kept for 7 days while the
   archive is a proof of concept and for 90 days once it is declared
   production (which also requires replacing the PoC signing key);
-  scheduled-stable releases are kept indefinitely.  The per-target documents
+  scheduled-stable releases are kept indefinitely (see
+  [SCHEDULED_STABLE_ARCHIVE.md](SCHEDULED_STABLE_ARCHIVE.md)).  The per-target documents
   refer to this rule instead of repeating a period.  In addition, the
   Tuesday state (the newest daily dated on or before a Tuesday, so a
   Tuesday without a build keeps the version current that day) is kept for

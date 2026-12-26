@@ -13,6 +13,10 @@ Commands:
   verify-published <repo-url> <arch> <expected-version> <public-key-sha256>
   generate-index <artifact-dir> <previous-index> <repo-dir> <arch> <private-key> <public-key>
   manifest <artifact-dir> <expected-version> <arch> <channel> <distro> <distro-version>
+
+Environment:
+  ALPINE_INDEX_DESCRIPTION  generate-index: index description
+                            (default "rsyslog Alpine daily stable")
 EOF
 }
 
@@ -363,12 +367,12 @@ cmd_generate_index() {
 	if [ -s "$previous_index" ]; then
 		apk --keys-dir "$keys_dir" index --merge --index "$previous_index" \
 			--no-warnings \
-			--description "rsyslog Alpine daily stable" \
+			--description "${ALPINE_INDEX_DESCRIPTION:-rsyslog Alpine daily stable}" \
 			--output "$index_path" "$repo_dir/$arch"/*.apk
 	else
 		apk --keys-dir "$keys_dir" index \
 			--no-warnings \
-			--description "rsyslog Alpine daily stable" \
+			--description "${ALPINE_INDEX_DESCRIPTION:-rsyslog Alpine daily stable}" \
 			--output "$index_path" "$repo_dir/$arch"/*.apk
 	fi
 	# Drop expired daily versions before signing (only when the workflow
