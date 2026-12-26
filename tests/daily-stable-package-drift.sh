@@ -46,7 +46,9 @@
 #   lists.  The oracle is the generated spec text; nothing is built.
 # - Alpine prepare-sources handles an APKBUILD with no autoconf dependency
 #   and a bare release URL. Check the resulting dependency, local source URL,
-#   version fields, and repacked source tarball.
+#   version fields, and repacked source tarball.  An older APKBUILD without
+#   the omotel plugin line and option (Alpine 3.23) still gets omotel and
+#   the add-on modules through fallback anchors.
 set -eu
 
 test_dir=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
@@ -562,6 +564,24 @@ APKBUILD
 	awk '/^_profile_full\(\)/,/^}/' "$prepared" | grep -F 'rsyslog-gssapi=$pkgver-r$pkgrel' >/dev/null
 	tar -xOf "$alpine_fixture/prepared/rsyslog-8.2612.8.tar.gz" \
 		rsyslog-8.2612.8/README | grep -Fx 'test source' >/dev/null
+	# An older baseline (Alpine 3.23) has no omotel plugin line and no
+	# --enable-omotel option, the anchors used above.  The overlay must
+	# then add omotel at the end of _plugins and its option next to the
+	# last --enable-* line.  The oracle is the prepared APKBUILD text.
+	old_fixture="$work_dir/alpine-old"
+	mkdir -p "$old_fixture/baseline"
+	sed -e '/^[[:blank:]]*omotel$/d' -e 's/--enable-omotel \\/--enable-imfile \\/' \
+		"$alpine_fixture/baseline/APKBUILD" >"$old_fixture/baseline/APKBUILD"
+	refute grep -F omotel "$old_fixture/baseline/APKBUILD"
+	bash "$alpine_helper" prepare-sources "$old_fixture/baseline" \
+		"$alpine_fixture/dist.tar.gz" "$old_fixture/prepared" \
+		"$repo_dir/.github/alpine323-daily-stable-policy.yml" \
+		"$repo_dir/.github/daily-stable-package-features.yml" 8.2612.8 1001
+	old_prepared="$old_fixture/prepared/APKBUILD"
+	grep -Fx $'\tomotel' "$old_prepared" >/dev/null
+	grep -Fx $'\t\t--enable-omotel \\' "$old_prepared" >/dev/null
+	grep -Fx $'\timbeats' "$old_prepared" >/dev/null
+	test "$(grep -c '^[[:blank:]]*yaml-dev[[:blank:]]*$' "$old_prepared")" -eq 1
 else
 	echo "Skipping Alpine source preparation checks: need the helper, policy and Python 3.9+"
 fi
