@@ -74,6 +74,11 @@ extern char **environ;
 #include "dirty.h"
 #include "cfgfiles.h"
 #include "reload-preflight.h"
+#include "reload-describe.h"
+
+#ifndef PATH_CONFFILE
+    #define PATH_CONFFILE "/etc/rsyslog.conf"
+#endif
 
 #define PF_OUT_MAX 4096 /* output bytes kept from the child */
 #define PF_MAX_LINES 10 /* output lines shown in the report */
@@ -95,6 +100,7 @@ static char *argv0Copy = NULL;
 static char *replayOpts[PF_MAX_OPTS]; /* "-f", "file", "-M", "dir", ... */
 static int nReplayOpts = 0;
 static char *loadCwd = NULL;
+static char *confFileOpt = NULL; /* -f argument, if given */
 
 /* ---- state machine ---- */
 static int bInit = 0; /* statistics set up */
@@ -197,6 +203,10 @@ void reloadPreflightNoteOpt(int opt, const char *arg) {
         case 'M':
         case 'S':
         case 'u':
+            if (opt == 'f' && arg != NULL) {
+                free(confFileOpt);
+                confFileOpt = strdup(arg);
+            }
             if (arg != NULL && nReplayOpts + 2 <= PF_MAX_OPTS) {
                 char flag[3] = {'-', (char)opt, '\0'};
                 char *a = strdup(flag);
@@ -388,6 +398,82 @@ static void drainPipe(void) {
 
 static int spawnChild(void);
 
+/* ---------------------------------------------------------------------- */
+/* object-level report: load the changed config in-process and compare     */
+/* ---------------------------------------------------------------------- */
+
+struct divertState {
+    char firstErr[512];
+};
+
+static void divertMsg(void *const ctx, const int severity, const int iErrCode, const char *const msg) {
+    struct divertState *const st = ctx;
+    (void)iErrCode;
+    if (severity == LOG_ERR && st->firstErr[0] == '\0') snprintf(st->firstErr, sizeof(st->firstErr), "%s", msg);
+}
+
+/* Load the changed config as a detached config, compare it with the running
+ * one and describe the changes. Runs only after the validation child accepted
+ * the config. Modules that cannot load a second config while rsyslog runs
+ * are refused by the loader before any of their code runs for the new config;
+ * then only the file-level report is given.
+ * Returns 1 if the config turned out unchanged, 0 otherwise. @p out gets the
+ * text to add to the report, or an empty string.
+ */
+static int describeChanges(char *const out, const size_t lenOut) {
+    rsconf_t *const saved = loadConf;
+    rsconf_t *donor = NULL;
+    struct divertState st;
+    struct reloadDescDiff diff = {0, 0};
+    char cwd[PATH_MAX];
+    char changes[PF_MSG_MAX - 256];
+    rsRetVal ret;
+    int bUnchanged = 0;
+
+    out[0] = '\0';
+    if (!reloadDescAvailable(runConf)) {
+        snprintf(out, lenOut, " (object-level report not available: no description of the running configuration)");
+        return 0;
+    }
+    if (loadCwd == NULL || getcwd(cwd, sizeof(cwd)) == NULL || strcmp(cwd, loadCwd)) {
+        snprintf(out, lenOut,
+                 " (object-level report not available: the working directory changed since the configuration "
+                 "was loaded)");
+        return 0;
+    }
+
+    st.firstErr[0] = '\0';
+    errmsgSetDivert(divertMsg, &st);
+    resetErrMsgsFlag();
+    ret = rsconfLoadDetached(&donor, (uchar *)(confFileOpt != NULL ? confFileOpt : PATH_CONFFILE));
+    donor = loadConf; /* also set on error */
+    loadConf = saved;
+    errmsgSetDivert(NULL, NULL);
+
+    if (donor != NULL && donor->nRefusedModules > 0) {
+        snprintf(out, lenOut,
+                 " (object-level report not available: module %s%s cannot load a new configuration while "
+                 "rsyslog runs)",
+                 donor->refusedModules[0], donor->nRefusedModules > 1 ? " and others" : "");
+    } else if (ret != RS_RET_OK || donor == NULL) {
+        snprintf(out, lenOut,
+                 " (object-level report not available: loading the configuration inside rsyslog failed with "
+                 "error %d%s%s)",
+                 ret, st.firstErr[0] ? ": " : "", st.firstErr);
+    } else if (reloadDescCompare(runConf, donor, &diff, changes, sizeof(changes)) != 0) {
+        snprintf(out, lenOut, " (object-level report not available: the configuration could not be described)");
+    } else if (diff.nLive == 0 && diff.nRestart == 0) {
+        bUnchanged = 1;
+    } else if (diff.nRestart == 0) {
+        snprintf(out, lenOut, "; %d change(s), a later version can apply them without restart: %s", diff.nLive,
+                 changes);
+    } else {
+        snprintf(out, lenOut, "; %d change(s), %s", diff.nLive + diff.nRestart, changes);
+    }
+    if (donor != NULL) rsconfDiscard(&donor);
+    return bUnchanged;
+}
+
 /* the child is gone: decide on the verdict and report */
 static void childDone(const int bTimedOut, const int status) {
     char detail[PF_MSG_MAX];
@@ -408,9 +494,17 @@ static void childDone(const int bTimedOut, const int status) {
                  (timeoutMs + 999) / 1000);
         reportOutcome(RS_RET_CONF_RELOAD_TIMEOUT, LOG_ERR, msg);
     } else if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+        char changes[PF_MSG_MAX - 128];
         STATSCOUNTER_INC(ctrValidChanged, mutCtrValidChanged);
-        reportOutcome(RS_RET_OK, LOG_INFO,
-                      "config reload check: configuration changed and is valid; restart rsyslog to apply it");
+        if (describeChanges(changes, sizeof(changes))) {
+            reportOutcome(RS_RET_OK, LOG_INFO,
+                          "config reload check: configuration files changed, but the resulting configuration is "
+                          "the same; nothing to apply");
+        } else {
+            snprintf(msg, sizeof(msg),
+                     "config reload check: configuration changed and is valid; restart rsyslog to apply it%s", changes);
+            reportOutcome(RS_RET_OK, LOG_INFO, msg);
+        }
     } else if (WIFEXITED(status) && (WEXITSTATUS(status) == 126 || WEXITSTATUS(status) == 127)) {
         STATSCOUNTER_INC(ctrFailed, mutCtrFailed);
         snprintf(msg, sizeof(msg), "config reload check: could not run the validation process (exit code %d)%s%s",
@@ -659,5 +753,7 @@ void reloadPreflightShutdown(void) {
     killChild();
     cfgfilesDestruct(spawnSnap);
     spawnSnap = NULL;
+    free(confFileOpt);
+    confFileOpt = NULL;
     if (stats != NULL) statsobj.Destruct(&stats);
 }

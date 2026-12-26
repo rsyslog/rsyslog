@@ -5627,6 +5627,7 @@ struct cnfstmt *cnfstmtNewPROPFILT(char *propfilt, struct cnfstmt *t_then) {
     if ((cnfstmt = cnfstmtNew(S_PROPFILT)) != NULL) {
         cnfstmt->printable = (uchar *)propfilt;
         cnfstmt->d.s_propfilt.t_then = t_then;
+        cnfstmt->d.s_propfilt.t_else = NULL; /* never set for property filters, but read by tree walkers */
         cnfstmt->d.s_propfilt.regex_cache = NULL;
         cnfstmt->d.s_propfilt.pCSCompValue = NULL;
         if (!glblPermitPropertyConfigFilter(loadConf, propfilt)) {
