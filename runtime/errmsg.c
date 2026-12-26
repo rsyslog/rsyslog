@@ -65,7 +65,6 @@ static DEF_ATOMIC_HELPER_MUT(mutHadErrMsgs) = PTHREAD_MUTEX_INITIALIZER;
     #define MUT_HAD_ERR_MSGS NULL
 #endif
 
-static int fdOversizeMsgLog = -1;
 static pthread_mutex_t oversizeMsgLogMut = PTHREAD_MUTEX_INITIALIZER;
 
 /* ------------------------------ methods ------------------------------ */
@@ -301,16 +300,96 @@ void __attribute__((format(printf, 4, 5))) LogMsg(
  * else that we could do in that case.
  * rgerhards, 2018-05-03
  */
-/* Per-input oversize error files: one open descriptor per distinct path. */
+/* Oversize error files: one open descriptor per distinct path. The global
+ * oversizemsg.errorfile and per-input overrides share this list, so an input
+ * that names the global path writes through the same descriptor.
+ */
 struct oversizeFileEntry {
     char *path;
     int fd;
+    int64 sizeLimit; /* effective limit: smallest non-zero limit seen for this path; 0 = none */
+    sbool bLimitConflictWarned; /* warned already that writers use different limits */
+    sbool bDiscardRefusedWarned; /* warned already that the file is not safe to discard */
     struct oversizeFileEntry *next;
 };
 static struct oversizeFileEntry *oversizeFileList = NULL;
 
-/* Append one JSON line describing pMsg to file, using/updating *pfd. */
-static rsRetVal ATTR_NONNULL() writeOversizeRecord(const uchar *const file, int *const pfd, const smsg_t *const pMsg) {
+/* Merge the size limit of the current writer into the file entry. If several
+ * inputs share one file with different limits, the smallest non-zero limit is
+ * enforced, so the file never grows beyond what any writer configured. This is
+ * reported once, because it usually is a configuration oversight.
+ */
+static void ATTR_NONNULL() oversizeMergeSizeLimit(struct oversizeFileEntry *const e, const int64 sizeLimit) {
+    if (sizeLimit == e->sizeLimit) return;
+    if (!e->bLimitConflictWarned) {
+        e->bLimitConflictWarned = 1;
+        LogMsg(0, RS_RET_CONF_PARAM_INVLD, LOG_WARNING,
+               "oversize message error file '%s' is used with different "
+               "oversizemsg.errorfile.rotation.sizelimit values (%lld and %lld); "
+               "the smallest non-zero limit is enforced",
+               e->path, (long long)e->sizeLimit, (long long)sizeLimit);
+    }
+    if (sizeLimit > 0 && (e->sizeLimit == 0 || sizeLimit < e->sizeLimit)) {
+        e->sizeLimit = sizeLimit;
+    }
+}
+
+/* Check that the descriptor may be truncated: it must be a regular file, and
+ * the configured path must name that very file directly, not through a
+ * symbolic link. Truncation destroys data, so we only do it on the file the
+ * operator configured. lstat() on the path plus the dev/inode comparison with
+ * the open descriptor also catches a path that was replaced after opening.
+ */
+static int ATTR_NONNULL() oversizeMayDiscard(const struct oversizeFileEntry *const e, const struct stat *const fdSt) {
+    struct stat pathSt;
+
+    if (!S_ISREG(fdSt->st_mode)) return 0;
+    if (lstat(e->path, &pathSt) != 0) return 0;
+    if (!S_ISREG(pathSt.st_mode)) return 0;
+    return pathSt.st_dev == fdSt->st_dev && pathSt.st_ino == fdSt->st_ino;
+}
+
+/* If appending toWrite bytes would push the file beyond its size limit,
+ * discard the current content and start anew. The file size is taken from
+ * fstat() on every check: oversize records are rare, and this way external
+ * truncation or removal of the file (e.g. by logrotate) is honoured.
+ * A single record larger than the limit is still written (to the then empty
+ * file), so the file exceeds the limit by at most that one record.
+ * If the file is not safe to discard (see oversizeMayDiscard()), it is left
+ * untouched and appended to as without a limit; this is reported once.
+ */
+static void ATTR_NONNULL() oversizeEnforceSizeLimit(struct oversizeFileEntry *const e, const size_t toWrite) {
+    struct stat st;
+
+    if (e->sizeLimit <= 0) return;
+    if (fstat(e->fd, &st) != 0) {
+        LogError(errno, RS_RET_IO_ERROR, "error checking size of oversize message log file %s", e->path);
+        return;
+    }
+    if (st.st_size == 0 || (int64)st.st_size + (int64)toWrite <= e->sizeLimit) return;
+    if (!oversizeMayDiscard(e, &st)) {
+        if (!e->bDiscardRefusedWarned) {
+            e->bDiscardRefusedWarned = 1;
+            LogError(0, RS_RET_IO_ERROR,
+                     "oversize message log file '%s' reached its size limit, but is not discarded "
+                     "because the path is not a regular file or is a symbolic link; "
+                     "oversizemsg.errorfile.rotation.sizelimit is not enforced for it",
+                     e->path);
+        }
+        return;
+    }
+    if (ftruncate(e->fd, 0) != 0) {
+        LogError(errno, RS_RET_IO_ERROR, "error discarding oversize message log file %s at size limit", e->path);
+        return;
+    }
+    LogMsg(0, RS_RET_OK, LOG_INFO,
+           "oversize message log file '%s' reached its size limit of %lld bytes "
+           "(oversizemsg.errorfile.rotation.sizelimit); previous content discarded, starting anew",
+           e->path, (long long)e->sizeLimit);
+}
+
+/* Append one JSON line describing pMsg to the file of entry e. */
+static rsRetVal ATTR_NONNULL() writeOversizeRecord(struct oversizeFileEntry *const e, const smsg_t *const pMsg) {
     struct json_object *json = NULL;
     char *rendered = NULL;
     struct json_object *jval;
@@ -320,11 +399,11 @@ static rsRetVal ATTR_NONNULL() writeOversizeRecord(const uchar *const file, int 
     int dummy;
     DEFiRet;
 
-    if (*pfd == -1) {
-        *pfd = open((char *)file, O_WRONLY | O_CREAT | O_APPEND | O_LARGEFILE | O_CLOEXEC,
-                    S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP);
-        if (*pfd == -1) {
-            LogError(errno, RS_RET_ERR, "error opening oversize message log file %s", file);
+    if (e->fd == -1) {
+        e->fd = open(e->path, O_WRONLY | O_CREAT | O_APPEND | O_LARGEFILE | O_CLOEXEC,
+                     S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP);
+        if (e->fd == -1) {
+            LogError(errno, RS_RET_ERR, "error opening oversize message log file %s", e->path);
             FINALIZE;
         }
     }
@@ -345,9 +424,10 @@ static rsRetVal ATTR_NONNULL() writeOversizeRecord(const uchar *const file, int 
      * calling malloc() -- write() does NOT need '\0'!
      */
     rendered[toWrite - 1] = '\n'; /* NO LONGER A STRING! */
-    wrRet = write(*pfd, rendered, toWrite);
+    oversizeEnforceSizeLimit(e, toWrite);
+    wrRet = write(e->fd, rendered, toWrite);
     if (wrRet != (ssize_t)toWrite) {
-        LogError(errno, RS_RET_IO_ERROR, "error writing oversize message log file %s, write returned %lld", file,
+        LogError(errno, RS_RET_IO_ERROR, "error writing oversize message log file %s, write returned %lld", e->path,
                  (long long)wrRet);
     }
 
@@ -359,47 +439,52 @@ finalize_it:
     RETiRet;
 }
 
-rsRetVal ATTR_NONNULL() writeOversizeMessageLog(const smsg_t *const pMsg) {
+/* Write pMsg to file, enforcing sizeLimit. Must be called with oversizeMsgLogMut held. */
+static rsRetVal ATTR_NONNULL()
+    writeOversizeToFile(const uchar *const file, const int64 sizeLimit, const smsg_t *const pMsg) {
+    struct oversizeFileEntry *e;
     DEFiRet;
-    ISOBJ_TYPE_assert(pMsg, msg);
 
-    if (glblGetOversizeMsgErrorFile(runConf) == NULL) {
-        FINALIZE;
+    for (e = oversizeFileList; e != NULL; e = e->next) {
+        if (!strcmp(e->path, (const char *)file)) break;
     }
-
-    pthread_mutex_lock(&oversizeMsgLogMut);
-    iRet = writeOversizeRecord(glblGetOversizeMsgErrorFile(runConf), &fdOversizeMsgLog, pMsg);
-    pthread_mutex_unlock(&oversizeMsgLogMut);
+    if (e == NULL) {
+        CHKmalloc(e = calloc(1, sizeof(*e)));
+        if ((e->path = strdup((const char *)file)) == NULL) {
+            free(e);
+            ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
+        }
+        e->fd = -1;
+        e->sizeLimit = sizeLimit;
+        e->next = oversizeFileList;
+        oversizeFileList = e;
+    } else {
+        oversizeMergeSizeLimit(e, sizeLimit);
+    }
+    iRet = writeOversizeRecord(e, pMsg);
 
 finalize_it:
     RETiRet;
 }
 
+rsRetVal ATTR_NONNULL() writeOversizeMessageLog(const smsg_t *const pMsg) {
+    return writeOversizeMessageLogOpts(NULL, pMsg);
+}
+
 rsRetVal ATTR_NONNULL(2) writeOversizeMessageLogOpts(const oversize_opts_t *const opts, const smsg_t *const pMsg) {
-    struct oversizeFileEntry *e;
+    const uchar *file;
+    int64 sizeLimit;
     DEFiRet;
     ISOBJ_TYPE_assert(pMsg, msg);
 
-    if (opts == NULL || opts->error_file == NULL) {
-        return writeOversizeMessageLog(pMsg);
+    file = (opts != NULL && opts->error_file != NULL) ? opts->error_file : glblGetOversizeMsgErrorFile(runConf);
+    if (file == NULL) {
+        FINALIZE;
     }
+    sizeLimit = oversizeOptsSizeLimit(opts, glblGetOversizeMsgErrorFileSizeLimit(runConf));
 
     pthread_mutex_lock(&oversizeMsgLogMut);
-    for (e = oversizeFileList; e != NULL; e = e->next) {
-        if (!strcmp(e->path, (char *)opts->error_file)) break;
-    }
-    if (e == NULL) {
-        e = calloc(1, sizeof(*e));
-        if (e == NULL || (e->path = strdup((char *)opts->error_file)) == NULL) {
-            free(e);
-            pthread_mutex_unlock(&oversizeMsgLogMut);
-            ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
-        }
-        e->fd = -1;
-        e->next = oversizeFileList;
-        oversizeFileList = e;
-    }
-    iRet = writeOversizeRecord(opts->error_file, &e->fd, pMsg);
+    iRet = writeOversizeToFile(file, sizeLimit, pMsg);
     pthread_mutex_unlock(&oversizeMsgLogMut);
 
 finalize_it:
@@ -419,10 +504,6 @@ static void closeOversizeFileList(void) {
 
 void errmsgDoHUP(void) {
     pthread_mutex_lock(&oversizeMsgLogMut);
-    if (fdOversizeMsgLog != -1) {
-        close(fdOversizeMsgLog);
-        fdOversizeMsgLog = -1;
-    }
     closeOversizeFileList();
     pthread_mutex_unlock(&oversizeMsgLogMut);
 }
@@ -430,9 +511,6 @@ void errmsgDoHUP(void) {
 
 void errmsgExit(void) {
     struct oversizeFileEntry *e;
-    if (fdOversizeMsgLog != -1) {
-        close(fdOversizeMsgLog);
-    }
     closeOversizeFileList();
     while (oversizeFileList != NULL) {
         e = oversizeFileList;

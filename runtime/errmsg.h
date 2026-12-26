@@ -32,6 +32,7 @@ typedef struct oversize_opts_s {
     uchar *error_file; /* oversizemsg.errorfile; NULL = use global */
     int report; /* oversizemsg.report; -1 = use global */
     int mode; /* oversizemsg.input.mode (glblOversizeMsgInputMode_*); -1 = use global */
+    int64 size_limit; /* oversizemsg.errorfile.rotation.sizelimit in bytes; 0 = no limit; -1 = use global */
 } oversize_opts_t;
 
 #define NO_ERRCODE -1
@@ -120,6 +121,9 @@ void __attribute__((format(printf, 4, 5))) LogMsg(
  * - No-op if the oversize message error file is not configured.
  * - Lazily opens the file on first use and reuses the file descriptor.
  * - Access is serialized via oversizeMsgLogMut.
+ * - If oversizemsg.errorfile.rotation.sizelimit is set and appending the record would
+ *   make the file exceed it, the file is truncated to zero length first
+ *   (discarded and started anew), and an informational message is emitted.
  * - Writes one full-message JSON line per entry, including fields such as
  *   "rawmsg", "msg", "inputname", "fromhost-ip", "timereported", and
  *   "timegenerated".
@@ -140,7 +144,10 @@ rsRetVal ATTR_NONNULL() writeOversizeMessageLog(const smsg_t *const pMsg);
  *
  * If opts is NULL or has no error_file, the global oversizemsg.errorfile is used.
  * Otherwise the record is appended to opts->error_file (opened lazily, one
- * descriptor per distinct path, closed on HUP).
+ * descriptor per distinct path, closed on HUP). The size limit is taken from
+ * opts->size_limit if set, else from the global oversizemsg.errorfile.rotation.sizelimit.
+ * If several inputs write the same file with different limits, the smallest
+ * non-zero limit seen for that file is enforced and a warning is emitted once.
  */
 rsRetVal ATTR_NONNULL(2) writeOversizeMessageLogOpts(const oversize_opts_t *opts, const smsg_t *const pMsg);
 

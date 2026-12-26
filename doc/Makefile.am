@@ -247,6 +247,7 @@ EXTRA_DIST = \
     source/reference/parameters/imbeats-maxframesize.rst \
     source/reference/parameters/imbeats-maxmessagesize.rst \
     source/reference/parameters/imbeats-oversizemsg-errorfile.rst \
+    source/reference/parameters/imbeats-oversizemsg-errorfile-rotation-sizelimit.rst \
     source/reference/parameters/imbeats-oversizemsg-report.rst \
     source/reference/parameters/imbeats-oversizemsg-input-mode.rst \
     source/reference/parameters/imbeats-maxinflightbytes.rst \
@@ -702,6 +703,7 @@ EXTRA_DIST = \
     source/reference/parameters/imptcp-maxframesize.rst \
     source/reference/parameters/imptcp-maxmessagesize.rst \
     source/reference/parameters/imptcp-oversizemsg-errorfile.rst \
+    source/reference/parameters/imptcp-oversizemsg-errorfile-rotation-sizelimit.rst \
     source/reference/parameters/imptcp-oversizemsg-report.rst \
     source/reference/parameters/imptcp-oversizemsg-input-mode.rst \
     source/reference/parameters/imptcp-maxsessions.rst \
@@ -765,6 +767,7 @@ EXTRA_DIST = \
     source/reference/parameters/imtcp-maxframesize.rst \
     source/reference/parameters/imtcp-maxmessagesize.rst \
     source/reference/parameters/imtcp-oversizemsg-errorfile.rst \
+    source/reference/parameters/imtcp-oversizemsg-errorfile-rotation-sizelimit.rst \
     source/reference/parameters/imtcp-oversizemsg-report.rst \
     source/reference/parameters/imtcp-oversizemsg-input-mode.rst \
     source/reference/parameters/imtcp-maxlisteners.rst \
@@ -813,6 +816,7 @@ EXTRA_DIST = \
     source/reference/parameters/imudp-rcvbufsize.rst \
     source/reference/parameters/imudp-maxmessagesize.rst \
     source/reference/parameters/imudp-oversizemsg-errorfile.rst \
+    source/reference/parameters/imudp-oversizemsg-errorfile-rotation-sizelimit.rst \
     source/reference/parameters/imudp-oversizemsg-report.rst \
     source/reference/parameters/imudp-oversizemsg-input-mode.rst \
     source/reference/parameters/imudp-ruleset.rst \

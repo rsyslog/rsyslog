@@ -1,6 +1,14 @@
 --------------------------------------------------------------------------------------
 Scheduled Release 8.2702.0 (aka 2027.02) 2027-02-16
 
+- 2026-12-26: core: add size limit for the oversize message error file
+  The new parameter oversizemsg.errorfile.rotation.sizelimit (global and
+  per input for imtcp, imptcp, imudp and imbeats) bounds the oversize
+  message error file. When the next record would exceed the limit, the
+  file is discarded and writing starts anew; no command is needed.
+  Default is no limit.
+  See https://github.com/rsyslog/rsyslog/pull/8378
+
 - 2026-12-24: rainerscript: reset replaces a whole variable tree
   A reset statement on $!, $. or $/ now replaces the complete tree, as it
   already did for any other variable. Before, it merged the new value into

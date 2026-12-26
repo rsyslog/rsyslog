@@ -153,6 +153,10 @@ Input Parameters
      - .. include:: ../../reference/parameters/imudp-oversizemsg-errorfile.rst
         :start-after: .. summary-start
         :end-before: .. summary-end
+   * - :ref:`param-imudp-oversizemsg-errorfile-rotation-sizelimit`
+     - .. include:: ../../reference/parameters/imudp-oversizemsg-errorfile-rotation-sizelimit.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
    * - :ref:`param-imudp-oversizemsg-report`
      - .. include:: ../../reference/parameters/imudp-oversizemsg-report.rst
         :start-after: .. summary-start
@@ -398,5 +402,6 @@ Additional Resources
    ../../reference/parameters/imudp-rcvbufsize
    ../../reference/parameters/imudp-maxmessagesize
    ../../reference/parameters/imudp-oversizemsg-errorfile
+   ../../reference/parameters/imudp-oversizemsg-errorfile-rotation-sizelimit
    ../../reference/parameters/imudp-oversizemsg-report
    ../../reference/parameters/imudp-oversizemsg-input-mode

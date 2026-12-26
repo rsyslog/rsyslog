@@ -321,6 +321,7 @@ Module Parameters
    ../../reference/parameters/imtcp-maxframesize
    ../../reference/parameters/imtcp-maxmessagesize
    ../../reference/parameters/imtcp-oversizemsg-errorfile
+   ../../reference/parameters/imtcp-oversizemsg-errorfile-rotation-sizelimit
    ../../reference/parameters/imtcp-oversizemsg-report
    ../../reference/parameters/imtcp-oversizemsg-input-mode
    ../../reference/parameters/imtcp-notifyonconnectionopen
@@ -535,6 +536,10 @@ Input Parameters
         :end-before: .. summary-end
    * - :ref:`param-imtcp-oversizemsg-errorfile`
      - .. include:: ../../reference/parameters/imtcp-oversizemsg-errorfile.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
+   * - :ref:`param-imtcp-oversizemsg-errorfile-rotation-sizelimit`
+     - .. include:: ../../reference/parameters/imtcp-oversizemsg-errorfile-rotation-sizelimit.rst
         :start-after: .. summary-start
         :end-before: .. summary-end
    * - :ref:`param-imtcp-oversizemsg-report`

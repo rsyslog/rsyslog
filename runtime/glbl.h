@@ -160,6 +160,7 @@ int GetGnuTLSLoglevel(rsconf_t *cnf);
 int glblGetMaxLine(rsconf_t *cnf);
 int bs_arrcmp_glblDbgFiles(const void *s1, const void *s2);
 uchar *glblGetOversizeMsgErrorFile(rsconf_t *cnf);
+int64 glblGetOversizeMsgErrorFileSizeLimit(rsconf_t *cnf);
 const uchar *glblGetOperatingStateFile(rsconf_t *cnf);
 int glblGetOversizeMsgInputMode(rsconf_t *cnf);
 int glblReportOversizeMessage(rsconf_t *cnf);
@@ -176,6 +177,7 @@ int oversizeOptsActive(const oversize_opts_t *opts);
 /* effective values: per-input override if set, else the given default */
 int oversizeOptsReport(const oversize_opts_t *opts, int dflt);
 int oversizeOptsMode(const oversize_opts_t *opts, int dflt);
+int64 oversizeOptsSizeLimit(const oversize_opts_t *opts, int64 dflt);
 void glblReportChildProcessExit(rsconf_t *cnf, const uchar *name, pid_t pid, int status);
 uchar *glblGetLocalHostName(void);
 rsRetVal glblSetMaxOpenFiles(void *pVal, int iFiles);

@@ -1293,6 +1293,9 @@ TESTS_IMTCP = \
 	imtcp_incomplete_frame_at_end.sh \
 	imtcp-multiport.sh \
 	imtcp-maxmessagesize.sh \
+	oversizemsg-errorfile-sizelimit.sh \
+	oversizemsg-errorfile-sizelimit-symlink.sh \
+	imtcp-oversizemsg-errorfile-sizelimit.sh \
 	imtcp-maxmessagesize-regex.sh \
 	imtcp-bigmessage-octetcounting.sh \
 	imtcp-bigmessage-octetstuffing.sh \
@@ -1367,6 +1370,7 @@ TESTS_IMTCP_YAML = \
 	yaml-imtcp-stream-always-zlib-basic.sh \
 	yaml-imtcp-spacelf-escape.sh \
 	yaml-imtcp-maxmessagesize.sh \
+	yaml-oversizemsg-errorfile-sizelimit.sh \
 	yaml-imtcp-starvation-1-single.sh \
 	yaml-omfile-dynafile-traversal-list-template.sh \
 	yaml-allowed-sender-modern.sh \

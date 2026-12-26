@@ -301,6 +301,7 @@ static struct cnfparamdescr inppdescr[] = {{"port", eCmdHdlrString, CNFPARAM_REQ
                                            {"maxframesize", eCmdHdlrInt, 0},
                                            {"maxmessagesize", eCmdHdlrSize, 0},
                                            {"oversizemsg.errorfile", eCmdHdlrGetWord, 0},
+                                           {"oversizemsg.errorfile.rotation.sizelimit", eCmdHdlrSize, 0},
                                            {"oversizemsg.report", eCmdHdlrBinary, 0},
                                            {"oversizemsg.input.mode", eCmdHdlrGetWord, 0},
                                            {"preservecase", eCmdHdlrBinary, 0},
@@ -1052,6 +1053,8 @@ BEGINnewInpInst
         } else if (!strcmp(inppblk.descr[i].name, "oversizemsg.errorfile")) {
             free(inst->oversize.error_file);
             CHKmalloc(inst->oversize.error_file = (uchar *)es_str2cstr(pvals[i].val.d.estr, NULL));
+        } else if (!strcmp(inppblk.descr[i].name, "oversizemsg.errorfile.rotation.sizelimit")) {
+            inst->oversize.size_limit = (int64)pvals[i].val.d.n;
         } else if (!strcmp(inppblk.descr[i].name, "oversizemsg.report")) {
             inst->oversize.report = (int)pvals[i].val.d.n;
         } else if (!strcmp(inppblk.descr[i].name, "oversizemsg.input.mode")) {

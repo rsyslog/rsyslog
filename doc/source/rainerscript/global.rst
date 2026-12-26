@@ -652,6 +652,27 @@ The following parameters can be set:
   This parameter is used to specify the name of the oversize message log file.
   Here messages that are longer than maxMessageSize will be gathered.
 
+- **oversizemsg.errorfile.rotation.sizelimit** [size] available 8.2702.0+
+
+  Limits the size of the oversize message log file. When appending the next
+  oversize record would make the file grow beyond this size, rsyslog
+  truncates the file to zero length and continues writing to it, so the file
+  cannot fill the disk while recent oversize messages stay available for
+  inspection. The previous content is lost; no script is run and no backup
+  copy is kept. This differs from omfile's ``rotation.sizeLimit``, which needs
+  a ``rotation.sizeLimitCommand`` to resolve the situation. A single record
+  larger than the limit is still written to the then empty file. The default
+  is 0, which means no limit. Size suffixes such as ``k``, ``m`` and ``g`` are
+  supported, e.g. ``oversizemsg.errorfile.rotation.sizelimit="100m"``.
+
+  The file is only discarded if the configured path names a regular file
+  directly. If it is a symbolic link or not a regular file, rsyslog does not
+  truncate it, reports this once and keeps appending without a limit.
+
+  If several inputs write to the same file with different limits, the
+  smallest non-zero limit is enforced for that file and a warning is emitted
+  once.
+
 - **oversizemsg.input.mode** [mode] available 8.35.0+
 
   With this parameter the behavior for oversized messages can be specified.
@@ -667,7 +688,7 @@ The following parameters can be set:
   This parameter specifies if an error shall be reported when an oversized
   message is seen. The default is "on".
 
-  The three ``oversizemsg.*`` settings can be overridden per input for
+  The ``oversizemsg.*`` settings can be overridden per input for
   imtcp, imptcp, imudp and imbeats. See the module documentation for details.
 
 - **abortOnUncleanConfig** [boolean (on/off)] available 8.37.0+
