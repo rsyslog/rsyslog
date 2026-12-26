@@ -1100,6 +1100,15 @@ rsRetVal osslHandshakeCheck(nsd_ossl_t *pNsd) {
 
     /* Now check authorization */
     CHKiRet(osslChkPeerAuth(pNsd));
+
+    /* Report only completed handshakes that passed the configured auth checks.
+     * In anonymous mode this establishes TLS, but does not authenticate the peer. */
+    nsd_ptcp.GetRemoteHName(pNsd->pTcp, &fromHostIP);
+    LogMsg(0, RS_RET_NO_ERRCODE, LOG_INFO,
+           "nsd_ossl: TLS connection successfully established with remote %s '%s' (protocol: %s, cipher: %s)",
+           pNsd->pNetOssl->sslState == osslServer ? "client" : "syslog server",
+           fromHostIP != NULL ? (const char *)fromHostIP : "unknown", SSL_get_version(pNsd->pNetOssl->ssl),
+           SSL_get_cipher_name(pNsd->pNetOssl->ssl));
 finalize_it:
     if (fromHostIP != NULL) {
         free(fromHostIP);
