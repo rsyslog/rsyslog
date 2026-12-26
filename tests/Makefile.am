@@ -3508,6 +3508,12 @@ runtime_unit_keyed_hash_CPPFLAGS = -I$(top_srcdir)/runtime
 runtime_unit_keyed_hash_CFLAGS = $(AM_CFLAGS) $(PTHREADS_CFLAGS)
 runtime_unit_keyed_hash_LDADD = $(PTHREADS_LIBS)
 
+check_PROGRAMS += runtime_unit_net_cmphost
+TESTS += runtime_unit_net_cmphost
+runtime_unit_net_cmphost_SOURCES = unit/net_cmphost_test.c
+runtime_unit_net_cmphost_CPPFLAGS = -I$(top_srcdir)/runtime
+runtime_unit_net_cmphost_LDADD = $(SOL_LIBS)
+
 check_PROGRAMS += runtime_unit_obj_construct
 TESTS += runtime_unit_obj_construct
 runtime_unit_obj_construct_SOURCES = unit/obj_construct_test.c
