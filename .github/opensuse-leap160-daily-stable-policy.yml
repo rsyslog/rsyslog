@@ -1,4 +1,10 @@
 {
+  "enabled_bconds": [
+    {
+      "feature": "maxminddb",
+      "reason": "The native spec guards the mmdblookup configure flag with this build condition; the feature contract adds the package for the module."
+    }
+  ],
   "supplemental_build_requires": [
     {
       "package": "autoconf-archive",
@@ -15,6 +21,22 @@
     {
       "package": "snappy-devel",
       "reason": "Current upstream impstats push support uses Snappy compression."
+    },
+    {
+      "package": "libmaxminddb-devel",
+      "reason": "Library for the mmdblookup add-on package of the feature contract."
+    },
+    {
+      "package": "libpcap-devel",
+      "reason": "Library for the impcap add-on package of the feature contract."
+    },
+    {
+      "package": "civetweb-devel",
+      "reason": "Library for the imhttp add-on package of the feature contract."
+    },
+    {
+      "package": "apr-util-devel",
+      "reason": "The imhttp add-on package uses APR-util for HTTP basic authentication."
     }
   ],
   "disabled_optional_modules": [

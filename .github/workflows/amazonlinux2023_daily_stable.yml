@@ -44,6 +44,8 @@ env:
   PACKAGE_DISTRO_VERSION: '2023'
   ARCHIVE_PREFIX: rpm/daily-stable/amazonlinux/2023
   ARCHIVE_PUBLIC_URL: https://packages.rsyslog.com/rpm/daily-stable/amazonlinux/2023
+  # The project's own librelp build; Amazon Linux 2023 ships no librelp.
+  LIBS_PUBLIC_URL: https://packages.rsyslog.com/rpm/libs/amazonlinux/2023
 
 jobs:
   preflight:
@@ -219,7 +221,7 @@ jobs:
           docker run --rm \
             -e AMAZONLINUX_DAILY_STABLE_HELPER -e PACKAGE_FEATURE_CONTRACT \
             -e AMAZONLINUX_POLICY_FILE -e EXPECTED_EVR -e RELEASE -e RPM_ARCH \
-            -e VERSION \
+            -e VERSION -e LIBS_PUBLIC_URL \
             -e "DIST_TARBALL=/workspace/rsyslog-source/$(basename "$DIST_TARBALL")" \
             -v "$GITHUB_WORKSPACE:/workspace" \
             -e RSYSLOG_UPSTREAM_COMMIT_INDEX=/runner-temp/upstream-commits.txt \
@@ -229,6 +231,17 @@ jobs:
               set -euo pipefail
               dnf -q -y install \
                 dnf-plugins-core findutils gzip python3 rpm-build tar >/dev/null
+              # librelp-devel for the relp subpackage comes from the
+              # project library repository, signature-checked by DNF.
+              printf "%s\n" \
+                "[rsyslog-libs]" \
+                "name=rsyslog project libraries for Amazon Linux 2023" \
+                "baseurl=$LIBS_PUBLIC_URL/\$basearch" \
+                "enabled=1" \
+                "gpgcheck=1" \
+                "repo_gpgcheck=1" \
+                "gpgkey=$LIBS_PUBLIC_URL/rsyslog-archive-keyring.asc" \
+                > /etc/yum.repos.d/rsyslog-libs.repo
               mkdir -p /runner-temp/amazonlinux2023-baseline/download \
                 /runner-temp/amazonlinux2023-baseline/rpmbuild
               dnf -q -y download --source \
@@ -486,6 +499,14 @@ jobs:
           gpgcheck=1
           repo_gpgcheck=1
           gpgkey=$ARCHIVE_PUBLIC_URL/rsyslog-archive-keyring.asc
+
+          [rsyslog-libs]
+          name=rsyslog project libraries for Amazon Linux 2023 - \$basearch
+          baseurl=$LIBS_PUBLIC_URL/\$basearch
+          enabled=1
+          gpgcheck=1
+          repo_gpgcheck=1
+          gpgkey=$LIBS_PUBLIC_URL/rsyslog-archive-keyring.asc
           EOF
 
       - name: Collect archive publication
@@ -721,6 +742,14 @@ jobs:
               'gpgcheck=1' \
               'repo_gpgcheck=1' \
               "gpgkey=$ARCHIVE_PUBLIC_URL/rsyslog-archive-keyring.asc" \
+              '' \
+              '[rsyslog-libs]' \
+              'name=rsyslog project libraries for Amazon Linux 2023 - $basearch' \
+              "baseurl=$LIBS_PUBLIC_URL/\$basearch" \
+              'enabled=1' \
+              'gpgcheck=1' \
+              'repo_gpgcheck=1' \
+              "gpgkey=$LIBS_PUBLIC_URL/rsyslog-archive-keyring.asc" \
               > /etc/yum.repos.d/rsyslog-daily-stable.repo
             dnf -q -y makecache --refresh
             dnf -q -y install \

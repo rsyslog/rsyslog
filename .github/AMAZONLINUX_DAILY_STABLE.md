@@ -16,6 +16,13 @@ omitted instead of being relabeled as current documentation; current source
 licenses, README, ChangeLog, and recovery-tool documentation remain in the
 core package.
 
+The policy also enables the `rsyslog-relp` subpackage that Amazon's spec
+defines but leaves off. Amazon Linux 2023 ships no librelp, so the build and
+the installed package use the project's own librelp from
+`https://packages.rsyslog.com/rpm/libs/amazonlinux/2023`. The published
+`.repo` file carries a second `[rsyslog-libs]` section for it, so one file
+gives users both repositories. No library is built into the rsyslog packages.
+
 Package construction does not run for pull requests. Scheduled publishing is
 enabled; manual dispatch remains available for recovery and controlled
 end-to-end verification.

@@ -17,6 +17,12 @@ installs four conditional native BuildRequires (`libnet-devel`,
 `zypper source-install` does not resolve, so the native feature set is not
 silently reduced.
 
+The feature contract's library add-on packages `rsyslog-module-mmdblookup`,
+`rsyslog-module-impcap`, and `rsyslog-module-imhttp` are built from Leap's own
+`libmaxminddb-devel`, `libpcap-devel`, `civetweb-devel`, and `apr-util-devel`.
+For mmdblookup the policy turns on the `maxminddb` build condition that the
+native spec already has, because the spec guards the configure flag with it.
+
 The overlay explicitly disables the new optional `omkinesis` module, which
 current upstream auto-enables when libcurl supports it. The native Leap spec
 has no package for it; keeping it disabled preserves the native feature set
