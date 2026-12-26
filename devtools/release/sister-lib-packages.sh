@@ -149,12 +149,37 @@ TARGET_DIST_TAG=".amzn2023"
 TARGET_RELEASE_PREFIX="100."
 EOF
       ;;
+    opensuse-leap-16.0 | opensuse-leap-16.1)
+      # openSUSE names: the shared library package carries the soname
+      # (libestr0, libfastjson4, liblognorm5, librelp0, liblogging0), the
+      # specs are in suse/.  Leap releases are 160000.<n> (16.0) and
+      # 160100.<n> (16.1), so ours start at 200000.
+      local v="${target#opensuse-leap-}"
+      cat <<EOF
+TARGET_LIBRARIES="libestr libfastjson liblognorm librelp liblogging"
+TARGET_PREFIX="rpm/libs/opensuse/leap/$v"
+TARGET_DISTRO_NAME="openSUSE Leap $v"
+TARGET_BUILD_MODE="zypper"
+TARGET_BUILD_IMAGE="opensuse/leap:$v"
+TARGET_MOCK_TEMPLATE=""
+TARGET_ARCHITECTURES="x86_64 aarch64"
+TARGET_DIST_TAG=".lp${v//./}"
+TARGET_RELEASE_PREFIX="200000."
+TARGET_SPEC_SUBDIR="suse"
+EOF
+      ;;
     *) die "unknown target: $target" ;;
   esac
 }
 
 load_target() {
+  TARGET_SPEC_SUBDIR=""
   eval "$(cmd_target_config "$1")"
+}
+
+# The checked-in spec of <spec basename> for the loaded target.
+spec_path() {
+  printf '%s\n' "$SPEC_DIR${TARGET_SPEC_SUBDIR:+/$TARGET_SPEC_SUBDIR}/$1.spec"
 }
 
 # <spec basename> for a library on a target.
@@ -168,8 +193,26 @@ spec_name() {
   esac
 }
 
+# The package with the shared library (what rsyslog needs at run time).
 cmd_package_name() {
-  spec_name "$1" "$2"
+  local target="$1" library="$2"
+  case "$target:$library" in
+    opensuse-*:libestr) echo libestr0 ;;
+    opensuse-*:libfastjson) echo libfastjson4 ;;
+    opensuse-*:liblognorm) echo liblognorm5 ;;
+    opensuse-*:librelp) echo librelp0 ;;
+    opensuse-*:liblogging) echo liblogging0 ;;
+    *) spec_name "$target" "$library" ;;
+  esac
+}
+
+# Every binary package a library build publishes, one per line (what the
+# install check installs).
+cmd_install_names() {
+  local target="$1" library="$2" spec
+  load_target "$target"
+  spec="$(spec_name "$target" "$library")"
+  spec_packages "$spec"
 }
 
 valid_library() {
@@ -265,7 +308,7 @@ cmd_plan() {
     valid_version "$version" || die "invalid version for $library: $version"
     [ -z "$release" ] || valid_release "$release" ||
       die "invalid package release for $library: $release"
-    package="$(spec_name "$target" "$library")"
+    package="$(cmd_package_name "$target" "$library")"
     if [ "$force" != true ]; then
       missing=false
       for subdir in $TARGET_ARCHITECTURES; do
@@ -362,10 +405,15 @@ EOF
   } > "$config"
 }
 
-# Container mode: the target's own library repository for build
-# dependencies that are not part of this build.
+# Container and zypper mode: the target's own library repository for
+# build dependencies that are not part of this build.  Its key is the one
+# the workflow checked against the pinned fingerprint (/archive-key), never
+# one fetched from the repository at build time.
 write_dnf_repo() {
   local dep_repo_url="$1" file="$2"
+  local key=/archive-key/rsyslog-archive-keyring.asc
+  [ -s "$key" ] || die "the checked library repository key $key is missing"
+  rpm --import "$key" || die "cannot import $key"
   cat > "$file" <<EOF
 [rsyslog-own-libraries]
 name=rsyslog project libraries
@@ -373,7 +421,7 @@ baseurl=$dep_repo_url/\$basearch
 enabled=1
 gpgcheck=1
 repo_gpgcheck=1
-gpgkey=$dep_repo_url/rsyslog-archive-keyring.asc
+gpgkey=file://$key
 EOF
 }
 
@@ -402,7 +450,7 @@ parse_entry() {
 write_spec() {
   printf '%%global upstream_version %s\n' "$entry_version"
   printf '%%global pkg_release %s%s\n' "$TARGET_RELEASE_PREFIX" "$entry_release"
-  cat "$SPEC_DIR/$1.spec"
+  cat "$(spec_path "$1")"
 }
 
 cmd_collect() {
@@ -416,13 +464,15 @@ cmd_collect() {
   mkdir -p "$artifact_dir/srpm" "$artifact_dir/rpms" "$artifact_dir/specs"
   collect_built "$target" "$arch" "$raw_dir/srpm" "$raw_dir/rpms" \
     "$artifact_dir" "$@"
+  local runtime
   for entry in "$@"; do
     parse_entry "$entry"
     spec="$(spec_name "$target" "$entry_library")"
+    runtime="$(cmd_package_name "$target" "$entry_library")"
     [ -n "$(find "$artifact_dir/rpms" -maxdepth 1 \
-      -name "$spec-$entry_version-$TARGET_RELEASE_PREFIX$entry_release${TARGET_DIST_TAG}.$arch.rpm" \
+      -name "$runtime-$entry_version-$TARGET_RELEASE_PREFIX$entry_release${TARGET_DIST_TAG}.$arch.rpm" \
       -print -quit)" ] ||
-      die "the build did not produce $spec $entry_version-$TARGET_RELEASE_PREFIX$entry_release for $arch"
+      die "the build did not produce $runtime $entry_version-$TARGET_RELEASE_PREFIX$entry_release for $arch"
     [ -n "$(find "$artifact_dir/srpm" -maxdepth 1 \
       -name "$spec-$entry_version-$TARGET_RELEASE_PREFIX$entry_release${TARGET_DIST_TAG}.src.rpm" \
       -print -quit)" ] ||
@@ -441,22 +491,31 @@ cmd_collect() {
 }
 
 # The binary package names a checked-in spec declares (one per line):
-# the main package and each "%package <suffix>" sub-package.  Debuginfo and
-# debugsource packages are not published.  "%package -n" is refused, so
-# every name starts with the spec's own.
+# the main package (if it has a %files section), each "%package <suffix>"
+# sub-package and each "%package -n <name>" whose name starts with the
+# spec's own (libestr0).  Debuginfo and debugsource packages are not
+# published.
 spec_packages() {
-  local spec="$1" sub
-  grep -q '^%package[[:space:]]\+-n' "$SPEC_DIR/$spec.spec" &&
-    die "$spec.spec: %package -n is not supported"
-  printf '%s\n' "$spec"
+  local spec="$1" file sub name
+  file="$(spec_path "$spec")"
+  if grep -q '^%files[[:space:]]*$' "$file"; then
+    printf '%s\n' "$spec"
+  fi
   while IFS= read -r sub; do
     case "$sub" in
       debuginfo | debugsource | *-debuginfo | *-debugsource)
         die "$spec.spec: debug package names are not published" ;;
     esac
     printf '%s\n' "$spec-$sub"
-  done < <(sed -n 's/^%package[[:space:]]\+\([A-Za-z0-9_+.-]\+\)[[:space:]]*$/\1/p' \
-    "$SPEC_DIR/$spec.spec")
+  done < <(sed -n 's/^%package[[:space:]]\+\([A-Za-z0-9_+.-]\+\)[[:space:]]*$/\1/p' "$file")
+  while IFS= read -r name; do
+    case "$name" in
+      "$spec"*-debuginfo | "$spec"*-debugsource)
+        die "$spec.spec: debug package names are not published" ;;
+      "$spec"*) printf '%s\n' "$name" ;;
+      *) die "$spec.spec: package $name does not start with $spec" ;;
+    esac
+  done < <(sed -n 's/^%package[[:space:]]\+-n[[:space:]]\+\([A-Za-z0-9_+.-]\+\)[[:space:]]*$/\1/p' "$file")
 }
 
 # Copy only the packages that the requested builds may produce: for each
@@ -518,7 +577,7 @@ cmd_build() {
   shift 6
   local entry spec srpm_dir config work chain_dir rc built
   local entry_library entry_version entry_release
-  local srpms=()
+  local srpms=() buildreqs=()
   [ "$#" -gt 0 ] || die "nothing to build"
   load_target "$target"
   case "$TARGET_BUILD_MODE" in
@@ -526,6 +585,11 @@ cmd_build() {
     container)
       command -v rpmbuild >/dev/null || die "rpmbuild is not installed"
       command -v dnf >/dev/null || die "dnf is not installed"
+      ;;
+    zypper)
+      command -v rpmbuild >/dev/null || die "rpmbuild is not installed"
+      command -v rpmspec >/dev/null || die "rpmspec is not installed"
+      command -v zypper >/dev/null || die "zypper is not installed"
       ;;
     *) die "unknown build mode: $TARGET_BUILD_MODE" ;;
   esac
@@ -538,6 +602,10 @@ cmd_build() {
     config="$work/sister-libs-$target-$arch.cfg"
     write_mock_config "${TARGET_MOCK_TEMPLATE//@ARCH@/$arch}" \
       "$dep_repo_url" "$arch" "$config"
+  elif [ "$dep_repo_url" != - ] && [ "$TARGET_BUILD_MODE" = zypper ]; then
+    write_dnf_repo "$dep_repo_url" /etc/zypp/repos.d/rsyslog-own-libraries.repo
+    zypper -n refresh rsyslog-own-libraries >> "$build_log" 2>&1 ||
+      die "cannot refresh the library repository $dep_repo_url"
   elif [ "$dep_repo_url" != - ]; then
     write_dnf_repo "$dep_repo_url" /etc/yum.repos.d/rsyslog-own-libraries.repo
   fi
@@ -577,6 +645,33 @@ cmd_build() {
       continue
     fi
 
+    if [ "$TARGET_BUILD_MODE" = zypper ]; then
+      # openSUSE: zypper has no builddep for a spec file, so install what
+      # rpmspec lists (one capability per line, "name >= version" too).
+      buildreqs=()
+      mapfile -t buildreqs < <(rpmspec -q --buildrequires \
+        --define "dist $TARGET_DIST_TAG" "$work/$spec.spec")
+      set +e
+      {
+        { [ "${#buildreqs[@]}" -eq 0 ] || zypper -n install "${buildreqs[@]}"; } &&
+          rpmbuild -ba \
+            --define "_topdir $work/rpmbuild" \
+            --define "_sourcedir $work/sources-$entry_library" \
+            --define "dist $TARGET_DIST_TAG" \
+            "$work/$spec.spec"
+      } >> "$build_log" 2>&1
+      rc=$?
+      set -e
+      [ "$rc" -eq 0 ] || { tail -n 80 "$build_log" >&2; return "$rc"; }
+      built="$(find "$work/rpmbuild/RPMS" -type f -name "$spec*-$entry_version-*.rpm" \
+        ! -name '*-debuginfo-*' ! -name '*-debugsource-*')"
+      [ -n "$built" ] || die "rpmbuild did not produce $spec $entry_version"
+      # shellcheck disable=SC2086 # one path per line, no spaces in names
+      zypper -n --no-gpg-checks install --allow-unsigned-rpm $built >> "$build_log" 2>&1 ||
+        die "cannot install the $spec packages just built"
+      continue
+    fi
+
     set +e
     mock -r "$config" --buildsrpm \
       --spec "$work/$spec.spec" \
@@ -588,7 +683,7 @@ cmd_build() {
     srpms+=("$(find "$srpm_dir" -maxdepth 1 -name '*.src.rpm' -print -quit)")
   done
 
-  if [ "$TARGET_BUILD_MODE" = container ]; then
+  if [ "$TARGET_BUILD_MODE" != mock ]; then
     find "$work/rpmbuild/SRPMS" -type f -name '*.src.rpm' \
       -exec cp {} "$artifact_dir/srpm/" \;
     find "$work/rpmbuild/RPMS" -type f -name '*.rpm' \
@@ -627,6 +722,7 @@ case "$command" in
   target-config) [ "$#" -eq 1 ] || { usage; exit 2; }; cmd_target_config "$@" ;;
   latest-version) [ "$#" -eq 1 ] || { usage; exit 2; }; cmd_latest_version "$@" ;;
   package-name) [ "$#" -eq 2 ] || { usage; exit 2; }; cmd_package_name "$@" ;;
+  install-names) [ "$#" -eq 2 ] || { usage; exit 2; }; cmd_install_names "$@" ;;
   plan) [ "$#" -eq 4 ] || { usage; exit 2; }; cmd_plan "$@" ;;
   collect) [ "$#" -ge 5 ] || { usage; exit 2; }; cmd_collect "$@" ;;
   fetch-source) [ "$#" -eq 3 ] || { usage; exit 2; }; cmd_fetch_source "$@" ;;
