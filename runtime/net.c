@@ -1615,9 +1615,17 @@ static int CmpHost(struct sockaddr_storage *s1, struct sockaddr_storage *s2, siz
             ret = 1;
         }
     } else if (((struct sockaddr *)s1)->sa_family == AF_INET6) {
-        /* IPv6 addresses are always 16 octets long */
+        /* IPv6 addresses are always 16 octets long. Link-local addresses are
+         * unique per interface only, so the scope id is part of the sender's
+         * identity.
+         */
         ret =
             memcmp(((struct sockaddr_in6 *)s1)->sin6_addr.s6_addr, ((struct sockaddr_in6 *)s2)->sin6_addr.s6_addr, 16);
+        if (ret == 0) {
+            const uint32_t scope1 = ((struct sockaddr_in6 *)s1)->sin6_scope_id;
+            const uint32_t scope2 = ((struct sockaddr_in6 *)s2)->sin6_scope_id;
+            ret = (scope1 == scope2) ? 0 : ((scope1 < scope2) ? -1 : 1);
+        }
     } else {
         ret = memcmp(s1, s2, socklen);
     }
