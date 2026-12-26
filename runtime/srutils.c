@@ -45,6 +45,14 @@
 #include <inttypes.h>
 #include <fcntl.h>
 #include <dirent.h>
+#ifdef __linux__
+    #include <sys/vfs.h>
+    #include <linux/magic.h>
+    #include <sys/syscall.h>
+    #ifdef SYS_openat2
+        #include <linux/openat2.h>
+    #endif
+#endif
 
 #include "rsyslog.h"
 #include "srUtils.h"
@@ -317,12 +325,501 @@ fail:
     return -1;
 }
 
+/* The functions below open a path one component at a time, so that we can
+ * decide for each symbolic link whether to follow it. Whoever may write to a
+ * directory can put a link there and so choose where our own file system
+ * access goes. If we run as root, that must not be in the hands of another
+ * account: openTrustedLinks() only follows links that belong to root. The kernel does the same
+ * for /tmp (fs.protected_symlinks), but not for other directories.
+ * There is a second rule for reading files that other accounts provide, see
+ * openLinksByOwner(). There, a link of another account is also followed if that
+ * account owns what the link points to.
+ *
+ * Concurrency & Locking: the functions keep their state on the stack of the
+ * caller and take no lock, so several threads may call them at the same time.
+ * The only shared variable is bHaveOpenat2. It is set once via pthread_once()
+ * and only read afterwards.
+ */
+#define MAX_LINKS_FOLLOWED 16 /* each level of nested links needs stack space */
+
+/* state of one walk along a path */
+typedef struct linkWalk_s {
+    int nLinks; /* number of links followed so far */
+    int bOwnerRule; /* 0: only links of root are followed; 1: the rule of openLinksByOwner() applies */
+    linkInfo_t *info; /* describes the link that was the reason to refuse the path */
+    int bViaForeign; /* the current directory was reached via a link of another account (owner rule) */
+    struct stat sbVia; /* that link and its path */
+    char viaName[sizeof(((linkInfo_t *)NULL)->name)];
+} linkWalk_t;
+
+static int walkDirs(int fdStart, const char *path, int bOwnerChecked, linkWalk_t *walk);
+
+/* Check if a link is one of the special ones in /proc, for example
+ * /proc/self/fd/1 (/dev/stdout points there). Their text is not a path, so only
+ * the kernel can follow them. Only the kernel creates them, too.
+ */
+static int isKernelLink(const int fdDir ATTR_UNUSED) {
+#ifdef __linux__
+    struct statfs sfs;
+    return fstatfs(fdDir, &sfs) == 0 && sfs.f_type == PROC_SUPER_MAGIC;
+#else
+    return 0;
+#endif
+}
+
+#ifndef O_PATH
+    #ifdef __APPLE__
+        #define LINK_CTIM st_ctimespec
+    #else
+        #define LINK_CTIM st_ctim
+    #endif
+#endif
+
+/* Get the path of entry "name" in directory fdDir for messages. */
+static void getEntryPath(const int fdDir ATTR_UNUSED, const char *const name, char *const buf, const size_t lenBuf) {
+#ifdef __linux__
+    char procName[64];
+    char dir[MAXFNAME + 1];
+    snprintf(procName, sizeof(procName), "/proc/self/fd/%d", fdDir);
+    const ssize_t n = readlink(procName, dir, sizeof(dir) - 1);
+    if (n > 0 && dir[0] == '/') {
+        dir[n] = '\0';
+        if (snprintf(buf, lenBuf, "%s%s%s", dir, (n == 1) ? "" : "/", name) < (int)lenBuf) return;
+    }
+#endif
+    snprintf(buf, lenBuf, "%s", name);
+}
+
+/* Remember which link was the reason to refuse a path, so that the caller can
+ * report it. name is its path, see getEntryPath(). sbTarget is NULL if the
+ * target does not matter.
+ */
+static void refuseLink(linkInfo_t *const info,
+                       const char *const name,
+                       const struct stat *const sbLink,
+                       const struct stat *const sbTarget) {
+    info->bRefused = 1;
+    snprintf(info->name, sizeof(info->name), "%s", name);
+    info->sbLink = *sbLink;
+    info->bTargetOwner = (sbTarget != NULL);
+    info->targetOwner = (sbTarget != NULL) ? sbTarget->st_uid : 0;
+    errno = EPERM;
+}
+
+/* Read the link "name" inside fdDir if it may be followed. Owner and text are
+ * taken from the same link, even if somebody exchanges it meanwhile.
+ * A link with more than one name is refused, because an account can add a name
+ * for a link of root, or of another account, inside its own directory if
+ * fs.protected_hardlinks is off.
+ * Under the owner rule, a link of another account is no error here. Its status
+ * is returned in psb, and the caller must compare the owner with the target.
+ * Returns 0 if the link can be followed, 1 if the caller must check the owner of
+ * the target, -1 otherwise (errno is set).
+ */
+static int readTrustedLink(const int fdDir,
+                           const char *const name,
+                           char *const buf,
+                           const size_t lenBuf,
+                           linkWalk_t *const walk,
+                           struct stat *const psb) {
+    struct stat sb;
+    ssize_t n;
+
+    if (++walk->nLinks > MAX_LINKS_FOLLOWED) {
+        errno = ELOOP;
+        return -1;
+    }
+#ifdef O_PATH
+    const int fd = openat(fdDir, name, O_PATH | O_NOFOLLOW | O_CLOEXEC);
+    if (fd == -1) return -1;
+    n = -1;
+    if (fstat(fd, &sb) == 0) {
+        if (S_ISLNK(sb.st_mode)) {
+            n = readlinkat(fd, "", buf, lenBuf);
+        } else {
+            errno = ELOOP; /* it was a link a moment ago: exchanged */
+        }
+    }
+    const int eSave = errno;
+    close(fd);
+    errno = eSave;
+#else
+    struct stat sbAfter;
+    if (fstatat(fdDir, name, &sb, AT_SYMLINK_NOFOLLOW) != 0) return -1;
+    if (!S_ISLNK(sb.st_mode)) {
+        errno = ELOOP;
+        return -1;
+    }
+    n = readlinkat(fdDir, name, buf, lenBuf);
+    if (n >= 0) {
+        if (fstatat(fdDir, name, &sbAfter, AT_SYMLINK_NOFOLLOW) != 0) return -1;
+        /* Renaming a link away and back changes its ctime, but often within the
+         * same second. So the nanoseconds must match, too. */
+        if (sb.st_dev != sbAfter.st_dev || sb.st_ino != sbAfter.st_ino || sb.st_uid != sbAfter.st_uid ||
+            sb.LINK_CTIM.tv_sec != sbAfter.LINK_CTIM.tv_sec || sb.LINK_CTIM.tv_nsec != sbAfter.LINK_CTIM.tv_nsec) {
+            errno = ELOOP;
+            return -1;
+        }
+    }
+#endif
+    if (n < 0) return -1;
+    if (n == 0 || (size_t)n >= lenBuf) {
+        errno = ENAMETOOLONG;
+        return -1;
+    }
+    buf[n] = '\0';
+    *psb = sb;
+    const int bForeign = sb.st_uid != 0 && sb.st_uid != geteuid();
+    if (sb.st_nlink > 1 || (bForeign && !walk->bOwnerRule)) {
+        char linkPath[sizeof(walk->info->name)];
+        getEntryPath(fdDir, name, linkPath, sizeof(linkPath));
+        refuseLink(walk->info, linkPath, &sb, NULL);
+        return -1;
+    }
+    return bForeign;
+}
+
+/* Open directory "name" inside fdDir as anchor for the next component. */
+static int openDirTrusted(const int fdDir, const char *const name, const int bOwnerChecked, linkWalk_t *const walk) {
+    char target[MAXFNAME + 1];
+    const int fd = openat(fdDir, name, DIR_ANCHOR_FLAGS | O_NOFOLLOW);
+
+    /* for a link, the error is ELOOP or ENOTDIR (Linux), or EMLINK (FreeBSD) */
+    if (fd != -1 || (errno != ELOOP && errno != ENOTDIR && errno != EMLINK)) return fd;
+    if (isKernelLink(fdDir)) return openat(fdDir, name, DIR_ANCHOR_FLAGS);
+    const int eOpen = errno;
+    struct stat sb;
+    if (fstatat(fdDir, name, &sb, AT_SYMLINK_NOFOLLOW) == 0 && !S_ISLNK(sb.st_mode)) {
+        errno = eOpen;
+        return -1;
+    }
+    struct stat sbLink;
+    const int r = readTrustedLink(fdDir, name, target, sizeof(target), walk, &sbLink);
+    if (r == -1) return -1;
+    const int bViaForeign = walk->bViaForeign;
+    const int fdTarget = walkDirs(fdDir, target, bOwnerChecked || r == 1, walk);
+    /* An absolute target resets this for its own text only: the other account has
+     * also selected which link we find here. */
+    if (bViaForeign) walk->bViaForeign = 1;
+    if (r == 1 && fdTarget != -1) {
+        const int rStat = fstat(fdTarget, &sb);
+        if (rStat != 0 || sb.st_uid != sbLink.st_uid) {
+            const int eSave = errno;
+            close(fdTarget);
+            errno = eSave;
+            if (rStat == 0) {
+                char linkPath[sizeof(walk->info->name)];
+                getEntryPath(fdDir, name, linkPath, sizeof(linkPath));
+                refuseLink(walk->info, linkPath, &sbLink, &sb);
+            }
+            return -1;
+        }
+        walk->bViaForeign = 1;
+        walk->sbVia = sbLink;
+        getEntryPath(fdDir, name, walk->viaName, sizeof(walk->viaName));
+    }
+    return fdTarget;
+}
+
+/* Refuse ".." after a link that was followed only because its owner also owns
+ * the target: the owner decides where the target is, and its parent directory
+ * can belong to anybody. There is no risk if bOwnerChecked is set. Then the path
+ * is the text of another such link, and the owner of its result is checked.
+ */
+static int isParentRefused(const char *const name, const int bOwnerChecked, linkWalk_t *const walk) {
+    if (bOwnerChecked || !walk->bViaForeign || strcmp(name, "..") != 0) return 0;
+    refuseLink(walk->info, walk->viaName, &walk->sbVia, NULL);
+    walk->info->bParentDir = 1;
+    return 1;
+}
+
+/* Open the directory "path", relative to fdStart if it does not begin with a
+ * slash. fdStart stays open. bOwnerChecked tells that the caller compares the
+ * owner of the result with the owner of a link. Returns a new descriptor or -1 (errno is set).
+ */
+static int walkDirs(const int fdStart, const char *path, const int bOwnerChecked, linkWalk_t *const walk) {
+    char name[NAME_MAX + 1];
+    if (*path == '/') walk->bViaForeign = 0; /* the links followed so far do not matter for this text */
+    int fdDir = openat(fdStart, (*path == '/') ? "/" : ".", DIR_ANCHOR_FLAGS);
+
+    while (fdDir != -1) {
+        while (*path == '/') ++path;
+        if (*path == '\0') break;
+        const size_t len = strcspn(path, "/");
+        if (len >= sizeof(name)) {
+            close(fdDir);
+            errno = ENAMETOOLONG;
+            return -1;
+        }
+        memcpy(name, path, len);
+        name[len] = '\0';
+        path += len;
+        const int fdNext =
+            isParentRefused(name, bOwnerChecked, walk) ? -1 : openDirTrusted(fdDir, name, bOwnerChecked, walk);
+        const int eSave = errno;
+        close(fdDir);
+        errno = eSave;
+        fdDir = fdNext;
+    }
+    return fdDir;
+}
+
+#if defined(__linux__) && defined(RESOLVE_NO_SYMLINKS)
+/* set once by chkOpenat2(): the kernel lets us use openat2() */
+static int bHaveOpenat2 = 0;
+static pthread_once_t openat2Once = PTHREAD_ONCE_INIT;
+
+/* Check if openat2() can be used. It is missing in older kernels (ENOSYS), and
+ * seccomp filters of containers or of systemd can refuse it with any error
+ * code. An empty path never opens anything: a working openat2() reports
+ * ENOENT for it, so every other result means that we must do without it.
+ */
+static void chkOpenat2(void) {
+    struct open_how how = {.flags = O_RDONLY | O_CLOEXEC, .resolve = RESOLVE_NO_SYMLINKS};
+    const long r = syscall(SYS_openat2, AT_FDCWD, "", &how, sizeof(how));
+
+    bHaveOpenat2 = (r == -1 && errno == ENOENT);
+    if (r >= 0) close((int)r);
+}
+#endif
+
+/* Open a path and decide for each link if it is followed. bOwnerRule selects
+ * the rule, see linkWalk_t. If bFindOnly is set, the path is not opened. This
+ * only tells via info if it would be refused because of a link.
+ */
+static int openCheckLinks(const char *const path,
+                          const int flags,
+                          const mode_t mode,
+                          const int bOwnerRule,
+                          const int bFindOnly,
+                          const int bUseOpenat2,
+                          linkInfo_t *const info) {
+    char work[MAXFNAME + 1];
+    linkWalk_t walk = {.nLinks = 0, .bOwnerRule = bOwnerRule, .info = info, .bViaForeign = 0};
+    struct stat sbForeign; /* status of a link in the last component whose owner the target must have */
+    struct stat sb;
+    char foreignName[sizeof(info->name)] = "";
+    int bForeign = 0;
+    int fd = -1;
+    int eSave;
+
+    (void)bUseOpenat2;
+#if defined(__linux__) && defined(RESOLVE_NO_SYMLINKS)
+    /* Most paths contain no link at all. Let the kernel check that: it costs one
+     * system call instead of two per component. Go component by component if there
+     * is a link, or if openat2() does not work here. It also checks its arguments
+     * more strictly than open(), which is no reason to fail.
+     */
+    if (bUseOpenat2) pthread_once(&openat2Once, chkOpenat2);
+    if (bUseOpenat2 && bHaveOpenat2) {
+        struct open_how how = {
+            .flags = (unsigned)flags, .mode = (flags & O_CREAT) ? (mode & 07777) : 0, .resolve = RESOLVE_NO_SYMLINKS};
+        fd = (int)syscall(SYS_openat2, AT_FDCWD, path, &how, sizeof(how));
+        if (fd != -1) return fd;
+        if (errno != ELOOP && errno != ENOSYS && errno != EPERM && errno != EINVAL && errno != EAGAIN) return -1;
+    }
+#endif
+    if (strlen(path) >= sizeof(work)) {
+        errno = ENAMETOOLONG;
+        return -1;
+    }
+    strcpy(work, path);
+    int fdDir = open(".", DIR_ANCHOR_FLAGS);
+    while (fdDir != -1) {
+        char *const slash = strrchr(work, '/');
+        const char *const base = (slash == NULL) ? work : slash + 1;
+        if (slash != NULL) {
+            /* keep the slash: it is what makes "/file" absolute */
+            char dir[MAXFNAME + 1];
+            const size_t lenDir = (size_t)(base - work);
+            memcpy(dir, work, lenDir);
+            dir[lenDir] = '\0';
+            const int fdNext = walkDirs(fdDir, dir, bForeign, &walk);
+            eSave = errno;
+            close(fdDir);
+            errno = eSave;
+            fdDir = fdNext;
+            if (fdDir == -1) break;
+        }
+        if (*base == '\0') {
+            /* The path ends with a slash, so it names the directory that we have just reached. */
+            if (flags & O_CREAT) {
+                errno = EISDIR;
+            } else if (!bFindOnly) {
+                fd = openat(fdDir, ".", flags | O_DIRECTORY);
+            }
+            break;
+        }
+        if (isParentRefused(base, bForeign, &walk)) break;
+        /* Do not even open a target that belongs to somebody else: this can have side effects for devices. */
+        if (bForeign && fstatat(fdDir, base, &sb, AT_SYMLINK_NOFOLLOW) == 0 && !S_ISLNK(sb.st_mode) &&
+            sb.st_uid != sbForeign.st_uid) {
+            refuseLink(info, foreignName, &sbForeign, &sb);
+            break;
+        }
+        if (bFindOnly) {
+            if (fstatat(fdDir, base, &sb, AT_SYMLINK_NOFOLLOW) != 0 || !S_ISLNK(sb.st_mode) || isKernelLink(fdDir))
+                break;
+        } else {
+            fd = openat(fdDir, base, flags | O_NOFOLLOW, mode);
+        }
+        if (fd != -1 || (!bFindOnly && ((flags & O_NOFOLLOW) || (errno != ELOOP && errno != EMLINK)))) break;
+        if (isKernelLink(fdDir)) {
+            fd = openat(fdDir, base, flags, mode);
+            break;
+        }
+        char target[MAXFNAME + 1];
+        struct stat sbLink;
+        const int r = readTrustedLink(fdDir, base, target, sizeof(target), &walk, &sbLink);
+        if (r == -1) break;
+        if (r == 1) {
+            if (bForeign && sbLink.st_uid != sbForeign.st_uid) { /* the target cannot belong to both */
+                refuseLink(info, foreignName, &sbForeign, &sbLink);
+                break;
+            }
+            bForeign = 1;
+            sbForeign = sbLink;
+            getEntryPath(fdDir, base, foreignName, sizeof(foreignName));
+        }
+        strcpy(work, target);
+    }
+    eSave = errno;
+    if (fdDir != -1) close(fdDir);
+    if (bForeign && fd != -1) {
+        const int rStat = fstat(fd, &sb);
+        if (rStat != 0 || sb.st_uid != sbForeign.st_uid) {
+            eSave = errno;
+            close(fd);
+            fd = -1;
+            if (rStat == 0) {
+                refuseLink(info, foreignName, &sbForeign, &sb);
+                eSave = errno;
+            }
+        } else {
+            info->bOwnerRequired = 1;
+            info->ownerRequired = sbForeign.st_uid;
+        }
+    }
+    errno = eSave;
+    return fd;
+}
+
+/* Like open(), but if we run as root, symbolic links anywhere in the path are
+ * only followed if they belong to root. O_NOFOLLOW in flags still refuses every
+ * link in the last component. If we do not run as root, this is just open().
+ * If a link is the reason for a failure, errno is EPERM. Nothing is logged here,
+ * use findForeignLink() to find out which link it was.
+ */
+int openTrustedLinks(const char *const path, const int flags, const mode_t mode) {
+    linkInfo_t info;
+    if (geteuid() != 0) return open(path, flags, mode);
+    memset(&info, 0, sizeof(info));
+    return openCheckLinks(path, flags, mode, 0, 0, 1, &info);
+}
+
+/* Open an existing file or directory that other accounts may have provided, so
+ * that nobody can make us read what they do not own by means of a link. A
+ * symbolic link anywhere in the path is followed only if it belongs to root, to
+ * the user we run as, or to the owner of what it points to. This applies to
+ * every user we run as, because the log user often may read more than others.
+ * If a link is the reason for a failure, errno is EPERM and info->bRefused is
+ * set together with the data of the link. Nothing is logged here.
+ * If info->bOwnerRequired is set on success, a link in the last component was
+ * followed only because its owner also owns the file.
+ */
+int openLinksByOwner(const char *const path, const int flags, linkInfo_t *const info) {
+    memset(info, 0, sizeof(*info));
+    return openCheckLinks(path, flags & ~O_CREAT, 0, 1, 0, 1, info);
+}
+
+/* Check if a path contains a symbolic link that openLinksByOwner() (bOwnerRule
+ * set) or openTrustedLinks() would not follow. The file is not opened and need
+ * not exist. Returns 1 if there is such a link, described in info, else 0.
+ * Set bUseOpenat2 only if links are refused, so that the path is opened with
+ * openat2(), too. By default, we must not use it: a system call filter that an
+ * administrator has set for an older version could end rsyslogd because of it.
+ * This is for messages only. It is no protection, because the link can be
+ * exchanged before the path is opened.
+ */
+int findForeignLink(const char *const path, const int bOwnerRule, const int bUseOpenat2, linkInfo_t *const info) {
+    memset(info, 0, sizeof(*info));
+#if defined(__linux__) && defined(RESOLVE_NO_SYMLINKS)
+    const int flags = O_PATH | O_CLOEXEC;
+#else
+    const int flags = O_CLOEXEC;
+#endif
+    const int fd = openCheckLinks(path, flags, 0, bOwnerRule, 1, bUseOpenat2, info);
+    if (fd != -1) close(fd);
+    return info->bRefused;
+}
+
+/* Decide if a message about a link is due. Everybody who may write to a log
+ * directory can create any number of links, and the same path is checked again
+ * and again. So each link is reported once per user (an action, for example),
+ * and the number of messages is limited.
+ * delay is the number of seconds for which a link must have been seen before it
+ * is reported. Until then, LINK_REPORT_LATER is returned.
+ * LINK_REPORT_LAST means: report it and tell that the limit is reached.
+ */
+linkReportResult_t linkReportCheck(linkReports_t *const reports,
+                                   const linkInfo_t *const info,
+                                   const void *const user,
+                                   const int delay) {
+    const struct stat *const sb = &info->sbLink;
+    const time_t ttNow = time(NULL);
+    int use = -1;
+
+    for (int i = 0; i < LINK_REPORTS_MAX; ++i) {
+        const time_t lastSeen = reports->tab[i].lastSeen;
+        if (lastSeen != 0 && reports->tab[i].ino == sb->st_ino && reports->tab[i].dev == sb->st_dev &&
+            reports->tab[i].ctime == sb->st_ctime && reports->tab[i].targetOwner == info->targetOwner &&
+            reports->tab[i].user == user) {
+            use = i;
+            break;
+        }
+        /* reuse only what is outdated, so that the entries in use stay */
+        if ((lastSeen == 0 || lastSeen + LINK_REPORTS_PERIOD < ttNow) &&
+            (use == -1 || lastSeen < reports->tab[use].lastSeen)) {
+            use = i;
+        }
+    }
+
+    if (use != -1) {
+        if (reports->tab[use].lastSeen == 0 || reports->tab[use].ino != sb->st_ino ||
+            reports->tab[use].dev != sb->st_dev || reports->tab[use].ctime != sb->st_ctime ||
+            reports->tab[use].targetOwner != info->targetOwner || reports->tab[use].user != user) {
+            reports->tab[use].dev = sb->st_dev;
+            reports->tab[use].ino = sb->st_ino;
+            reports->tab[use].ctime = sb->st_ctime;
+            reports->tab[use].targetOwner = info->targetOwner;
+            reports->tab[use].user = user;
+            reports->tab[use].firstSeen = ttNow;
+            reports->tab[use].bReported = 0;
+        }
+        reports->tab[use].lastSeen = ttNow;
+        if (reports->tab[use].bReported) return LINK_REPORT_NO;
+        if (ttNow >= reports->tab[use].firstSeen && ttNow - reports->tab[use].firstSeen < delay) {
+            return LINK_REPORT_LATER;
+        }
+    }
+
+    if (ttNow < reports->periodStart || ttNow - reports->periodStart >= LINK_REPORTS_PERIOD) {
+        reports->periodStart = ttNow;
+        reports->nMsgs = 0;
+    }
+    if (reports->nMsgs >= LINK_REPORTS_MSGS) return LINK_REPORT_NO;
+    ++reports->nMsgs;
+    if (use != -1) reports->tab[use].bReported = 1;
+    return (reports->nMsgs == LINK_REPORTS_MSGS) ? LINK_REPORT_LAST : LINK_REPORT_YES;
+}
+
 static int real_makeFileParentDirs(const uchar *const szFile,
                                    const size_t lenFile,
                                    const mode_t mode,
                                    const uid_t uid,
                                    const gid_t gid,
-                                   const int bFailOnChownFail) {
+                                   const int bFailOnChownFail,
+                                   const int bTrustedLinks) {
     uchar *p;
     uchar *pszWork;
     uchar *pszName; /* the path component we currently work on */
@@ -331,6 +828,9 @@ static int real_makeFileParentDirs(const uchar *const szFile,
     int fd;
     int eSave;
     int r = -1;
+    linkInfo_t info;
+    linkWalk_t walk = {.nLinks = 0, .bOwnerRule = 0, .info = &info};
+    const int bCheckLinks = bTrustedLinks && geteuid() == 0;
     const int bSetOwner = (uid != (uid_t)-1 || gid != (gid_t)-1);
     /* chownNewDir() must be able to read the directory and restores the mode */
     const mode_t modeCreate = bSetOwner ? (mode | S_IRUSR) : mode;
@@ -366,7 +866,11 @@ static int real_makeFileParentDirs(const uchar *const szFile,
                     /* EEXIST is ok, means this component exists */
                     goto done;
                 }
-                if (fd == -1 && (fd = openat(fdParent, (char *)pszName, DIR_ANCHOR_FLAGS)) == -1) goto done;
+                if (fd == -1) {
+                    fd = bCheckLinks ? openDirTrusted(fdParent, (char *)pszName, 0, &walk)
+                                     : openat(fdParent, (char *)pszName, DIR_ANCHOR_FLAGS);
+                    if (fd == -1) goto done;
+                }
                 close(fdParent);
                 fdParent = fd;
             }
@@ -382,19 +886,22 @@ done:
     errno = eSave;
     return r;
 }
-/* note: this small function is the stub for the brain-dead POSIX cancel handling */
+/* note: this small function is the stub for the brain-dead POSIX cancel handling
+ * If bTrustedLinks is set, links are only followed as in openTrustedLinks().
+ */
 int makeFileParentDirs(const uchar *const szFile,
                        const size_t lenFile,
                        const mode_t mode,
                        const uid_t uid,
                        const gid_t gid,
-                       const int bFailOnChownFail) {
+                       const int bFailOnChownFail,
+                       const int bTrustedLinks) {
     static pthread_mutex_t mutParentDir = PTHREAD_MUTEX_INITIALIZER;
     int r; /* needs to be declared OUTSIDE of pthread_cleanup... macros! */
     pthread_mutex_lock(&mutParentDir);
     pthread_cleanup_push(mutexCancelCleanup, &mutParentDir);
 
-    r = real_makeFileParentDirs(szFile, lenFile, mode, uid, gid, bFailOnChownFail);
+    r = real_makeFileParentDirs(szFile, lenFile, mode, uid, gid, bFailOnChownFail, bTrustedLinks);
 
     pthread_mutex_unlock(&mutParentDir);
     pthread_cleanup_pop(0);

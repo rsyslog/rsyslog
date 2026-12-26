@@ -212,6 +212,15 @@ collection, and process orchestration).
   `tests/yaml-omfile-dirgroup-swap.sh`: a preload helper replaces a freshly
   created directory by a symlink or by another directory, and dirGroup must
   reach neither. Linux only (LD_PRELOAD), skipped under ASan.
+- `srutils.c` `openTrustedLinks`, `findForeignLink`, `linkReportCheck` and the
+  link check in `makeFileParentDirs` are covered by
+  `tests/omfile-foreign-links.sh` and its YAML companion
+  `tests/yaml-omfile-foreign-links.sh`: when rsyslogd runs as root, links of
+  another user in the omfile output path are followed with one warning by default,
+  and refused with an error in strict mode or with `followSymlinks="off"`. Both
+  need root and are skipped otherwise. `findForeignLink` is for messages only;
+  the protection is the open itself. Do not use `openat2()` in the default mode
+  (older system call filters can end rsyslogd).
 
 - `ruleset.c` `call` execution of a callee whose root statement list is
   replaced by the optimizer is covered by

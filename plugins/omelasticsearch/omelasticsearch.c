@@ -2106,7 +2106,7 @@ static int ATTR_NONNULL() openErrFile(const uchar *const name) {
 
     fd = open((const char *)name, flags, mode);
     if (fd == -1 && errno == ENOENT) {
-        if (makeFileParentDirs(name, ustrlen(name), 0700, (uid_t)-1, (gid_t)-1, 0) == 0) {
+        if (makeFileParentDirs(name, ustrlen(name), 0700, (uid_t)-1, (gid_t)-1, 0, 0) == 0) {
             fd = open((const char *)name, flags, mode);
         }
     }

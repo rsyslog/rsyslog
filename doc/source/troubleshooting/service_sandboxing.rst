@@ -40,6 +40,14 @@ started by rsyslog. Common symptoms include:
 The exact defaults are distribution-specific. Check the active unit on the
 affected host instead of assuming that it matches another system.
 
+If you set ``SystemCallFilter=`` yourself on a system with systemd older than
+246 (for example Red Hat Enterprise Linux 8), add ``openat2`` to the list, or set
+``SystemCallErrorNumber=EPERM``. omfile and imfile use this system call if they refuse
+symbolic links of other users (``compatibility.defaults.secure="strict"``, or
+``followSymlinks="off"`` and ``followForeignSymlinks="off"``). These systemd versions do not have it in their predefined groups, and
+without an error number systemd ends a service that uses a system call which is
+not listed. If the call is refused with an error, they work without it.
+
 Check the service context
 -------------------------
 

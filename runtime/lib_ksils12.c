@@ -565,7 +565,7 @@ static int mkpath(char *path, mode_t mode, uid_t uid, gid_t gid) {
     /* the runtime helper sets the owner of the directories it creates
      * without following a symbolic link put in their place.
      */
-    return makeFileParentDirs((uchar *)path, strlen(path), mode, uid, gid, 0);
+    return makeFileParentDirs((uchar *)path, strlen(path), mode, uid, gid, 0, 0);
 }
 
 static FILE *ksiCreateFile(

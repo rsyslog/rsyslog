@@ -246,6 +246,26 @@ finalize_it:
  * strm instance object.
  */
 
+/* Open the current file. With bTrustedLinks, a symbolic link anywhere in the
+ * path is followed only if it belongs to root, see openTrustedLinks(). With
+ * bLinksByOwner, the rule of openLinksByOwner() applies. */
+static int openCurrFile(const strm_t *const pThis, const int flags) {
+    const char *const name = (const char *)pThis->pszCurrFName;
+    if (pThis->bLinksByOwner) {
+        linkInfo_t info;
+        struct stat sb;
+        const int fd = openLinksByOwner(name, flags, &info);
+        if (fd != -1 && pThis->bOwnerRequired && (fstat(fd, &sb) != 0 || sb.st_uid != pThis->ownerRequired)) {
+            /* The name was found via a link of ownerRequired, and now stands for a file of somebody else. */
+            close(fd);
+            errno = EPERM;
+            return -1;
+        }
+        return fd;
+    }
+    return pThis->bTrustedLinks ? openTrustedLinks(name, flags, pThis->tOpenMode) : open(name, flags, pThis->tOpenMode);
+}
+
 /**
  * @brief Open the underlying file descriptor and initialize stream state.
  *
@@ -297,11 +317,12 @@ static rsRetVal doPhysOpen(strm_t *pThis) {
 
     /* Keep lock held through open + init to avoid async close/open races. */
     if (bDoLock) d_pthread_mutex_lock(&pThis->mut);
-    pThis->fd = open((char *)pThis->pszCurrFName, iFlags | O_LARGEFILE, pThis->tOpenMode);
+    pThis->fd = openCurrFile(pThis, iFlags | O_LARGEFILE);
 
     const int errno_save = errno; /* dbgprintf can mangle it! */
     DBGPRINTF("file '%s' opened as #%d with mode %d\n", pThis->pszCurrFName, pThis->fd, (int)pThis->tOpenMode);
-    if (pThis->fd == -1) {
+    if (pThis->fd < 0) {
+        pThis->fd = -1; /* the only value that means "not open" elsewhere */
         const rsRetVal errcode = (errno_save == ENOENT) ? RS_RET_FILE_NOT_FOUND : RS_RET_FILE_OPEN_ERROR;
         if (pThis->fileNotFoundError) {
             if (pThis->noRepeatedErrorOutput == 0) {
@@ -2329,12 +2350,12 @@ finalize_it:
 /* simple ones first */
 DEFpropSetMeth(strm, iMaxFileSize, int64) DEFpropSetMeth(strm, iFileNumDigits, int)
     DEFpropSetMeth(strm, tOperationsMode, int) DEFpropSetMeth(strm, tOpenMode, mode_t)
-        DEFpropSetMeth(strm, bNoFollowFinal, int) DEFpropSetMeth(strm, compressionDriver, strm_compressionDriver_t)
-            DEFpropSetMeth(strm, sType, strmType_t) DEFpropSetMeth(strm, iZipLevel, int)
-                DEFpropSetMeth(strm, bVeryReliableZip, int) DEFpropSetMeth(strm, bSync, int)
-                    DEFpropSetMeth(strm, bReopenOnTruncate, int) DEFpropSetMeth(strm, sIOBufSize, size_t)
-                        DEFpropSetMeth(strm, iSizeLimit, off_t) DEFpropSetMeth(strm, iFlushInterval, int)
-                            DEFpropSetMeth(strm, pszSizeLimitCmd, uchar *)
+        DEFpropSetMeth(strm, bNoFollowFinal, int) DEFpropSetMeth(strm, bTrustedLinks, int)
+            DEFpropSetMeth(strm, compressionDriver, strm_compressionDriver_t) DEFpropSetMeth(strm, sType, strmType_t)
+                DEFpropSetMeth(strm, iZipLevel, int) DEFpropSetMeth(strm, bVeryReliableZip, int)
+                    DEFpropSetMeth(strm, bSync, int) DEFpropSetMeth(strm, bReopenOnTruncate, int)
+                        DEFpropSetMeth(strm, sIOBufSize, size_t) DEFpropSetMeth(strm, iSizeLimit, off_t)
+                            DEFpropSetMeth(strm, iFlushInterval, int) DEFpropSetMeth(strm, pszSizeLimitCmd, uchar *)
                                 DEFpropSetMeth(strm, bSizeLimitCmdPassFileName, int)
                                     DEFpropSetMeth(strm, cryprov, cryprov_if_t *)
                                         DEFpropSetMeth(strm, cryprovData, void *)
@@ -2545,6 +2566,10 @@ static rsRetVal strmDup(strm_t *const pThis, strm_t **ppNew) {
     pNew->tOperationsMode = pThis->tOperationsMode;
     pNew->tOpenMode = pThis->tOpenMode;
     pNew->bNoFollowFinal = pThis->bNoFollowFinal;
+    pNew->bTrustedLinks = pThis->bTrustedLinks;
+    pNew->bLinksByOwner = pThis->bLinksByOwner;
+    pNew->bOwnerRequired = pThis->bOwnerRequired;
+    pNew->ownerRequired = pThis->ownerRequired;
     pNew->compressionDriver = pThis->compressionDriver;
     pNew->iMaxFileSize = pThis->iMaxFileSize;
     pNew->iMaxFiles = pThis->iMaxFiles;
@@ -2717,6 +2742,7 @@ BEGINobjQueryInterface(strm)
     pIf->SettOperationsMode = strmSettOperationsMode;
     pIf->SettOpenMode = strmSettOpenMode;
     pIf->SetbNoFollowFinal = strmSetbNoFollowFinal;
+    pIf->SetbTrustedLinks = strmSetbTrustedLinks;
     pIf->SetcompressionDriver = strmSetcompressionDriver;
     pIf->SetsType = strmSetsType;
     pIf->SetiZipLevel = strmSetiZipLevel;
