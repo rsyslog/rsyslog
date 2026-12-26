@@ -60,6 +60,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <assert.h>
+#include <pthread.h>
 #ifdef ENABLE_LIBLOGGING_STDLOG
     #include <liblogging/stdlog.h>
 #endif
@@ -107,7 +108,27 @@ static int iRefCount = 0; /* our refcount - it MUST exist only once inside a pro
  * during initialization. -- rgerhards. 2008-04-17
  */
 void dfltErrLogger(const int severity, const int iErr, const uchar *errMsg) {
-    fprintf(stderr, "rsyslog internal message (%d,%d): %s\n", severity, iErr, errMsg);
+    /* Error messages may embed externally influenced text, e.g. file names
+     * built from message properties. Replace control characters by spaces,
+     * as logmsgInternal() does for the regular path, so that a message can
+     * neither span multiple lines nor inject terminal escape sequences when
+     * it reaches stderr (e.g. the journal under systemd).
+     * Cancellation is disabled while we hold the stderr lock: queue workers
+     * may be cancelled during shutdown, and a lock left behind by a
+     * cancelled thread would block all further stderr output.
+     */
+    int oldCancelState;
+    pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &oldCancelState);
+    flockfile(stderr);
+    fprintf(stderr, "rsyslog internal message (%d,%d): ", severity, iErr);
+    if (errMsg != NULL) {
+        for (const uchar *p = errMsg; *p != '\0'; ++p) {
+            putc_unlocked((*p < 0x20 || *p == 0x7f) ? ' ' : (int)*p, stderr);
+        }
+    }
+    putc_unlocked('\n', stderr);
+    funlockfile(stderr);
+    pthread_setcancelstate(oldCancelState, NULL);
 }
 
 
