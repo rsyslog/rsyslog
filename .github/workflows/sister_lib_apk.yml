@@ -1,0 +1,664 @@
+# Copyright 2026 Rainer Gerhards and Others
+#
+# https://github.com/rsyslog/rsyslog
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+
+# APK part of the sister library packages: builds the project's own
+# libraries for the Alpine package archive targets from their release tags,
+# starting from Alpine's own aports APKBUILDs (native layout), and publishes
+# them below apk/libs/alpine/<version>.  Called by sister_lib_packages.yml,
+# whose path the server poller binds to these prefixes; pull requests that
+# change the APK packaging run a build-only check of every Alpine target.
+# See .github/SISTER_LIB_PACKAGES.md.
+---
+name: sister library apk packages
+
+'on':
+  workflow_call:
+    inputs:
+      target:
+        description: Alpine package archive target (alpine-3.23, ...)
+        required: true
+        type: string
+      libraries:
+        description: Libraries to build, space separated, each optionally with =version[-release]
+        required: false
+        default: ''
+        type: string
+      publish_to_archive:
+        description: Publish a signed bundle to packages.rsyslog.com
+        required: false
+        default: false
+        type: boolean
+      verify_only:
+        description: Only re-run the install test of the published libraries
+        required: false
+        default: false
+        type: boolean
+    secrets:
+      ALPINE_DAILY_STABLE_RSA_PRIVATE_KEY:
+        required: false
+      ARCHIVE_PUBLICATION_SIGNING_KEY:
+        required: false
+  pull_request:
+    paths:
+      - .github/workflows/sister_lib_apk.yml
+      - devtools/release/sister-lib-apk.sh
+
+concurrency:
+  group: >-
+    sister-lib-apk-${{ github.event_name == 'pull_request' && github.ref || inputs.target }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  HELPER: devtools/release/sister-lib-apk.sh
+  SISTER_LIB_HELPER: devtools/release/sister-lib-packages.sh
+  ARCHIVE_BASE_URL: https://packages.rsyslog.com
+
+permissions:
+  contents: read
+
+jobs:
+  archive_key:
+    name: archive key digest
+    if: github.repository == 'rsyslog/rsyslog'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # Publishing and verifying runs need the digest of the archive's public
+    # key, an environment variable.  This job only hands it over, so no
+    # repository or library code ever runs inside the protected
+    # environment here; build-only runs stay outside it entirely.
+    environment: >-
+      ${{ (inputs.publish_to_archive || inputs.verify_only) && 'debian-daily-stable' || '' }}
+    outputs:
+      public_key_sha256: ${{ steps.key.outputs.public_key_sha256 }}
+    steps:
+      - name: Hand over the archive key digest
+        id: key
+        env:
+          EXPECTED_PUBLIC_KEY_SHA256: >-
+            ${{ (inputs.publish_to_archive || inputs.verify_only) && vars.ALPINE_DAILY_STABLE_RSA_PUBLIC_KEY_SHA256 || '' }}
+        run: echo "public_key_sha256=$EXPECTED_PUBLIC_KEY_SHA256" >> "$GITHUB_OUTPUT"
+
+  plan:
+    name: plan ${{ inputs.target || 'all Alpine' }} libraries
+    needs: archive_key
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      TARGET_INPUT: ${{ inputs.target }}
+      REQUESTED: ${{ inputs.libraries }}
+      MANUAL_PUBLISH: ${{ inputs.publish_to_archive }}
+      VERIFY_ONLY: ${{ inputs.verify_only }}
+      EVENT_NAME: ${{ github.event_name }}
+      WORKFLOW_REF: ${{ github.ref }}
+      EXPECTED_PUBLIC_KEY_SHA256: ${{ needs.archive_key.outputs.public_key_sha256 }}
+    outputs:
+      build_matrix: ${{ steps.plan.outputs.build_matrix }}
+      should_build: ${{ steps.plan.outputs.should_build }}
+      should_publish: ${{ steps.plan.outputs.should_publish }}
+      should_verify: ${{ steps.plan.outputs.should_verify }}
+      target: ${{ steps.plan.outputs.target }}
+      image: ${{ steps.plan.outputs.image }}
+      prefix: ${{ steps.plan.outputs.prefix }}
+      build_list: ${{ steps.plan.outputs.build_list }}
+      apk_versions: ${{ steps.plan.outputs.apk_versions }}
+      dep_repo_url: ${{ steps.plan.outputs.dep_repo_url }}
+      archive_date: ${{ steps.plan.outputs.archive_date }}
+      public_key_sha256: ${{ steps.plan.outputs.public_key_sha256 }}
+    steps:
+      - name: Checkout archive automation
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install source tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            autoconf automake libtool make pkg-config python3-docutils
+
+      - name: Decide what to build
+        id: plan
+        run: |
+          set -euo pipefail
+          should_publish=false
+          verify_only=false
+          force=true
+          case "$EVENT_NAME" in
+            pull_request)
+              targets="alpine-3.23 alpine-3.24 alpine-3.25"
+              ;;
+            *)
+              targets="$TARGET_INPUT"
+              [ "${MANUAL_PUBLISH:-false}" != true ] || { should_publish=true; force=false; }
+              [ "${VERIFY_ONLY:-false}" != true ] || { verify_only=true; should_publish=false; force=true; }
+              ;;
+          esac
+          if [ "$should_publish" = true ] && [ "$WORKFLOW_REF" != refs/heads/main ]; then
+            echo "::error::Publication requires the workflow from main"
+            exit 1
+          fi
+          mkdir -p apk-inputs
+          matrix='[]'
+          build_list=""
+          apk_versions=""
+          dep_repo_url=-
+          for target in $targets; do
+            eval "$("$HELPER" target-config "$target")"
+            dir="apk-inputs/$target"
+            mkdir -p "$dir"
+            aports_sha="$("$HELPER" fetch-baseline "$target" "$dir/baseline")"
+            index_dir=-
+            if [ "$should_publish" = true ] || [ "$verify_only" = true ]; then
+              index_dir="$RUNNER_TEMP/index-$target"
+              # shellcheck disable=SC2016 # expanded inside the container
+              docker run --rm -e TARGET_ARCHITECTURES -e EXPECTED_PUBLIC_KEY_SHA256 \
+                -e URL="$ARCHIVE_BASE_URL/$TARGET_PREFIX" -e HELPER \
+                -v "$GITHUB_WORKSPACE:/workspace" -v "$RUNNER_TEMP:/runner-temp" \
+                -w /workspace "$TARGET_IMAGE" sh -ec '
+                  apk add --no-cache bash curl ca-certificates >/dev/null
+                  # shellcheck disable=SC2086 # architecture list is word-split
+                  "$HELPER" fetch-index "$URL" "/runner-temp/index-'"$target"'" \
+                    "$EXPECTED_PUBLIC_KEY_SHA256" $TARGET_ARCHITECTURES
+                '
+              if [ -n "$(find "$index_dir" -name APKINDEX.tar.gz)" ]; then
+                dep_repo_url="$ARCHIVE_BASE_URL/$TARGET_PREFIX"
+              fi
+            fi
+            requested="$REQUESTED"
+            if [ "$force" = true ] && [ -n "$requested" ]; then
+              # A build-only run builds the whole graph of the target, so
+              # that no library builds against the distribution's copy of
+              # another one; requested versions override the latest tags.
+              for library in $TARGET_LIBRARIES; do
+                case " $requested " in
+                  *" $library "* | *" $library="*) ;;
+                  *) requested="$requested $library" ;;
+                esac
+              done
+            fi
+            list="$("$HELPER" plan "$target" "$dir/baseline" "$index_dir" "$requested" "$force" | tr '\n' ' ')"
+            list="${list% }"
+            if [ -z "$list" ]; then
+              echo "$target: every requested library is already published."
+              continue
+            fi
+            for entry in $list; do
+              version="${entry#*=}"
+              "$SISTER_LIB_HELPER" fetch-source "${entry%%=*}" "${version%%-*}" "$dir/sources"
+            done
+            (cd "$dir/sources" && sha256sum ./*.tar.gz | tee SHA256SUMS)
+            # shellcheck disable=SC2086 # build list is word-split
+            versions="$("$HELPER" apk-versions "$dir/baseline" $list | tr '\n' ' ')"
+            echo "$target: build $list (APK versions: $versions; aports $aports_sha)"
+            build_list="$list"
+            apk_versions="${versions% }"
+            matrix="$(python3 -I -c 'import json, sys
+          m = json.loads(sys.argv[1])
+          for arch, runner in (("x86_64", "ubuntu-24.04"), ("aarch64", "ubuntu-24.04-arm")):
+              m.append({"target": sys.argv[2], "image": sys.argv[3], "arch": arch,
+                        "runner": runner, "build_list": sys.argv[4]})
+          print(json.dumps(m))' "$matrix" "$target" "$TARGET_IMAGE" "$list")"
+          done
+          should_build=true
+          should_verify="$should_publish"
+          if [ "$verify_only" = true ]; then
+            # Re-test what is published: the plan above was forced, so it
+            # names the requested (or latest) versions.
+            should_build=false
+            should_verify=true
+          fi
+          if [ "$matrix" = '[]' ]; then
+            should_build=false
+            should_publish=false
+            should_verify=false
+          fi
+          target="${TARGET_INPUT:-}"
+          prefix=""
+          image=""
+          if [ -n "$target" ]; then
+            eval "$("$HELPER" target-config "$target")"
+            prefix="$TARGET_PREFIX"
+            image="$TARGET_IMAGE"
+          fi
+          {
+            echo "build_matrix={\"include\":$matrix}"
+            echo "should_build=$should_build"
+            echo "should_publish=$should_publish"
+            echo "should_verify=$should_verify"
+            echo "target=$target"
+            echo "image=$image"
+            echo "prefix=$prefix"
+            echo "build_list=$build_list"
+            echo "apk_versions=$apk_versions"
+            echo "dep_repo_url=$dep_repo_url"
+            echo "archive_date=$(TZ=Europe/Berlin date +%F)"
+            echo "public_key_sha256=$EXPECTED_PUBLIC_KEY_SHA256"
+          } | tee -a "$GITHUB_OUTPUT"
+
+      - name: Upload build inputs
+        if: steps.plan.outputs.should_build == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sister-lib-apk-inputs
+          path: apk-inputs/
+          retention-days: 7
+          if-no-files-found: error
+
+  build:
+    name: build ${{ matrix.target }} ${{ matrix.arch }} libraries
+    needs: plan
+    if: needs.plan.outputs.should_build == 'true'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.build_matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    # No protected environment: the build recipes never run where the
+    # archive key is readable.  They sign with a key made for the run, and
+    # the publish job re-signs the finished packages.
+    env:
+      TARGET: ${{ matrix.target }}
+      ALPINE_ARCH: ${{ matrix.arch }}
+      BUILD_LIST: ${{ matrix.build_list }}
+      DEP_REPO_URL: ${{ needs.plan.outputs.dep_repo_url }}
+    steps:
+      - name: Checkout archive automation
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download build inputs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sister-lib-apk-inputs
+          path: apk-inputs
+
+      - name: Prepare APKBUILDs
+        run: |
+          set -euo pipefail
+          dir="apk-inputs/$TARGET"
+          (cd "$dir/sources" && sha256sum -c SHA256SUMS)
+          # shellcheck disable=SC2086 # build list is word-split
+          "$HELPER" prepare "$dir/baseline" "$dir/sources" "$RUNNER_TEMP/prepared" $BUILD_LIST
+
+      - name: Prepare the run's package signing key
+        env:
+          EXPECTED_PUBLIC_KEY_SHA256: ${{ needs.plan.outputs.public_key_sha256 }}
+        run: |
+          set -euo pipefail
+          private_key="$RUNNER_TEMP/rsyslog-alpine-build.rsa"
+          install -m 600 /dev/null "$private_key"
+          openssl genrsa -out "$private_key" 2048 2>/dev/null
+          openssl rsa -in "$private_key" -pubout -out "$private_key.pub"
+          if [ "$DEP_REPO_URL" != - ]; then
+            # Libraries of earlier runs come from the archive: trust its
+            # public key only after checking the expected digest.
+            curl -fsSL "$DEP_REPO_URL/rsyslog-alpine-archive.rsa.pub" \
+              -o "$RUNNER_TEMP/rsyslog-alpine-archive.rsa.pub"
+            [ "$(sha256sum "$RUNNER_TEMP/rsyslog-alpine-archive.rsa.pub" | awk '{print $1}')" = "$EXPECTED_PUBLIC_KEY_SHA256" ]
+          fi
+
+      - name: Build signed APKs in dependency order
+        run: |
+          set -euo pipefail
+          # A package build, not a test phase: failures here are build or
+          # dependency problems and stay outside ci-flake-phase.sh.
+          image="$(eval "$("$HELPER" target-config "$TARGET")"; echo "$TARGET_IMAGE")"
+          # shellcheck disable=SC2016 # expanded inside the container
+          docker run --rm -e ALPINE_ARCH -e BUILD_LIST -e DEP_REPO_URL -e HELPER \
+            -v "$GITHUB_WORKSPACE:/workspace" -v "$RUNNER_TEMP:/runner-temp" \
+            -w /workspace "$image" sh -ec '
+              apk add --no-cache bash >/dev/null
+              # shellcheck disable=SC2086 # build list is word-split
+              "$HELPER" build /runner-temp/prepared /runner-temp/apk-out \
+                "$ALPINE_ARCH" "$DEP_REPO_URL" $BUILD_LIST
+            ' 2>&1 | tee "$RUNNER_TEMP/build.log"
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/apk-out" "$RUNNER_TEMP/prepared"
+
+      - name: Check that the packages can be re-signed
+        run: |
+          set -euo pipefail
+          # The publish job replaces the run key's signatures with the
+          # archive key's; exercise the same path with a second run key.
+          check_key="$RUNNER_TEMP/resign-check/rsyslog-alpine-archive.rsa"
+          mkdir -p "$(dirname "$check_key")"
+          openssl genrsa -out "$check_key" 2048 2>/dev/null
+          openssl rsa -in "$check_key" -pubout -out "$check_key.pub"
+          image="$(eval "$("$HELPER" target-config "$TARGET")"; echo "$TARGET_IMAGE")"
+          # shellcheck disable=SC2016 # expanded inside the container
+          docker run --rm -e HELPER \
+            -v "$GITHUB_WORKSPACE:/workspace" -v "$RUNNER_TEMP:/runner-temp" \
+            -w /workspace "$image" sh -ec '
+              apk add --no-cache abuild bash python3 >/dev/null
+              "$HELPER" resign /runner-temp/apk-out/apks /runner-temp/resign-check/apks \
+                /runner-temp/resign-check/rsyslog-alpine-archive.rsa \
+                /runner-temp/resign-check/rsyslog-alpine-archive.rsa.pub \
+                /runner-temp/apk-out/apks/rsyslog-alpine-build.rsa.pub
+            '
+          sudo rm -rf "$RUNNER_TEMP/resign-check"
+
+      - name: Compare the ABI with Alpine's packages
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends abigail-tools binutils
+          "$HELPER" abi-check "$RUNNER_TEMP/apk-out/abi" 2>&1 | tee "$RUNNER_TEMP/abi-check.log"
+
+      - name: Install-test the built APKs in a clean container
+        id: local_install
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .ci/flake-evidence/logs
+          image="$(eval "$("$HELPER" target-config "$TARGET")"; echo "$TARGET_IMAGE")"
+          # shellcheck disable=SC2086 # build list is word-split
+          versions="$("$HELPER" apk-versions "apk-inputs/$TARGET/baseline" $BUILD_LIST | tr '\n' ' ')"
+          devtools/ci-flake-phase.sh begin sister-lib-apk-local-install custom
+          set +e
+          # shellcheck disable=SC2016 # expanded inside the container
+          docker run --rm -e ALPINE_ARCH -e HELPER -e VERSIONS="$versions" \
+            -v "$GITHUB_WORKSPACE:/workspace" -v "$RUNNER_TEMP:/runner-temp" \
+            -w /workspace "$image" sh -ec '
+              apk add --no-cache bash >/dev/null
+              # shellcheck disable=SC2086 # version list is word-split
+              "$HELPER" verify-local /runner-temp/apk-out/apks "$ALPINE_ARCH" $VERSIONS
+            ' 2>&1 | tee .ci/flake-evidence/logs/sister-lib-apk-local-install.log
+          install_status="${PIPESTATUS[0]}"
+          set -e
+          devtools/ci-flake-phase.sh end sister-lib-apk-local-install custom "$install_status"
+          exit "$install_status"
+
+      - name: Upload install-test failure evidence
+        if: failure() && steps.local_install.outcome == 'failure'
+        uses: $/.github/actions/upload-flake-evidence
+        with:
+          job-name: Alpine sister library install test
+
+      - name: Collect artifacts
+        run: |
+          set -euo pipefail
+          out=sister-lib-apk-artifacts
+          mkdir -p "$out"
+          cp -a "$RUNNER_TEMP/apk-out/apks/." "$out/"
+          cp -a "$RUNNER_TEMP/apk-out/apkbuilds" "$out/apkbuilds"
+          cp "$RUNNER_TEMP/build.log" "$RUNNER_TEMP/abi-check.log" "$out/"
+          cp "apk-inputs/$TARGET/sources/SHA256SUMS" "$out/sources.sha256"
+          cp "apk-inputs/$TARGET/baseline/aports-commit" "$out/aports-commit"
+          (cd "$out" && find . -type f -printf '%P\n' | sort > "$RUNNER_TEMP/files" &&
+            xargs -d '\n' sha256sum < "$RUNNER_TEMP/files" > SHA256SUMS)
+          {
+            echo "### $TARGET $ALPINE_ARCH library APKs"
+            echo
+            echo "- Libraries: \`$BUILD_LIST\`"
+            echo "- aports: \`$(cat "$out/aports-commit")\`"
+            echo
+            find "$out" -maxdepth 1 -name '*.apk' -printf '%f\n' | sort | sed 's/.*/- &/'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload package artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sister-lib-apk-${{ matrix.target }}-${{ matrix.arch }}
+          path: sister-lib-apk-artifacts/
+          retention-days: 14
+          if-no-files-found: error
+
+  publish:
+    name: build signed ${{ needs.plan.outputs.target }} library publication
+    needs: [plan, build]
+    if: needs.plan.outputs.should_publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # This legacy-named environment is the security boundary for the shared
+    # package archive, not a Debian-only destination.
+    environment: debian-daily-stable
+    outputs:
+      manifest_sha256: ${{ steps.bundle.outputs.manifest_sha256 }}
+      run_attempt: ${{ steps.bundle.outputs.run_attempt }}
+    env:
+      TARGET: ${{ needs.plan.outputs.target }}
+      IMAGE: ${{ needs.plan.outputs.image }}
+      ARCHIVE_PREFIX: ${{ needs.plan.outputs.prefix }}
+      ARCHIVE_PUBLIC_URL: https://packages.rsyslog.com/${{ needs.plan.outputs.prefix }}
+      BUILD_LIST: ${{ needs.plan.outputs.build_list }}
+      EXPECTED_PUBLIC_KEY_SHA256: ${{ vars.ALPINE_DAILY_STABLE_RSA_PUBLIC_KEY_SHA256 }}
+      # Public half of ARCHIVE_PUBLICATION_SIGNING_KEY; the server poller
+      # trusts it for principal and namespace rsyslog-archive-publication.
+      ARCHIVE_PUBLICATION_PUBLIC_KEY: >-
+        ssh-ed25519
+        AAAAC3NzaC1lZDI1NTE5AAAAICavKojThGK0MaNgezhI6qnU8dlrjC9d+Pqv8nQ60QnB
+    steps:
+      - name: Checkout archive automation
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download package artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: sister-lib-apk-${{ needs.plan.outputs.target }}-*
+          path: downloaded
+
+      - name: Verify artifact checksums
+        run: |
+          set -euo pipefail
+          eval "$("$HELPER" target-config "$TARGET")"
+          echo "TARGET_ARCHITECTURES=$TARGET_ARCHITECTURES" >> "$GITHUB_ENV"
+          commit=
+          for arch in $TARGET_ARCHITECTURES; do
+            dir="downloaded/sister-lib-apk-$TARGET-$arch"
+            (cd "$dir" && sha256sum -c SHA256SUMS)
+            [ -z "$commit" ] || [ "$commit" = "$(cat "$dir/aports-commit")" ]
+            commit="$(cat "$dir/aports-commit")"
+            mkdir -p lib-artifacts
+            mv "$dir" "lib-artifacts/$arch"
+          done
+
+      - name: Fetch and verify the current index
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2016 # expanded inside the container
+          docker run --rm -e TARGET_ARCHITECTURES -e EXPECTED_PUBLIC_KEY_SHA256 \
+            -e ARCHIVE_PUBLIC_URL -e HELPER \
+            -v "$GITHUB_WORKSPACE:/workspace" -w /workspace "$IMAGE" sh -ec '
+              apk add --no-cache bash curl ca-certificates >/dev/null
+              # shellcheck disable=SC2086 # architecture list is word-split
+              "$HELPER" fetch-index "$ARCHIVE_PUBLIC_URL" current-index \
+                "$EXPECTED_PUBLIC_KEY_SHA256" $TARGET_ARCHITECTURES
+            '
+
+      - name: Sign packages and generate signed incremental APK repositories
+        env:
+          ALPINE_RSA_PRIVATE_KEY: ${{ secrets.ALPINE_DAILY_STABLE_RSA_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          # Only this job sees the archive key, and it runs no build
+          # recipe: it replaces the run key's package signatures (control
+          # and data stay byte for byte the same) and signs the indexes.
+          private_key="$RUNNER_TEMP/rsyslog-alpine-archive.rsa"
+          install -m 600 /dev/null "$private_key"
+          printf '%s\n' "$ALPINE_RSA_PRIVATE_KEY" > "$private_key"
+          openssl rsa -in "$private_key" -pubout -out "$RUNNER_TEMP/rsyslog-alpine-archive.rsa.pub"
+          [ "$(sha256sum "$RUNNER_TEMP/rsyslog-alpine-archive.rsa.pub" | awk '{print $1}')" = "$EXPECTED_PUBLIC_KEY_SHA256" ]
+          for arch in $TARGET_ARCHITECTURES; do
+            # shellcheck disable=SC2016 # expanded inside the container
+            docker run --rm -e "ARCH=$arch" -e HELPER \
+              -v "$GITHUB_WORKSPACE:/workspace" -v "$RUNNER_TEMP:/runner-temp" \
+              -w /workspace "$IMAGE" sh -ec '
+                apk add --no-cache abuild bash python3 >/dev/null
+                "$HELPER" resign "lib-artifacts/$ARCH" "lib-signed/$ARCH" \
+                  /runner-temp/rsyslog-alpine-archive.rsa \
+                  /runner-temp/rsyslog-alpine-archive.rsa.pub \
+                  "lib-artifacts/$ARCH/rsyslog-alpine-build.rsa.pub"
+              '
+          done
+          for arch in $TARGET_ARCHITECTURES; do
+            previous="current-index/$arch/APKINDEX.tar.gz"
+            [ -f "$previous" ] || previous=-
+            # shellcheck disable=SC2016 # expanded inside the container
+            docker run --rm -e "ARCH=$arch" -e "PREVIOUS=$previous" -e HELPER \
+              -v "$GITHUB_WORKSPACE:/workspace" -v "$RUNNER_TEMP:/runner-temp" \
+              -w /workspace "$IMAGE" sh -ec '
+                apk add --no-cache abuild bash >/dev/null
+                "$HELPER" generate-index "lib-signed/$ARCH" "$PREVIOUS" apk-repo "$ARCH" \
+                  /runner-temp/rsyslog-alpine-archive.rsa \
+                  /runner-temp/rsyslog-alpine-archive.rsa.pub
+              '
+          done
+          rm -f "$private_key"
+          sudo chown -R "$(id -u):$(id -g)" apk-repo lib-signed
+
+      - name: Generate snapshot
+        env:
+          ARCHIVE_DATE: ${{ needs.plan.outputs.archive_date }}
+        run: |
+          set -euo pipefail
+          # Library publications are rare and may share a day with another
+          # one, so the snapshot is named after the run, not a version.
+          snapshot_dir="apk-repo/snapshots/$ARCHIVE_DATE/run-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          for arch in $TARGET_ARCHITECTURES; do
+            dir="lib-artifacts/$arch"
+            mkdir -p "$snapshot_dir/$arch"
+            cp -a "$dir/SHA256SUMS" "$dir/build.log" "$dir/abi-check.log" \
+              "$dir/sources.sha256" "$dir/aports-commit" "$dir/apkbuilds" \
+              "$snapshot_dir/$arch/"
+          done
+
+      - name: Assemble and verify publication bundle
+        id: bundle
+        env:
+          ARCHIVE_PUBLICATION_SIGNING_KEY: ${{ secrets.ARCHIVE_PUBLICATION_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          tool=devtools/release/archive-publication.sh
+          bundle=archive-publication
+          "$tool" init "$bundle" "$ARCHIVE_PREFIX" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+          while IFS= read -r -d "" path; do
+            "$tool" add immutable "$bundle" "$path" "${path#apk-repo/}"
+          done < <(for arch in $TARGET_ARCHITECTURES; do
+                     find "apk-repo/$arch" -maxdepth 1 -name '*.apk' -type f -print0
+                   done | sort -z
+                   find apk-repo/snapshots -type f -print0 | sort -z)
+          "$tool" add metadata "$bundle" apk-repo/rsyslog-alpine-archive.rsa.pub rsyslog-alpine-archive.rsa.pub
+          for arch in $TARGET_ARCHITECTURES; do
+            "$tool" add metadata "$bundle" "apk-repo/$arch/APKINDEX.tar.gz" "$arch/APKINDEX.tar.gz"
+          done
+          key_file="$(mktemp)"
+          trap 'rm -f -- "$key_file"' EXIT
+          printf '%s\n' "${ARCHIVE_PUBLICATION_SIGNING_KEY:?}" > "$key_file"
+          "$tool" sign "$bundle" "$key_file"
+          printf 'rsyslog-archive-publication namespaces="rsyslog-archive-publication" %s\n' \
+            "$ARCHIVE_PUBLICATION_PUBLIC_KEY" > "$RUNNER_TEMP/allowed_signers"
+          "$tool" verify "$bundle" "$RUNNER_TEMP/allowed_signers"
+          manifest_sha256="$(sha256sum "$bundle/manifest" | cut -d' ' -f1)"
+          {
+            echo "manifest_sha256=$manifest_sha256"
+            echo "run_attempt=$GITHUB_RUN_ATTEMPT"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### $TARGET library archive publication"
+            echo
+            echo "- Artifact: \`archive-publication-libs-$TARGET\`"
+            echo "- Prefix: \`$ARCHIVE_PREFIX\`"
+            echo "- Libraries: \`$BUILD_LIST\`"
+            echo "- Manifest SHA-256: \`$manifest_sha256\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload archive publication
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: archive-publication-libs-${{ needs.plan.outputs.target }}
+          path: archive-publication/
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
+
+  verify:
+    name: verify ${{ needs.plan.outputs.target }} ${{ matrix.arch }} libraries
+    needs: [plan, publish]
+    # A verify-only run has no publish job; any other run verifies only
+    # after its publication succeeded.
+    if: >-
+      always() &&
+      needs.plan.outputs.should_verify == 'true' &&
+      (needs.publish.result == 'success' ||
+       (needs.publish.result == 'skipped' && needs.plan.outputs.should_publish != 'true'))
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      ALPINE_ARCH: ${{ matrix.arch }}
+      IMAGE: ${{ needs.plan.outputs.image }}
+      ARCHIVE_PUBLIC_URL: https://packages.rsyslog.com/${{ needs.plan.outputs.prefix }}
+      APK_VERSIONS: ${{ needs.plan.outputs.apk_versions }}
+      # The verify jobs run without the protected environment: the plan
+      # job hands the expected key digest over.
+      EXPECTED_PUBLIC_KEY_SHA256: ${{ needs.plan.outputs.public_key_sha256 }}
+    steps:
+      - name: Checkout archive automation
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Wait for the server to apply this publication
+        if: needs.plan.outputs.should_publish == 'true'
+        env:
+          PUBLICATION_ATTEMPT: ${{ needs.publish.outputs.run_attempt }}
+          PUBLICATION_SHA256: ${{ needs.publish.outputs.manifest_sha256 }}
+        run: |
+          set -euo pipefail
+          # Service readiness, not a test phase: kept outside ci-flake-phase.sh.
+          # The poller writes publication-status.json after it has verified
+          # and applied a publication; wait up to 30 minutes for this one.
+          expected="$GITHUB_RUN_ID ${PUBLICATION_ATTEMPT:?} ${PUBLICATION_SHA256:?}"
+          for attempt in $(seq 1 60); do
+            actual="$(curl --max-time 10 -fsSL -H 'Cache-Control: no-cache' "$ARCHIVE_PUBLIC_URL/publication-status.json" |
+              jq -r '[.run,.attempt,.manifest_sha256] | map(tostring) | join(" ")')" || actual=
+            [ "$actual" != "$expected" ] || exit 0
+            echo "Publication not applied yet (server reports: ${actual:-none}), waiting ($attempt/60)..."
+            [ "$attempt" -eq 60 ] || sleep 30
+          done
+          echo "::error::the archive did not apply this publication within 30 minutes"
+          exit 1
+
+      - name: Install and smoke-test the exact published packages
+        id: published_install
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .ci/flake-evidence/logs
+          devtools/ci-flake-phase.sh begin sister-lib-apk-published-install custom
+          set +e
+          # shellcheck disable=SC2016 # expanded inside the container
+          docker run --rm -e ALPINE_ARCH -e ARCHIVE_PUBLIC_URL -e APK_VERSIONS \
+            -e EXPECTED_PUBLIC_KEY_SHA256 -e HELPER \
+            -v "$GITHUB_WORKSPACE:/workspace" -w /workspace "$IMAGE" sh -ec '
+              apk add --no-cache bash ca-certificates curl >/dev/null
+              # shellcheck disable=SC2086 # version list is word-split
+              "$HELPER" verify-published "$ARCHIVE_PUBLIC_URL" "$ALPINE_ARCH" \
+                "$EXPECTED_PUBLIC_KEY_SHA256" $APK_VERSIONS
+            ' 2>&1 | tee .ci/flake-evidence/logs/sister-lib-apk-published-install.log
+          install_status="${PIPESTATUS[0]}"
+          set -e
+          devtools/ci-flake-phase.sh end sister-lib-apk-published-install custom "$install_status"
+          exit "$install_status"
+
+      - name: Upload publication failure evidence
+        if: failure() && steps.published_install.outcome == 'failure'
+        uses: $/.github/actions/upload-flake-evidence
+        with:
+          job-name: Alpine sister library verification
