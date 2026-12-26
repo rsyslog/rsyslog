@@ -189,6 +189,21 @@ def add_configure_flag(text, configure_flag, pattern, label, indentation=None):
     return text[:match.start()] + addition + text[match.start():]
 
 
+def alpine_configure_anchor(text):
+    """Pattern for the configure line new Alpine options go before.
+
+    Current baselines carry --enable-omotel.  Older ones (Alpine 3.23)
+    predate it, so fall back to the last --enable-* continuation line of
+    the configure call, matched uniquely by its exact text.
+    """
+    if re.search(r"(?m)^\s*--enable-omotel\s*\\$", text):
+        return r"(?m)^(\s*)--enable-omotel\s*\\$"
+    options = re.findall(r"(?m)^\s*(--enable-[A-Za-z0-9-]+(?:=[^\s\\]+)?)\s*\\$", text)
+    if not options:
+        fail("could not find an Alpine configure --enable-* option to anchor on")
+    return rf"(?m)^(\s*){re.escape(options[-1])}\s*\\$"
+
+
 def debian_module_stanza(package_name, summary, description, legacy_names):
     relations = ""
     if legacy_names:
@@ -835,19 +850,29 @@ def apply_alpine(apkbuild_path, contract_path):
                 print(f"{module['module']}: not built by the baseline and no Alpine library named, left out")
                 continue
             entry = plugin_name if plugin_name == module_stem else f"{plugin_name}:{module_stem}"
-            text = replace_once(
-                text,
-                r"(?m)^(\s*omotel(?:\s*:[^\n]+)?\s*)$",
-                rf"\1\n\t{entry}",
-                "Alpine plugin package anchor",
-            )
+            if re.search(r"(?m)^\s*omotel(?:\s*:[^\n]+)?\s*$", text):
+                text = replace_once(
+                    text,
+                    r"(?m)^(\s*omotel(?:\s*:[^\n]+)?\s*)$",
+                    rf"\1\n\t{entry}",
+                    "Alpine plugin package anchor",
+                )
+            else:
+                # Older baselines (Alpine 3.23) predate omotel: append to
+                # the end of the _plugins block instead.
+                text = replace_once(
+                    text,
+                    r'(?ms)^(_plugins="\n.*?)(\n\s*"$)',
+                    rf"\1\n\t{entry}\2",
+                    "Alpine _plugins block end",
+                )
             plugin_entries[plugin_name] = [module_stem]
             shipped_by[module["module"]] = package_name
 
         text = add_configure_flag(
             text,
             module["configure_flag"],
-            r"(?m)^(\s*)--enable-omotel\s*\\$",
+            alpine_configure_anchor(text),
             "Alpine configure option anchor",
             "\t\t",
         )
