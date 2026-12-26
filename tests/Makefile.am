@@ -2105,6 +2105,7 @@ TESTS_IMCZMQ = \
 	imczmq-topic-too-long.sh
 
 TESTS_IMHTTP = \
+	imhttp-metadata-limits.sh \
 	imhttp-post-payload.sh \
 	imhttp-post-payload-basic-auth.sh \
 	imhttp-post-payload-api-key-auth.sh \
@@ -2535,7 +2536,8 @@ TESTS_LIBYAML_IMHIREDIS = \
 
 TESTS_LIBYAML_IMHTTP = \
 	yaml-imhttp-apikeyfile.sh \
-	yaml-imhttp-metrics-apikeyfile.sh
+	yaml-imhttp-metrics-apikeyfile.sh \
+	yaml-imhttp-metadata-limits-yamlonly.sh
 
 TESTS_LIBYAML_OMSTDOUT = \
 	config-translate-legacy-warning.sh

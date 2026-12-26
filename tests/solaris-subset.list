@@ -44,6 +44,11 @@ skip yaml-omudpspoof-*
 skip rscript_http_request-replysize.sh
 skip yaml-rscript_http_request-replysize.sh
 
+# imhttp query metadata limit: platform-independent parameter counting,
+# covered on Linux in both configuration frontends.
+skip imhttp-metadata-limits.sh
+skip yaml-imhttp-metadata-limits-yamlonly.sh
+
 # imfile: keep a handful of basic tests, skip the rest (about 450 s in total).
 skip imfile-*
 keep imfile-basic.sh

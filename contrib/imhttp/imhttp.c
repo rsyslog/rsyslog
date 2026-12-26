@@ -72,6 +72,7 @@ DEFobjCurrIf(glbl) DEFobjCurrIf(prop) DEFobjCurrIf(ruleset) DEFobjCurrIf(statsob
 #define MAX_READ_BUFFER_SIZE 16384
 #define MAX_REQUEST_BODY_SIZE (16 * 1024 * 1024)
 #define INIT_SCRATCH_BUF_SIZE 4096
+#define MAX_HTTP_QUERY_PARAMS 64
 /* General purpose buffer size. */
 /**
  * Basic-auth credentials are capped at 2 KiB of Base64 text. That is well
@@ -515,7 +516,8 @@ static rsRetVal msgAddMetadataFromHttpQueryParams(smsg_t *const __restrict__ pMs
             char *saveptr = NULL;
             char *kv_pair = strtok_r(pquery_str, "&;", &saveptr);
 
-            for (; kv_pair != NULL; kv_pair = strtok_r(NULL, "&;", &saveptr)) {
+            unsigned int remaining = MAX_HTTP_QUERY_PARAMS;
+            for (; kv_pair != NULL && remaining != 0; kv_pair = strtok_r(NULL, "&;", &saveptr)) {
                 char *saveptr2 = NULL;
                 char *key = strtok_r(kv_pair, "=", &saveptr2);
                 if (key) {
@@ -523,6 +525,7 @@ static rsRetVal msgAddMetadataFromHttpQueryParams(smsg_t *const __restrict__ pMs
                     struct json_object *const jval = json_object_new_string(value != NULL ? value : "");
                     CHKmalloc(jval);
                     json_object_object_add(json, (const char *)key, jval);
+                    --remaining;
                 }
             }
             struct json_object *const toAdd = json;

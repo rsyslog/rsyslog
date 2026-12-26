@@ -60,6 +60,9 @@ AI agents working in `contrib/` MUST follow the standardized skills in `.agent/s
   YAML wrapper configure three distinct report globs with three files each.
   Exact output and consumed-file checks cover retention of every input
   instance; the existing single-input tests remain controls.
+- `imhttp`: `tests/imhttp-metadata-limits.sh` posts a request with 65 query
+  parameters and verifies that the metadata holds exactly the first 64 and
+  that the request succeeds. Its YAML companion checks parameter parity.
 
 ---
 *For human-facing guidelines, see [CONTRIBUTING.md](../CONTRIBUTING.md).*

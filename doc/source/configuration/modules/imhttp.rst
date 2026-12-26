@@ -336,14 +336,16 @@ addmetadata
 
    "binary", "no", "none", "off"
 
-Enables metadata injection into `$!metadata` property. Currently, only header data is supported.
-The following metadata will be injected into the following properties:
+Copies selected request data into ``$!metadata``.
 
-- `$!metadata!httpheaders`: HTTP header data will be injected here as key-value pairs. All header names will automatically be lowercased
-  for case-insensitive access.
+- ``$!metadata!httpheaders`` contains HTTP headers with lowercase names.
+- ``$!metadata!queryparams`` contains up to 64 query parameters in request
+  order. Additional parameters are omitted. The request is still processed.
 
-- `$!metadata!queryparams`: query parameters from the HTTP request will be injected here as key-value pairs. All header names will automatically be lowercased
-  for case-insensitive access.
+.. versionchanged:: 8.2702.0
+   The number of query parameters is limited to 64. The limit is fixed. Older
+   versions copied all of them. If a sender needs more values, send them in the
+   request body.
 
 
 Authentication Parameters
