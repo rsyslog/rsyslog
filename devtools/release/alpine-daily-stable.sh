@@ -371,6 +371,10 @@ cmd_generate_index() {
 			--description "rsyslog Alpine daily stable" \
 			--output "$index_path" "$repo_dir/$arch"/*.apk
 	fi
+	# Drop expired daily versions before signing (only when the workflow
+	# sets ARCHIVE_RETENTION=daily-stable); the host GC deletes the files.
+	python3 "$(dirname "${BASH_SOURCE[0]}")/daily-retention.py" \
+		filter-apkindex "$index_path"
 	abuild-sign --type RSA256 --private "$private_key" \
 		--public "$(basename "$public_key")" "$index_path"
 	cp "$public_key" "$repo_dir/$(basename "$public_key")"

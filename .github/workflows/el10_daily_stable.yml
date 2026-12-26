@@ -35,6 +35,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # Publishing drops expired daily versions from the signed indexes
+  # (devtools/release/daily-retention.py; rule in DAILY_STABLE_PACKAGE_ARCHIVE.md).
+  ARCHIVE_RETENTION: daily-stable
   RPM_DAILY_STABLE_HELPER: devtools/release/rpm-daily-stable.sh
   RPM_POLICY_FILE: .github/el10-daily-stable-policy.yml
   PACKAGE_FEATURE_CONTRACT: .github/daily-stable-package-features.yml
@@ -836,7 +839,7 @@ jobs:
               package="${package_file%%:*}"
               module_file="${package_file#*:}"
               module_file="${module_file//./\\.}"
-              rpm -ql "$package" | grep -Eq "/rsyslog/$module_file$"
+              rpm -ql "$package" | grep -E "/rsyslog/$module_file$" >/dev/null
             done
             for module_owner in lmnsd_gssapi.so:rsyslog-gssapi omhttp.so:rsyslog-omhttp; do
               module="${module_owner%%:*}"

@@ -70,6 +70,7 @@ NOT_PACKAGE_INPUTS = {
     "devtools/ci-flake-phase.sh",
     "devtools/release/archive-publication.sh",
     "devtools/release/check-signing-key-expiry.sh",
+    "devtools/release/daily-retention.py",  # filters indexes, not packages
     "devtools/release/package-feature-smoke.sh",
 }
 

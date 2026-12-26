@@ -35,6 +35,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # Publishing drops expired daily versions from the signed indexes
+  # (devtools/release/daily-retention.py; rule in DAILY_STABLE_PACKAGE_ARCHIVE.md).
+  ARCHIVE_RETENTION: daily-stable
   OPENSUSE_DAILY_STABLE_HELPER: devtools/release/opensuse-daily-stable.sh
   OPENSUSE_POLICY_FILE: .github/opensuse-leap160-daily-stable-policy.yml
   PACKAGE_FEATURE_CONTRACT: .github/daily-stable-package-features.yml

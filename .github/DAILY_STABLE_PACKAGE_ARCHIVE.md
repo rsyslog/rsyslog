@@ -195,15 +195,30 @@ change to the script needs a new pin on the infrastructure side.
 
 ### Host-side garbage collection
 
-The host only collects garbage.  A planned
-`devtools/release/archive-prune.sh <archive-root>`, run from a host timer
-and pinned like the server-side tooling, will delete pool files that no
-current index references and that are older than a grace period (default
-3 days).  It must parse APT `Packages`/`Sources` (including `by-hash`), RPM
-`repomd.xml` and the files it references, `APKINDEX.tar.gz`, and the dated
-snapshot indexes, so that no file a retained snapshot references is
-removed.  It offers a dry-run mode, logs every deletion and never touches
-metadata.  Until it exists, nothing is pruned.
+The host only collects garbage.  `devtools/release/archive-prune.py
+<archive-root>` runs from a host timer and is pinned like the server-side
+tooling.  It treats every directory holding a `publication-status.json` as
+a prefix and, by default, collects only `<family>/daily-stable/...`
+prefixes; `rpm/libs/...` (library releases) is left alone.  It deletes:
+
+- APT: files under `pool/` and `dists/**/by-hash/` that no
+  `dists/*/InRelease`, directly or through its checksum-verified
+  `Packages`/`Sources`, references;
+- RPM: files under `<subdir>/Packages/` and old generations under
+  `<subdir>/repodata/` that no `repomd.xml`, directly or through its
+  checksum-verified primary, references;
+- APK: `*.apk` files that no `APKINDEX.tar.gz` lists;
+- `snapshots/<date>/<version>/` whose version no current index carries.
+
+Signed metadata, keyrings, `.repo` files and `publication-status.json` are
+never deleted.  A prefix whose indexes are missing or do not match their
+checksums, that lists no package, or whose `publication-status.json`
+changed within the last 15 minutes is skipped without deleting anything.  A
+file is deleted only after it has been unreferenced on consecutive runs for
+the grace period (default 72 hours, recorded in the `--state` file) and its
+mtime is older than that, so a client that read an older index can still
+fetch what it lists.  `--dry-run` lists candidates and changes nothing.
+Every deletion is logged.
 
 Verification per target stays with this project: signed metadata from a
 clean container, exact-version install and smoke test against
@@ -224,8 +239,19 @@ clean container, exact-version install and smoke test against
   archive is a proof of concept and for 90 days once it is declared
   production (which also requires replacing the PoC signing key);
   scheduled-stable releases are kept indefinitely.  The per-target documents
-  refer to this rule instead of repeating a period.  Pruning (not automated yet) must drop old versions
-  from the indexes before their pool files and snapshots are removed.  GitHub Actions artifacts are only a
+  refer to this rule instead of repeating a period.  In addition, the
+  Tuesday state (the newest daily dated on or before a Tuesday, so a
+  Tuesday without a build keeps the version current that day) is kept for
+  4 months, and the newest version is always kept.  Publish workflows set
+  `ARCHIVE_RETENTION=daily-stable`; `devtools/release/daily-retention.py`
+  then drops expired versions from the indexes the run signs.  Only
+  packages built from the `rsyslog` source with a daily calendar version
+  (`8.YYMM.D`, D >= 1) are subject to it; own libraries and `8.YYMM.0`
+  releases are never dropped.  Dropping happens at the next publication of
+  a target (at the latest with the metadata refresh before `Valid-Until`);
+  the host-side garbage collection removes the files afterwards.  A
+  scheduled-stable or library publication must not set the variable.
+  `devtools/release/test-daily-retention.py` tests both parts.  GitHub Actions artifacts are only a
   short-lived transport between jobs, not the archive of record.
 - A package build alone is not success.  Every published target must verify
   public signed metadata from a clean matching environment, install the exact

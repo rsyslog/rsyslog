@@ -535,6 +535,10 @@ create_repo_generation() {
   # An S3 sync of a missing first-run prefix can still leave an empty local
   # repodata directory. Only merge when it contains an actual repository.
   if [ -f "$previous_dir/repodata/repomd.xml" ]; then
+    # Drop expired daily versions from the previous generation before the
+    # merge (only when the workflow sets ARCHIVE_RETENTION=daily-stable).
+    python3 "$(dirname "${BASH_SOURCE[0]}")/daily-retention.py" \
+      filter-rpm-repodata "$previous_dir" "$new_dir"
     mergerepo_c --all --omit-baseurl \
       --repo "file://$previous_dir" \
       --repo "file://$new_dir" \

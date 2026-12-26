@@ -35,6 +35,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # Publishing drops expired daily versions from the signed indexes
+  # (devtools/release/daily-retention.py; rule in DAILY_STABLE_PACKAGE_ARCHIVE.md).
+  ARCHIVE_RETENTION: daily-stable
   ALPINE_DAILY_STABLE_HELPER: devtools/release/alpine-daily-stable.sh
   ALPINE_POLICY_FILE: .github/alpine324-daily-stable-policy.yml
   PACKAGE_FEATURE_CONTRACT: .github/daily-stable-package-features.yml
@@ -461,12 +464,13 @@ jobs:
           for arch in $PACKAGE_REPOSITORY_ARCHITECTURES; do
             docker run --rm \
               -e "ALPINE_ARCH=$arch" -e ALPINE_DAILY_STABLE_HELPER \
+              -e ARCHIVE_RETENTION \
               -v "$GITHUB_WORKSPACE:/workspace" \
               -v "$RUNNER_TEMP:/runner-temp" \
               -w /workspace \
               alpine:3.24 sh -lc '
                 set -euo pipefail
-                apk add --no-cache abuild bash >/dev/null
+                apk add --no-cache abuild bash python3 >/dev/null
                 "$ALPINE_DAILY_STABLE_HELPER" generate-index \
                   "alpine-daily-stable-artifacts/$ALPINE_ARCH" \
                   "current-repository/$ALPINE_ARCH/APKINDEX.tar.gz" \
