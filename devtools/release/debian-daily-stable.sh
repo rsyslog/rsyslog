@@ -459,6 +459,10 @@ cmd_generate_repo() {
     valid_args=(-o "APT::FTPArchive::Release::ValidTime=$ARCHIVE_RELEASE_VALID_SECONDS")
   fi
 
+  # The index is generated from inside the repository directory below, so
+  # all paths must be absolute (callers may pass a relative directory).
+  mkdir -p "$repo_dir"
+  repo_dir="$(cd "$repo_dir" && pwd)"
   # ARCHIVE_POOL_PATH lets the library prefixes use their own pool name.
   pool_path="pool/$component/${ARCHIVE_POOL_PATH:-r/rsyslog}"
   pool_dir="$repo_dir/$pool_path"
