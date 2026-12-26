@@ -1,0 +1,154 @@
+{
+  "enabled_bconds": [
+    {
+      "feature": "maxminddb",
+      "reason": "The native spec guards the mmdblookup configure flag with this build condition; the feature contract adds the package for the module."
+    }
+  ],
+  "supplemental_build_requires": [
+    {
+      "package": "autoconf-archive",
+      "reason": "Current upstream configure.ac uses AX macros that the native Leap source package predates."
+    },
+    {
+      "package": "libyaml-devel",
+      "reason": "Current upstream enables YAML configuration support by default."
+    },
+    {
+      "package": "protobuf-c-devel",
+      "reason": "Current upstream enables impstats push support and needs the protobuf-c compiler and headers."
+    },
+    {
+      "package": "snappy-devel",
+      "reason": "Current upstream impstats push support uses Snappy compression."
+    },
+    {
+      "package": "libmaxminddb-devel",
+      "reason": "Library for the mmdblookup add-on package of the feature contract."
+    },
+    {
+      "package": "libpcap-devel",
+      "reason": "Library for the impcap add-on package of the feature contract."
+    },
+    {
+      "package": "civetweb-devel",
+      "reason": "Library for the imhttp add-on package of the feature contract."
+    },
+    {
+      "package": "apr-util-devel",
+      "reason": "The imhttp add-on package uses APR-util for HTTP basic authentication."
+    }
+  ],
+  "disabled_optional_modules": [
+    {
+      "module": "omkinesis",
+      "reason": "Current upstream auto-enables omkinesis with libcurl, but the native Leap spec has no package for this optional module."
+    }
+  ],
+  "supplemental_core_files": [
+    "%{rsyslog_module_dir_nodeps}/mmleefparse.so"
+  ],
+  "supplemental_main_files": [
+    {
+      "path": "%{_bindir}/rsyslog-segqueue",
+      "anchor": "%{_sbindir}/rsyslogd",
+      "reason": "Current upstream installs the segmented queue maintenance utility in the base package."
+    },
+    {
+      "path": "%{rsyslog_module_dir_withdeps}/lmnsd_gssapi.so",
+      "anchor": "%{rsyslog_module_dir_withdeps}/lmgssutil.so",
+      "reason": "Current upstream builds the GSSAPI stream driver with --enable-gssapi-krb5; ship it in module-gssapi next to lmgssutil.so, which it needs."
+    },
+    {
+      "path": "%dir %{_datadir}/doc/rsyslog",
+      "anchor": "%doc %{rsyslogdocdir}/AUTHORS",
+      "reason": "make install puts the BSD license copy into the Automake docdir /usr/share/doc/rsyslog, not into the openSUSE %{_docdir}/packages path; own that directory in the base package."
+    },
+    {
+      "path": "%license %{_datadir}/doc/rsyslog/COPYING.BSD-3-Clause",
+      "anchor": "%doc %{rsyslogdocdir}/AUTHORS",
+      "reason": "Upstream installs a BSD license copy at the Automake docdir /usr/share/doc/rsyslog; retain it in the base package."
+    }
+  ],
+  "integrated_baseline_patches": [
+    {
+      "name": "0001-CVE-2026-132145-rsyslog-authentication-bypass-in-omd.patch",
+      "sha256": "46a7cda48f64f71415f76fa4484a86a326656b165f04e04a91155a7931a4df0d",
+      "upstream_commit": "be4ff24ea1c6f362bca0e45366a205aeaba88eef",
+      "reason": "openSUSE's own backport of the omdtls server identity verification for CVE-2026-132145 (Tumbleweed only); current main contains the upstream fix."
+    },
+    {
+      "name": "rsyslog-GHSA-2vfx-pj53-8x2c.patch",
+      "sha256": "f98458e1f6b3dcf9bbffff9cfce50b928e72a2ecde350b2c87ad262154c37c5a",
+      "upstream_commit": "ff7d7c76cb174ad423cfe5ca57c134ebca2f12aa",
+      "reason": "openSUSE's own backport of the omusrmsg real-terminal check for GHSA-2vfx-pj53-8x2c (Tumbleweed only); current main contains the upstream fix."
+    },
+    {
+      "name": "0001-fix-CVE-2026-93404-rsyslog-omclickhouse-SQL-injectio.patch",
+      "sha256": "25efa7b1039bdb5c5972c904501541c7090be87c36898c59f1fff59e2d0af8cb",
+      "upstream_commit": "931078d16f978d6888b9d87d120df04475c7e135",
+      "required_upstream_commits": [
+        "762b6b068137dc9265aec6331caf3e9c50273eff"
+      ],
+      "reason": "openSUSE's own backport of the ClickHouse SQL escaping and template-type checks for CVE-2026-93404; current main contains both upstream commits."
+    },
+    {
+      "name": "0001-CVE-2026-129829-rsyslog-imuxsock-system-timestamp-ou.patch",
+      "sha256": "ef8e618caa2296783176791226eaa6b605fcfc4cd970161674471b2c554c879e",
+      "upstream_commit": "02c74f59737094e7ecc55f7df8d64d197538fe5b",
+      "reason": "openSUSE's own backport of the imuxsock system-timestamp rewrite bound for CVE-2026-129829; current main contains the upstream fix (imuxsock was later reworked)."
+    },
+    {
+      "name": "0002-CVE-2026-129831-rsyslog-imuxsock-PRI-digit-accumulat.patch",
+      "sha256": "6cfe519992e71fb14a7f9dc3ade26220d9d9c491295fb68bb8c7647bae6db021",
+      "upstream_commit": "c0e524c501a4c6e536807596a87848be163fba7b",
+      "required_upstream_commits": [
+        "ce64d91470eefb945e7ce56efefdf043e3ee2a73"
+      ],
+      "reason": "openSUSE's own backport of the imuxsock PRI digit accumulation bound for CVE-2026-129831; current main contains the upstream fix and its cursor follow-up."
+    },
+    {
+      "name": "0003-CVE-2026-129830-rsyslog-imuxsock-TAG-parser-out-of-b.patch",
+      "sha256": "3e7c310bdc06d78252ecca0d7cb129211deab2444de33fea167b88b5367c8d15",
+      "upstream_commit": "fc9a1e91d8bba76faf7a4349dc3b1cda0e47254f",
+      "reason": "openSUSE's own backport of the imuxsock TAG parser cursor fix for CVE-2026-129830; current main contains the upstream fix."
+    },
+    {
+      "name": "0004-CVE-2026-129832-rsyslog-local-denial-of-service-vuln.patch",
+      "sha256": "0337f69daf73e3b5b85b4f98fe7c2d51b026a3f145e9908dd2f028da0ac1b991",
+      "upstream_commit": "4922c251bdcff06e55033d48a32f0267dfc40f8e",
+      "reason": "openSUSE's own backport of the imuxsock empty-tag PID fix for CVE-2026-129832; current main contains the upstream fix."
+    },
+    {
+      "name": "0005-CVE-2026-129833-rsyslog-mmanon-embedded-IPv4-in-IPv6.patch",
+      "sha256": "4c8af9201196d21c9ed6389bf9a1dce0eb8bd2571137bbd6b3ee54698ada37fa",
+      "upstream_commit": "4d9c2e6130505c2f938188d3f8124f3d5eb65513",
+      "reason": "openSUSE's own backport of the mmanon embedded IPv4 group bound for CVE-2026-129833; current main contains the upstream fix."
+    },
+    {
+      "name": "0006-CVE-2026-129836-rsyslog-imdtls-incomplete-handshake-.patch",
+      "sha256": "586daba02495ed72f0cf2362ccbe7cb32a0fa7b2898ce9d22739f27265d4edd0",
+      "upstream_commit": "093dc83dea130955ed861304059524fba3c84fae",
+      "reason": "openSUSE's own backport of the imdtls non-blocking handshake handling for CVE-2026-129836; current main contains the upstream fix."
+    },
+    {
+      "name": "0007-CVE-2026-129838-rsyslog-imuxsock-trusted-property-at.patch",
+      "sha256": "d54ac364ae1e4757df76ca9921760d9770bd915a1e67288925c6997f99bd8848",
+      "upstream_commit": "b78142961aa7204b1ac49cd406c509ecbd6e2047",
+      "reason": "openSUSE's own backport of the imuxsock trusted-annotation escaping for CVE-2026-129838; current main contains the upstream fix (imuxsock was later reworked)."
+    },
+    {
+      "name": "0008-CVE-2026-129839-rsyslog-template-JSON-escaping-defec.patch",
+      "sha256": "937dae2b724ea2d6d0538f19d911634136f17a630fbc7adaadd0c4248b85616c",
+      "upstream_commit": "91985b65148363d5560c99fa9af57d2824cce444",
+      "reason": "openSUSE's own backport of the template JSON escaping fix for CVE-2026-129839; current main contains the upstream fix and later length-based handling."
+    },
+    {
+      "name": "0009-CVE-2026-129837-rsyslog-weekday-formatting-crash-bsc.patch",
+      "sha256": "693e5c04215d1c3e49e102c193809f29ba6ad8375ddc362f5ba35c886136bb0e",
+      "upstream_commit": "59c3657b02ae81426220ec6dd504dff2b395ce6e",
+      "reason": "openSUSE's own backport of the weekday formatting fix for CVE-2026-129837; current main contains the upstream fix."
+    }
+  ],
+  "addon_packages": true
+}

@@ -38,7 +38,9 @@ requires a current-upstream delta.
 
 Debian 13, Debian 12, Ubuntu 26.04, Ubuntu 22.04, Ubuntu 24.04, Fedora 44,
 Fedora 45, Amazon Linux 2023, openSUSE Leap 16.0, EL 10, EL 9, EL 8,
-Alpine 3.24 and Alpine 3.25 are scheduled. For
+Alpine 3.24 and Alpine 3.25 are scheduled. SLES 16 uses the openSUSE Leap 16
+repositories; openSUSE Tumbleweed is built as a test only
+(`opensuse_tumbleweed_daily_stable.yml`) and not published. For
 the targets scheduled since 2026-12-24 the schedule switch variable defaults
 to `true` when unset, and `false` pauses the schedule. The
 [legacy RPM migration matrix](DAILY_STABLE_RPM_MIGRATION.md) lists the separate

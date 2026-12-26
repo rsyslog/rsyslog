@@ -52,6 +52,22 @@ as the artifact `archive-publication-opensuse-leap-16.1` and is dispatch-only
 until its first publication passed install verification and the schedule is
 approved. Everything below that names 16.0 applies to 16.1 with the version
 changed.
+
+SUSE Linux Enterprise Server 16 shares its binaries with Leap 16, so the
+Leap 16 repositories are the packages for SLES 16 as well; there is no
+separate SLES build. The Leap 16.0 verification job also installs the
+published core packages in the free SLE BCI 16.0 image
+(`registry.suse.com/bci/bci-base:16.0`). That lane does not fail the run yet
+and skips `rsyslog-full`, because the BCI repository is only a subset of
+SLES and lacks some add-on dependencies such as qpid-proton.
+
+openSUSE Tumbleweed is a build-only test target
+(`opensuse_tumbleweed_daily_stable.yml`, `OPENSUSE_LEAP_RELEASE=tumbleweed`,
+dist tag `.tw`). It builds against Tumbleweed's current source RPM and keeps
+the packages as workflow artifacts; nothing is published to the archive.
+SLES 15 SP7 is not a target yet: its libraries are too old for the current
+feature set, so it follows once rsyslog builds against its own support
+libraries.
 ## Archive layout and retention
 
 The repository URL ends in:
