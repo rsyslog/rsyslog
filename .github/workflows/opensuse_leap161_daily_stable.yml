@@ -24,9 +24,11 @@ name: opensuse leap 16.1 daily stable
         required: false
         default: false
         type: boolean
-  # No schedule while the target is being brought up: the cron comes with
-  # the maintainer's go once the first publication passed its install
-  # verification, so enabling the workflow starts no daily runs.
+  # Daily schedule enabled with the maintainer's go (2026-12-26). The
+  # OPENSUSE_LEAP161_DAILY_STABLE_ENABLED variable defaults to true when unset;
+  # set it to false to pause scheduled runs without a code change.
+  schedule:
+    - cron: '22 5 * * *'
 
 concurrency:
   group: opensuse-leap161-daily-stable

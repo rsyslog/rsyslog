@@ -185,6 +185,19 @@ for line in source_lines:
     )
     if checked.returncode == 0:
         print(f"Alpine patch already in packaged source: {token}")
+        continue
+    # git apply wants exact context.  A backport made for an older release
+    # can sit in the source with shifted context; treat it as applied only
+    # when it no longer applies forward and its reverse applies with the
+    # usual patch(1) fuzz, which is what abuild's patch step would detect.
+    def patch_dry_run(*extra):
+        return subprocess.run(
+            ["patch", "-p1", "--dry-run", "--batch", "--force", "-s", *extra,
+             "-i", str(patch.resolve())],
+            cwd=source_dir, capture_output=True, check=False,
+        ).returncode == 0
+    if not patch_dry_run() and patch_dry_run("-R"):
+        print(f"Alpine patch already in packaged source (shifted context): {token}")
     else:
         kept.append(line)
 text = text[:source_assignment.start("body")] + "".join(kept) + text[source_assignment.end("body"):]

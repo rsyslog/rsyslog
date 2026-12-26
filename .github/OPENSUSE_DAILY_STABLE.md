@@ -48,9 +48,9 @@ openSUSE Leap 16.1 uses the same procedure through
 `devtools/release/opensuse-daily-stable.sh`; its `OPENSUSE_LEAP_RELEASE`
 variable (default `16.0`) selects the `.lp161`-style dist tag and the
 changelog text. Leap 16.1 publishes to `rpm/daily-stable/opensuse/leap/16.1`
-as the artifact `archive-publication-opensuse-leap-16.1` and is dispatch-only
-until its first publication passed install verification and the schedule is
-approved. Everything below that names 16.0 applies to 16.1 with the version
+as the artifact `archive-publication-opensuse-leap-16.1` and runs daily at
+05:22 UTC since 2026-12-26 (`OPENSUSE_LEAP161_DAILY_STABLE_ENABLED=false`
+pauses it). Everything below that names 16.0 applies to 16.1 with the version
 changed.
 
 SUSE Linux Enterprise Server 16 shares its binaries with Leap 16, so the
