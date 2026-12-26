@@ -32,6 +32,8 @@ name: sister library packages
           - fedora-44
           - fedora-45
           - amazonlinux-2023
+          - opensuse-leap-16.0
+          - opensuse-leap-16.1
           - alpine-3.23
           - alpine-3.24
           - alpine-3.25
@@ -272,6 +274,9 @@ jobs:
             amazonlinux-2023)
               images='[{"name":"Amazon Linux","image":"amazonlinux:2023"}]'
               ;;
+            opensuse-leap-16.0 | opensuse-leap-16.1)
+              images="[{\"name\":\"openSUSE Leap\",\"image\":\"opensuse/leap:${TARGET#opensuse-leap-}\"}]"
+              ;;
             *)
               echo "::error::no verification images for $TARGET"
               exit 1
@@ -342,6 +347,7 @@ jobs:
       BUILD_LIST: ${{ needs.plan.outputs.build_list }}
       DEP_REPO_URL: ${{ needs.plan.outputs.dep_repo_url }}
       RPM_ARCH: ${{ matrix.arch }}
+      EXPECTED_GPG_FINGERPRINT: ${{ vars.DEBIAN_DAILY_STABLE_GPG_FINGERPRINT }}
     steps:
       - name: Checkout archive automation
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -360,6 +366,21 @@ jobs:
           (cd sister-lib-sources && sha256sum -c SHA256SUMS)
           eval "$("$HELPER" target-config "$TARGET")"
           export TARGET_BUILD_MODE
+          # The library repository's key is checked against the pinned
+          # fingerprint here and handed to the build read-only, so the
+          # build never trusts a key it fetched itself.
+          mkdir -p "$RUNNER_TEMP/archive-key"
+          if [ "$DEP_REPO_URL" != - ]; then
+            curl -fsSL "$DEP_REPO_URL/rsyslog-archive-keyring.asc" \
+              -o "$RUNNER_TEMP/archive-key/rsyslog-archive-keyring.asc"
+            key_fpr="$(gpg --batch --with-colons --show-keys \
+              "$RUNNER_TEMP/archive-key/rsyslog-archive-keyring.asc" |
+              awk -F: '$1=="pub" {n++} $1=="fpr" && n==1 && !done {print $10; done=1} END {if (n!=1) exit 1}')"
+            [ -n "$EXPECTED_GPG_FINGERPRINT" ] && [ "$key_fpr" = "$EXPECTED_GPG_FINGERPRINT" ] || {
+              echo "::error::library repository key does not match the pinned fingerprint"
+              exit 1
+            }
+          fi
           # A package build, not a test phase: failures here are build or
           # dependency problems and stay outside ci-flake-phase.sh.
           # TARGET_BUILD_MODE mock: Mock in an EL container (needs
@@ -370,6 +391,7 @@ jobs:
             -e TARGET -e BUILD_LIST -e DEP_REPO_URL -e RPM_ARCH -e HELPER \
             -e TARGET_BUILD_MODE \
             -v "$GITHUB_WORKSPACE:/workspace:ro" -v "$RUNNER_TEMP/build-out:/build-out" \
+            -v "$RUNNER_TEMP/archive-key:/archive-key:ro" \
             -w /workspace \
             "$TARGET_BUILD_IMAGE" bash -lc '
               set -euo pipefail
@@ -378,6 +400,8 @@ jobs:
                   dnf -q -y install epel-release &&
                     dnf -q -y install mock mock-core-configs rpm-build &&
                     break
+                elif [ "$TARGET_BUILD_MODE" = zypper ]; then
+                  zypper -n install findutils gzip rpm-build tar && break
                 else
                   # --allowerasing: Amazon Linux ships curl-minimal and
                   # gnupg2-minimal.
@@ -385,7 +409,11 @@ jobs:
                     tar "dnf-command(builddep)" && break
                 fi
                 [ "$attempt" -lt 3 ] || exit 1
-                dnf -q clean all || true
+                if [ "$TARGET_BUILD_MODE" = zypper ]; then
+                  zypper -n clean --all || true
+                else
+                  dnf -q clean all || true
+                fi
                 sleep "$((attempt * 15))"
               done
               # shellcheck disable=SC2086 # build list is word-split
@@ -727,7 +755,12 @@ jobs:
       - name: Install verification tools
         # --allowerasing: Amazon Linux images ship curl-minimal and
         # gnupg2-minimal, which conflict with the full packages.
-        run: dnf -y install --allowerasing ca-certificates curl gnupg2 python3 rpm tar gzip
+        run: |
+          if command -v zypper >/dev/null; then
+            zypper -n install ca-certificates curl gpg2 python3 rpm tar gzip
+          else
+            dnf -y install --allowerasing ca-certificates curl gnupg2 python3 rpm tar gzip
+          fi
 
       - name: Checkout archive automation
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -781,10 +814,16 @@ jobs:
               awk -F: '$1=="pub" {want=1} $1=="fpr" && want {print $10; want=0}')"
             [ "$key_fpr" = "$EXPECTED_GPG_FINGERPRINT" ]
             rpm --import /tmp/rsyslog-archive-keyring.asc
-            curl -fsSL "$ARCHIVE_PUBLIC_URL/rsyslog-libs-$TARGET.repo" \
-              -o /etc/yum.repos.d/rsyslog-libs.repo
-            dnf -y makecache --refresh
             eval "$(devtools/release/sister-lib-packages.sh target-config "$TARGET")"
+            if [ "$TARGET_BUILD_MODE" = zypper ]; then
+              curl -fsSL "$ARCHIVE_PUBLIC_URL/rsyslog-libs-$TARGET.repo" \
+                -o /etc/zypp/repos.d/rsyslog-libs.repo
+              zypper -n refresh
+            else
+              curl -fsSL "$ARCHIVE_PUBLIC_URL/rsyslog-libs-$TARGET.repo" \
+                -o /etc/yum.repos.d/rsyslog-libs.repo
+              dnf -y makecache --refresh
+            fi
             [ -n "$TARGET_DIST_TAG" ]
             packages=()
             for entry in $BUILD_LIST; do
@@ -800,11 +839,25 @@ jobs:
                 # keeps its preinstalled libestr 0.1.11), so ask for ours.
                 *) request="$version${TARGET_RELEASE_PREFIX:+-$TARGET_RELEASE_PREFIX*}" ;;
               esac
-              name="$(devtools/release/sister-lib-packages.sh package-name "$TARGET" "$library")"
-              packages+=("$name-$request" "$name-devel-$request")
-              [ "$library" != liblognorm ] || packages+=("$name-utils-$request")
+              while IFS= read -r name; do
+                if [ "$TARGET_BUILD_MODE" != zypper ]; then
+                  packages+=("$name-$request")
+                elif [ "${request%\*}" != "$request" ]; then
+                  # zypper takes capabilities, not dnf-style name globs.
+                  # An edition without release pins the upstream version
+                  # and matches any release; ours (200000.x) sorts above
+                  # the distribution's, and the check below asserts it.
+                  packages+=("$name = $version")
+                else
+                  packages+=("$name = $request")
+                fi
+              done < <(devtools/release/sister-lib-packages.sh install-names "$TARGET" "$library")
             done
-            dnf -y install "${packages[@]}"
+            if [ "$TARGET_BUILD_MODE" = zypper ]; then
+              zypper -n install "${packages[@]}"
+            else
+              dnf -y install "${packages[@]}"
+            fi
             for entry in $BUILD_LIST; do
               library="${entry%%=*}"
               version="${entry#*=}"
