@@ -24,3 +24,17 @@ libraries for other dependencies.
 As such, we added a suppression for the `libmysqlclient` stack frames in
 `tests/tsan-rt.supp`, but keep the default behavior for normal builds
 unchanged.
+
+## Connects are serialized
+
+One part of `libmysqlclient` is not safe between workers:
+`mysql_real_connect()` reads the client option files into process-wide state
+without a lock. Concurrent first connects can corrupt the heap. The module
+therefore lets only one worker at a time into `mysql_real_connect()`
+(`connect_serialized()`). Workers stay cancellable while they wait, because
+queues are shut down one after the other. The suppression
+for `libmysqlclient` also hides this race from TSAN, so
+`tests/mysql-connect-serialized.sh` checks for overlapping calls directly.
+
+A connect to a server that does not answer delays the connects of all other
+ommysql workers and actions. Established connections are not affected.
