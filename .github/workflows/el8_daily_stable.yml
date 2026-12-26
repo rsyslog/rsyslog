@@ -47,8 +47,10 @@ env:
   PACKAGE_DISTRO_VERSION: '8'
   ARCHIVE_PREFIX: rpm/daily-stable/el/8
   ARCHIVE_PUBLIC_URL: https://packages.rsyslog.com/rpm/daily-stable/el/8
-  # EL8 has no usable libfastjson/liblognorm/librelp/libestr; ours are
-  # published separately (sister_lib_packages.yml) under this prefix.
+  # Our own libestr/libfastjson/liblognorm/librelp, built from their release
+  # tags by sister_lib_packages.yml (order: .github/package-build-graph.yml).
+  # rsyslog builds against them, and each publication copies the newest of
+  # them into this index, so that users need only this one repository.
   LIBS_ARCHIVE_URL: https://packages.rsyslog.com/rpm/libs/el/8
 
 jobs:
@@ -538,6 +540,24 @@ jobs:
             "$ARCHIVE_GPG_FINGERPRINT" \
             $PACKAGE_REPOSITORY_ARCHITECTURES SRPMS
 
+      - name: Copy our library packages into the index
+        run: |
+          set -euo pipefail
+          # After signing: the library packages keep their own signatures
+          # and bytes.  Only the newest of each name that the index does not
+          # list yet is added; the source RPMs go in once, with the first
+          # architecture.
+          first_arch=""
+          for arch in $PACKAGE_REPOSITORY_ARCHITECTURES; do
+            "$RPM_DAILY_STABLE_HELPER" import-packages \
+              "$LIBS_ARCHIVE_URL" "$ARCHIVE_GPG_FINGERPRINT" rpm-repo "$arch" \
+              "el8-daily-stable-artifacts/$arch/rpms"
+            [ -n "$first_arch" ] || first_arch="$arch"
+          done
+          "$RPM_DAILY_STABLE_HELPER" import-packages \
+            "$LIBS_ARCHIVE_URL" "$ARCHIVE_GPG_FINGERPRINT" rpm-repo SRPMS \
+            "el8-daily-stable-artifacts/$first_arch/srpm"
+
       - name: Generate signed incremental RPM repositories
         run: |
           for arch in $PACKAGE_REPOSITORY_ARCHITECTURES; do
@@ -579,14 +599,6 @@ jobs:
           gpgcheck=1
           repo_gpgcheck=1
           gpgkey=$ARCHIVE_PUBLIC_URL/rsyslog-archive-keyring.asc
-
-          [rsyslog-libs]
-          name=rsyslog libraries for Enterprise Linux 8 - \$basearch
-          baseurl=$LIBS_ARCHIVE_URL/\$basearch
-          enabled=1
-          gpgcheck=1
-          repo_gpgcheck=1
-          gpgkey=$LIBS_ARCHIVE_URL/rsyslog-archive-keyring.asc
           EOF
 
       - name: Collect archive publication
@@ -829,9 +841,8 @@ jobs:
             printf '%s\n' '[rsyslog-daily-stable]' \
               "baseurl=$ARCHIVE_PUBLIC_URL/\$basearch" 'enabled=1' 'gpgcheck=1' 'repo_gpgcheck=1' \
               gpgkey=file:///tmp/rsyslog-archive-keyring.asc > /etc/yum.repos.d/rsyslog-daily-stable.repo
-            printf '%s\n' '[rsyslog-libs]' \
-              "baseurl=$LIBS_ARCHIVE_URL/\$basearch" 'enabled=1' 'gpgcheck=1' 'repo_gpgcheck=1' \
-              gpgkey=file:///tmp/rsyslog-archive-keyring.asc > /etc/yum.repos.d/rsyslog-libs.repo
+            # Deliberately no second repository: the daily-stable index
+            # carries our libraries, users need nothing else.
             dnf -y makecache --refresh
             dnf -y install \
               "rsyslog-$EXPECTED_EVR" \
@@ -883,6 +894,31 @@ jobs:
                 exit 1
               fi
             done
+            # rsyslog must run on our own libraries, not on those of EL8: every
+            # installed provider of their sonames must be signed by the
+            # archive key.  libestr and libfastjson are always required.
+            key_id="$(printf '%s' "$EXPECTED_GPG_FINGERPRINT" | cut -c25-40 | tr 'A-F' 'a-f')"
+            own_libs=""
+            for soname in libestr.so.0 libfastjson.so.4 liblognorm.so.5 librelp.so.0; do
+              provider="$(rpm -q --whatprovides "$soname()(64bit)" \
+                --qf '%{NAME}-%{VERSION}-%{RELEASE} %{RSAHEADER:pgpsig}\n' 2>/dev/null)" ||
+                continue
+              echo "$soname: $provider"
+              case "$provider" in
+                *"Key ID $key_id"*) own_libs="$own_libs $soname" ;;
+                *)
+                  echo "$soname is not provided by our own library package" >&2
+                  exit 1
+                  ;;
+              esac
+            done
+            case "$own_libs" in
+              *libestr.so.0*libfastjson.so.4*) ;;
+              *)
+                echo "rsyslog does not use our libestr and libfastjson:$own_libs" >&2
+                exit 1
+                ;;
+            esac
             rsyslogd -v
             devtools/release/package-feature-smoke.sh
             # The images have neither EPEL nor CRB enabled, so this lists

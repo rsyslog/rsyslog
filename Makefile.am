@@ -32,7 +32,9 @@ EXTRA_DIST = \
 	devtools/release/archive-store-server.sh \
 	devtools/release/archive-publication.sh \
 	devtools/release/debian-daily-stable.sh \
-	devtools/release/rpm-daily-stable.sh
+	devtools/release/rpm-daily-stable.sh \
+	devtools/release/sister-lib-packages.sh \
+	.github/package-build-graph.yml
 
 EXTRA_DIST += \
 	devtools/prepare-flake-evidence.py \

@@ -14,6 +14,7 @@ Commands:
   sign-rpms <artifact-dir> <fingerprint>
   generate-repo <artifact-dir> <repo-dir> <arch> <fingerprint> <passphrase-file>
   fetch-verified-metadata <public-url> <repo-dir> <expected-fingerprint> <repo-subdir>...
+  import-packages <source-url> <expected-fingerprint> <repo-dir> <repo-subdir> <dest-dir>
   verify-repo <repo-url> <arch> <expected-evr> <expected-fingerprint>
   manifest <artifact-dir> <expected-evr> <arch> <channel> <distro> <distro-version>
 
@@ -522,8 +523,20 @@ create_repo_generation() {
         ! -name '*.src.rpm' -exec cp -a {} "$new_dir/Packages/" \;
       ;;
     source)
-      find "$package_dir" -maxdepth 1 -type f -name '*.src.rpm' \
-        -exec cp -a {} "$new_dir/Packages/" \;
+      # Every architecture builds the same source RPM, but the bytes differ
+      # (build time, signature).  Keep the first one that the index lists:
+      # a second copy under the same file name would replace the published
+      # file while the merged index still names the first checksum.
+      local listed srpm
+      listed="$(repo_package_entries "$previous_dir" | awk '{print $5}')" ||
+        die "cannot read the package list of $previous_dir"
+      while IFS= read -r -d '' srpm; do
+        if grep -Fqx "Packages/${srpm##*/}" <<< "$listed"; then
+          echo "Keeping the listed ${srpm##*/}; skipping this build's copy"
+          continue
+        fi
+        cp -a "$srpm" "$new_dir/Packages/"
+      done < <(find "$package_dir" -maxdepth 1 -type f -name '*.src.rpm' -print0)
       ;;
     *) die "unknown repository package kind: $package_kind" ;;
   esac
@@ -583,6 +596,13 @@ cmd_generate_repo() {
   create_repo_generation \
     "$artifact_dir/srpm" "$previous_dir/SRPMS" "$work_dir/SRPMS" source
 
+  # Packages written by an earlier generate-repo call of this run (the
+  # source RPMs of the first architecture) stay part of the publication.
+  if [ -d "$repo_dir/SRPMS/Packages" ]; then
+    find "$repo_dir/SRPMS/Packages" -maxdepth 1 -type f -name '*.rpm' \
+      -exec sh -c 'for f; do [ -e "$0/${f##*/}" ] || cp -a "$f" "$0/"; done' \
+      "$work_dir/SRPMS/Packages" {} +
+  fi
   rm -rf "${repo_dir:?}/$arch" "$repo_dir/SRPMS"
   mkdir -p "$repo_dir"
   mv "$work_dir/$arch" "$repo_dir/$arch"
@@ -848,6 +868,235 @@ cmd_fetch_verified_metadata() (
   done
 )
 
+# Print one "<name> <arch> <epoch>:<ver>-<rel> <sha256> <href>" line per
+# package of the primary metadata of the repository <repo-subdir-dir>, whose
+# repodata/repomd.xml and listed files fetch-verified-metadata has already
+# verified.  Nothing is printed if the repository has no metadata yet.  The
+# primary checksum is checked again and every location must be a plain file
+# directly below Packages/.
+repo_package_entries() {
+  [ -f "$1/repodata/repomd.xml" ] || return 0
+  python3 -I - "$1" <<'PY'
+import gzip
+import hashlib
+import pathlib
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+REPO = "{http://linux.duke.edu/metadata/repo}"
+COMMON = "{http://linux.duke.edu/metadata/common}"
+HREF = re.compile(r"^Packages/[A-Za-z0-9._+~^-]+\.rpm$")
+FIELD = re.compile(r"^[A-Za-z0-9._+~^-]+$")
+
+
+def fail(message):
+    raise SystemExit(f"package metadata: {message}")
+
+
+root_dir = pathlib.Path(sys.argv[1])
+repomd = ET.parse(root_dir / "repodata" / "repomd.xml").getroot()
+primary = repomd.find(REPO + "data[@type='primary']")
+if primary is None:
+    fail("repomd.xml has no primary entry")
+href = primary.find(REPO + "location").get("href")
+digest = primary.findtext(REPO + "checksum").strip().lower()
+path = root_dir / href
+if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+    fail(f"{href} does not match its sha256 in repomd.xml")
+opener = gzip.open if href.endswith(".gz") else open
+with opener(path, "rb") as stream:
+    for _, element in ET.iterparse(stream, events=("end",)):
+        if element.tag != COMMON + "package":
+            continue
+        name = element.findtext(COMMON + "name") or ""
+        arch = element.findtext(COMMON + "arch") or ""
+        version = element.find(COMMON + "version")
+        checksum = element.find(COMMON + "checksum")
+        location = element.find(COMMON + "location")
+        if version is None or checksum is None or location is None:
+            fail(f"incomplete entry for {name!r}")
+        evr = "{}:{}-{}".format(
+            version.get("epoch") or "0", version.get("ver") or "", version.get("rel") or ""
+        )
+        package_href = location.get("href") or ""
+        package_digest = (checksum.text or "").strip().lower()
+        if checksum.get("type") != "sha256" or not re.fullmatch(r"[0-9a-f]{64}", package_digest):
+            fail(f"{name}: checksum is missing or not sha256")
+        if not HREF.match(package_href) or location.get(
+            "{http://www.w3.org/XML/1998/namespace}base"
+        ) is not None:
+            fail(f"{name}: unsafe location href {package_href!r}")
+        if not all(FIELD.match(value) for value in (name, arch)) or not re.fullmatch(
+            r"[0-9]+:[A-Za-z0-9._+~^]+-[A-Za-z0-9._+~^]+", evr
+        ):
+            fail(f"unexpected package fields: {name!r} {arch!r} {evr!r}")
+        print(f"{name} {arch} {evr} {package_digest} {package_href}")
+        element.clear()
+PY
+}
+
+# Read "<name> <arch> <epoch>:<ver>-<rel> ..." lines (repo_package_entries)
+# on stdin and print only the line with the highest EVR (RPM ordering) of
+# every name and arch.
+newest_package_entries() {
+  python3 -I -c '
+import sys
+
+
+def segments(text):
+    i = 0
+    while i < len(text):
+        c = text[i]
+        if c in "~^":
+            yield c
+            i += 1
+        elif c.isdigit():
+            j = i
+            while j < len(text) and text[j].isdigit():
+                j += 1
+            yield ("n", text[i:j])
+            i = j
+        elif c.isalpha():
+            j = i
+            while j < len(text) and text[j].isalpha():
+                j += 1
+            yield ("a", text[i:j])
+            i = j
+        else:
+            i += 1
+
+
+def vercmp(a, b):
+    """rpmvercmp(): -1, 0 or 1."""
+    if a == b:
+        return 0
+    sa, sb = list(segments(a)), list(segments(b))
+    i = 0
+    while True:
+        x = sa[i] if i < len(sa) else None
+        y = sb[i] if i < len(sb) else None
+        i += 1
+        if x == "~" or y == "~":
+            if x != "~":
+                return 1
+            if y != "~":
+                return -1
+            continue
+        if x == "^" or y == "^":
+            if x is None:
+                return -1
+            if y is None:
+                return 1
+            if x != "^":
+                return 1
+            if y != "^":
+                return -1
+            continue
+        if x is None or y is None:
+            if x is None and y is None:
+                return 0
+            return -1 if x is None else 1
+        if x[0] != y[0]:
+            return 1 if x[0] == "n" else -1
+        if x[0] == "n":
+            p, q = int(x[1]), int(y[1])
+        else:
+            p, q = x[1], y[1]
+        if p != q:
+            return 1 if p > q else -1
+
+
+def evrcmp(a, b):
+    ea, rest_a = a.split(":", 1)
+    eb, rest_b = b.split(":", 1)
+    if int(ea) != int(eb):
+        return 1 if int(ea) > int(eb) else -1
+    va, ra = rest_a.rsplit("-", 1)
+    vb, rb = rest_b.rsplit("-", 1)
+    return vercmp(va, vb) or vercmp(ra, rb)
+
+
+best = {}
+for line in sys.stdin:
+    fields = line.split()
+    if not fields:
+        continue
+    key = (fields[0], fields[1])
+    if key not in best or evrcmp(fields[2], best[key][2]) > 0:
+        best[key] = fields
+for key in sorted(best):
+    print(" ".join(best[key]))
+'
+}
+
+# Copy the newest package of every name and arch of the repository
+# <source-url>/<repo-subdir>, which must be signed by <expected-fingerprint>
+# (see fetch-verified-metadata), into
+# <dest-dir>, byte for byte, unless the verified metadata already in
+# <repo-dir>/<repo-subdir> lists the same package.  Every download must match
+# the sha256 of the signed source metadata.  A package that the target index
+# lists with the same name, arch and EVR but other content is an error,
+# because the copy could never be published under the same file name.  The
+# packages keep their original signatures: run this after sign-rpms.
+cmd_import_packages() (
+  [ "$#" -eq 5 ] ||
+    die "usage: import-packages <source-url> <expected-fingerprint> <repo-dir> <repo-subdir> <dest-dir>"
+  local source_url="${1%/}"
+  local expected_fpr="$2"
+  local repo_dir="$3"
+  local subdir="$4"
+  local dest_dir="$5"
+  local tmp_dir cleanup_command name arch evr digest href file
+  local previous_digest previous_entries source_entries imported=0 present=0
+  local -A previous=()
+
+  tmp_dir="$(mktemp -d)"
+  printf -v cleanup_command 'rm -rf -- %q' "$tmp_dir"
+  # shellcheck disable=SC2064 # expand now, locals are gone in the trap
+  trap "$cleanup_command" EXIT
+
+  # Run in a child shell: fetch-verified-metadata installs its own EXIT trap.
+  bash "${BASH_SOURCE[0]}" fetch-verified-metadata \
+    "$source_url" "$tmp_dir/source" "$expected_fpr" "$subdir" ||
+    die "cannot verify the metadata of $source_url/$subdir"
+
+  previous_entries="$(repo_package_entries "$repo_dir/$subdir")" ||
+    die "cannot read the package list of $repo_dir/$subdir"
+  source_entries="$(repo_package_entries "$tmp_dir/source/$subdir")" ||
+    die "cannot read the package list of $source_url/$subdir"
+  source_entries="$(newest_package_entries <<< "$source_entries")" ||
+    die "cannot select the newest packages of $source_url/$subdir"
+  while IFS=' ' read -r name arch evr digest href; do
+    [ -n "$name" ] || continue
+    previous["$name $arch $evr"]="$digest"
+  done <<< "$previous_entries"
+
+  mkdir -p "$dest_dir"
+  while IFS=' ' read -r name arch evr digest href; do
+    [ -n "$name" ] || continue
+    previous_digest="${previous["$name $arch $evr"]:-}"
+    if [ -n "$previous_digest" ]; then
+      [ "$previous_digest" = "$digest" ] ||
+        die "$name-$evr.$arch is already published with other content"
+      present=$((present + 1))
+      continue
+    fi
+    file="$dest_dir/${href#Packages/}"
+    [ ! -e "$file" ] || die "$file exists already"
+    http_fetch "$source_url/$subdir/$href" "$file.part" ||
+      die "cannot download $source_url/$subdir/$href"
+    [ "$(sha256sum "$file.part" | awk '{print $1}')" = "$digest" ] || {
+      rm -f "$file.part"
+      die "$subdir/$href does not match the sha256 in the signed metadata"
+    }
+    mv "$file.part" "$file"
+    echo "Imported $subdir/$href ($digest)"
+    imported=$((imported + 1))
+  done <<< "$source_entries"
+  echo "Imported $imported package(s) from $source_url/$subdir, $present already listed"
+)
+
 cmd_verify_repo() {
   local repo_url="$1"
   local arch="$2"
@@ -995,6 +1244,7 @@ case "$command" in
   sign-rpms) shift; cmd_sign_rpms "$@" ;;
   generate-repo) shift; cmd_generate_repo "$@" ;;
   fetch-verified-metadata) shift; cmd_fetch_verified_metadata "$@" ;;
+  import-packages) shift; cmd_import_packages "$@" ;;
   verify-repo) shift; cmd_verify_repo "$@" ;;
   manifest) shift; cmd_manifest "$@" ;;
   *) usage; exit 2 ;;

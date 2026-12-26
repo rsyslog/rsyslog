@@ -108,6 +108,8 @@ skip *mmjsontransform-output*
 # Debian archive publication is covered in the package test lane.
 skip daily-stable-archive-publication.sh
 skip daily-stable-rpm-metadata-fetch.sh
+skip daily-stable-rpm-import-packages.sh
+skip package-build-graph.sh
 
 # mmanon simple IPv4 at message start: platform-independent string walk whose
 # real oracle is the sanitizer lane on Linux; both frontends covered there.
