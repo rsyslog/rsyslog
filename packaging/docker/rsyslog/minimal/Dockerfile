@@ -7,6 +7,14 @@ ARG UBUNTU_VERSION="24.04"
 ARG RSYSLOG_IMG_VERSION="unset" # New ARG to pick up version from Makefile
 ARG RSYSLOG_APT_PPA="ppa:adiscon/v8-stable"
 ARG RSYSLOG_APT_ORIGIN="LP-PPA-adiscon-v8-stable"
+# Set RSYSLOG_APT_ARCHIVE_URL (and RSYSLOG_APT_SUITE) to install from the
+# project's own package archive instead of the PPA.
+ARG RSYSLOG_APT_ARCHIVE_URL=""
+ARG RSYSLOG_APT_SUITE=""
+# Fingerprint of the archive signing key. Required with the archive: the build
+# fails unless the downloaded key file holds exactly this one key.
+ARG RSYSLOG_APT_KEY_FINGERPRINT=""
+ARG RSYSLOG_PACKAGES="rsyslog rsyslog-omstdout"
 ARG BUILD_DATE="unknown"
 ARG VCS_REF="unknown"
 
@@ -17,6 +25,10 @@ ARG UBUNTU_VERSION
 ARG RSYSLOG_IMG_VERSION
 ARG RSYSLOG_APT_PPA
 ARG RSYSLOG_APT_ORIGIN
+ARG RSYSLOG_APT_ARCHIVE_URL
+ARG RSYSLOG_APT_SUITE
+ARG RSYSLOG_APT_KEY_FINGERPRINT
+ARG RSYSLOG_PACKAGES
 ARG BUILD_DATE
 ARG VCS_REF
 
@@ -49,7 +61,24 @@ RUN apt-get update && \
     apt-get install -y --no-install-recommends \
         software-properties-common \
         ca-certificates \
-    && add-apt-repository -y "${RSYSLOG_APT_PPA}" \
+    && if [ -n "${RSYSLOG_APT_ARCHIVE_URL}" ]; then \
+        apt-get install -y --no-install-recommends curl gnupg \
+        && curl -fsSL "${RSYSLOG_APT_ARCHIVE_URL}/rsyslog-archive-keyring.asc" \
+            -o /tmp/rsyslog-archive-keyring.asc \
+        && expected="$(printf '%s' "${RSYSLOG_APT_KEY_FINGERPRINT}" | tr -d ' ' | tr 'a-f' 'A-F')" \
+        && actual="$(gpg --show-keys --with-colons /tmp/rsyslog-archive-keyring.asc \
+            | awk -F: '$1 == "pub" { want = 1 } $1 == "fpr" && want { print $10; want = 0 }')" \
+        && if [ -z "$expected" ] || [ "$actual" != "$expected" ]; then \
+            echo "archive key file must hold exactly the pinned key; found: $actual" >&2; exit 1; \
+        fi \
+        && gpg --dearmor -o /usr/share/keyrings/rsyslog-archive-keyring.gpg \
+            /tmp/rsyslog-archive-keyring.asc \
+        && echo "deb [signed-by=/usr/share/keyrings/rsyslog-archive-keyring.gpg] ${RSYSLOG_APT_ARCHIVE_URL} ${RSYSLOG_APT_SUITE} main" \
+            > /etc/apt/sources.list.d/rsyslog-archive.list \
+        && apt-get purge -y --auto-remove curl gnupg; \
+    else \
+        add-apt-repository -y "${RSYSLOG_APT_PPA}"; \
+    fi \
     && printf '%s\n' \
         'Package: rsyslog*' \
         "Pin: release o=${RSYSLOG_APT_ORIGIN}" \
@@ -60,7 +89,7 @@ RUN apt-get update && \
         'Pin-Priority: -1' \
         > /etc/apt/preferences.d/rsyslog-adiscon \
     && apt-get -o APT::Update::Error-Mode=any update && \
-    apt-get install -y --no-install-recommends tzdata rsyslog rsyslog-omstdout \
+    apt-get install -y --no-install-recommends tzdata ${RSYSLOG_PACKAGES} \
     && apt-get purge -y --auto-remove software-properties-common \
     && apt-get autoremove -y \
     && apt-get clean \

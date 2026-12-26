@@ -10,6 +10,9 @@ ARG UBUNTU_VERSION="24.04" # Inherited from base, but good to keep for consisten
 ARG RSYSLOG_IMG_VERSION="unset" # Version passed from Makefile for image metadata
 ARG BUILD_DATE="unknown"
 ARG VCS_REF="unknown"
+# Packages this layer adds. The Makefile overrides the list when the image
+# family is built from the package archive (PACKAGE_SOURCE=archive).
+ARG RSYSLOG_PACKAGES="rsyslog-imdocker"
 
 # Use the rsyslog/rsyslog (standard) image as the base.
 # This ensures common modules and core rsyslog setup is inherited.
@@ -21,6 +24,7 @@ ARG RSYSLOG_IMG_VERSION
 ARG BASE_IMAGE_TAG
 ARG BUILD_DATE
 ARG VCS_REF
+ARG RSYSLOG_PACKAGES
 
 # The standard base image defaults to syslog:adm; switch back to root for
 # package installation in this derived image. Common dockerlogs deployments
@@ -49,7 +53,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 # This module is necessary to read logs directly from the Docker daemon's logging driver.
 # apt-get update is run to ensure the package lists are fresh before installing.
 RUN apt-get -o APT::Update::Error-Mode=any update && \
-    apt-get install -y --no-install-recommends rsyslog-imdocker && \
+    apt-get install -y --no-install-recommends ${RSYSLOG_PACKAGES} && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 

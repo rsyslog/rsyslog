@@ -9,6 +9,9 @@ ARG UBUNTU_VERSION="24.04" # Inherited from base, but good to keep for consisten
 ARG RSYSLOG_IMG_VERSION="unset" # Version passed from Makefile for image metadata
 ARG BUILD_DATE="unknown"
 ARG VCS_REF="unknown"
+# Packages this layer adds. The Makefile overrides the list when the image
+# family is built from the package archive (PACKAGE_SOURCE=archive).
+ARG RSYSLOG_PACKAGES="rsyslog-imhttp rsyslog-omhttp"
 
 # Use the rsyslog/rsyslog-minimal image as the base.
 # This ensures all the core rsyslog setup (PPA, basic install, permissions) is inherited.
@@ -20,6 +23,7 @@ ARG RSYSLOG_IMG_VERSION
 ARG BASE_IMAGE_TAG
 ARG BUILD_DATE
 ARG VCS_REF
+ARG RSYSLOG_PACKAGES
 
 # The base image defaults to syslog:adm; switch back to root for package
 # installation in this derived image.
@@ -49,7 +53,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 # - rsyslog-omhttp: For forwarding logs via HTTP.
 # apt-get update is run to ensure the package lists are fresh before installing.
 RUN apt-get -o APT::Update::Error-Mode=any update && \
-    apt-get install -y --no-install-recommends tzdata rsyslog-imhttp rsyslog-omhttp && \
+    apt-get install -y --no-install-recommends tzdata ${RSYSLOG_PACKAGES} && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 
