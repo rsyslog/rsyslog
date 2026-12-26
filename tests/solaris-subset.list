@@ -107,6 +107,10 @@ skip yaml-mmcount-*
 skip mmfields-numbered.sh
 skip yaml-mmfields-numbered.sh
 
+# omfile directory ownership checks: need an LD_PRELOAD helper; Linux only.
+skip omfile-dirgroup-swap.sh
+skip yaml-omfile-dirgroup-swap.sh
+
 # Redis output: needs a redis-server, no portability relevance.
 skip omhiredis-*
 

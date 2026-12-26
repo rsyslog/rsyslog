@@ -676,6 +676,7 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	omfile-read-only-errmsg.sh \
 	omfile-followsymlinks.sh \
 	omfile-followsymlinks-legacy.sh \
+	omfile-dirgroup-swap.sh \
 	omfile-null-filename.sh \
 	omfile-whitespace-filename.sh \
 	omfile-read-only.sh \
@@ -1236,6 +1237,7 @@ TESTS_LIBYAML_NET_SENDTIMEOUT = \
 	yaml-omfwd-tcp-sendtimeout.sh
 
 TESTS_LIBYAML = \
+	yaml-omfile-dirgroup-swap.sh \
 	yaml-imuxsock-annotate-escape.sh \
 	yaml-ompipe-module-template.sh \
 	yaml-imuxsock-timestamp-rewrite.sh \
@@ -4098,6 +4100,14 @@ check_LTLIBRARIES += liboverride_getaddrinfo.la
 liboverride_getaddrinfo_la_SOURCES = override_getaddrinfo.c
 liboverride_getaddrinfo_la_CFLAGS =
 liboverride_getaddrinfo_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
+
+if OS_LINUX
+check_LTLIBRARIES += liboverride_mkdir_swap.la
+liboverride_mkdir_swap_la_SOURCES = override_mkdir_swap.c
+liboverride_mkdir_swap_la_CFLAGS =
+liboverride_mkdir_swap_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
+liboverride_mkdir_swap_la_LIBADD = $(DL_LIBS)
+endif # if OS_LINUX
 
 if ENABLE_IMPTCP
 check_LTLIBRARIES += liboverride_epoll_ctl.la

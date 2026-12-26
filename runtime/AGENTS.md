@@ -207,6 +207,12 @@ collection, and process orchestration).
   `tests/yaml-imtcp-ratelimit-first-drop.sh` covers burst-one admission and the
   first-drop label through YAML and requires imtcp and libyaml.
 
+- `srutils.c` `makeFileParentDirs` ownership handling is covered by
+  `tests/omfile-dirgroup-swap.sh` and its YAML companion
+  `tests/yaml-omfile-dirgroup-swap.sh`: a preload helper replaces a freshly
+  created directory by a symlink or by another directory, and dirGroup must
+  reach neither. Linux only (LD_PRELOAD), skipped under ASan.
+
 - `ruleset.c` `call` execution of a callee whose root statement list is
   replaced by the optimizer is covered by
   `tests/rscript_ruleset_call-optimized-root.sh`: the call statement must

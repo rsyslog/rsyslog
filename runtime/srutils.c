@@ -44,6 +44,7 @@
 #include <ctype.h>
 #include <inttypes.h>
 #include <fcntl.h>
+#include <dirent.h>
 
 #include "rsyslog.h"
 #include "srUtils.h"
@@ -192,7 +193,130 @@ uchar *srUtilStrDup(uchar *pOld, size_t len) {
  * is within our process space. This can happen with a high probability when two
  * threads, that want to start logging to files within same directory tree, are
  * started close to each other. We should fix what we can. -- nipakoo, 2017-11-25
+ * The path is walked via directory descriptors (mkdirat()/openat()) instead of
+ * looking up the full name again for each system call. This matters when we
+ * set the owner: the parent of a new directory often belongs to an account
+ * other than the one we run under (usually the one we hand directories to),
+ * and that account can rename entries inside it at any time. So the owner must
+ * be set on the very object we created, not on whatever a second lookup of its
+ * name finds (see chownNewDir()).
  */
+
+/* flags to open a directory merely as the anchor for the next path component;
+ * like the path lookup this replaces, that must need no more than search
+ * permission.
+ */
+#if defined(O_PATH)
+    #define DIR_ANCHOR_FLAGS (O_PATH | O_DIRECTORY | O_CLOEXEC)
+#elif defined(O_SEARCH)
+    #define DIR_ANCHOR_FLAGS (O_SEARCH | O_DIRECTORY | O_CLOEXEC)
+#else
+    #define DIR_ANCHOR_FLAGS (O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+#endif
+
+/* Check that the directory fd refers to has no entries.
+ * Returns 0 if so, -1 otherwise (errno is set).
+ */
+static int chkDirEmpty(const int fd) {
+    struct dirent *de;
+    DIR *dir;
+    int eSave;
+    /* closedir() closes the descriptor of the stream, so it needs its own */
+    const int fdScan = openat(fd, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+
+    if (fdScan == -1) return -1;
+    if ((dir = fdopendir(fdScan)) == NULL) {
+        eSave = errno;
+        close(fdScan);
+        errno = eSave;
+        return -1;
+    }
+    while (1) {
+        errno = 0; /* tells the end of the directory from an error */
+        if ((de = readdir(dir)) == NULL) break;
+        if (strcmp(de->d_name, ".") != 0 && strcmp(de->d_name, "..") != 0) {
+            errno = ENOTEMPTY;
+            break;
+        }
+    }
+    eSave = errno;
+    closedir(dir);
+    errno = eSave;
+    return (eSave == 0) ? 0 : -1;
+}
+
+/* chownNewDir() for a directory that we may not read. */
+static int chownUnreadableDir(const int fdParent, const char *const name, const uid_t uid, const gid_t gid) {
+#if defined(O_PATH) && defined(AT_EMPTY_PATH)
+    struct stat sb;
+    int eSave;
+    const int fd = openat(fdParent, name, O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+
+    if (fd == -1) return -1;
+    if (fstat(fd, &sb) != 0) goto fail;
+    if (sb.st_uid != geteuid()) {
+        errno = EPERM;
+        goto fail;
+    }
+    if (fchownat(fd, "", uid, gid, AT_EMPTY_PATH) != 0) goto fail;
+    return fd;
+
+fail:
+    eSave = errno;
+    close(fd);
+    errno = eSave;
+    return -1;
+#else
+    (void)fdParent;
+    (void)name;
+    (void)uid;
+    (void)gid;
+    errno = EACCES;
+    return -1;
+#endif
+}
+
+/* Set the owner of directory "name", which we have just created inside the
+ * directory fdParent refers to. A plain chown() follows symbolic links, so
+ * whoever may write to that parent could exchange the new directory for a link
+ * and have us give away the link's target. We therefore open the entry without
+ * following links and change the owner via the descriptor. Another directory
+ * can be moved to the name as well, and mkdir() gives us no handle on what it
+ * created. So the owner is only changed if the directory looks like a new one:
+ * it belongs to us and is empty. Such a directory is of no use to an account
+ * that may replace the entries of the parent anyway.
+ * Reading the directory needs read permission. If "mode" does not grant it to
+ * the owner, the caller must have added S_IRUSR when it created the directory;
+ * the bit is removed here again, before the owner is changed.
+ * A umask can remove the bit as well. Without root rights the directory cannot
+ * be read then. In this case only its owner is checked. This is acceptable,
+ * because such a process can only set a group that it belongs to.
+ * Returns the open directory on success, -1 otherwise (errno is set).
+ */
+static int chownNewDir(
+    const int fdParent, const char *const name, const mode_t mode, const uid_t uid, const gid_t gid) {
+    struct stat sb;
+    int eSave;
+    const int fd = openat(fdParent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+
+    if (fd == -1) return (errno == EACCES) ? chownUnreadableDir(fdParent, name, uid, gid) : -1;
+    if (fstat(fd, &sb) != 0) goto fail;
+    if (sb.st_uid != geteuid()) {
+        errno = EPERM;
+        goto fail;
+    }
+    if (chkDirEmpty(fd) != 0) goto fail;
+    if ((mode & S_IRUSR) == 0 && fchmod(fd, sb.st_mode & 07777 & ~S_IRUSR) != 0) goto fail;
+    if (fchown(fd, uid, gid) != 0) goto fail;
+    return fd;
+
+fail:
+    eSave = errno;
+    close(fd);
+    errno = eSave;
+    return -1;
+}
+
 static int real_makeFileParentDirs(const uchar *const szFile,
                                    const size_t lenFile,
                                    const mode_t mode,
@@ -201,7 +325,15 @@ static int real_makeFileParentDirs(const uchar *const szFile,
                                    const int bFailOnChownFail) {
     uchar *p;
     uchar *pszWork;
+    uchar *pszName; /* the path component we currently work on */
     size_t len;
+    int fdParent; /* the directory pszName lives in */
+    int fd;
+    int eSave;
+    int r = -1;
+    const int bSetOwner = (uid != (uid_t)-1 || gid != (gid_t)-1);
+    /* chownNewDir() must be able to read the directory and restores the mode */
+    const mode_t modeCreate = bSetOwner ? (mode | S_IRUSR) : mode;
 
     assert(szFile != NULL);
     assert(lenFile > 0);
@@ -209,37 +341,46 @@ static int real_makeFileParentDirs(const uchar *const szFile,
     len = lenFile + 1; /* add one for '\0'-byte */
     if ((pszWork = malloc(len)) == NULL) return -1;
     memcpy(pszWork, szFile, len);
-    for (p = pszWork + 1; *p; p++)
+    if ((fdParent = open((*pszWork == '/') ? "/" : ".", DIR_ANCHOR_FLAGS)) == -1) goto done;
+    pszName = pszWork;
+    for (p = pszWork; *p; p++)
         if (*p == '/') {
             /* temporarily terminate string, create dir and go on */
             *p = '\0';
-            int bErr = 0;
-            if (mkdir((char *)pszWork, mode) == 0) {
-                if (uid != (uid_t)-1 || gid != (gid_t)-1) {
-                    /* we need to set owner/group */
-                    if (chown((char *)pszWork, uid, gid) != 0) {
-                        LogError(errno, RS_RET_DIR_CHOWN_ERROR, "chown for directory '%s' failed", pszWork);
-                        if (bFailOnChownFail) {
-                            /* ignore if configured to do so */
-                            bErr = 1;
+            if (*pszName != '\0') { /* nothing to do for the root dir and "//" */
+                fd = -1;
+                if (mkdirat(fdParent, (char *)pszName, modeCreate) == 0) {
+                    if (bSetOwner) {
+                        /* we need to set owner/group */
+                        if ((fd = chownNewDir(fdParent, (char *)pszName, mode, uid, gid)) == -1) {
+                            eSave = errno;
+                            LogError(eSave, RS_RET_DIR_CHOWN_ERROR, "chown for directory '%s' failed", pszWork);
+                            if (bFailOnChownFail) {
+                                /* ignore if configured to do so */
+                                errno = eSave;
+                                goto done;
+                            }
                         }
                     }
+                } else if (errno != EEXIST) {
+                    /* EEXIST is ok, means this component exists */
+                    goto done;
                 }
-            } else if (errno != EEXIST) {
-                /* EEXIST is ok, means this component exists */
-                bErr = 1;
-            }
-
-            if (bErr) {
-                int eSave = errno;
-                free(pszWork);
-                errno = eSave;
-                return -1;
+                if (fd == -1 && (fd = openat(fdParent, (char *)pszName, DIR_ANCHOR_FLAGS)) == -1) goto done;
+                close(fdParent);
+                fdParent = fd;
             }
             *p = '/';
+            pszName = p + 1;
         }
+    r = 0;
+
+done:
+    eSave = errno;
+    if (fdParent != -1) close(fdParent);
     free(pszWork);
-    return 0;
+    errno = eSave;
+    return r;
 }
 /* note: this small function is the stub for the brain-dead POSIX cancel handling */
 int makeFileParentDirs(const uchar *const szFile,

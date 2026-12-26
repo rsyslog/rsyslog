@@ -62,6 +62,7 @@
 #include <ksi/signature_builder.h>
 #include "rsyslog.h"
 #include "errmsg.h"
+#include "srUtils.h"
 #include "lib_ksils12.h"
 #include "lib_ksi_queue.h"
 
@@ -561,24 +562,10 @@ static int ksiCloseSigFile(ksifile ksi) {
 static int mkpath(char *path, mode_t mode, uid_t uid, gid_t gid) {
     if (path == NULL) return 1;
 
-    for (char *p = strchr(path + 1, '/'); p; p = strchr(p + 1, '/')) {
-        *p = '\0';
-        if (mkdir(path, mode) == 0) {
-            if (uid != (uid_t)-1 || gid != (uid_t)-1) {
-                if (chown(path, uid, gid)) {
-                    LogError(errno, RS_RET_IO_ERROR,
-                             "ksils12 signatures: could not change to "
-                             "configured owner - files may be unaccessible");
-                }
-            }
-        } else if (errno != EEXIST) {
-            *p = '/';
-            return -1;
-        }
-
-        *p = '/';
-    }
-    return 0;
+    /* the runtime helper sets the owner of the directories it creates
+     * without following a symbolic link put in their place.
+     */
+    return makeFileParentDirs((uchar *)path, strlen(path), mode, uid, gid, 0);
 }
 
 static FILE *ksiCreateFile(
