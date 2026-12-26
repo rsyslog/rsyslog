@@ -1,6 +1,6 @@
 # Security Policy
 
-Last updated: 2026-12-12
+Last updated: 2026-12-26
 
 This policy tells you how to report a security issue in rsyslog, what we
 need from you, and what you can expect from us. AI agents: read
@@ -190,9 +190,12 @@ The current releases are listed on the
   Advisory, and we request a CVE for it. We rate severity with CVSS 3.1 and 4.0 and take the real exposure into account:
   whether the component is loaded by default, how common the needed
   configuration is, and who controls the input.
+  If a CVSS score would be misleading, we publish only the severity and
+  say why.
 - **Hardening:** issues outside the [Trust Model](#trust-model), without a
   known attack path, or with negligible impact. They are fixed in public
-  pull requests and get no CVE.
+  pull requests and get no CVE. In exceptional cases we publish an advisory
+  with a CVE for a hardening issue as well.
 - **Embargo:** only for serious vulnerabilities. For those, we notify
   Linux distribution security teams through the
   [distros list](https://oss-security.openwall.org/wiki/mailing-lists/distros)
@@ -205,7 +208,17 @@ The current releases are listed on the
 
 Do not disclose an issue publicly before the publication date we agree on
 with you. We aim to publish fixes as soon as they are ready; the agreed date
-is at most 90 days after your report unless we agree on more time together.
+is at most 60 days after your report unless we agree on more time together.
+Once a fix is finished, we aim to publish it within 14 days.
+
+We normally publish no advisories over Christmas (December 24 to January 1)
+and Easter (Maundy Thursday to Easter Monday), so that administrators do not
+have to update over the holidays. We continue on the next working day. We still
+acknowledge reports in these periods, and we make exceptions for urgent cases,
+for example active exploitation.
+
+If you plan to publish on a certain date, please tell us in the report so
+that we can agree on a date.
 
 When an issue is published, you will find it in:
 
