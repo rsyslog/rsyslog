@@ -34,6 +34,7 @@ EXTRA_DIST = \
 	devtools/release/debian-daily-stable.sh \
 	devtools/release/rpm-daily-stable.sh \
 	devtools/release/sister-lib-packages.sh \
+	devtools/release/sister-lib-deb.sh \
 	.github/package-build-graph.yml
 
 EXTRA_DIST += \

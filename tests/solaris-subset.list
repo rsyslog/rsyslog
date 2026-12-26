@@ -110,6 +110,7 @@ skip daily-stable-archive-publication.sh
 skip daily-stable-rpm-metadata-fetch.sh
 skip daily-stable-rpm-import-packages.sh
 skip package-build-graph.sh
+skip sister-lib-deb.sh
 
 # mmanon simple IPv4 at message start: platform-independent string walk whose
 # real oracle is the sanitizer lane on Linux; both frontends covered there.
