@@ -94,7 +94,11 @@ env:
   # Any published prefix serves the shared archive public key; its
   # fingerprint is checked against the repository variable before use.
   ARCHIVE_KEY_URL: https://packages.rsyslog.com/rpm/daily-stable/el/10/rsyslog-archive-keyring.asc
-  SCHEDULED_TARGETS: el-8 amazonlinux-2023
+  # Every RPM target, each added once its published libraries passed the
+  # install check (maintainer's go for daily schedules, 2026-12-24).
+  SCHEDULED_TARGETS: >-
+    el-8 el-9 el-10 fedora-44 fedora-45 amazonlinux-2023
+    opensuse-leap-16.0 opensuse-leap-16.1
   # Alpine targets get a publishing run every day: their plan job compares
   # the latest release tags with the signed APK index itself (the index
   # key digest is an environment variable that only that run can read) and

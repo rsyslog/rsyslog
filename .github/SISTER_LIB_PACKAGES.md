@@ -81,7 +81,7 @@ below
   release of every target library) and `publish_to_archive`.  Publication
   needs the workflow from `main`.  `verify_only` re-runs only the install
   test of the published libraries (no build, no publication).
-- Daily check (03:17 UTC): for each target, compare the newest release tag
+- Daily check (03:17 UTC): for each RPM target (`SCHEDULED_TARGETS`), compare the newest release tag
   of each library with the target's signed index and dispatch a publishing
   run when one is missing.  The repository variable
   `SISTER_LIB_PACKAGES_ENABLED` defaults to `true`; `false` pauses it.
