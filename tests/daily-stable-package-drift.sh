@@ -48,7 +48,8 @@
 #   and a bare release URL. Check the resulting dependency, local source URL,
 #   version fields, and repacked source tarball.  An older APKBUILD without
 #   the omotel plugin line and option (Alpine 3.23) still gets omotel and
-#   the add-on modules through fallback anchors.
+#   the add-on modules through fallback anchors, and a native backport the
+#   source already contains with shifted context is dropped.
 set -eu
 
 test_dir=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
@@ -573,8 +574,47 @@ APKBUILD
 	sed -e '/^[[:blank:]]*omotel$/d' -e 's/--enable-omotel \\/--enable-imfile \\/' \
 		"$alpine_fixture/baseline/APKBUILD" >"$old_fixture/baseline/APKBUILD"
 	refute grep -F omotel "$old_fixture/baseline/APKBUILD"
+	# The 3.23 baseline also carries a backport that the packaged source
+	# contains with shifted context: git apply --reverse rejects it, patch(1)
+	# reverses it with fuzz and it no longer applies forward, so it must be
+	# dropped from source=.  A patch the source does not contain stays.
+	# The patch checks need git and patch(1), as on the hosted runners.
+	have_patch_tools=false
+	if command -v git >/dev/null && command -v patch >/dev/null; then
+		have_patch_tools=true
+	fi
+	mkdir -p "$old_fixture/source/rsyslog-fixture"
+	printf '%s\n' one two fixed three four >"$old_fixture/source/rsyslog-fixture/README"
+	tar -C "$old_fixture/source" -czf "$old_fixture/dist.tar.gz" rsyslog-fixture
+	cat >"$old_fixture/baseline/shifted-backport.patch" <<'PATCH'
+--- a/README
++++ b/README
+@@ -1,5 +1,5 @@
+ one
+ two
+-broken
++fixed
+ three
+ old-context
+PATCH
+	cat >"$old_fixture/baseline/still-needed.patch" <<'PATCH'
+--- a/README
++++ b/README
+@@ -3,3 +3,3 @@
+ fixed
+-three
++THREE
+ four
+PATCH
+	if [ "$have_patch_tools" = true ]; then
+		sed -i 's/^\trsyslog.conf$/\trsyslog.conf\n\tshifted-backport.patch\n\tstill-needed.patch/' \
+			"$old_fixture/baseline/APKBUILD"
+		grep -Fx $'\tshifted-backport.patch' "$old_fixture/baseline/APKBUILD" >/dev/null
+	else
+		echo "Skipping Alpine shifted-patch check: need git and patch"
+	fi
 	bash "$alpine_helper" prepare-sources "$old_fixture/baseline" \
-		"$alpine_fixture/dist.tar.gz" "$old_fixture/prepared" \
+		"$old_fixture/dist.tar.gz" "$old_fixture/prepared" \
 		"$repo_dir/.github/alpine323-daily-stable-policy.yml" \
 		"$repo_dir/.github/daily-stable-package-features.yml" 8.2612.8 1001
 	old_prepared="$old_fixture/prepared/APKBUILD"
@@ -582,6 +622,10 @@ APKBUILD
 	grep -Fx $'\t\t--enable-omotel \\' "$old_prepared" >/dev/null
 	grep -Fx $'\timbeats' "$old_prepared" >/dev/null
 	test "$(grep -c '^[[:blank:]]*yaml-dev[[:blank:]]*$' "$old_prepared")" -eq 1
+	if [ "$have_patch_tools" = true ]; then
+		refute grep -F shifted-backport.patch "$old_prepared"
+		grep -Fx $'\tstill-needed.patch' "$old_prepared" >/dev/null
+	fi
 else
 	echo "Skipping Alpine source preparation checks: need the helper, policy and Python 3.9+"
 fi
