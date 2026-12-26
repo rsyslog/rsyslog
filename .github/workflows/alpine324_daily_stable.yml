@@ -262,21 +262,33 @@ jobs:
             "$PACKAGE_FEATURE_CONTRACT" \
             "$PKGVER" "$PKGREL"
 
-      - name: Validate Alpine archive signing key
+      - name: Prepare Alpine package signing key
         env:
-          ALPINE_RSA_PRIVATE_KEY: ${{ secrets.ALPINE_DAILY_STABLE_RSA_PRIVATE_KEY }}
+          # The archive key only enters runs that publish, and those are
+          # limited to workflow and source from main (see preflight).  Every
+          # other run builds code that may come from any branch, so it signs
+          # with a key made for this run only.
+          SHOULD_PUBLISH: ${{ needs.preflight.outputs.should_publish }}
+          ALPINE_RSA_PRIVATE_KEY: ${{ needs.preflight.outputs.should_publish == 'true' && secrets.ALPINE_DAILY_STABLE_RSA_PRIVATE_KEY || '' }}
           EXPECTED_PUBLIC_KEY_SHA256: ${{ vars.ALPINE_DAILY_STABLE_RSA_PUBLIC_KEY_SHA256 }}
         run: |
           set -euo pipefail
-          [ -n "$ALPINE_RSA_PRIVATE_KEY" ]
-          [ -n "$EXPECTED_PUBLIC_KEY_SHA256" ]
           private_key="$RUNNER_TEMP/rsyslog-alpine-archive.rsa"
           public_key="$RUNNER_TEMP/rsyslog-alpine-archive.rsa.pub"
           install -m 600 /dev/null "$private_key"
-          printf '%s\n' "$ALPINE_RSA_PRIVATE_KEY" > "$private_key"
-          openssl rsa -in "$private_key" -pubout -out "$public_key"
-          actual_sha256="$(sha256sum "$public_key" | awk '{print $1}')"
-          [ "$actual_sha256" = "$EXPECTED_PUBLIC_KEY_SHA256" ]
+          if [ "$SHOULD_PUBLISH" = true ]; then
+            [ -n "$ALPINE_RSA_PRIVATE_KEY" ]
+            [ -n "$EXPECTED_PUBLIC_KEY_SHA256" ]
+            printf '%s\n' "$ALPINE_RSA_PRIVATE_KEY" > "$private_key"
+            openssl rsa -in "$private_key" -pubout -out "$public_key"
+            actual_sha256="$(sha256sum "$public_key" | awk '{print $1}')"
+            [ "$actual_sha256" = "$EXPECTED_PUBLIC_KEY_SHA256" ]
+          else
+            [ -z "$ALPINE_RSA_PRIVATE_KEY" ]
+            openssl genrsa -out "$private_key" 2048 2>/dev/null
+            openssl rsa -in "$private_key" -pubout -out "$public_key"
+            echo "Build-only run: packages are signed with a throwaway key."
+          fi
           echo "ALPINE_PRIVATE_KEY_FILE=$private_key" >> "$GITHUB_ENV"
           echo "ALPINE_PUBLIC_KEY_FILE=$public_key" >> "$GITHUB_ENV"
 

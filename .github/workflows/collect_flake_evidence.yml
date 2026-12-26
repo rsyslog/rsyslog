@@ -26,12 +26,14 @@ name: collect flake evidence
       - el10 daily stable
       - el8 daily stable
       - el9 daily stable
+      - alpine 3.23 daily stable
       - alpine 3.24 daily stable
       - alpine 3.25 daily stable
       - amazon linux 2023 daily stable
       - fedora 44 daily stable
       - fedora 45 daily stable
       - opensuse leap 16.0 daily stable
+      - opensuse leap 16.1 daily stable
       - sister library packages
       - distro security data
       - container image build

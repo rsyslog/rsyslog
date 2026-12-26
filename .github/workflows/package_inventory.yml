@@ -47,7 +47,7 @@ concurrency:
 
 env:
   INVENTORY_TARGETS: >-
-    ubuntu-20.04,ubuntu-22.04,ubuntu-24.04,ubuntu-26.04,debian-11,debian-12,debian-13,el8,el9,el10,fedora-44,leap-16.0,amazonlinux-2023,alpine-3.24
+    ubuntu-20.04,ubuntu-22.04,ubuntu-24.04,ubuntu-26.04,debian-11,debian-12,debian-13,el8,el9,el10,fedora-44,fedora-45,leap-16.0,leap-16.1,tumbleweed,sles-15.7-bci,sles-16.0-bci,amazonlinux-2023,alpine-3.23,alpine-3.24,alpine-3.25
 
 jobs:
   probe:
@@ -74,9 +74,19 @@ jobs:
           - {label: el9, image: 'quay.io/rockylinux/rockylinux:9'}
           - {label: el10, image: 'quay.io/rockylinux/rockylinux:10'}
           - {label: fedora-44, image: 'fedora:44'}
+          - {label: fedora-45, image: 'fedora:45'}
           - {label: leap-16.0, image: 'opensuse/leap:16.0'}
+          - {label: leap-16.1, image: 'opensuse/leap:16.1'}
+          - {label: tumbleweed, image: 'opensuse/tumbleweed'}
+          # SUSE Linux Enterprise without a subscription: the free BCI images
+          # only reach the SLE_BCI repository, a subset of SLES.  The labels
+          # say so, so the report is not read as full SLES coverage.
+          - {label: sles-15.7-bci, image: 'registry.suse.com/bci/bci-base:15.7'}
+          - {label: sles-16.0-bci, image: 'registry.suse.com/bci/bci-base:16.0'}
           - {label: amazonlinux-2023, image: 'amazonlinux:2023'}
+          - {label: alpine-3.23, image: 'alpine:3.23'}
           - {label: alpine-3.24, image: 'alpine:3.24'}
+          - {label: alpine-3.25, image: 'alpine:3.25'}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -136,6 +146,7 @@ jobs:
               --markdown report/package-inventory.md \
               --json report/package-inventory.json
           cat report/package-inventory.md >> "$GITHUB_STEP_SUMMARY"
+          cat report/package-inventory.md
 
       - name: Upload report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -143,3 +154,34 @@ jobs:
           name: package-inventory-report
           path: report/
           retention-days: 90
+
+  # Would the published Leap 16.0 packages install on SUSE Linux Enterprise
+  # Server 16.0?  A dry run in the free BCI image resolves them against the
+  # SLE_BCI subset only, so a missing dependency here can still exist in a
+  # subscribed SLES; the job lists the unresolved ones and never fails.
+  sles16-compat:
+    name: SLES 16.0 dry run of Leap 16.0 packages ${{ matrix.arch.name }}
+    runs-on: ${{ matrix.arch.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        arch:
+          - name: amd64
+            runner: ubuntu-24.04
+          - name: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Dry-run install from the Leap 16.0 archive
+        run: |
+          docker run --rm registry.suse.com/bci/bci-base:16.0 bash -c '
+            base=https://packages.rsyslog.com/rpm/daily-stable/opensuse/leap/16.0
+            rpm --import "$base/rsyslog-archive-keyring.asc"
+            zypper -n addrepo --refresh "$base/\$basearch" rsyslog-daily-stable
+            zypper -n --gpg-auto-import-keys refresh
+            zypper -n repos -u
+            for pkg in rsyslog rsyslog-full; do
+              echo "=== $pkg"
+              zypper -n install --dry-run --no-recommends "$pkg" 2>&1 | tail -40 || true
+            done
+          ' || true

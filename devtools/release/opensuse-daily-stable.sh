@@ -23,8 +23,17 @@ die() {
 	exit 1
 }
 
+# OPENSUSE_LEAP_RELEASE selects the Leap target; 16.0 keeps the original
+# caller as is.  The dist tag follows it: 16.0 -> .lp160, 16.1 -> .lp161.
+export OPENSUSE_LEAP_RELEASE="${OPENSUSE_LEAP_RELEASE:-16.0}"
+case "$OPENSUSE_LEAP_RELEASE" in
+	[1-9][0-9].[0-9]) ;;
+	*) die "OPENSUSE_LEAP_RELEASE must look like 16.1: $OPENSUSE_LEAP_RELEASE" ;;
+esac
+
 cmd_version() {
-	"$(dirname "${BASH_SOURCE[0]}")/daily-rpm-version.sh" '.lp160' ''
+	"$(dirname "${BASH_SOURCE[0]}")/daily-rpm-version.sh" \
+		".lp${OPENSUSE_LEAP_RELEASE//./}" ''
 }
 
 cmd_prepare_sources() {
@@ -74,6 +83,7 @@ cmd_prepare_sources() {
 	python3 - "$spec_file" "$policy_file" "$version" "$release" <<'PY'
 import fnmatch
 import json
+import os
 import pathlib
 import re
 import sys
@@ -242,7 +252,7 @@ stamp = datetime.now(timezone.utc).strftime("%a %b %d %Y")
 entry = (
     f"%changelog\n* {stamp} Adiscon package maintainers "
     f"<release-bot@adiscon.com> - {version}-{release}\n"
-    "- Automated rsyslog openSUSE Leap 16.0 daily stable build.\n\n"
+    f"- Automated rsyslog openSUSE Leap {os.environ['OPENSUSE_LEAP_RELEASE']} daily stable build.\n\n"
 )
 spec, changelog_count = re.subn(r"(?m)^%changelog\s*$", entry.rstrip(), spec, count=1)
 if changelog_count != 1:

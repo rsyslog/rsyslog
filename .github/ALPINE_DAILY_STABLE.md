@@ -14,6 +14,13 @@ APKBUILD. It publishes to `apk/daily-stable/alpine/3.25` as the artifact
 `archive-publication-alpine-3.25` and signs with the same Alpine RSA key.
 Everything below that names 3.24 applies to 3.25 with the version changed.
 
+Alpine 3.23 (`alpine323_daily_stable.yml`, `alpine323-daily-stable-policy.yml`,
+`3.23-stable` APKBUILD, `apk/daily-stable/alpine/3.23`, artifact
+`archive-publication-alpine-3.23`) follows the same pattern. It stays
+dispatch-only until its first publication passed install verification and the
+schedule is approved. Alpine 3.22 is not a target: its support ends in May
+2027.
+
 Package construction does not run for pull requests. Both workflows run and
 publish daily since 2026-12-25 (06:07 and 06:17 UTC), after their first
 publication passed install verification on both architectures. Manual

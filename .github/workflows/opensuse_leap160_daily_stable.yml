@@ -626,26 +626,44 @@ jobs:
           overwrite: true
 
   verify:
-    name: verify published openSUSE Leap 16.0 ${{ matrix.arch }} repository
+    name: verify published openSUSE Leap 16.0 ${{ matrix.arch }} repository on ${{ matrix.system }}
     needs: [preflight, build, publish]
     if: needs.preflight.outputs.should_publish == 'true'
     strategy:
       fail-fast: false
       matrix:
+        # SLES 16.0 shares its binaries with Leap 16.0, so the Leap packages
+        # are offered for it too.  The free SLE BCI image only carries a subset
+        # of SLES, so that lane checks the core packages and does not fail the
+        # run while it is being brought up.
         include:
           - arch: x86_64
             runner: ubuntu-24.04
+            system: leap
+            image: opensuse/leap:16.0
           - arch: aarch64
             runner: ubuntu-24.04-arm
+            system: leap
+            image: opensuse/leap:16.0
+          - arch: x86_64
+            runner: ubuntu-24.04
+            system: sles
+            image: registry.suse.com/bci/bci-base:16.0
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            system: sles
+            image: registry.suse.com/bci/bci-base:16.0
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
+    continue-on-error: ${{ matrix.system == 'sles' }}
     container:
-      image: opensuse/leap:16.0
+      image: ${{ matrix.image }}
       options: --user root
     permissions:
       contents: read
     env:
       RPM_ARCH: ${{ matrix.arch }}
+      VERIFY_SYSTEM: ${{ matrix.system }}
       EXPECTED_GPG_FINGERPRINT: ${{ vars.DEBIAN_DAILY_STABLE_GPG_FINGERPRINT }}
       EXPECTED_EVR: ${{ needs.build.outputs.expected_evr }}
     steps:
@@ -709,7 +727,7 @@ jobs:
           set -euo pipefail
           mkdir -p .ci/flake-evidence/logs
           devtools/ci-flake-phase.sh begin \
-            opensuse-leap160-published-install custom
+            "opensuse-leap160-published-install-$VERIFY_SYSTEM" custom
           set +e
           (
             set -euo pipefail
@@ -762,6 +780,12 @@ jobs:
               )"
               [ "$installed_evr" = "$EXPECTED_EVR" ]
             done
+            if [ "$VERIFY_SYSTEM" = sles ]; then
+              # The BCI subset lacks some add-on dependencies (qpid-proton),
+              # so rsyslog-full and the profile checks are Leap-only for now.
+              rsyslogd -v
+              exit 0
+            fi
             zypper -n install --oldpackage "rsyslog-full=$EXPECTED_EVR"
             # rsyslog-full requires every add-on this target builds, so the
             # exact set follows the spec. Each rsyslog requirement must be
@@ -799,18 +823,18 @@ jobs:
             rsyslogd -v
             devtools/release/package-feature-smoke.sh
           ) 2>&1 | tee \
-            .ci/flake-evidence/logs/opensuse-leap160-published-install.log
+            ".ci/flake-evidence/logs/opensuse-leap160-published-install-$VERIFY_SYSTEM.log"
           install_status=${PIPESTATUS[0]}
           set -e
           devtools/ci-flake-phase.sh end \
-            opensuse-leap160-published-install custom "$install_status"
+            "opensuse-leap160-published-install-$VERIFY_SYSTEM" custom "$install_status"
           exit "$install_status"
 
       - name: Upload publication failure evidence
         if: failure() && steps.published_install.outcome == 'failure'
         uses: $/.github/actions/upload-flake-evidence
         with:
-          job-name: openSUSE Leap 16.0 daily stable verification
+          job-name: openSUSE Leap 16.0 daily stable verification on ${{ matrix.system }}
 
   report_failure:
     name: report failure
