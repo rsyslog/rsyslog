@@ -80,6 +80,9 @@ below
   of each library with the target's signed index and dispatch a publishing
   run when one is missing.  The repository variable
   `SISTER_LIB_PACKAGES_ENABLED` defaults to `true`; `false` pauses it.
+  Alpine targets get a publishing run every day instead: their plan job
+  makes the same comparison against the signed APK index and publishes
+  nothing when every library is current.
 - Pull requests that change the workflow, the helper or the specs run a
   build-only check of every library.
 
