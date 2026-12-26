@@ -770,7 +770,10 @@ jobs:
               # (0.1.11-100.2.el9).
               case "$version" in
                 *-*) request="${version%%-*}-$TARGET_RELEASE_PREFIX${version#*-}$TARGET_DIST_TAG" ;;
-                *) request="$version" ;;
+                # Without a release, a bare version would also match the
+                # distribution's package of that version (Amazon Linux
+                # keeps its preinstalled libestr 0.1.11), so ask for ours.
+                *) request="$version${TARGET_RELEASE_PREFIX:+-$TARGET_RELEASE_PREFIX*}" ;;
               esac
               name="$(devtools/release/sister-lib-packages.sh package-name "$TARGET" "$library")"
               packages+=("$name-$request" "$name-devel-$request")
