@@ -25,6 +25,10 @@ Environment:
                                  "rsyslog daily stable")
   ARCHIVE_RELEASE_CHANNEL        generate-repo: channel name in the Release
                                  Description (default "daily stable")
+  ARCHIVE_RELEASE_DESCRIPTION    generate-repo: whole Release Description
+                                 (overrides ARCHIVE_RELEASE_CHANNEL)
+  ARCHIVE_POOL_PATH              generate-repo: pool directory below
+                                 pool/<component> (default "r/rsyslog")
   ARCHIVE_RELEASE_VALID_SECONDS  generate-repo: add Valid-Until (now + seconds)
                                  to Release and InRelease; unset adds none
   ARCHIVE_REQUIRE_VALID_UNTIL    verify-repo: when "true", the signed
@@ -415,7 +419,7 @@ copy_pool_artifacts() {
         continue
       fi
       case "$path" in
-        *.dsc|*.orig.tar.*|*.debian.tar.*)
+        *.dsc|*.orig.tar.*|*.debian.tar.*|*.diff.gz)
           # One source package is built beside each native package set.  The
           # source archive names are stable but their bytes need not be (for
           # example, tar timestamps may differ).  Keep the complete first set
@@ -429,7 +433,7 @@ copy_pool_artifacts() {
   done < <(
     find "$artifact_dir" -maxdepth 1 -type f \
       \( -name '*.deb' -o -name '*.dsc' -o -name '*.orig.tar.*' \
-         -o -name '*.debian.tar.*' \) -print0
+         -o -name '*.debian.tar.*' -o -name '*.diff.gz' \) -print0
   )
 }
 
@@ -439,7 +443,7 @@ cmd_generate_repo() {
   local suite="$3"
   local component="$4"
   local arch="$5"
-  local key_fpr dist_dir pool_dir binary_dir source_dir
+  local key_fpr dist_dir pool_dir pool_path binary_dir source_dir
   local packages_file sources_file
   local -a valid_args=()
 
@@ -455,7 +459,9 @@ cmd_generate_repo() {
     valid_args=(-o "APT::FTPArchive::Release::ValidTime=$ARCHIVE_RELEASE_VALID_SECONDS")
   fi
 
-  pool_dir="$repo_dir/pool/$component/r/rsyslog"
+  # ARCHIVE_POOL_PATH lets the library prefixes use their own pool name.
+  pool_path="pool/$component/${ARCHIVE_POOL_PATH:-r/rsyslog}"
+  pool_dir="$repo_dir/$pool_path"
   dist_dir="$repo_dir/dists/$suite"
   binary_dir="$dist_dir/$component/binary-$arch"
   source_dir="$dist_dir/$component/source"
@@ -471,10 +477,10 @@ cmd_generate_repo() {
     cd "$repo_dir"
     apt-ftparchive \
       -o "APT::FTPArchive::Architecture=$arch" \
-      packages "pool/$component/r/rsyslog" > "$packages_file.new"
-    if find "pool/$component/r/rsyslog" -maxdepth 1 -type f -name '*.dsc' |
+      packages "$pool_path" > "$packages_file.new"
+    if find "$pool_path" -maxdepth 1 -type f -name '*.dsc' |
        grep -q .; then
-      apt-ftparchive sources "pool/$component/r/rsyslog" > "$sources_file.new"
+      apt-ftparchive sources "$pool_path" > "$sources_file.new"
     else
       : > "$sources_file.new"
     fi
@@ -506,7 +512,7 @@ cmd_generate_repo() {
       -o "APT::FTPArchive::Release::Architectures=${PACKAGE_REPOSITORY_ARCHITECTURES:-$arch}" \
       -o "APT::FTPArchive::Release::Components=$component" \
       -o "APT::FTPArchive::Release::Acquire-By-Hash=yes" \
-      -o "APT::FTPArchive::Release::Description=rsyslog ${PACKAGE_DISTRO_LABEL:-Debian} ${ARCHIVE_RELEASE_CHANNEL:-daily stable} packages" \
+      -o "APT::FTPArchive::Release::Description=${ARCHIVE_RELEASE_DESCRIPTION:-rsyslog ${PACKAGE_DISTRO_LABEL:-Debian} ${ARCHIVE_RELEASE_CHANNEL:-daily stable} packages}" \
       "${valid_args[@]}" \
       release "dists/$suite" > "dists/$suite/Release"
   )

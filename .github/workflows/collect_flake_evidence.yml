@@ -38,6 +38,7 @@ name: collect flake evidence
       - opensuse tumbleweed daily stable test build
       - sister library packages
       - sister library apk packages
+      - sister library deb check
       - distro security data
       - container image build
     types: [completed]

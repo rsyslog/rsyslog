@@ -1,0 +1,20 @@
+#!/usr/bin/make -f
+# Copyright 2026 Rainer Gerhards and Others
+# SPDX-License-Identifier: Apache-2.0
+
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+
+%:
+	dh $@
+
+# Man pages need rst2man, which the release tarball does not require.
+override_dh_auto_configure:
+	dh_auto_configure -- \
+		--enable-stdlog \
+		--enable-journal \
+		--disable-rfc3195 \
+		--disable-man-pages \
+		--disable-static
+
+execute_after_dh_auto_install:
+	find debian/tmp -name '*.la' -delete
