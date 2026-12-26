@@ -23,6 +23,17 @@ The feature contract's library add-on packages `rsyslog-module-mmdblookup`,
 For mmdblookup the policy turns on the `maxminddb` build condition that the
 native spec already has, because the spec guards the configure flag with it.
 
+rsyslog builds against our own libestr, libfastjson, liblognorm, librelp and
+liblogging (`libestr0`, `libfastjson4`, `liblognorm5`, `librelp0`,
+`liblogging0` and their `-devel`), published from their release tags under
+`rpm/libs/opensuse/leap/<version>` (`.github/SISTER_LIB_PACKAGES.md`). The
+build checks that repository's key against the pinned archive fingerprint
+before the container imports it; library packages that the image or the
+build dependencies brought from Leap are switched to ours. Each publication
+copies the newest library packages into the rsyslog index, so users need only
+the one rsyslog repository, and the install check requires that the installed
+providers of the library sonames are signed with the archive key.
+
 The overlay explicitly disables the new optional `omkinesis` module, which
 current upstream auto-enables when libcurl supports it. The native Leap spec
 has no package for it; keeping it disabled preserves the native feature set
