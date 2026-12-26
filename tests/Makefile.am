@@ -1320,7 +1320,8 @@ TESTS_IMTCP = \
 	omfile-dynafile-traversal-list-template.sh \
 	omfile-dynafile-traversal-permit-escape.sh \
 	omfile-dynafile-traversal-repro.sh \
-	omfile-dynafile-traversal-root-base.sh
+	omfile-dynafile-traversal-root-base.sh \
+	omfile-dynafile-errmsg-ctrlchars-shutdown.sh
 
 # The pending-accepts fixture exercises epoll's worker/listener teardown.
 # Poll has its own deterministic inner-workset shutdown regression.
