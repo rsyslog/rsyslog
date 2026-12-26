@@ -67,6 +67,18 @@ Input usage
        mailTo="rcpt@example.net"
    )
 
+YAML usage
+----------
+.. code-block:: yaml
+
+   actions:
+     - type: ommail
+       server: "mail.example.net"
+       port: "25"
+       smtp.timeout: "120"
+       mailfrom: "sender@example.net"
+       mailto: "rcpt@example.net"
+
 See also
 --------
 See also :doc:`../../configuration/modules/ommail`.
