@@ -368,6 +368,10 @@ Input Parameters
      - .. include:: ../../reference/parameters/imbeats-oversizemsg-errorfile.rst
         :start-after: .. summary-start
         :end-before: .. summary-end
+   * - :ref:`param-imbeats-oversizemsg-errorfile-rotation-sizelimit`
+     - .. include:: ../../reference/parameters/imbeats-oversizemsg-errorfile-rotation-sizelimit.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
    * - :ref:`param-imbeats-oversizemsg-report`
      - .. include:: ../../reference/parameters/imbeats-oversizemsg-report.rst
         :start-after: .. summary-start
@@ -593,6 +597,7 @@ The module exposes these ``impstats`` counters:
    ../../reference/parameters/imbeats-maxframesize
    ../../reference/parameters/imbeats-maxmessagesize
    ../../reference/parameters/imbeats-oversizemsg-errorfile
+   ../../reference/parameters/imbeats-oversizemsg-errorfile-rotation-sizelimit
    ../../reference/parameters/imbeats-oversizemsg-report
    ../../reference/parameters/imbeats-oversizemsg-input-mode
    ../../reference/parameters/imbeats-maxinflightbytes

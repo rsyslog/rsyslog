@@ -137,6 +137,7 @@ struct globals_s {
     uchar *pszNetstrmDrvrCAExtraFiles; /* CA extra file for the netstrm driver */
     uchar *pszDfltOpensslEngine; /* custom openssl engine */
     uchar *oversizeMsgErrorFile; /* File where oversize messages are written to */
+    int64 oversizeMsgErrorFileSizeLimit; /* discard oversizeMsgErrorFile when it would grow beyond; 0 = no limit */
     int reportOversizeMsg; /* shall error messages be generated for oversize messages? */
     int oversizeMsgInputMode; /* Mode which oversize messages will be forwarded */
     int reportChildProcessExits;

@@ -143,6 +143,10 @@ the input they are specified with.
      - .. include:: ../../reference/parameters/imptcp-oversizemsg-errorfile.rst
         :start-after: .. summary-start
         :end-before: .. summary-end
+   * - :ref:`param-imptcp-oversizemsg-errorfile-rotation-sizelimit`
+     - .. include:: ../../reference/parameters/imptcp-oversizemsg-errorfile-rotation-sizelimit.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
    * - :ref:`param-imptcp-oversizemsg-report`
      - .. include:: ../../reference/parameters/imptcp-oversizemsg-report.rst
         :start-after: .. summary-start
@@ -348,6 +352,7 @@ Create a unix domain socket:
    ../../reference/parameters/imptcp-maxframesize
    ../../reference/parameters/imptcp-maxmessagesize
    ../../reference/parameters/imptcp-oversizemsg-errorfile
+   ../../reference/parameters/imptcp-oversizemsg-errorfile-rotation-sizelimit
    ../../reference/parameters/imptcp-oversizemsg-report
    ../../reference/parameters/imptcp-oversizemsg-input-mode
    ../../reference/parameters/imptcp-address

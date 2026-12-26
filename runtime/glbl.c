@@ -163,6 +163,7 @@ static struct cnfparamdescr cnfparamdescr[] = {
     {"prometheus.maxnamelength", eCmdHdlrSize, 0},
     {"prometheus.maxresponsesize", eCmdHdlrSize, 0},
     {"oversizemsg.errorfile", eCmdHdlrGetWord, 0},
+    {"oversizemsg.errorfile.rotation.sizelimit", eCmdHdlrSize, 0},
     {"oversizemsg.report", eCmdHdlrBinary, 0},
     {"oversizemsg.input.mode", eCmdHdlrGetWord, 0},
     {"reportchildprocessexits", eCmdHdlrGetWord, 0},
@@ -792,6 +793,7 @@ void oversizeOptsInit(oversize_opts_t *const opts) {
     opts->error_file = NULL;
     opts->report = -1;
     opts->mode = -1;
+    opts->size_limit = -1;
 }
 
 void oversizeOptsDestruct(oversize_opts_t *const opts) {
@@ -804,6 +806,7 @@ rsRetVal oversizeOptsCopy(oversize_opts_t *const dst, const oversize_opts_t *con
     oversizeOptsInit(dst);
     dst->report = src->report;
     dst->mode = src->mode;
+    dst->size_limit = src->size_limit;
     if (src->error_file != NULL) {
         CHKmalloc(dst->error_file = ustrdup(src->error_file));
     }
@@ -812,7 +815,7 @@ finalize_it:
 }
 
 int oversizeOptsActive(const oversize_opts_t *const opts) {
-    return opts->error_file != NULL || opts->report >= 0 || opts->mode >= 0;
+    return opts->error_file != NULL || opts->report >= 0 || opts->mode >= 0 || opts->size_limit >= 0;
 }
 
 int oversizeOptsReport(const oversize_opts_t *const opts, const int dflt) {
@@ -821,6 +824,10 @@ int oversizeOptsReport(const oversize_opts_t *const opts, const int dflt) {
 
 int oversizeOptsMode(const oversize_opts_t *const opts, const int dflt) {
     return (opts != NULL && opts->mode >= 0) ? opts->mode : dflt;
+}
+
+int64 oversizeOptsSizeLimit(const oversize_opts_t *const opts, const int64 dflt) {
+    return (opts != NULL && opts->size_limit >= 0) ? opts->size_limit : dflt;
 }
 
 static rsRetVal ATTR_NONNULL() setOversizeMsgInputMode(const uchar *const mode) {
@@ -1041,6 +1048,11 @@ uchar *glblGetOversizeMsgErrorFile(rsconf_t *cnf) {
     return cnf->globals.oversizeMsgErrorFile;
 }
 
+/* return the size limit (bytes) of the oversize message error file, 0 = none */
+int64 glblGetOversizeMsgErrorFileSizeLimit(rsconf_t *cnf) {
+    return cnf->globals.oversizeMsgErrorFileSizeLimit;
+}
+
 const uchar *glblGetOperatingStateFile(rsconf_t *cnf) {
     return cnf->globals.operatingStateFile;
 }
@@ -1236,6 +1248,7 @@ static rsRetVal resetConfigVariables(uchar __attribute__((unused)) * pp, void __
     }
     free(loadConf->globals.oversizeMsgErrorFile);
     loadConf->globals.oversizeMsgErrorFile = NULL;
+    loadConf->globals.oversizeMsgErrorFileSizeLimit = 0;
     loadConf->globals.oversizeMsgInputMode = glblOversizeMsgInputMode_Accept;
     loadConf->globals.reportChildProcessExits = REPORT_CHILD_PROCESS_EXITS_ERRORS;
     free(loadConf->globals.pszWorkDir);
@@ -1539,6 +1552,8 @@ rsRetVal glblDoneLoadCnf(void) {
         } else if (!strcmp(paramblk.descr[i].name, "oversizemsg.errorfile")) {
             free(loadConf->globals.oversizeMsgErrorFile);
             loadConf->globals.oversizeMsgErrorFile = (uchar *)es_str2cstr(cnfparamvals[i].val.d.estr, NULL);
+        } else if (!strcmp(paramblk.descr[i].name, "oversizemsg.errorfile.rotation.sizelimit")) {
+            loadConf->globals.oversizeMsgErrorFileSizeLimit = (int64)cnfparamvals[i].val.d.n;
         } else if (!strcmp(paramblk.descr[i].name, "oversizemsg.report")) {
             loadConf->globals.reportOversizeMsg = (int)cnfparamvals[i].val.d.n;
         } else if (!strcmp(paramblk.descr[i].name, "oversizemsg.input.mode")) {

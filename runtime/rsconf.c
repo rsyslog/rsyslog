@@ -330,6 +330,7 @@ static void cnfSetDefaults(rsconf_t *pThis) {
     pThis->globals.pszDfltNetstrmDrvrKeyFile = NULL;
     pThis->globals.pszDfltNetstrmDrvr = NULL;
     pThis->globals.oversizeMsgErrorFile = NULL;
+    pThis->globals.oversizeMsgErrorFileSizeLimit = 0;
     pThis->globals.reportOversizeMsg = 1;
     pThis->globals.oversizeMsgInputMode = 0;
     pThis->globals.reportChildProcessExits = REPORT_CHILD_PROCESS_EXITS_ERRORS;
