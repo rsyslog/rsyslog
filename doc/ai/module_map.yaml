@@ -356,6 +356,7 @@ ommysql:
   requires_serialization: false
   notes:
     - Per-worker MYSQL handle in pWrkrData; no module-level RW lock required after refactor.
+    - mut_connect/cond_connect serialize mysql_real_connect() module-wide, cancellable while waiting; libmysqlclient reads option files into unlocked global state.
 
 mmjsontransform:
   paths: ["plugins/mmjsontransform/"]

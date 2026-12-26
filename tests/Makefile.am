@@ -1625,6 +1625,9 @@ TESTS_MYSQL = \
 	action-tx-errfile.sh \
 	mysqld-stop.sh
 
+TESTS_MYSQL_CONNECT = \
+	mysql-connect-serialized.sh
+
 TESTS_MYSQL_VALGRIND = \
 	mysql-basic-vg.sh \
 	mysql-asyn-vg.sh \
@@ -3257,6 +3260,7 @@ EXTRA_DIST += $(TESTS_PGSQL)
 EXTRA_DIST += $(TESTS_PGSQL_CONFIG)
 EXTRA_DIST += $(TESTS_PGSQL_VALGRIND)
 EXTRA_DIST += $(TESTS_MYSQL)
+EXTRA_DIST += $(TESTS_MYSQL_CONNECT)
 EXTRA_DIST += $(TESTS_MYSQL_VALGRIND)
 EXTRA_DIST += $(TESTS_LIBDBI)
 EXTRA_DIST += $(TESTS_LIBDBI_VALGRIND)
@@ -3801,6 +3805,22 @@ librandom_range_read_preload_la_SOURCES = random-range-read-preload.c
 librandom_range_read_preload_la_CFLAGS =
 librandom_range_read_preload_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
 librandom_range_read_preload_la_LIBADD = $(DL_LIBS) $(PTHREADS_LIBS)
+endif
+endif
+endif
+
+if OS_LINUX
+if ENABLE_TESTBENCH
+if ENABLE_IMDIAG
+if ENABLE_MYSQL
+TESTS += $(TESTS_MYSQL_CONNECT)
+check_LTLIBRARIES += libmysql_connect_preload.la
+libmysql_connect_preload_la_SOURCES = mysql-connect-preload.c
+libmysql_connect_preload_la_CPPFLAGS = $(MYSQL_CFLAGS)
+libmysql_connect_preload_la_CFLAGS =
+libmysql_connect_preload_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
+libmysql_connect_preload_la_LIBADD = $(PTHREADS_LIBS)
+endif
 endif
 endif
 endif

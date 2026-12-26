@@ -66,6 +66,18 @@ static rsRetVal resetConfigVariables(uchar __attribute__((unused)) * pp, void __
  */
 DEF_OMOD_STATIC_DATA;
 
+/* mysql_real_connect() reads the client option files, and libmysqlclient keeps
+ * the result in process-wide containers without any locking. Concurrent calls
+ * can corrupt the heap, so all connects of this module are serialized, across
+ * workers and actions. Established connections do not need this.
+ * This is a flag with a condition variable, not a mutex held during the
+ * connect: queues are shut down one after the other, so a worker that waits for
+ * another action's connect must be cancellable, and pthread_mutex_lock() is not.
+ */
+static pthread_mutex_t mut_connect = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t cond_connect = PTHREAD_COND_INITIALIZER;
+static int connect_active = 0; /* guarded by mut_connect */
+
 typedef struct _instanceData {
     char dbsrv[MAXHOSTNAMELEN + 1]; /* IP or hostname of DB server*/
     unsigned int dbsrvPort; /* port of MySQL server */
@@ -196,6 +208,38 @@ static void reportDBError(wrkrInstanceData_t *pWrkrData, int bSilent) {
 }
 
 
+/* also the cancellation cleanup handler for a worker inside the connect */
+static void end_connect(void __attribute__((unused)) * arg) {
+    pthread_mutex_lock(&mut_connect);
+    connect_active = 0;
+    pthread_cond_signal(&cond_connect);
+    pthread_mutex_unlock(&mut_connect);
+}
+
+
+/* Call mysql_real_connect() while no other worker is inside it. The worker can
+ * be cancelled both while it waits for its turn and during the connect.
+ */
+static MYSQL *connect_serialized(wrkrInstanceData_t *pWrkrData) {
+    const instanceData *const pData = pWrkrData->pData;
+    MYSQL *result;
+
+    pthread_mutex_lock(&mut_connect);
+    pthread_cleanup_push(mutexCancelCleanup, &mut_connect);
+    while (connect_active) {
+        pthread_cond_wait(&cond_connect, &mut_connect);
+    }
+    connect_active = 1;
+    pthread_cleanup_pop(1);
+
+    pthread_cleanup_push(end_connect, NULL);
+    result = mysql_real_connect(pWrkrData->hmysql, pData->dbsrv, pData->dbuid, pData->dbpwd, pData->dbname,
+                                pData->dbsrvPort, (const char *)pData->socket, 0);
+    pthread_cleanup_pop(1);
+    return result;
+}
+
+
 /* The following function is responsible for initializing a
  * MySQL connection.
  * Initially added 2004-10-28 mmeckelein
@@ -241,8 +285,7 @@ static rsRetVal initMySQL(wrkrInstanceData_t *pWrkrData, int bSilent) {
             }
         }
         /* Connect to database */
-        if (mysql_real_connect(pWrkrData->hmysql, pData->dbsrv, pData->dbuid, pData->dbpwd, pData->dbname,
-                               pData->dbsrvPort, (const char *)pData->socket, 0) == NULL) {
+        if (connect_serialized(pWrkrData) == NULL) {
             reportDBError(pWrkrData, bSilent);
             closeMySQL(pWrkrData); /* ignore any error we may get */
             ABORT_FINALIZE(RS_RET_SUSPENDED);
