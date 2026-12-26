@@ -328,6 +328,33 @@ cmd_verify_published() {
 		[ "$module_version" = "$expected_version" ] ||
 			die "installed rsyslog-$package version mismatch"
 	done
+	# OWN_LIBRARIES lists the packages of our own libraries the build used
+	# ("name=version", space separated).  The publication carries them, so
+	# what rsyslog pulls in must be exactly those, not Alpine's copies.
+	if [ -n "${OWN_LIBRARIES:-}" ]; then
+		local pin library library_version
+		for library in libestr libfastjson; do
+			case " $OWN_LIBRARIES " in
+				*" $library="*) ;;
+				*) die "OWN_LIBRARIES does not list $library" ;;
+			esac
+		done
+		for pin in $OWN_LIBRARIES; do
+			library="${pin%%=*}"
+			library_version="$(
+				apk query --from installed --fields version --format json "$library" 2>/dev/null |
+					sed -n 's/.*"version": "\([^"]*\)".*/\1/p'
+			)" || library_version=
+			case "$library" in
+				libestr | libfastjson)
+					[ -n "$library_version" ] || die "$library is not installed"
+					;;
+			esac
+			[ -z "$library_version" ] || [ "$library_version" = "${pin#*=}" ] ||
+				die "installed $library $library_version is not our ${pin#*=}"
+		done
+		echo "rsyslog uses our own libraries: $OWN_LIBRARIES"
+	fi
 	for package in openssl gnutls http omotel omazuredce gssapi; do
 		case "$package" in
 			openssl) module_file=lmnsd_ossl.so ;;

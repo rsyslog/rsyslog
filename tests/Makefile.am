@@ -111,6 +111,7 @@ TESTS_RELEASE_PACKAGING = \
 	package-build-graph.sh \
 	daily-stable-apk-sister-libs.sh \
 	sister-lib-deb.sh \
+	daily-stable-apk-own-libraries.sh \
 	daily-stable-failure-report.sh
 FUZZING_CORPUS = \
 	fuzz/README.md \
