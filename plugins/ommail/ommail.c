@@ -351,6 +351,8 @@ static rsRetVal serverConnect(wrkrInstanceData_t *pWrkrData) {
 
     pData = pWrkrData->pData;
 
+    /* drop leftovers of the previous session, they are not replies of this one */
+    pWrkrData->md.smtp.iRcvBuf = pWrkrData->md.smtp.lenRcvBuf = 0;
     if (pData->md.smtp.pszSrv == NULL)
         smtpSrv = "127.0.0.1";
     else
@@ -703,10 +705,9 @@ static rsRetVal sendSMTP(wrkrInstanceData_t *pWrkrData, uchar *body, uchar *subj
     CHKiRet(Send(pWrkrData->md.smtp.sock, "QUIT\r\n", sizeof("QUIT\r\n") - 1));
     CHKiRet(readResponse(pWrkrData, &iState, 221));
 
-    /* we are finished, a new connection is created for each request, so let's close it now */
-    CHKiRet(serverDisconnect(pWrkrData));
-
 finalize_it:
+    /* a new connection is created for each request, so close it on success and on every error */
+    (void)serverDisconnect(pWrkrData);
     RETiRet;
 }
 

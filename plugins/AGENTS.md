@@ -203,6 +203,11 @@ and the invalid-value fallback.
 The test-owned receiver binds an ephemeral port and needs no external SNMP
 service, pysnmp, or MIB package.
 
+## ommail SMTP session coverage
+
+- `tests/ommail-smtp-reject-close.sh` checks that ommail closes its connection
+  when the server rejects a recipient. It uses a loopback Python helper only.
+
 ## mmsnmptrapd validation coverage
 
 Enable `--enable-mmsnmptrapd` and run `tests/mmsnmptrapd-severity-sign.sh`

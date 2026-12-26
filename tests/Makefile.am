@@ -1454,6 +1454,7 @@ TESTS_MMAITAG = \
 TESTS_MAIL = \
 	ommail_errmsg_no_params.sh \
 	ommail-smtp.sh \
+	ommail-smtp-reject-close.sh \
 	ommail-sendmail.sh \
 	ommail-sendmail-body-off.sh \
 	ommail-sendmail-fail.sh \
