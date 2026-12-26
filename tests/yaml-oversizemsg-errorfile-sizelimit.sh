@@ -14,6 +14,11 @@
 # Oracle: the global file is not larger than 2048 bytes, holds msgnum 9 but not
 # msgnum 0; the per-input file is not larger than 1024 bytes and holds only the
 # last record (msgnum 9). Without the limit both files would hold 10 records.
+# rsyslog's own oversize messages go to the global error file, too. Warnings from
+# the config load are not yet cut to maxMessageSize, and the main thread may
+# write them after the last test message, which is then discarded. The
+# insecure-default warnings for plain TCP are that long, so they are turned off
+# with compatibility.defaults.secure.
 . ${srcdir:=.}/diag.sh init
 require_plugin imtcp
 generate_conf
@@ -23,6 +28,7 @@ include(file="'${RSYSLOG_DYNNAME}'.yaml")
 
 cat > "${RSYSLOG_DYNNAME}.yaml" <<YAMLEOF
 global:
+  compatibility.defaults.secure: "backward-compatible"
   maxMessageSize: "230"
   oversizemsg.errorfile: "${RSYSLOG_DYNNAME}.oversize.log"
   oversizemsg.errorfile.rotation.sizelimit: "2k"
