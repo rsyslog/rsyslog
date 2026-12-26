@@ -80,6 +80,7 @@ PACKAGING_INPUTS = (
     "devtools/release/daily-version.py",
     "devtools/release/debian-daily-stable.sh",
     "devtools/release/package-feature-overlay.py",
+    "devtools/release/sister-lib-deb.sh",
     "devtools/release/upstream_patch_detect.py",
 )
 

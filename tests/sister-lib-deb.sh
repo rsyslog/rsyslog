@@ -17,6 +17,8 @@
 #   libraries that a partial build needs but does not rebuild (checked by
 #   SHA-256 against the index; a file:// URL stands in for the archive) and
 #   fails when such a library was never published
+# - import copies the published library packages that a daily-stable index
+#   does not list yet, checked by SHA-256, and refuses tampered files
 # The oracle is the exact helper output compared with the expected strings
 # and dpkg's own version comparison; it needs bash, awk and dpkg.
 set -eu
@@ -163,6 +165,28 @@ awk -v RS= -v ORS='\n\n' '!/libfastjson/' "$work/dists/trixie/main/binary-amd64/
 	> "$work/nofj/dists/trixie/main/binary-amd64/Packages"
 if "$helper" prerequisites "$work/nofj" trixie "file://$work" "$work/missing" amd64 "liblognorm=2.1.1-2" 2>/dev/null; then
 	fail "an unpublished prerequisite was accepted"
+fi
+
+# Import into a daily-stable index that already lists libestr0.
+echo "libfastjson4_1.2609.0-0+rsyslog1~deb13_amd64.deb" > "$pool/libfastjson4_1.2609.0-0+rsyslog1~deb13_amd64.deb"
+state="$work/state"
+for f in libestr0_0.1.11-2+rsyslog2~deb13_amd64.deb libfastjson4_1.2609.0-0+rsyslog1~deb13_amd64.deb; do
+	package="${f%%_*}"
+	version="${f#*_}"
+	version="${version%_*}"
+	echo "amd64 $package $version $(sha256sum "$pool/$f" | awk '{ print $1 }') pool/main/r/rsyslog-libs/$f"
+done > "$state"
+mkdir -p "$work/daily/dists/trixie/main/binary-amd64"
+printf 'Package: libestr0\nVersion: 0.1.11-2+rsyslog2~deb13\nArchitecture: amd64\n\n' \
+	> "$work/daily/dists/trixie/main/binary-amd64/Packages"
+"$helper" import "file://$work" "$state" "$work/daily" trixie amd64 "$work/imported" 2>"$work/import.err" ||
+	fail "import failed: $(cat "$work/import.err")"
+got="$(cd "$work/imported" && ls | tr '\n' ' ')"
+expect "libfastjson4_1.2609.0-0+rsyslog1~deb13_amd64.deb " "$got" "import skips listed packages"
+
+echo tampered > "$pool/libfastjson4_1.2609.0-0+rsyslog1~deb13_amd64.deb"
+if "$helper" import "file://$work" "$state" "$work/daily" trixie amd64 "$work/imported-bad" 2>/dev/null; then
+	fail "import accepted a package that does not match the index"
 fi
 
 echo "sister-lib-deb.sh checks passed"

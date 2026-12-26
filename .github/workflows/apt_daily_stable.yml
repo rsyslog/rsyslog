@@ -79,6 +79,13 @@ name: apt daily stable
         description: JSON list of labels for the scheduled-failure issue
         required: true
         type: string
+      own_libraries:
+        description: >-
+          Build against our own libraries from apt/libs/<distro>/<version>
+          and ship them in this target's daily-stable index
+        required: false
+        default: false
+        type: boolean
     # Only the publication job uses these, inside the debian-daily-stable
     # environment.  They are passed explicitly instead of inheriting every
     # repository secret.
@@ -110,6 +117,14 @@ env:
   ARCHIVE_PUBLIC_URL: https://packages.rsyslog.com/apt/daily-stable/${{ inputs.distro }}/${{ inputs.distro_version }}
   PACKAGE_BUILDER_IMAGE: ${{ inputs.builder_image }}
   PACKAGE_WORKFLOW_FILE: .github/workflows/apt_daily_stable.yml
+  # Our own libraries, published by sister_lib_packages.yml (documented in
+  # SISTER_LIB_PACKAGES.md).  Used when inputs.own_libraries is true.
+  OWN_LIBRARIES: ${{ inputs.own_libraries }}
+  LIBS_ARCHIVE_URL: https://packages.rsyslog.com/apt/libs/${{ inputs.distro }}/${{ inputs.distro_version }}
+  SISTER_LIB_DEB_HELPER: devtools/release/sister-lib-deb.sh
+  # Newest library package of each name and architecture; part of the
+  # build inputs, so a new library release triggers the next daily build.
+  OWN_LIBRARIES_STATE: .ci/own-libraries.state
 
 jobs:
   preflight:
@@ -231,6 +246,18 @@ jobs:
           persist-credentials: false
           ref: ${{ steps.activity.outputs.source_ref }}
 
+      - name: Read our published libraries
+        if: steps.activity.outputs.active == 'true' && inputs.own_libraries
+        env:
+          EXPECTED_GPG_FINGERPRINT: ${{ vars.DEBIAN_DAILY_STABLE_GPG_FINGERPRINT }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$(dirname "$OWN_LIBRARIES_STATE")"
+          # shellcheck disable=SC2086 # architecture list is word-split
+          "$SISTER_LIB_DEB_HELPER" lib-state "$LIBS_ARCHIVE_URL" "$DEBIAN_SUITE" \
+            "$EXPECTED_GPG_FINGERPRINT" "$OWN_LIBRARIES_STATE" $PACKAGE_REPOSITORY_ARCHITECTURES
+          cat "$OWN_LIBRARIES_STATE"
+
       - name: Record build inputs
         id: inputs
         if: steps.activity.outputs.active == 'true'
@@ -240,6 +267,10 @@ jobs:
           # branch cannot slip into a run that was decided for this one.
           source_sha="$(git -C rsyslog-source rev-parse HEAD)"
           echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
+          own_libraries_input=()
+          if [ "$OWN_LIBRARIES" = true ]; then
+            own_libraries_input=(--packaging-file "$OWN_LIBRARIES_STATE")
+          fi
           native_version="$(
             "$GITHUB_WORKSPACE/$DEBIAN_CI_HELPER" native_source_version
           )"
@@ -250,6 +281,7 @@ jobs:
             --automation-dir "$GITHUB_WORKSPACE" \
             --packaging-file "$DEBIAN_CI_POLICY_FILE" \
             --packaging-file "$PACKAGE_WORKFLOW_FILE" \
+            "${own_libraries_input[@]}" \
             --native-version "$native_version" \
             --output "$RUNNER_TEMP/build-inputs.json"
           cat "$RUNNER_TEMP/build-inputs.json"
@@ -438,6 +470,24 @@ jobs:
           baseline_version="$(cat "$baseline_version_file")"
           echo "baseline_version=$baseline_version" >> "$GITHUB_OUTPUT"
 
+      - name: Use our published libraries
+        if: inputs.own_libraries
+        env:
+          EXPECTED_GPG_FINGERPRINT: ${{ vars.DEBIAN_DAILY_STABLE_GPG_FINGERPRINT }}
+        run: |
+          set -euo pipefail
+          # rsyslog builds against our libraries only: their repository is
+          # added before the build dependencies are installed, and their
+          # versions sort above the distribution's.  An unreachable library
+          # prefix fails the build instead of falling back.
+          mkdir -p "$(dirname "$OWN_LIBRARIES_STATE")"
+          # shellcheck disable=SC2086 # architecture list is word-split
+          "$SISTER_LIB_DEB_HELPER" lib-state "$LIBS_ARCHIVE_URL" "$DEBIAN_SUITE" \
+            "$EXPECTED_GPG_FINGERPRINT" "$OWN_LIBRARIES_STATE" $PACKAGE_REPOSITORY_ARCHITECTURES
+          cat "$OWN_LIBRARIES_STATE"
+          "$SISTER_LIB_DEB_HELPER" add-apt-source "$LIBS_ARCHIVE_URL" "$DEBIAN_SUITE" \
+            "$EXPECTED_GPG_FINGERPRINT"
+
       - name: Record build inputs
         env:
           PREFLIGHT_FINGERPRINT: ${{ needs.preflight.outputs.inputs_fingerprint }}
@@ -446,6 +496,10 @@ jobs:
           # Record what this build actually uses; the manifest carries it to
           # the archive, where later preflights compare against it.
           inputs_file="$DEBIAN_BUILD_ROOT/build-inputs.json"
+          own_libraries_input=()
+          if [ "$OWN_LIBRARIES" = true ]; then
+            own_libraries_input=(--packaging-file "$OWN_LIBRARIES_STATE")
+          fi
           python3 devtools/release/daily-build-inputs.py record \
             --target "$PACKAGE_DISTRO/$PACKAGE_DISTRO_VERSION" \
             --builder "$PACKAGE_BUILDER_IMAGE" \
@@ -453,6 +507,7 @@ jobs:
             --automation-dir "$GITHUB_WORKSPACE" \
             --packaging-file "$DEBIAN_CI_POLICY_FILE" \
             --packaging-file "$PACKAGE_WORKFLOW_FILE" \
+            "${own_libraries_input[@]}" \
             --native-version "$(cat "$DEBIAN_BUILD_ROOT/debian-packaging-version")" \
             --output "$inputs_file"
           fingerprint="$(python3 -I -c 'import json, sys
@@ -484,6 +539,9 @@ jobs:
           "$GITHUB_WORKSPACE/$DEBIAN_CI_HELPER" install_build_deps \
             "$DEBIAN_BUILD_ROOT/debian-packaging/control" \
             "$DEBIAN_BUILD_ROOT/debian-ci-policy/supplemental_build_deps.txt"
+          if [ "$OWN_LIBRARIES" = true ]; then
+            "$SISTER_LIB_DEB_HELPER" check-own-build-deps
+          fi
 
       - name: Stamp the source checkout for the Daily build
         env:
@@ -720,6 +778,24 @@ jobs:
             "$DEBIAN_COMPONENT" \
             "$ARCHIVE_GPG_FINGERPRINT" \
             $PACKAGE_REPOSITORY_ARCHITECTURES
+
+      - name: Copy our library packages into the index
+        if: inputs.own_libraries
+        run: |
+          set -euo pipefail
+          # Users need only the daily-stable repository: the newest of our
+          # library packages that the index does not list yet are added,
+          # byte for byte, checked against their signed library index.
+          # shellcheck disable=SC2086 # architecture list is word-split
+          "$SISTER_LIB_DEB_HELPER" lib-state "$LIBS_ARCHIVE_URL" "$DEBIAN_SUITE" \
+            "$ARCHIVE_GPG_FINGERPRINT" "$RUNNER_TEMP/own-libraries.state" \
+            $PACKAGE_REPOSITORY_ARCHITECTURES
+          for arch in $PACKAGE_REPOSITORY_ARCHITECTURES; do
+            "$SISTER_LIB_DEB_HELPER" import "$LIBS_ARCHIVE_URL" \
+              "$RUNNER_TEMP/own-libraries.state" "$GITHUB_WORKSPACE/apt-repo" \
+              "$DEBIAN_SUITE" "$arch" \
+              "$GITHUB_WORKSPACE/${PACKAGE_DISTRO}-daily-stable-artifacts/$arch"
+          done
 
       - name: Generate signed incremental APT repository
         env:
@@ -1035,6 +1111,26 @@ jobs:
               module_file="${module_file//./\\.}"
               dpkg-query -L "$package" | grep -E "/rsyslog/$module_file$" >/dev/null
             done
+            if [ "$OWN_LIBRARIES" = true ]; then
+              # rsyslog must run on our own libraries, installed from this
+              # one repository: libestr and libfastjson always, the others
+              # where an installed module needs them.
+              for package in libestr0 libfastjson4 liblognorm5 librelp0; do
+                lib_version="$(dpkg-query -W -f='${Version}' "$package" 2>/dev/null || true)"
+                case "$package:$lib_version" in
+                  libestr0: | libfastjson4:)
+                    echo "$package is not installed" >&2
+                    exit 1
+                    ;;
+                  *:) continue ;;
+                  *+rsyslog*) echo "$package $lib_version (ours)" ;;
+                  *)
+                    echo "$package $lib_version is the distribution's, not ours" >&2
+                    exit 1
+                    ;;
+                esac
+              done
+            fi
             rsyslogd -v
             devtools/release/package-feature-smoke.sh
           ) 2>&1 | tee .ci/flake-evidence/logs/"${PACKAGE_DISTRO}-published-install.log"

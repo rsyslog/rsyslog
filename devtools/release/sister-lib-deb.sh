@@ -83,6 +83,24 @@ usage: sister-lib-deb.sh <command> [args]
       native targets).
   manifest <artifact-dir> <target> <arch> <build-list>
       Write SHA256SUMS and manifest.json for the artifacts.
+
+  Used by the rsyslog daily-stable builds (apt_daily_stable.yml):
+
+  lib-state <libs-url> <suite> <key-fingerprint> <state-file> <arch>...
+      Read the signed indexes of a library prefix and write, for each
+      architecture, the newest version of every binary package:
+      "<arch> <package> <version> <sha256> <pool path>" lines, sorted.
+      Fails if the prefix has nothing published.
+  add-apt-source <libs-url> <suite> <key-fingerprint>
+      Add the library prefix as an APT source with its signing key (run as
+      root in the build container) and update the package lists.
+  check-own-build-deps
+      Fail unless the installed development packages of our libraries come
+      from our packages (libestr-dev and libfastjson-dev must be installed).
+  import <libs-url> <state-file> <daily-repo-dir> <suite> <arch> <artifact-dir>
+      Copy every package of <arch> (and "all") from <state-file> that the
+      verified daily-stable index below <daily-repo-dir> does not list yet
+      into <artifact-dir>, checked against its signed SHA-256.
 EOF
 }
 
@@ -860,6 +878,143 @@ with open(os.path.join(artifact_dir, "manifest.json"), "w", encoding="utf-8") as
 PY
 }
 
+# --- rsyslog daily-stable integration ----------------------------------
+
+# Make sure the archive key <fpr> is in the local GPG keyring, which
+# fetch-verified-indexes checks the signed index against.  A fresh build
+# container has an empty keyring: fetch the published key, accept it only
+# if it is exactly <fpr>, and import it.
+import_archive_key() {
+  local libs_url="${1%/}" fpr="$2" key_file actual
+  if gpg --batch --list-keys "$fpr" >/dev/null 2>&1; then
+    return 0
+  fi
+  key_file="$(mktemp)"
+  curl -fsSL --retry 3 "$libs_url/rsyslog-archive-keyring.asc" -o "$key_file"
+  actual="$(gpg --batch --with-colons --show-keys "$key_file" |
+    awk -F: '$1 == "pub" { want = 1 } $1 == "fpr" && want { print $10; want = 0 }')"
+  if [ "$(printf '%s' "$actual" | tr '[:lower:]' '[:upper:]')" != \
+     "$(printf '%s' "$fpr" | tr '[:lower:]' '[:upper:]')" ]; then
+    rm -f "$key_file"
+    die "library repository key is $actual, expected $fpr"
+  fi
+  gpg --batch --import "$key_file" 2>/dev/null
+  rm -f "$key_file"
+  gpg --batch --list-keys "$fpr" >/dev/null 2>&1 || die "could not import archive key $fpr"
+}
+
+cmd_lib_state() {
+  local libs_url="${1%/}" suite="$2" fpr="$3" state_file="$4"
+  shift 4
+  local work arch package line version best best_line
+  import_archive_key "$libs_url" "$fpr"
+  work="$(mktemp -d)"
+  # shellcheck disable=SC2064 # expand the temporary path now
+  trap "rm -rf -- '$work'" RETURN
+  "$SCRIPT_DIR/debian-daily-stable.sh" fetch-verified-indexes \
+    "$libs_url" "$work/repo" "$suite" main "$fpr" "$@"
+  : > "$state_file.new"
+  for arch in "$@"; do
+    [ -f "$work/repo/dists/$suite/main/binary-$arch/Packages.xz" ] ||
+      die "$libs_url has no published libraries for $arch"
+    xz -dc "$work/repo/dists/$suite/main/binary-$arch/Packages.xz" |
+      awk -v arch="$arch" '
+        function flush() {
+          if (p != "") print arch, p, v, sha, f
+          p = v = sha = f = ""
+        }
+        /^Package:/ { p = $2 }
+        /^Version:/ { v = $2 }
+        /^SHA256:/ { sha = $2 }
+        /^Filename:/ { f = $2 }
+        /^$/ { flush() }
+        END { flush() }' > "$work/entries"
+    [ -s "$work/entries" ] || die "$libs_url has no published libraries for $arch"
+    # Newest version per package, chosen with dpkg's ordering.
+    while read -r package; do
+      best=""
+      best_line=""
+      while read -r line; do
+        version="$(awk '{ print $3 }' <<<"$line")"
+        if [ -z "$best" ] || dpkg --compare-versions "$version" gt "$best"; then
+          best="$version"
+          best_line="$line"
+        fi
+      done < <(awk -v p="$package" '$2 == p' "$work/entries")
+      echo "$best_line" >> "$state_file.new"
+    done < <(awk '{ print $2 }' "$work/entries" | sort -u)
+  done
+  sort "$state_file.new" > "$state_file"
+  rm -f "$state_file.new"
+}
+
+cmd_add_apt_source() {
+  local libs_url="${1%/}" suite="$2" fpr="$3" actual keyring
+  keyring=/etc/apt/keyrings/rsyslog-libs-keyring.asc
+  install -d -m 755 /etc/apt/keyrings
+  curl -fsSL --retry 3 "$libs_url/rsyslog-archive-keyring.asc" -o "$keyring"
+  actual="$(gpg --batch --with-colons --show-keys "$keyring" |
+    awk -F: '$1 == "pub" { want = 1 } $1 == "fpr" && want { print $10; want = 0 }')"
+  [ "$(printf '%s' "$actual" | tr '[:lower:]' '[:upper:]')" = \
+    "$(printf '%s' "$fpr" | tr '[:lower:]' '[:upper:]')" ] ||
+    die "library repository key is $actual, expected $fpr"
+  printf '%s\n' "Types: deb" "URIs: $libs_url" "Suites: $suite" \
+    "Components: main" "Signed-By: $keyring" \
+    > /etc/apt/sources.list.d/rsyslog-libs.sources
+  apt_retry update
+}
+
+cmd_check_own_build_deps() {
+  local package version bad=0
+  for package in libestr-dev libfastjson-dev liblognorm-dev librelp-dev liblogging-stdlog-dev; do
+    version="$(dpkg-query -W -f='${Version}' "$package" 2>/dev/null || true)"
+    if [ -z "$version" ]; then
+      case "$package" in
+        libestr-dev|libfastjson-dev)
+          log "$package is not installed"
+          bad=1
+          ;;
+      esac
+      continue
+    fi
+    case "$version" in
+      *+rsyslog*) log "$package $version (ours)" ;;
+      *)
+        log "$package $version is the distribution's, not ours"
+        bad=1
+        ;;
+    esac
+  done
+  [ "$bad" -eq 0 ] || die "rsyslog would not build against our own libraries"
+}
+
+cmd_import() {
+  local libs_url="${1%/}" state_file="$2" repo_dir="$3" suite="$4" arch="$5" out_dir="$6"
+  local listed entry_arch package version sha path name actual count=0
+  listed="$(read_index "$repo_dir/dists/$suite/main/binary-$arch/Packages" |
+    awk '/^Package:/ { p = $2 } /^Version:/ { v = $2 } /^Architecture:/ { a = $2 }
+      /^$/ { if (p != "") print p, v, a; p = "" }
+      END { if (p != "") print p, v, a }')"
+  mkdir -p "$out_dir"
+  while read -r entry_arch package version sha path; do
+    [ "$entry_arch" = "$arch" ] || continue
+    name="$(basename "$path")"
+    case "$name" in
+      *_all.deb|*_"$arch".deb) ;;
+      *) die "unexpected package file $path" ;;
+    esac
+    if grep -Eqx "$(printf '%s' "$package $version" | sed 's/[.+~^$*[]/\\&/g') ($arch|all)" <<<"$listed"; then
+      continue
+    fi
+    curl -fsSL --retry 3 -o "$out_dir/$name" "$libs_url/$path"
+    actual="$(sha256sum "$out_dir/$name" | awk '{ print $1 }')"
+    [ "$actual" = "$sha" ] || die "$name does not match its signed SHA-256"
+    log "importing $package $version ($arch) from $libs_url"
+    count=$((count + 1))
+  done < "$state_file"
+  log "$count library packages imported for $arch"
+}
+
 [ "$#" -ge 1 ] || { usage; exit 2; }
 command="$1"
 shift
@@ -874,5 +1029,9 @@ case "$command" in
   package-version) [ "$#" -eq 5 ] || { usage; exit 2; }; cmd_package_version "$@" ;;
   build) [ "$#" -ge 7 ] || { usage; exit 2; }; cmd_build "$@" ;;
   manifest) [ "$#" -eq 4 ] || { usage; exit 2; }; cmd_manifest "$@" ;;
+  lib-state) [ "$#" -ge 5 ] || { usage; exit 2; }; cmd_lib_state "$@" ;;
+  add-apt-source) [ "$#" -eq 3 ] || { usage; exit 2; }; cmd_add_apt_source "$@" ;;
+  check-own-build-deps) [ "$#" -eq 0 ] || { usage; exit 2; }; cmd_check_own_build_deps ;;
+  import) [ "$#" -eq 6 ] || { usage; exit 2; }; cmd_import "$@" ;;
   *) usage; exit 2 ;;
 esac
