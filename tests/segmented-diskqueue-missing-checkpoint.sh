@@ -46,13 +46,21 @@ fail_log="${RSYSLOG_DYNNAME}.invalid-state.log"
 	-M../runtime/.libs:../.libs -f"${TESTCONF_NM}.conf" >"$fail_log" 2>&1 &
 invalid_pid=$!
 state_error_seen=0
-for _ in {1..50}; do
+# up to 60 seconds for startup to reach the state check; rsyslogd is
+# killed afterwards in any case
+for _ in {1..600}; do
 	if grep -q "no valid state slot; offline recovery is required" "$fail_log"; then
 		state_error_seen=1
 		break
 	fi
+	# no point in waiting on a process that already exited; its log is
+	# complete now and is checked once more below
+	kill -0 "$invalid_pid" 2>/dev/null || break
 	sleep .1
 done
+if grep -q "no valid state slot; offline recovery is required" "$fail_log"; then
+	state_error_seen=1
+fi
 kill -KILL "$invalid_pid" 2>/dev/null || true
 wait "$invalid_pid" 2>/dev/null || true
 rm -f "${RSYSLOG_DYNNAME}.invalid.pid"

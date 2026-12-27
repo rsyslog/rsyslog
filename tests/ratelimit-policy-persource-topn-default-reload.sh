@@ -41,7 +41,8 @@ send_host_messages() {
 wait_stats_contains() {
     local pattern="$1"
     local retries=0
-    while [ "$retries" -lt 20 ]; do
+    # up to 60 seconds: the counter appears with the next one-second report
+    while [ "$retries" -lt 240 ]; do
         if [ -f "$STATSFILE" ] && grep -q "$pattern" "$STATSFILE"; then
             return 0
         fi

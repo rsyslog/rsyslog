@@ -8,9 +8,10 @@
 # filesystem oracle proves lazy creation, grace-period dematerialization, and
 # transparent rematerialization; exact sequence output proves no loss or
 # reordering. The impstats oracle proves the final child worker terminated.
-# The reset probe uses a 3-second timeout, injects after 1 second, and checks
-# 2.25 seconds later: the check is past the original deadline but still 750 ms
-# before the reset deadline, leaving a substantial scheduler margin under SAN.
+# The reset probe uses a 10-second timeout, injects after 3 seconds, and checks
+# 8 seconds later: the check is past the original deadline but still 2 seconds
+# before the reset deadline. The time the test needs to see the probe message
+# in the output counts against that margin, so it must not be tighter.
 . ${srcdir:=.}/diag.sh init
 
 export NUMMESSAGES=4000
@@ -59,7 +60,7 @@ template(name="outfmt" type="string" string="%msg:F,58:2%\n")
 	queue.dequeueBatchSize="1"
 	queue.dequeueSlowdown="2"
 	queue.diskQueueType="segmentedDisk"
-	queue.diskQueueIdleTimeout="3000"
+	queue.diskQueueIdleTimeout="10000"
 )
 '
 
@@ -74,10 +75,10 @@ wait_file_lines "$RSYSLOG_OUT_LOG" 2000 300
 
 # A memory-tier-only enqueue during the grace period must wake the child and
 # restart the full timeout even though it does not itself spill to disk.
-./msleep 1000
+./msleep 3000
 injectmsg 2000 1
 wait_file_lines "$RSYSLOG_OUT_LOG" 2001 300
-./msleep 2250
+./msleep 8000
 [ -d "$SEG_DIR" ] || error_exit 1 "new traffic did not reset the segmented DA idle grace period"
 wait_path_state absent "$SEG_DIR"
 
