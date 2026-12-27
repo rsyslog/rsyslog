@@ -78,8 +78,8 @@ dist tag `.tw`). It builds against Tumbleweed's current source RPM and keeps
 the packages as workflow artifacts; nothing is published to the archive.
 SUSE Linux Enterprise Server 15 SP7 has its own workflow
 (`sles157_daily_stable.yml`, policy `sles157-daily-stable-policy.yml`,
-`OPENSUSE_LEAP_RELEASE=sles-15.7`, dist tag `.sles157`), dispatch-only until
-its first publication passed the install check. It publishes to
+`OPENSUSE_LEAP_RELEASE=sles-15.7`, dist tag `.sles157`), scheduled daily at
+06:47 UTC since its first publication passed the install check. It publishes to
 `rpm/daily-stable/sles/15.7` as `archive-publication-sles-15.7`. SLES 15 SP7's
 own libestr/libfastjson/liblognorm are too old for current rsyslog, so it
 builds against our libraries from `rpm/libs/sles/15.7`. It builds in the free
