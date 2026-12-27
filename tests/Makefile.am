@@ -661,6 +661,7 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	omfile-sizelimitcmd-async.sh \
 	omfile-sizelimitcmd-sigmask.sh \
 	omfile-sizelimitcmd-closefds.sh \
+	omfile-sizelimit-large.sh \
 	omfile_both_files_set.sh \
 	omfile_hup.sh \
 	msgvar-concurrency.sh \
@@ -1185,6 +1186,9 @@ TESTS_LIBGCRYPT_VALGRIND = \
 TESTS_LIBYAML_OMFWD_NETNS = \
 	yaml-omfwd-netns-tcp-reconnect.sh \
 	yaml-omfwd-tcp-missing-namespace.sh
+
+TESTS_LIBYAML_OMFILE_SIZELIMIT = \
+	yaml-omfile-sizelimit-large.sh
 
 TESTS_LIBYAML = \
 	yaml-imuxsock-annotate-escape.sh \
@@ -3221,6 +3225,7 @@ EXTRA_DIST += $(TESTS_OSSL_WRONG_OPT)
 EXTRA_DIST += $(TESTS_DEFAULT_VALGRIND)
 EXTRA_DIST += $(TESTS_LIBGCRYPT_VALGRIND)
 EXTRA_DIST += $(TESTS_LIBYAML)
+EXTRA_DIST += $(TESTS_LIBYAML_OMFILE_SIZELIMIT)
 EXTRA_DIST += $(TESTS_LIBYAML_OMFWD_NETNS)
 EXTRA_DIST += $(TESTS_RATELIMIT_WATCH)
 EXTRA_DIST += $(TESTS_LIBYAML_IMPTCP_MMJSONPARSE)
@@ -4277,6 +4282,7 @@ endif # ENABLE_LIBGCRYPT
 endif # HAVE_VALGRIND
 if HAVE_LIBYAML
 TESTS += $(TESTS_LIBYAML)
+TESTS += $(TESTS_LIBYAML_OMFILE_SIZELIMIT)
 TESTS += $(TESTS_LIBYAML_OMFWD_NETNS)
 TESTS += $(TESTS_IMUDP_BUFFER_SIZING_LIBYAML) $(TESTS_OMFWD_UDP_SOURCE_FAMILY_LIBYAML)
 if ENABLE_INOTIFY

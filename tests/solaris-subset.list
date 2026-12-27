@@ -196,3 +196,7 @@ skip yaml-imfile-readmode2-empty-replacement.sh
 
 # Descriptors of the rotation command: read from Linux /proc.
 skip omfile-sizelimitcmd-closefds.sh
+
+# omfile size limits of 2 GiB and more, YAML frontend: the RainerScript test
+# stays enabled.
+skip yaml-omfile-sizelimit-large.sh

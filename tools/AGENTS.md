@@ -75,6 +75,12 @@ without changing the existing compiled separator behavior.
 - `tests/omfile-sizelimitcmd-closefds.sh` checks that the command inherits no
   descriptor above standard error (imtcp and `/proc` required).
 
+## omfile size limit range
+
+- `tests/omfile-sizelimit-large.sh` and its YAML companion
+  `tests/yaml-omfile-sizelimit-large.sh` check that `rotation.sizeLimit`
+  values of 2 GiB and more are used as configured.
+
 ## omfwd UDP source-address coverage
 
 - `tests/omfwd-udp-source-family.sh` and its YAML/send-to-all wrappers check
