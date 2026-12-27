@@ -66,6 +66,12 @@ static rsRetVal resetConfigVariables(uchar __attribute__((unused)) * pp, void __
  */
 DEF_OMOD_STATIC_DATA;
 
+/* libmysqlclient reads the client option files into process-wide containers
+ * without any locking, so concurrent reads can corrupt the heap. This mutex
+ * guards that step only, see read_option_files(). Connects run in parallel.
+ */
+static pthread_mutex_t mut_option_files = PTHREAD_MUTEX_INITIALIZER;
+
 typedef struct _instanceData {
     char dbsrv[MAXHOSTNAMELEN + 1]; /* IP or hostname of DB server*/
     unsigned int dbsrvPort; /* port of MySQL server */
@@ -196,6 +202,27 @@ static void reportDBError(wrkrInstanceData_t *pWrkrData, int bSilent) {
 }
 
 
+/* Read the client option files into the handle, one worker at a time.
+ * The client library has no call for this: it reads the files at the start of
+ * mysql_real_connect(), and only once per handle. So do a first connect that
+ * cannot succeed and sends nothing. The kernel refuses a TCP connect to the
+ * broadcast address at once. It uses the port of the real connect, so that a
+ * SELinux policy which allows the real connect allows this one, too. A path
+ * below /dev/null cannot exist, in case an option file asks for the socket
+ * protocol. CLIENT_REMEMBER_OPTIONS keeps the options for the real connect,
+ * which then does not read the files again and needs no lock.
+ * The lock is never held while waiting for a database server. The one possible
+ * wait is a name lookup, if an option file sets bind-address to a host name.
+ */
+static void read_option_files(wrkrInstanceData_t *pWrkrData) {
+    pthread_mutex_lock(&mut_option_files);
+    pthread_cleanup_push(mutexCancelCleanup, &mut_option_files);
+    (void)mysql_real_connect(pWrkrData->hmysql, "255.255.255.255", "", "", NULL, pWrkrData->pData->dbsrvPort,
+                             "/dev/null/none", CLIENT_REMEMBER_OPTIONS);
+    pthread_cleanup_pop(1);
+}
+
+
 /* The following function is responsible for initializing a
  * MySQL connection.
  * Initially added 2004-10-28 mmeckelein
@@ -241,6 +268,7 @@ static rsRetVal initMySQL(wrkrInstanceData_t *pWrkrData, int bSilent) {
             }
         }
         /* Connect to database */
+        read_option_files(pWrkrData);
         if (mysql_real_connect(pWrkrData->hmysql, pData->dbsrv, pData->dbuid, pData->dbpwd, pData->dbname,
                                pData->dbsrvPort, (const char *)pData->socket, 0) == NULL) {
             reportDBError(pWrkrData, bSilent);

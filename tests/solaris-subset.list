@@ -72,6 +72,10 @@ skip imbeats-metadata-non-object.sh
 # omtesting sleeps plus timing margins. Covered on Linux.
 skip imbeats-timeout-queue-wait.sh
 
+# ommysql option file reads and parallel connects: needs a Linux LD_PRELOAD probe that is not
+# built elsewhere.
+skip mysql-connect-parallel.sh
+
 # mmcount counter tests (collision counters, cardinality limit):
 # platform-independent contrib-module behavior. Both frontends stay covered on
 # Linux; none adds a Solaris portability oracle.
