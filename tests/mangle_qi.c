@@ -68,7 +68,7 @@ void processQI(FILE *const __restrict__ qi) {
     }
 
     queuesize += 1; /* fake invalid queue size */
-    if (queuesize > maxval_for_length) ++length;
+    if (queuesize >= maxval_for_length) ++length;
 
     /* ready to go, write mangled queue size */
     printf("+%s:%d:%d:%d:", propname, rectype, length, queuesize);
@@ -104,5 +104,9 @@ int main(int argc, char *argv[]) {
         exit(1);
     }
     processQI(qi);
+    if (ferror(qi) || fflush(stdout) == EOF || ferror(stdout)) {
+        fprintf(stderr, "mangle_qi: failed to copy queue file\n");
+        return 1;
+    }
     return 0;
 }
