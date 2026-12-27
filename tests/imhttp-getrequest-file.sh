@@ -18,6 +18,7 @@ startup
 assign_file_content IMHTTP_PORT "$IMHTTP_PORT_FILE"
 curl -s http://localhost:$IMHTTP_PORT/file.txt > "$RSYSLOG_OUT_LOG"
 shutdown_when_empty
+wait_shutdown
 echo "file name: $RSYSLOG_OUT_LOG"
 content_check "This is a test of get page"
 exit_test
