@@ -1,5 +1,16 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
+/* Concurrency & Locking
+ * ---------------------
+ * A string object belongs to one thread at a time; the class does no locking
+ * for it. The exception is the cache of a compiled regex that callers of
+ * rsCStrSzStrMatchRegex() provide: all workers that evaluate the same filter
+ * share it. It is filled once under a static mutex and published with an
+ * atomic pointer store; readers use an atomic pointer load and do not take
+ * the mutex once the regex is there. rsCStrRegexDestruct() is called when no
+ * worker uses the filter any more.
+ */
+
 /* This is the byte-counted string class for rsyslog.
  * This object has a lot of legacy. Among others, it was started to
  * support embedded \0 bytes, which looked like they were needed to
@@ -46,6 +57,7 @@
 #include "regexp.h"
 #include "errmsg.h"
 #include "unicode-helper.h"
+#include "atomic.h"
 
 #define DEV_DEBUG 0 /* set to 1 to enable very verbose developer debugging messages */
 
@@ -612,8 +624,18 @@ int rsCStrSzStrEndsWithCStr(cstr_t *const __restrict__ pCS1, uchar *const __rest
  * If a caller does not need the cached version, it must still provide memory for it
  * and must call rsCStrRegexDestruct() afterwards.
  */
+/* Marks a cached regex that failed to compile: it is reported once and then
+ * never matches, without compiling it again for every message. */
+static regex_t regexCompileFailed;
+#ifndef HAVE_ATOMIC_BUILTINS
+/* used by the ATOMIC_*_PTR fallback only; may be taken with compileLock held */
+static pthread_mutex_t cacheLock = PTHREAD_MUTEX_INITIALIZER;
+#endif
+
 rsRetVal rsCStrSzStrMatchRegex(cstr_t *pCS1, uchar *psz, int iType, void *rc) {
+    static pthread_mutex_t compileLock = PTHREAD_MUTEX_INITIALIZER;
     regex_t **cache = (regex_t **)rc;
+    regex_t *compiled;
     int ret;
     DEFiRet;
 
@@ -621,23 +643,41 @@ rsRetVal rsCStrSzStrMatchRegex(cstr_t *pCS1, uchar *psz, int iType, void *rc) {
     assert(psz != NULL);
     assert(cache != NULL);
 
-    if (objUse(regexp, LM_REGEXP_FILENAME) == RS_RET_OK) {
-        if (*cache == NULL) {
-            *cache = calloc(1, sizeof(regex_t));
-            int errcode;
-            if ((errcode = regexp.regcomp(*cache, (char *)rsCStrGetSzStrNoNULL(pCS1),
-                                          (iType == 1 ? REG_EXTENDED : 0) | REG_NOSUB))) {
-                char errbuff[512];
-                regexp.regerror(errcode, *cache, errbuff, sizeof(errbuff));
-                LogError(0, NO_ERRCODE, "Error in regular expression: %s\n", errbuff);
-                ABORT_FINALIZE(RS_RET_NOT_FOUND);
-            }
-        }
-        ret = regexp.regexec(*cache, (char *)psz, 0, NULL, 0);
-        if (ret != 0) ABORT_FINALIZE(RS_RET_NOT_FOUND);
-    } else {
+    if (objUse(regexp, LM_REGEXP_FILENAME) != RS_RET_OK) {
         ABORT_FINALIZE(RS_RET_NOT_FOUND);
     }
+    /* Concurrency: workers share the cache slot of a filter. It is filled
+     * once; the fast path reads it with acquire ordering, the compile runs
+     * under compileLock and publishes the finished regex with release
+     * ordering, so no worker sees a half-compiled regex_t. */
+    compiled = ATOMIC_LOAD_PTR((void **)cache, &cacheLock);
+    if (compiled == NULL) {
+        pthread_mutex_lock(&compileLock);
+        compiled = ATOMIC_LOAD_PTR((void **)cache, &cacheLock);
+        if (compiled == NULL) {
+            regex_t *const fresh = calloc(1, sizeof(regex_t));
+            if (fresh == NULL) {
+                pthread_mutex_unlock(&compileLock);
+                ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
+            }
+            int errcode;
+            if ((errcode = regexp.regcomp(fresh, (char *)rsCStrGetSzStrNoNULL(pCS1),
+                                          (iType == 1 ? REG_EXTENDED : 0) | REG_NOSUB))) {
+                char errbuff[512];
+                regexp.regerror(errcode, fresh, errbuff, sizeof(errbuff));
+                free(fresh);
+                compiled = &regexCompileFailed;
+                LogError(0, NO_ERRCODE, "Error in regular expression: %s\n", errbuff);
+            } else {
+                compiled = fresh;
+            }
+            ATOMIC_STORE_PTR((void **)cache, &cacheLock, (void *)compiled);
+        }
+        pthread_mutex_unlock(&compileLock);
+    }
+    if (compiled == &regexCompileFailed) ABORT_FINALIZE(RS_RET_NOT_FOUND);
+    ret = regexp.regexec(compiled, (char *)psz, 0, NULL, 0);
+    if (ret != 0) ABORT_FINALIZE(RS_RET_NOT_FOUND);
 
 finalize_it:
     RETiRet;
@@ -654,6 +694,10 @@ void rsCStrRegexDestruct(void *rc) {
     assert(cache != NULL);
     assert(*cache != NULL);
 
+    if (*cache == &regexCompileFailed) { /* see rsCStrSzStrMatchRegex() */
+        *cache = NULL;
+        return;
+    }
     if (objUse(regexp, LM_REGEXP_FILENAME) == RS_RET_OK) {
         regexp.regfree(*cache);
         free(*cache);

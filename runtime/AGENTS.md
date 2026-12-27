@@ -111,6 +111,10 @@ collection, and process orchestration).
 - `statsobj.c` sender statistics must not hold up inputs while their report
   waits for a full queue: `tests/imtcp-impstats-senders-queue-full.sh` and
   its YAML companion (imtcp and impstats required).
+- `stringbuf.c` cached property filter regexes: `tests/prop-regex-cache.sh`
+  (reuse), `tests/propfilt-regex-concurrency.sh` (first use by several
+  workers at once) and `tests/propfilt-regex-invalid-once.sh` with its YAML
+  companion (an invalid regex is reported once and never matches).
 - The `uuid` message property (format, stable per message and across actions,
   unique per message) is covered by `tests/uuid-property.sh` (uuid support
   required).

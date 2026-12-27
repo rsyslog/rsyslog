@@ -184,6 +184,10 @@ skip yaml-stats-prometheus-help-utf8.sh
 skip imtcp-impstats-senders-queue-full.sh
 skip yaml-imtcp-impstats-senders-queue-full.sh
 
+# property filter with an invalid regex, YAML frontend: the RainerScript test
+# stays enabled.
+skip yaml-propfilt-regex-invalid-once.sh
+
 # percentile_stats YAML frontend companion: same backend as perctile-simple.sh,
 # which keeps covering the cardinality limit on Solaris.
 skip yaml-perctile-simple.sh

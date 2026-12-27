@@ -994,6 +994,9 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	rs-substring.sh \
 	rs-int2hex.sh \
 	empty-prop-comparison.sh \
+	propfilt-regex-concurrency.sh \
+	propfilt-regex-invalid-once.sh \
+	prop-regex-cache.sh \
 	rs_optimizer_pri.sh \
 	$(TESTS_RSCRIPT_PRI_RANGE) \
 	cee_simple.sh \
@@ -2137,6 +2140,9 @@ TESTS_IMPSTATS = \
 TESTS_LIBYAML_IMTCP_IMPSTATS_SENDERS = \
 	yaml-imtcp-impstats-senders-queue-full.sh
 
+TESTS_LIBYAML_PROPFILT_REGEX = \
+	yaml-propfilt-regex-invalid-once.sh
+
 TESTS_IMPSTATS_YAML = \
 	yaml-stats-prometheus-help-utf8.sh \
 	yaml-perctile-simple.sh
@@ -3217,6 +3223,7 @@ EXTRA_DIST += $(TESTS_LIBYAML)
 EXTRA_DIST += $(TESTS_RATELIMIT_WATCH)
 EXTRA_DIST += $(TESTS_LIBYAML_IMPTCP_MMJSONPARSE)
 EXTRA_DIST += $(TESTS_LIBYAML_IMTCP)
+EXTRA_DIST += $(TESTS_LIBYAML_PROPFILT_REGEX)
 EXTRA_DIST += $(TESTS_LIBYAML_IMTCP_IMPSTATS_SENDERS)
 EXTRA_DIST += $(TESTS_LIBYAML_IMTCP_MBEDTLS)
 EXTRA_DIST += testsuites/yaml-imtcp-tls-mbedtls-depth-expiry.yaml testsuites/yaml-mbedtls-unsupported-options.yaml
@@ -4267,6 +4274,7 @@ endif # HAVE_VALGRIND
 if HAVE_LIBYAML
 TESTS += $(TESTS_LIBYAML)
 TESTS += $(TESTS_IMUDP_BUFFER_SIZING_LIBYAML) $(TESTS_OMFWD_UDP_SOURCE_FAMILY_LIBYAML)
+TESTS += $(TESTS_LIBYAML_PROPFILT_REGEX)
 if ENABLE_INOTIFY
 TESTS += $(TESTS_RATELIMIT_WATCH)
 endif # ENABLE_INOTIFY
