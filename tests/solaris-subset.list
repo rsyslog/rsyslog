@@ -175,6 +175,10 @@ skip mmsnareparse-linear-scan.sh
 skip mmsnareparse-debugjson.sh
 skip yaml-mmsnareparse-debugjson.sh
 
+# ompgsql result handling: needs a PostgreSQL server and Linux prlimit.
+skip pgsql-large-result.sh
+skip yaml-pgsql-large-result.sh
+
 # omczmq template ownership at teardown: needs CZMQ and is a memory-ownership
 # check whose real oracle is the sanitizer lane on Linux.
 skip omczmq-template-teardown.sh

@@ -325,3 +325,11 @@ imklog's LogPath.
 - `tests/mmsnareparse-debugjson.sh` and its YAML companion
   `tests/yaml-mmsnareparse-debugjson.sh` check that `emit.debugjson="on"`
   adds an empty `Unparsed` array to a fully parsed event.
+
+## ompgsql result handling
+
+`tests/pgsql-large-result.sh` and its YAML companion
+`tests/yaml-pgsql-large-result.sh` check that rows returned by an insert
+template are not collected in memory. `tests/pgsql-template-cnf6.sh` returns a
+row per insert and checks that the next statement works. They need the
+PostgreSQL service of the pgsql test family.

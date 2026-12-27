@@ -3201,6 +3201,7 @@ module_needs_testing() {
 				;;
 			pgsql:plugins/ompgsql/*|postgresql:plugins/ompgsql/*|\
 			pgsql:tests/pgsql*.sh|postgresql:tests/pgsql*.sh|\
+			pgsql:tests/yaml-pgsql*.sh|postgresql:tests/yaml-pgsql*.sh|\
 			pgsql:tests/testsuites/pgsql-*.sql|postgresql:tests/testsuites/pgsql-*.sql)
 				return 0
 				;;
@@ -3290,7 +3291,7 @@ ensure_current_service_test_needs_testing() {
 		clickhouse*.sh)
 			ensure_module_needs_testing clickhouse
 			;;
-		pgsql*.sh)
+		pgsql*.sh|yaml-pgsql*.sh)
 			ensure_module_needs_testing pgsql
 			;;
 	esac
