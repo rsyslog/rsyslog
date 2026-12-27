@@ -24,15 +24,21 @@ name: alpine 3.23 daily stable
         required: false
         default: false
         type: boolean
-  # No schedule while the target is being brought up: the cron comes with
-  # the maintainer's go once the first publication passed its install
-  # verification, so enabling the workflow starts no daily runs.
+  # Daily schedule enabled with the maintainer's go (2026-12-26), after the
+  # first publication passed install verification. The
+  # ALPINE323_DAILY_STABLE_ENABLED variable defaults to true when unset;
+  # set it to false to pause scheduled runs without a code change.
+  schedule:
+    - cron: '37 6 * * *'
 
 concurrency:
   group: alpine323-daily-stable
   cancel-in-progress: false
 
 env:
+  # Publishing drops expired daily versions from the signed indexes
+  # (devtools/release/daily-retention.py; rule in DAILY_STABLE_PACKAGE_ARCHIVE.md).
+  ARCHIVE_RETENTION: daily-stable
   ALPINE_DAILY_STABLE_HELPER: devtools/release/alpine-daily-stable.sh
   # Public half of the archive signing key, also used by scheduled stable.
   ALPINE_ARCHIVE_PUBLIC_KEY: packaging/scheduled-stable/keys/rsyslog-alpine-archive.rsa.pub
