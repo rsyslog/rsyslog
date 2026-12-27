@@ -265,7 +265,7 @@ int makeFileParentDirs(const uchar *const szFile,
  * @brief Execute a program with up to two optional arguments.
  *
  * This helper forks and then execs `program`. In the child process it resets
- * all signal handlers to defaults and clears any pending alarm before exec.
+ * signal handlers, clears the blocked signal mask and cancels pending alarms.
  * That behavior is intentional to avoid inheriting rsyslogd signal handling
  * into the external command.
  *
@@ -331,6 +331,7 @@ int execProg(uchar *program, int bWait, uchar *arg1, uchar *arg2) {
     sigAct.sa_handler = SIG_DFL;
 
     for (sig = 1; sig < NSIG; ++sig) sigaction(sig, &sigAct, NULL);
+    if (sigprocmask(SIG_SETMASK, &sigAct.sa_mask, NULL) != 0) _exit(126);
 
     execvp((char *)program, exec_argv);
     /* In the long term, it's a good idea to implement some enhanced error

@@ -68,6 +68,11 @@ without changing the existing compiled separator behavior.
   exist is reported when the connection is set up; no privileges needed.
 - Both have a `yaml-` companion that configures the action through YAML.
 
+## Rotation command environment
+
+- `tests/omfile-sizelimitcmd-sigmask.sh` checks that `rotation.sizeLimitCommand`
+  starts with an empty signal mask (`execProg()` in `runtime/srutils.c`).
+
 ## omfwd UDP source-address coverage
 
 - `tests/omfwd-udp-source-family.sh` and its YAML/send-to-all wrappers check

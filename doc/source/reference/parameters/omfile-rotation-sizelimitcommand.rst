@@ -35,6 +35,9 @@ By default, the current file name is passed as the last argument. Disable
 this behavior with :ref:`param-omfile-rotation-sizelimitcommandpassfilename`
 if your script expects no additional arguments.
 
+The command starts with default signal handling: no signal is blocked or
+ignored, so it can be ended with SIGTERM (for example by ``timeout``).
+
 Action usage
 ------------
 
