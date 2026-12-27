@@ -136,6 +136,15 @@
       "sha256": "693e5c04215d1c3e49e102c193809f29ba6ad8375ddc362f5ba35c886136bb0e",
       "upstream_commit": "59c3657b02ae81426220ec6dd504dff2b395ce6e",
       "reason": "openSUSE's own backport of the weekday formatting fix for CVE-2026-129837; current main contains the upstream fix."
+    },
+    {
+      "name": "0001-CVE-2026-132145-rsyslog-authentication-bypass-in-omd.patch",
+      "sha256": "46a7cda48f64f71415f76fa4484a86a326656b165f04e04a91155a7931a4df0d",
+      "upstream_commit": "be4ff24ea1c6f362bca0e45366a205aeaba88eef",
+      "required_upstream_commits": [
+        "82ee30bb6cf86ec4fe94442cf1dc03493ac86bb7"
+      ],
+      "reason": "SUSE's own backport of the omdtls receiver identity checks for the name and fingerprint authentication modes; current main contains the upstream commits."
     }
   ],
   "addon_packages": true

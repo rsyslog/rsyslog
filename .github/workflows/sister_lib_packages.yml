@@ -769,8 +769,13 @@ jobs:
         run: |
           if command -v zypper >/dev/null; then
             # rpm is preinstalled; SLE BCI 15 ships it as rpm-ndb, which
-            # conflicts with the rpm package.
-            zypper -n install ca-certificates curl gpg2 python3 tar gzip
+            # conflicts with the rpm package. SLE BCI 15 has no awk, and its
+            # python3 (3.6) is too old for the flake evidence helper.
+            zypper -n install ca-certificates curl gawk gpg2 python3 tar gzip
+            if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 8))'; then
+              zypper -n install python311
+              ln -sf /usr/bin/python3.11 /usr/local/bin/python3
+            fi
           else
             dnf -y install --allowerasing ca-certificates curl gnupg2 python3 rpm tar gzip
           fi
