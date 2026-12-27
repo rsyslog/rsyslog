@@ -94,6 +94,11 @@ skip omhiredis-*
 # independent JSON reply parsing with no Solaris portability oracle.
 skip omhttpfs-*
 
+# omelasticsearch retry against a local HTTP stub: platform-neutral module
+# code, covered on Linux.
+skip omelasticsearch-retry-malformed-item.sh
+skip yaml-omelasticsearch-retry-malformed-item.sh
+
 # omazuredce against a refused local proxy: platform-independent retry logic.
 skip omazuredce-offline.sh
 
@@ -184,7 +189,24 @@ skip yaml-perctile-simple.sh
 skip preservefqdn-hup.sh
 skip yaml-preservefqdn-hup.sh
 
-# omelasticsearch retry against a local HTTP stub: platform-neutral module
-# code, covered on Linux.
-skip omelasticsearch-retry-malformed-item.sh
-skip yaml-omelasticsearch-retry-malformed-item.sh
+# omfwd networkNamespace: Linux network namespaces only.
+skip omfwd-netns-tcp-reconnect.sh
+skip yaml-omfwd-netns-tcp-reconnect.sh
+skip omfwd-tcp-missing-namespace.sh
+skip yaml-omfwd-tcp-missing-namespace.sh
+
+# imfile readMode 2 with an empty LF replacement, YAML frontend: the
+# imfile-* family is skipped above as well.
+skip yaml-imfile-readmode2-empty-replacement.sh
+
+# Descriptors of the rotation command: read from Linux /proc.
+skip omfile-sizelimitcmd-closefds.sh
+
+# omfile size limits of 2 GiB and more, YAML frontend: the RainerScript test
+# stays enabled.
+skip yaml-omfile-sizelimit-large.sh
+
+# net.sendTimeout with a stalled receiver: depends on Linux socket buffer
+# sizes; both frontends stay covered on Linux.
+skip omfwd-tcp-sendtimeout.sh
+skip yaml-omfwd-tcp-sendtimeout.sh

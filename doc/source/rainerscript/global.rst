@@ -331,6 +331,36 @@ The following parameters can be set:
   If "off", suppress warnings issued when messages are received
   from non-authorized machines (those, that are in no AllowedSender list).
 
+- **net.sendTimeout** [seconds] available 8.2702.0+
+
+  **Default:** 0 (wait without limit)
+
+  Maximum time a plain TCP send (``streamDriver`` ``ptcp``, used for example
+  by omfwd with ``protocol="tcp"``) waits for the receiver to accept more
+  data. If the receiver accepts nothing for this many seconds, rsyslog closes
+  the connection and the action handles the error as usual (suspend and
+  retry; messages that were in flight may be sent again). The limit applies
+  to each send: a receiver that keeps reading slowly is not cut off, only one
+  that stops reading.
+
+  Use it when a stalled receiver must not block the sending action forever.
+  Choose a value well above normal backpressure periods of the receiver,
+  for example 300. "0" keeps the previous behavior.
+
+  The setting does not cover TLS stream drivers (gtls, ossl, mbedtls) or the
+  time to establish a connection.
+
+  .. code-block:: rsyslog
+
+     global(net.sendTimeout="300")
+
+  YAML equivalent:
+
+  .. code-block:: yaml
+
+     global:
+       net.sendTimeout: 300
+
 - **parser.dropTrailingCROnReception** [on/off] available 8.2606.0+
 
   **Default:** off

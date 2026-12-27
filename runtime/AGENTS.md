@@ -122,6 +122,22 @@ collection, and process orchestration).
   `tests/rscript_reset_root.sh` and its `-vg` wrapper, and the release of
   the turbo snapshot on a `$!` reset by `tests/mmnormalize-turbo-reset.sh`
   (liblognorm turbo required).
+- `action.c` retry handling is covered with the test output module
+  `tests/omretrytest.c` (no external services):
+  `tests/action-resume-error.sh` checks that an unexpected `tryResume` result
+  suspends the action like any other failed resume.
+  `tests/action-pending-replay.sh` checks that a local retry inside a
+  transaction repeats all records since the last commit, not only the last.
+  `tests/action-multi-error.sh` (python3) checks that each error file record
+  of a batch holds the templates of its own message.
+- `stream.c` read mode 2 (indented continuation lines) with an empty
+  `escapeLF.replacement` is covered by
+  `tests/imfile-readmode2-empty-replacement.sh` and
+  `tests/yaml-imfile-readmode2-empty-replacement.sh` (imfile required).
+- `nsd_ptcp.c` `global(net.sendTimeout)` is covered by
+  `tests/omfwd-tcp-sendtimeout.sh` and its YAML companion
+  `tests/yaml-omfwd-tcp-sendtimeout.sh` (python3): a receiver that stops
+  reading must see a second connection.
 - When changing exported symbols, update `runtime/Makefile.am` and ensure the library version script (if touched) remains consistent with existing SONAME policies.
 
 - Classic disk-queue serializer callback ABI and message round-trip coverage is

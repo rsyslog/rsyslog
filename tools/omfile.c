@@ -1821,7 +1821,11 @@ BEGINnewActInst
         } else if (!strcmp(actpblk.descr[i].name, "closetimeout")) {
             pData->iCloseTimeout = (int)pvals[i].val.d.n;
         } else if (!strcmp(actpblk.descr[i].name, "rotation.sizelimit")) {
-            pData->iSizeLimit = (int)pvals[i].val.d.n;
+            pData->iSizeLimit = (off_t)pvals[i].val.d.n;
+            if (pData->iSizeLimit < 0 || pData->iSizeLimit != pvals[i].val.d.n) {
+                parser_errmsg("omfile: rotation.sizeLimit is outside the file offset range");
+                ABORT_FINALIZE(RS_RET_CONF_PARAM_INVLD);
+            }
         } else if (!strcmp(actpblk.descr[i].name, "rotation.sizelimitcommand")) {
             CHKmalloc(pData->pszSizeLimitCmd = (uchar *)es_str2cstr(pvals[i].val.d.estr, NULL));
         } else if (!strcmp(actpblk.descr[i].name, "rotation.sizelimitcommandpassfilename")) {

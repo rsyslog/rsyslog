@@ -1057,6 +1057,11 @@ static rsRetVal actionDoRetryInternal(
                   getActionResumeInRow(pWti, pThis));
         iRet = pThis->pMod->tryResume(pWti->actWrkrInfo[pThis->iActionNbr].actWrkrData);
         DBGPRINTF("actionDoRetry: %s action->tryResume returned %d\n", pThis->pszName, iRet);
+        if (iRet == RS_RET_FORCE_TERM) FINALIZE;
+        if (iRet != RS_RET_OK && iRet != RS_RET_SUSPENDED && iRet != RS_RET_DISABLE_ACTION) {
+            LogError(0, iRet, "action %s: unexpected tryResume result, applying suspension policy", pThis->pszName);
+            iRet = RS_RET_SUSPENDED;
+        }
         if ((getActionResumeInRow(pWti, pThis) > 9) && (getActionResumeInRow(pWti, pThis) % 10 == 0)) {
             bTreatOKasSusp = 1;
             setActionResumeInRow(pWti, pThis, 0);
@@ -1618,7 +1623,8 @@ static rsRetVal doTransaction(action_t *__restrict__ const pThis,
                               const int nparams) {
     actWrkrInfo_t *wrkrInfo;
     int i;
-    sbool bSuspended = 0;
+    int pending = 0;
+    int retryThrough = -1;
     DEFiRet;
 
     DBGPRINTF("doTransaction[%s] enter\n", pThis->pszName);
@@ -1635,27 +1641,19 @@ static rsRetVal doTransaction(action_t *__restrict__ const pThis,
             iRet = actionProcessMessage(pThis, &actParam(iparams, pThis->iNumTpls, i, 0), pWti);
             DBGPRINTF("doTransaction: action %d, processing msg %d, result %d\n", pThis->iActionNbr, i, iRet);
             if (iRet == RS_RET_SUSPENDED) {
-                if (!bSuspended) {
-                    /* First suspension for this message:
-                     * - Avoid busy-spin: wait 1 second, then try the same message once more.
-                     * - Decrement the loop index so the current message is processed again
-                     *   on the next iteration.
-                     * - Set the flag so we do not perform repeated local retries.
-                     * If suspension persists, the next hit takes the RS_RET_SUSPENDED path
-                     * and the rsyslog core’s standard retry logic takes over.
-                     */
-                    --i; /* reprocess this message on the next loop iteration */
-                    srSleep(1, 0); /* sleep 1 second */
-                    bSuspended = 1; /* mark that the one local retry has been done */
-                    continue;
-                } else {
-                    /* Already retried locally: delegate to core retry handling. */
-                    ABORT_FINALIZE(RS_RET_SUSPENDED);
-                }
+                /* A fresh transaction discards the module's pending buffer.
+                 * Rebuild that suffix once, even if it spans several calls. */
+                if (retryThrough >= 0) ABORT_FINALIZE(RS_RET_SUSPENDED);
+                retryThrough = i;
+                i = pending - 1;
+                srSleep(1, 0);
+                continue;
             } else if (iRet != RS_RET_DEFER_COMMIT && iRet != RS_RET_PREVIOUS_COMMITTED && iRet != RS_RET_OK) {
                 FINALIZE; /* let upper peer handle the error condition! */
             }
-            bSuspended = 0;
+            if (iRet == RS_RET_OK) pending = i + 1;
+            if (iRet == RS_RET_PREVIOUS_COMMITTED) pending = i;
+            if (i >= retryThrough) retryThrough = -1;
         }
     }
 finalize_it:
@@ -1869,7 +1867,8 @@ static void ATTR_NONNULL() actionWriteErrorFile(action_t *__restrict__ const pTh
             char tplname[20];
             snprintf(tplname, sizeof(tplname), "template%d", j);
             tplname[sizeof(tplname) - 1] = '\0';
-            fjson_object_object_add(etry, tplname, fjson_object_new_string((char *)actParam(iparams, 1, i, j).param));
+            fjson_object_object_add(etry, tplname,
+                                    fjson_object_new_string((char *)actParam(iparams, pThis->iNumTpls, i, j).param));
         }
 
         char *const rendered = strdup((char *)fjson_object_to_json_string(etry));

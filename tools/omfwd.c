@@ -24,6 +24,16 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+
+/* Concurrency & Locking
+ * ---------------------
+ * Each worker owns its wrkrInstanceData_t with the targets, connections and
+ * send buffers in it; no other thread uses them. The network namespace is a
+ * property of the calling thread: a worker switches to the configured
+ * namespace only while it creates a socket and switches back before it
+ * leaves that function. The descriptor of the original namespace is a local
+ * variable of that call, so workers do not share it.
+ */
 #include "config.h"
 #include <stdio.h>
 #include <stdarg.h>
@@ -1671,6 +1681,9 @@ finalize_it:
  */
 static rsRetVal TCPSendInitTarget(targetData_t *const pTarget) {
     DEFiRet;
+#ifdef HAVE_SETNS
+    int originalNs = -1;
+#endif
     wrkrInstanceData_t *const pWrkrData = (wrkrInstanceData_t *)pTarget->pWrkrData;
     instanceData *pData = pWrkrData->pData;
 
@@ -1680,6 +1693,18 @@ static rsRetVal TCPSendInitTarget(targetData_t *const pTarget) {
     if (pTarget->pNetstrm == NULL) {
         dbgprintf("TCPSendInitTarget CREATE %s:%s, conn %d\n", pTarget->target_name, pTarget->port,
                   pTarget->bIsConnected);
+#ifdef HAVE_SETNS
+        /* Both resume and a transport reconnect enter here. Keep the saved
+         * descriptor local to this attempt, including on early exits. */
+        if (pData->networkNamespace) {
+            CHKiRet(net.netns_save(&originalNs));
+            if ((iRet = net.netns_switch(pData->networkNamespace)) != RS_RET_OK) {
+                close(originalNs);
+                originalNs = -1;
+                FINALIZE;
+            }
+        }
+#endif
         CHKiRet(netstrms.Construct(&pTarget->pNS));
         /* the stream driver must be set before the object is finalized! */
         CHKiRet(netstrms.SetDrvrName(pTarget->pNS, pData->pszStrmDrvr));
@@ -1735,6 +1760,12 @@ static rsRetVal TCPSendInitTarget(targetData_t *const pTarget) {
     }
 
 finalize_it:
+#ifdef HAVE_SETNS
+    if (originalNs >= 0) {
+        const rsRetVal restore = net.netns_restore(&originalNs);
+        if (iRet == RS_RET_OK) iRet = restore;
+    }
+#endif
     if (iRet != RS_RET_OK) {
         dbgprintf("TCPSendInitTarget FAILED with %d.\n", iRet);
         DestructTargetData(pTarget, 0);
@@ -1964,11 +1995,7 @@ static rsRetVal doTryResume(targetData_t *pTarget) {
             pTarget->bIsConnected = 1;
         }
     } else {
-        CHKiRet(changeToNs(pData));
-        bNeedReturnNs = 1;
-        CHKiRet(TCPSendInitTarget((void *)pTarget));
-        CHKiRet(returnToOriginalNs(pData));
-        bNeedReturnNs = 0;
+        CHKiRet(TCPSendInitTarget(pTarget));
         pTarget->bIsConnected = 1;
     }
 

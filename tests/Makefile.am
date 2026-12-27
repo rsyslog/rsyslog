@@ -627,8 +627,11 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	omfwd-lb-2target-one_fail.sh \
 	omfwd-missing-target.sh \
 	omfwd-suspended-no-early-commit.sh \
+	omfwd-netns-tcp-reconnect.sh \
+	omfwd-tcp-missing-namespace.sh \
 	omfwd-tls-invalid-permitExpiredCerts.sh \
 	omfwd-keepalive.sh \
+	omfwd-tcp-sendtimeout.sh \
 	omfwd-tcp-user-timeout.sh \
 	yaml-omfwd-tcp-user-timeout.sh \
 	omfwd-subtree-tpl.sh \
@@ -643,6 +646,8 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	omfile-module-params.sh \
 	omfile-dynafile-template-type-invalid.sh \
 	omfile-dynafile-relative-root.sh \
+	action-pending-replay.sh \
+	action-multi-error.sh \
 	omfile-dynafile-template-type-list-default.sh \
 	omfile-dynafile-template-type-override.sh \
 	omfile-dynafilecachesize-invalid.sh \
@@ -655,6 +660,9 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	omfile-read-only.sh \
 	omfile-outchannel.sh \
 	omfile-sizelimitcmd-async.sh \
+	omfile-sizelimitcmd-sigmask.sh \
+	omfile-sizelimitcmd-closefds.sh \
+	omfile-sizelimit-large.sh \
 	omfile_both_files_set.sh \
 	omfile_hup.sh \
 	msgvar-concurrency.sh \
@@ -851,6 +859,7 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	queue-persist.sh \
 	pipeaction.sh \
 	execonlyonce.sh \
+	action-resume-error.sh \
 	execonlywhenprevsuspended.sh \
 	execonlywhenprevsuspended2.sh \
 	execonlywhenprevsuspended3.sh \
@@ -1175,6 +1184,16 @@ TESTS_DEFAULT_VALGRIND = \
 
 TESTS_LIBGCRYPT_VALGRIND = \
 	queue-encryption-disk_keyfile-vg.sh
+TESTS_LIBYAML_OMFWD_NETNS = \
+	yaml-omfwd-netns-tcp-reconnect.sh \
+	yaml-omfwd-tcp-missing-namespace.sh
+
+TESTS_LIBYAML_OMFILE_SIZELIMIT = \
+	yaml-omfile-sizelimit-large.sh
+
+TESTS_LIBYAML_NET_SENDTIMEOUT = \
+	yaml-omfwd-tcp-sendtimeout.sh
+
 TESTS_LIBYAML = \
 	yaml-imuxsock-annotate-escape.sh \
 	yaml-ompipe-module-template.sh \
@@ -2934,6 +2953,7 @@ TESTS_IMFILE = \
 	imfile-endregex-timeout-with-shutdown-polling.sh \
 	imfile-endmsg.regex.sh \
 	imfile-escapelf.replacement.sh \
+	imfile-readmode2-empty-replacement.sh \
 	imfile-escapelf.replacement-empty.sh \
 	imfile-readmode1.sh \
 	imfile-endregex-oversize.sh \
@@ -3088,6 +3108,7 @@ TESTS_IMFILE_MMNORMALIZE = \
 	imfile-endmsg.regex-with-example.sh
 
 TESTS_IMFILE_YAML = \
+	yaml-imfile-readmode2-empty-replacement.sh \
 	yaml-imfile-multiline.sh
 
 TESTS_IMFILE_IMPSTATS = \
@@ -3214,6 +3235,9 @@ EXTRA_DIST += $(TESTS_OSSL_WRONG_OPT)
 EXTRA_DIST += $(TESTS_DEFAULT_VALGRIND)
 EXTRA_DIST += $(TESTS_LIBGCRYPT_VALGRIND)
 EXTRA_DIST += $(TESTS_LIBYAML)
+EXTRA_DIST += $(TESTS_LIBYAML_NET_SENDTIMEOUT)
+EXTRA_DIST += $(TESTS_LIBYAML_OMFILE_SIZELIMIT)
+EXTRA_DIST += $(TESTS_LIBYAML_OMFWD_NETNS)
 EXTRA_DIST += $(TESTS_RATELIMIT_WATCH)
 EXTRA_DIST += $(TESTS_LIBYAML_IMPTCP_MMJSONPARSE)
 EXTRA_DIST += $(TESTS_LIBYAML_IMTCP)
@@ -3835,6 +3859,10 @@ endif
 endif
 
 if ENABLE_TESTBENCH
+check_LTLIBRARIES += omretrytest.la
+omretrytest_la_SOURCES = omretrytest.c
+omretrytest_la_CPPFLAGS = -I$(top_srcdir) $(PTHREADS_CFLAGS) $(RSRT_CFLAGS)
+omretrytest_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
 TESTS += $(TESTS_MINITCP_EXCLUSIVE)
 TESTS += $(TESTS_MINITCP_ABORT_RESERVE)
 TESTS += $(TESTS_IMFILE_FSTAT_RELEVANCE)
@@ -4265,6 +4293,9 @@ endif # ENABLE_LIBGCRYPT
 endif # HAVE_VALGRIND
 if HAVE_LIBYAML
 TESTS += $(TESTS_LIBYAML)
+TESTS += $(TESTS_LIBYAML_NET_SENDTIMEOUT)
+TESTS += $(TESTS_LIBYAML_OMFILE_SIZELIMIT)
+TESTS += $(TESTS_LIBYAML_OMFWD_NETNS)
 TESTS += $(TESTS_IMUDP_BUFFER_SIZING_LIBYAML) $(TESTS_OMFWD_UDP_SOURCE_FAMILY_LIBYAML)
 if ENABLE_INOTIFY
 TESTS += $(TESTS_RATELIMIT_WATCH)

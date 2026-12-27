@@ -60,6 +60,27 @@ without changing the existing compiled separator behavior.
 - Cross-reference changes in `doc/ai/module_map.yaml` if the concurrency or
   locking guidance shifts.
 
+## omfwd network namespace coverage
+
+- `tests/omfwd-netns-tcp-reconnect.sh` (root only) checks that a TCP reconnect
+  inside a batch stays in the configured `networkNamespace`.
+- `tests/omfwd-tcp-missing-namespace.sh` checks that a namespace that does not
+  exist is reported when the connection is set up; no privileges needed.
+- Both have a `yaml-` companion that configures the action through YAML.
+
+## Rotation command environment
+
+- `tests/omfile-sizelimitcmd-sigmask.sh` checks that `rotation.sizeLimitCommand`
+  starts with an empty signal mask (`execProg()` in `runtime/srutils.c`).
+- `tests/omfile-sizelimitcmd-closefds.sh` checks that the command inherits no
+  descriptor above standard error (imtcp and `/proc` required).
+
+## omfile size limit range
+
+- `tests/omfile-sizelimit-large.sh` and its YAML companion
+  `tests/yaml-omfile-sizelimit-large.sh` check that `rotation.sizeLimit`
+  values of 2 GiB and more are used as configured.
+
 ## omfwd UDP source-address coverage
 
 - `tests/omfwd-udp-source-family.sh` and its YAML/send-to-all wrappers check
