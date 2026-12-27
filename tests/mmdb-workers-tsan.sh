@@ -52,7 +52,10 @@ dump_tsan_report() {
 }
 
 startup
-TSAN_REPORT="$TSAN_LOG.$(cat "$RSYSLOG_PIDBASE.pid")"
+# imdiag can be ready before the daemon publishes its PID. An empty
+# suffix would silently miss the report written to log_path.<pid>.
+wait_rsyslog_instance_pid
+TSAN_REPORT="$TSAN_LOG.$(cat "$RSYSLOG_PIDBASE.pid")" || error_exit 1
 trap dump_tsan_report EXIT
 injectmsg 0 "$NUMMESSAGES"
 wait_file_lines "$RSYSLOG_OUT_LOG" 100 60

@@ -64,7 +64,10 @@ dump_tsan_report() {
 }
 
 startup
-TSAN_REPORT="$TSAN_LOG.$(cat "$RSYSLOG_PIDBASE.pid")"
+# imdiag can be ready before the daemon publishes its PID. An empty
+# suffix would silently miss the report written to log_path.<pid>.
+wait_rsyslog_instance_pid
+TSAN_REPORT="$TSAN_LOG.$(cat "$RSYSLOG_PIDBASE.pid")" || error_exit 1
 trap dump_tsan_report EXIT
 start_tcpflood_async TCPFLOOD_PID TCPFLOOD_MARKER \
 	-c32 -m"$NUMMESSAGES"
@@ -90,5 +93,10 @@ wait_tcpflood_async "$TCPFLOOD_PID" "$TCPFLOOD_MARKER"
 wait_file_lines "$RSYSLOG_OUT_LOG" "$NUMMESSAGES" 600
 shutdown_when_empty
 wait_shutdown
+# A race can still be reported after the final HUP or during shutdown.
+if [ -s "$TSAN_REPORT" ]; then
+	printf 'ThreadSanitizer report detected\n'
+	error_exit 1
+fi
 seq_check 0 $((NUMMESSAGES - 1))
 exit_test
