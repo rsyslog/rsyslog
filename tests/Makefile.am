@@ -1419,6 +1419,7 @@ TESTS_IMPTCP_FROMHOST_PORT = \
 
 TESTS_IMTCP_IMPSTATS = \
 	imtcp-impstats.sh \
+	imtcp-impstats-senders-queue-full.sh \
 	queue-mutex-contention-impstats-default.sh \
 	queue-mutex-contention-impstats.sh
 
@@ -2132,6 +2133,9 @@ TESTS_IMPSTATS = \
 	omfwd_fast_imuxsock.sh \
 	omfwd_impstats-udp.sh \
 	omfwd_impstats-tcp.sh
+
+TESTS_LIBYAML_IMTCP_IMPSTATS_SENDERS = \
+	yaml-imtcp-impstats-senders-queue-full.sh
 
 TESTS_IMPSTATS_YAML = \
 	yaml-stats-prometheus-help-utf8.sh \
@@ -3213,6 +3217,7 @@ EXTRA_DIST += $(TESTS_LIBYAML)
 EXTRA_DIST += $(TESTS_RATELIMIT_WATCH)
 EXTRA_DIST += $(TESTS_LIBYAML_IMPTCP_MMJSONPARSE)
 EXTRA_DIST += $(TESTS_LIBYAML_IMTCP)
+EXTRA_DIST += $(TESTS_LIBYAML_IMTCP_IMPSTATS_SENDERS)
 EXTRA_DIST += $(TESTS_LIBYAML_IMTCP_MBEDTLS)
 EXTRA_DIST += testsuites/yaml-imtcp-tls-mbedtls-depth-expiry.yaml testsuites/yaml-mbedtls-unsupported-options.yaml
 EXTRA_DIST += $(TESTS_LIBYAML_IMTCP_OSSL)
@@ -4408,6 +4413,9 @@ endif # HAVE_VALGRIND
 if ENABLE_IMTCP_EPOLL
 if ENABLE_IMPSTATS
 TESTS += $(TESTS_IMTCP_IMPSTATS)
+if HAVE_LIBYAML
+TESTS += $(TESTS_LIBYAML_IMTCP_IMPSTATS_SENDERS)
+endif # HAVE_LIBYAML
 TESTS += $(TESTS_IMTCP_STREAM_ALWAYS_ZLIB_IMPSTATS)
 if ENABLE_LIBZSTD
 TESTS += $(TESTS_IMTCP_STREAM_ALWAYS_ZSTD_IMPSTATS)

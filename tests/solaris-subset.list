@@ -179,6 +179,11 @@ skip yaml-czmq-curveclient-setup.sh
 skip stats-prometheus-help-utf8.sh
 skip yaml-stats-prometheus-help-utf8.sh
 
+# imtcp intake while impstats waits for a full queue: lock scope in
+# statsobj.c, covered on Linux.
+skip imtcp-impstats-senders-queue-full.sh
+skip yaml-imtcp-impstats-senders-queue-full.sh
+
 # percentile_stats YAML frontend companion: same backend as perctile-simple.sh,
 # which keeps covering the cardinality limit on Solaris.
 skip yaml-perctile-simple.sh

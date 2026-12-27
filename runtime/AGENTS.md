@@ -108,6 +108,9 @@ collection, and process orchestration).
 - `statsobj.c` Prometheus HELP text with bytes that are not valid UTF-8 is
   covered by `tests/stats-prometheus-help-utf8.sh` and
   `tests/yaml-stats-prometheus-help-utf8.sh` (impstats required).
+- `statsobj.c` sender statistics must not hold up inputs while their report
+  waits for a full queue: `tests/imtcp-impstats-senders-queue-full.sh` and
+  its YAML companion (imtcp and impstats required).
 - The `uuid` message property (format, stable per message and across actions,
   unique per message) is covered by `tests/uuid-property.sh` (uuid support
   required).
