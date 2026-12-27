@@ -333,3 +333,9 @@ imklog's LogPath.
 template are not collected in memory. `tests/pgsql-template-cnf6.sh` returns a
 row per insert and checks that the next statement works. They need the
 PostgreSQL service of the pgsql test family.
+
+## mmnormalize turbo results
+
+`tests/mmnormalize-turbo-second-normalize.sh` (liblognorm turbo required)
+checks that a second turbo action keeps the fields of the first one, whether or
+not they were used in between.

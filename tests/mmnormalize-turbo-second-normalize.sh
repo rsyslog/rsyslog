@@ -4,7 +4,9 @@
 # Copyright 2026 Jérémie Jourdin.
 #
 # Two turbo mmnormalize actions on one message with the JSON tree
-# materialized in between. The second snapshot is merged into the existing
+# materialized in between only for records ending in zero, so that both a
+# materialized and a still unused first result are covered. The second result
+# is merged into the existing
 # tree with msgAddJSON semantics: keys from the first normalization survive
 # and keys from the second are added (the colliding-key case, where the later
 # normalization wins, is covered by the runtime_unit_turbo_msgdup check
@@ -30,7 +32,7 @@ template(name="tree" type="string" string="%$!%\n")
 ruleset(name="normalize") {
 	action(type="mmnormalize" turbo="on"
 		rule="rule=: msgnum:%num:number%:")
-	set $.tree = $!;
+	if ($msg contains "0:") then set $.tree = $!;
 	action(type="mmnormalize" turbo="on"
 		rule="rule=: msgnum:%seq:number%:")
 	action(type="omfile" file="'$RSYSLOG_OUT_LOG'" template="tree")
