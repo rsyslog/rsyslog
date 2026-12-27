@@ -20,7 +20,10 @@ ruleset(name="testruleset") {
 startup
 # send a message with trailing LF
 logger -d -u $RSYSLOG_DYNNAME-testbench_socket test
-# the sleep below is needed to prevent too-early termination of rsyslogd
+# shutdown_when_empty only proves empty queues, not that the input has
+# read what was just sent. Wait for the expected output; the short sleep
+# stays so that unexpected extra messages can still show up.
+wait_file_lines $RSYSLOG_OUT_LOG 1
 ./msleep 100
 shutdown_when_empty
 wait_shutdown
