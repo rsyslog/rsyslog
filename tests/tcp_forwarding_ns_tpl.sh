@@ -10,8 +10,8 @@
 # into the namespace.
 # Oracle: the template reduces each message to its number field; the
 # helper writes what it receives to the output file, and seq_check must
-# find exactly 0..9999. The helper signals readiness through a file after
-# listen() succeeds, so rsyslogd never connects before it is up.
+# find exactly 0..9999 after receiver EOF. The helper publishes its port
+# after listen() succeeds, so rsyslogd never connects before it is up.
 # Needs root and working "ip netns"; skipped otherwise.
 . ${srcdir:=.}/diag.sh init
 if [ "$(id -u)" != "0" ]; then
@@ -26,26 +26,25 @@ ip netns add "$NETNS"
 ip netns exec "$NETNS" ip link set dev lo up
 
 generate_conf
+PORT_FILE="$RSYSLOG_DYNNAME.minitcpsrv.port"
+# Bind and discover the port inside the same namespace as the target.
+ip netns exec "$NETNS" ./minitcpsrv -t127.0.0.1 -p 0 \
+	-f "$RSYSLOG_OUT_LOG" -P "$PORT_FILE" &
+MINITCPSRVR_PIDS="${MINITCPSRVR_PIDS:-} $!"
+assign_rs_port "$PORT_FILE"
+
 add_conf '
 $MainMsgQueueTimeoutShutdown 10000
 template(name="numonly" type="string" string="%msg:F,58:2%\n")
 if $msg contains "msgnum:" then
-	action(type="omfwd" protocol="tcp" target="127.0.0.1" port="'$TCPFLOOD_PORT'"
+	action(type="omfwd" protocol="tcp" target="127.0.0.1" port="'"$RS_PORT"'"
 	       networknamespace="'$NETNS'" template="numonly")
 '
-
-READY_FILE="$RSYSLOG_DYNNAME.minitcpsrv.ready"
-rm -f "$READY_FILE"
-# minitcpsrv exits by itself once rsyslogd closes the connection
-ip netns exec "$NETNS" ./minitcpsrv -t127.0.0.1 -p"$TCPFLOOD_PORT" \
-	-f "$RSYSLOG_OUT_LOG" -L "$READY_FILE" &
-# register it so the testbench stops it if the test aborts early
-MINITCPSRVR_PIDS="${MINITCPSRVR_PIDS:-} $!"
-wait_file_exists "$READY_FILE"
 
 startup
 injectmsg 0 10000
 shutdown_when_empty
 wait_shutdown
+wait_minitcpsrvrs
 seq_check 0 9999
 exit_test

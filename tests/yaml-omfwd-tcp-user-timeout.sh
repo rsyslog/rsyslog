@@ -6,6 +6,7 @@
 . ${srcdir:=.}/diag.sh init
 
 generate_conf
+start_minitcpsrvr "$RSYSLOG_OUT_LOG" 1
 add_conf '
 $MainMsgQueueTimeoutShutdown 10000
 include(file="'${RSYSLOG_DYNNAME}'.yaml")
@@ -25,18 +26,18 @@ rulesets:
       - type: omfwd
         template: outfmt
         target: 127.0.0.1
-        port: "@TCPFLOOD_PORT@"
+        port: "@MINITCPSRVR_PORT1@"
         protocol: tcp
         tcp_user_timeout: 10000
 YAMLEOF
 
-sed -i "s|@TCPFLOOD_PORT@|${TCPFLOOD_PORT}|g" "${RSYSLOG_DYNNAME}.yaml"
+sed -i "s|@MINITCPSRVR_PORT1@|${MINITCPSRVR_PORT1}|g" "${RSYSLOG_DYNNAME}.yaml"
 
-start_minitcpsrv_ready "$RSYSLOG_OUT_LOG" "$TCPFLOOD_PORT"
 startup
 injectmsg 0 1
 shutdown_when_empty
 wait_shutdown
+wait_minitcpsrvrs
 
 seq_check 0 0
 exit_test

@@ -1,24 +1,21 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # Verify TCP forwarding uses an action-level template. The oracle is the
-# complete 0..9999 forwarded message sequence rendered by that template. The
-# receiver readiness wait avoids losing the first batch to a listener startup
-# race under high-concurrency test runs.
+# complete 0..9999 sequence rendered by that template.
+# Use the port published after listen() and check the file after receiver EOF.
 # Added 2012-10-30 by Rgerhards. Released under ASL 2.0.
 
-# create the pipe and start a background process that copies data from 
-# it to the "regular" work file
 . ${srcdir:=.}/diag.sh init
 generate_conf
+start_minitcpsrvr "$RSYSLOG_OUT_LOG" 1
 add_conf '
 $MainMsgQueueTimeoutShutdown 10000
 template(name="outfmt" type="string" string="%msg:F,58:2%\n")
 
 if $msg contains "msgnum:" then
 	action(type="omfwd" template="outfmt"
-	       target="127.0.0.1" port="'$TCPFLOOD_PORT'" protocol="tcp")
+	       target="127.0.0.1" port="'"$MINITCPSRVR_PORT1"'" protocol="tcp")
 '
-start_minitcpsrv_ready "$RSYSLOG_OUT_LOG" "$TCPFLOOD_PORT"
 
 # now do the usual run
 startup
@@ -26,14 +23,7 @@ startup
 injectmsg 0 10000
 shutdown_when_empty # shut down rsyslogd when done processing messages
 wait_shutdown
+wait_minitcpsrvrs
 
-# note: minitcpsrvr shuts down automatically if the connection is closed!
-# (we still leave the code here in in case we need it later)
-#echo shutting down minitcpsrv...
-#kill $BGPROCESS
-#wait $BGPROCESS
-#echo background process has terminated, continue test...
-
-# and continue the usual checks
 seq_check 0 9999
 exit_test

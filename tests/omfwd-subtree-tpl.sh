@@ -8,6 +8,7 @@ unset RSYSLOG_DYNNAME
 . ${srcdir:=.}/diag.sh init
 
 generate_conf
+start_minitcpsrvr "$RSYSLOG_OUT_LOG" 1
 add_conf '
 $MainMsgQueueTimeoutShutdown 10000
 template(name="csl-subtree" type="subtree" subtree="$!csl")
@@ -15,16 +16,15 @@ template(name="csl-subtree" type="subtree" subtree="$!csl")
 if $msg contains "msgnum:" then {
     set $!csl!foo = "bar";
     action(type="omfwd" template="csl-subtree"
-           target="127.0.0.1" port="'$TCPFLOOD_PORT'" protocol="tcp")
+           target="127.0.0.1" port="'"$MINITCPSRVR_PORT1"'" protocol="tcp")
 }
 '
-
-start_minitcpsrv_ready "$RSYSLOG_OUT_LOG" "$TCPFLOOD_PORT"
 
 startup
 injectmsg 0 1
 shutdown_when_empty
 wait_shutdown
+wait_minitcpsrvrs
 
 content_check '{ "foo": "bar" }' "$RSYSLOG_OUT_LOG"
 exit_test
