@@ -125,7 +125,14 @@ wait_child_exit() {
     done
 }
 
+# imdiag and even the startup banner can precede the PID file rename
+# and directory fsync. Wait for the main thread to finish both before
+# taking the first full descriptor snapshot. Keep the debug log open
+# for both snapshots and keep checking descriptor inheritance.
+export RSYSLOG_DEBUG="debug nologfuncflow noprintmutexaction nostdout"
+export RSYSLOG_DEBUGLOG="$PWD/$RSYSLOG_DYNNAME.init.log"
 startup
+wait_content "RSYSLOGD INITIALIZED" "$RSYSLOG_DEBUGLOG"
 injectmsg 0 1
 wait_queueempty
 if [[ "$capture_output" == --outfile ]]; then
