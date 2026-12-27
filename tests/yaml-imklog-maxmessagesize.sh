@@ -5,6 +5,8 @@
 # A 16 KiB record exceeds the default limit. With a 256 KiB limit it must
 # arrive intact. Wait for output before shutdown, then compare the full record.
 . "${srcdir:=.}/diag.sh" init
+# Solaris uses imsolaris. An imklog module file can exist without a kernel input driver.
+skip_platform "SunOS" "imklog is not supported on Solaris"
 require_yaml_support
 require_plugin imklog
 
