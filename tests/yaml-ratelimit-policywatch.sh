@@ -5,8 +5,12 @@
 . ${srcdir:=.}/diag.sh init
 . $srcdir/diag.sh check-inotify
 
+# Keep unrelated parallel file activity off this directory watch.
+POLICY_DIR="$PWD/${RSYSLOG_DYNNAME}.policies"
+mkdir "$POLICY_DIR" || error_exit 1
+
 export PORT_RCVR_FILE="${RSYSLOG_DYNNAME}.imudp_port"
-POLICY_FILE="$(pwd)/${RSYSLOG_DYNNAME}.policy.yaml"
+POLICY_FILE="$POLICY_DIR/policy.yaml"
 export POLICY_FILE
 export SENDMESSAGES=20
 
@@ -17,7 +21,16 @@ severity: 0
 YAML
 
 generate_conf
+# One imudp worker counts received packets even if the limiter drops them.
+# An explicitly disabled impstats must not skip the watch test.
+STATS_FILE=
+if [ -f ../plugins/impstats/.libs/impstats.so ]; then
+    STATS_FILE="$RSYSLOG_DYNNAME.stats"
+    add_conf 'module(load="../plugins/impstats/.libs/impstats" interval="1"
+                     log.syslog="off" log.file="'$STATS_FILE'")'
+fi
 add_conf '
+global(processInternalMessages="on" internalmsg.severity="info")
 include(file="'${RSYSLOG_DYNNAME}'.yaml")
 module(load="../plugins/imudp/.libs/imudp" batchSize="1")
 input(type="imudp" address="127.0.0.1" port="0" listenPortFileName="'$PORT_RCVR_FILE'"
@@ -50,28 +63,24 @@ sed -i \
 startup
 assign_file_content PORT_RCVR "$PORT_RCVR_FILE"
 
-tcpflood -Tudp -p$PORT_RCVR -m $SENDMESSAGES -M "msgnum:"
-wait_file_lines "$RSYSLOG_OUT_LOG" 20 100
-
-: > "$RSYSLOG_OUT_LOG"
+tcpflood -Tudp -p"$PORT_RCVR" -m "$SENDMESSAGES" -M "msgnum:before"
+wait_file_lines --abort-on-oversize "$RSYSLOG_OUT_LOG" 20 100
 
 cat > "$POLICY_FILE" <<'YAML'
 interval: 10
 burst: 0
 severity: 0
 YAML
-./msleep 1500
+wait_content "ratelimit: watch reloaded policy 'yaml_watch' from file" "$RSYSLOG_DYNNAME.started"
 
-tcpflood -Tudp -p$PORT_RCVR -m $SENDMESSAGES -M "msgnum:"
-./msleep 1000
-wait_queueempty
-
-content_count=$(grep -c "msgnum:" "$RSYSLOG_OUT_LOG" || true)
-if [ "$content_count" -ne 0 ]; then
-    echo "FAIL: YAML ratelimit policyWatch expected 0 messages after update, got $content_count"
-    error_exit 1
+tcpflood -Tudp -p"$PORT_RCVR" -m "$SENDMESSAGES" -M "msgnum:blocked"
+wait_content "begin to drop messages due to rate-limiting" "$RSYSLOG_DYNNAME.started"
+if [ -n "$STATS_FILE" ]; then
+    wait_content "origin=imudp .*msgs[.]received=40 " "$STATS_FILE"
 fi
 
 shutdown_when_empty
 wait_shutdown
+content_count_check "msgnum:before" 20
+content_count_check "msgnum:" 20
 exit_test
