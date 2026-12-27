@@ -83,13 +83,19 @@ its first publication passed the install check. It publishes to
 `rpm/daily-stable/sles/15.7` as `archive-publication-sles-15.7`. SLES 15 SP7's
 own libestr/libfastjson/liblognorm are too old for current rsyslog, so it
 builds against our libraries from `rpm/libs/sles/15.7`. It builds in the free
-SLE BCI 15.7 image. The native spec is the public openSUSE Leap 15.6 source
-RPM, which is the SLE 15 rsyslog package that SLES 15 SP7 ships
-(8.2306.0-150600). Build dependencies that the BCI repository lacks
+SLE BCI 15.7 image. The native spec is SLES 15 SP7's own current rsyslog
+source package, `SUSE:SLE-15-SP7:Update/rsyslog`, fetched from the public
+OBS source API. OBS sources are not signed, so the workflow pins the
+revision (`BASELINE_SOURCE_SRCMD5`) and a SHA-256 over all its files
+(`BASELINE_SOURCE_SHA256`). The build keeps using that revision until the
+pin and the policy review of a newer SUSE revision land on main; the source
+itself is always current upstream. (The Leap 15.6 source RPM is older than
+what SLES 15 SP7 ships.) Build dependencies that the BCI repository lacks
 (qpid-proton, civetweb, hiredis, czmq) come from SUSE Package Hub (openSUSE
 Backports for SLE 15 SP7). The add-on modules that need them therefore need
 Package Hub enabled on the target system as well. The workflow pins the
-signing keys of Package Hub and of the Leap 15.6 source repository.
+signing key of Package Hub.
+
 ## Archive layout and retention
 
 The repository URL ends in:

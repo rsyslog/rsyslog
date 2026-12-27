@@ -53,16 +53,19 @@ env:
   LIBS_ARCHIVE_URL: https://packages.rsyslog.com/rpm/libs/sles/15.7
   # The free SLE BCI repository lacks some build dependencies
   # (qpid-proton, civetweb, hiredis, czmq); SUSE Package Hub (openSUSE
-  # Backports for SLE 15 SP7) has them.  The native spec is that of
-  # openSUSE Leap 15.6, the public source of the SLE 15 rsyslog package
-  # (SLES 15 SP7 ships the same rsyslog-8.2306.0-150600 build).  Their
-  # signing keys are pinned here.
+  # Backports for SLE 15 SP7) has them, its signing key is pinned here.
+  # The native spec is SLES 15 SP7's own current rsyslog source package,
+  # SUSE:SLE-15-SP7:Update/rsyslog, from the public OBS source API. OBS
+  # sources are not signed, so the revision and a SHA-256 over all its
+  # files are pinned here; a newer SUSE revision is used only after a
+  # reviewed pin update (with the policy review of its patches) on main.
   PACKAGE_HUB_URLS: >-
     https://download.opensuse.org/repositories/openSUSE:/Backports:/SLE-15-SP7/standard
     https://download.opensuse.org/repositories/openSUSE:/Backports:/SLE-15-SP7:/Update/standard
   PACKAGE_HUB_KEY_FINGERPRINT: F044C2C507A1262B538AAADD8A49EB0325DB7AE0
-  BASELINE_SOURCE_URL: https://download.opensuse.org/source/distribution/leap/15.6/repo/oss
-  BASELINE_SOURCE_KEY_FINGERPRINT: AD485664E901B867051AB15F35A2F86E29B700A4
+  BASELINE_SOURCE_API: https://api.opensuse.org/public/source/SUSE:SLE-15-SP7:Update/rsyslog
+  BASELINE_SOURCE_SRCMD5: 5fdb5b086b7a95bc8b57a1511ee3ae0a
+  BASELINE_SOURCE_SHA256: c8e353f7f5bfd5ca6aed3971ed95abfa42fc37bf5ca851710353324a40f8116f
 
 jobs:
   preflight:
@@ -276,8 +279,56 @@ jobs:
             fetch_pinned_key "$url" "$PACKAGE_HUB_KEY_FINGERPRINT" \
               "$RUNNER_TEMP/libs-key/package-hub-$(printf '%s' "$url" | sha256sum | cut -c1-12).asc"
           done
-          fetch_pinned_key "$BASELINE_SOURCE_URL" "$BASELINE_SOURCE_KEY_FINGERPRINT" \
-            "$RUNNER_TEMP/libs-key/baseline-source.asc"
+          # The native baseline: the pinned revision of SLES 15 SP7's
+          # expanded rsyslog source package.  Every file is checked against
+          # the listing's MD5, and the SHA-256 over all files against the pin.
+          baseline="$RUNNER_TEMP/sles157-baseline/rpmbuild"
+          mkdir -p "$baseline/SPECS" "$baseline/SOURCES"
+          curl -fsSL "$BASELINE_SOURCE_API?rev=$BASELINE_SOURCE_SRCMD5&expand=1" \
+            -o "$RUNNER_TEMP/sles157-baseline-listing.xml"
+          python3 -I - "$RUNNER_TEMP/sles157-baseline-listing.xml" "$BASELINE_SOURCE_API" \
+            "$baseline" "$RUNNER_TEMP" "$BASELINE_SOURCE_SRCMD5" "$BASELINE_SOURCE_SHA256" <<'PY'
+          import hashlib
+          import pathlib
+          import re
+          import sys
+          import urllib.parse
+          import urllib.request
+          import xml.etree.ElementTree as ET
+
+          listing, api, baseline, runner_temp, pinned_srcmd5, pinned_sha256 = sys.argv[1:]
+          root = ET.parse(listing).getroot()
+          srcmd5 = root.get("srcmd5", "")
+          if srcmd5 != pinned_srcmd5:
+              raise SystemExit(f"baseline listing srcmd5 {srcmd5!r} is not the pinned revision")
+          version = None
+          digest = hashlib.sha256()
+          for entry in sorted(root.findall("entry"), key=lambda e: e.get("name", "")):
+              name = entry.get("name", "")
+              if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", name) or name.startswith("_"):
+                  raise SystemExit(f"unexpected file name in baseline listing: {name!r}")
+              url = f"{api}/{urllib.parse.quote(name)}?rev={srcmd5}&expand=1"
+              with urllib.request.urlopen(url, timeout=120) as response:
+                  data = response.read()
+              if hashlib.md5(data).hexdigest() != entry.get("md5"):
+                  raise SystemExit(f"MD5 mismatch for baseline file {name}")
+              target = pathlib.Path(baseline) / ("SPECS" if name == "rsyslog.spec" else "SOURCES") / name
+              target.write_bytes(data)
+              digest.update(f"{name} {hashlib.sha256(data).hexdigest()}\n".encode())
+              if name == "rsyslog.spec":
+                  match = re.search(rb"(?m)^Version:\s*(\S+)", data)
+                  version = match.group(1).decode() if match else None
+          if not version:
+              raise SystemExit("baseline has no rsyslog.spec with a Version")
+          if digest.hexdigest() != pinned_sha256:
+              raise SystemExit(
+                  f"baseline files hash to {digest.hexdigest()}, not to the pinned "
+                  "BASELINE_SOURCE_SHA256; review the new SUSE revision and update the pin")
+          temp = pathlib.Path(runner_temp)
+          (temp / "sles157-baseline-nevra").write_text(
+              f"SUSE:SLE-15-SP7:Update/rsyslog {version} (srcmd5 {srcmd5})\n")
+          (temp / "sles157-baseline-sha256").write_text(digest.hexdigest() + "\n")
+          PY
           devtools/ci-flake-phase.sh begin sles157-package-build custom
           set +e
           docker run --rm \
@@ -291,7 +342,7 @@ jobs:
             -e RSYSLOG_UPSTREAM_COMMIT_INDEX=/runner-temp/upstream-commits.txt \
             -v "$RUNNER_TEMP:/runner-temp" \
             -v "$RUNNER_TEMP/libs-key:/libs-key:ro" \
-            -e LIBS_ARCHIVE_URL -e PACKAGE_HUB_URLS -e BASELINE_SOURCE_URL \
+            -e LIBS_ARCHIVE_URL -e PACKAGE_HUB_URLS \
             -w /workspace \
             registry.suse.com/bci/bci-base:15.7 bash -lc '
               set -euo pipefail
@@ -311,9 +362,9 @@ jobs:
                 "gpgkey=file:///libs-key/rsyslog-archive-keyring.asc" \
                 > /etc/zypp/repos.d/rsyslog-libs.repo
               zypper -n refresh rsyslog-libs
-              # SUSE Package Hub and the Leap 15.6 source repository, with
-              # the keys the host checked against the pinned fingerprints.
-              for key in /libs-key/package-hub-*.asc /libs-key/baseline-source.asc; do
+              # SUSE Package Hub, with the key the host checked against the
+              # pinned fingerprint.
+              for key in /libs-key/package-hub-*.asc; do
                 rpm --import "$key"
               done
               n=0
@@ -323,14 +374,13 @@ jobs:
                   "baseurl=$url" enabled=1 gpgcheck=1 repo_gpgcheck=1 \
                   > "/etc/zypp/repos.d/package-hub-$n.repo"
               done
-              printf "%s\n" "[baseline-source]" "name=openSUSE Leap 15.6 sources" \
-                "baseurl=$BASELINE_SOURCE_URL" enabled=1 gpgcheck=1 repo_gpgcheck=1 \
-                > /etc/zypp/repos.d/baseline-source.repo
               zypper -n refresh
-              # Keep the official source RPM for provenance and extraction;
-              # --build-deps-only does not download it on a clean runner.
-              zypper -n source-install --download-only --no-build-deps rsyslog
-              zypper -n source-install --build-deps-only rsyslog
+              # The build requirements of the native spec (the host fetched
+              # it into the baseline directory), one capability per line.
+              mapfile -t native_buildreqs < <(
+                rpmspec -q --buildrequires \
+                  /runner-temp/sles157-baseline/rpmbuild/SPECS/rsyslog.spec)
+              zypper -n install "${native_buildreqs[@]}"
               # These current-source and conditional BuildRequires are not
               # resolved by zypper source-install on SLES 15 SP7.
               zypper -n install autoconf-archive libnet-devel librdkafka-devel \
@@ -348,20 +398,6 @@ jobs:
                 # shellcheck disable=SC2086
                 rpm -q $own_libs
               fi
-              mkdir -p /runner-temp/sles157-baseline/rpmbuild
-              baseline_srpm="$(
-                find /var/cache/zypp/packages -type f \
-                  -name "rsyslog-*.src.rpm" -print -quit
-              )"
-              [ -n "$baseline_srpm" ]
-              rpm -qp --qf "%{NAME}-%{VERSION}-%{RELEASE}.src\n" \
-                "$baseline_srpm" \
-                > /runner-temp/sles157-baseline-nevra
-              sha256sum "$baseline_srpm" | awk "{print \$1}" \
-                > /runner-temp/sles157-baseline-sha256
-              rpm -ivh \
-                --define "_topdir /runner-temp/sles157-baseline/rpmbuild" \
-                "$baseline_srpm" >/dev/null
               "$OPENSUSE_DAILY_STABLE_HELPER" prepare-sources \
                 /runner-temp/sles157-baseline/rpmbuild \
                 "$DIST_TARBALL" \
@@ -436,7 +472,7 @@ jobs:
             echo "- EVR: \`$EXPECTED_EVR\`"
             echo "- Source ref: \`$SOURCE_REF\`"
             echo "- Source commit: \`$SOURCE_GIT_SHA\`"
-            echo "- openSUSE source RPM: \`$BASELINE_NEVRA\`"
+            echo "- SLES source package: \`$BASELINE_NEVRA\`"
             echo "- Baseline SHA-256: \`$BASELINE_SHA256\`"
             echo "- Archive prefix: \`$ARCHIVE_PREFIX\`"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -768,7 +804,7 @@ jobs:
         run: |
           # The helpers need Python 3.8 or later; SLE 15 python3 is 3.6.
           # rpm is preinstalled as rpm-ndb, which conflicts with the rpm package.
-          zypper -n install curl gpg2 python311 tar
+          zypper -n install curl gawk gpg2 python311 tar
           ln -sf /usr/bin/python3.11 /usr/local/bin/python3
           python3 --version
 
