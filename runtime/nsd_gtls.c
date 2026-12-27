@@ -675,6 +675,9 @@ uchar *gtlsStrerror(int error) {
  * This function MUST only be called when the local buffer is
  * empty. Calling it otherwise will cause losss of current buffer
  * data.
+ * If the library holds back a part of the record, that part is read right
+ * away and placed directly behind the first one: the socket does not become
+ * readable for data the library has already taken from it.
  * rgerhards, 2008-06-24
  */
 rsRetVal gtlsRecordRecv(nsd_gtls_t *const pThis, unsigned int *nextIODirection) {
@@ -701,22 +704,17 @@ rsRetVal gtlsRecordRecv(nsd_gtls_t *const pThis, unsigned int *nextIODirection) 
             pThis->pszRcvBuf = newbuf;
 
             /* 2nd read will read missing bytes from the current SSL Packet */
-            lenRcvd = gnutls_record_recv(pThis->sess, pThis->pszRcvBuf + NSD_GTLS_MAX_RCVBUF, stBytesLeft);
+            lenRcvd = gnutls_record_recv(pThis->sess, pThis->pszRcvBuf + pThis->lenRcvBuf, stBytesLeft);
             if (lenRcvd > 0) {
-                DBGPRINTF("gtlsRecordRecv: 2nd SSL_read received %zd bytes\n", (NSD_GTLS_MAX_RCVBUF + lenRcvd));
-                pThis->lenRcvBuf = NSD_GTLS_MAX_RCVBUF + lenRcvd;
+                pThis->lenRcvBuf += lenRcvd;
+                DBGPRINTF("gtlsRecordRecv: 2nd read received %zd bytes, total %d\n", lenRcvd, pThis->lenRcvBuf);
             } else {
-                if (lenRcvd == GNUTLS_E_AGAIN || lenRcvd == GNUTLS_E_INTERRUPTED) {
-                    goto sslerragain; /* Go to ERR AGAIN handling */
-                } else {
-                    /* Do all other error handling */
-                    int gnuRet = lenRcvd;
-                    ABORTgnutls;
-                }
+                /* Deliver what the first read returned. An error that persists
+                 * is reported by the next call. */
+                DBGPRINTF("gtlsRecordRecv: 2nd read returned %zd, delivering %d bytes\n", lenRcvd, pThis->lenRcvBuf);
             }
         }
     } else if (lenRcvd == GNUTLS_E_AGAIN || lenRcvd == GNUTLS_E_INTERRUPTED) {
-    sslerragain:
         /* Check if the underlaying file descriptor needs to read or write data!*/
         pThis->rtryCall = gtlsRtry_recv; /* _recv refers to the gnutls call, not socket layer! */
         dbgprintf("GnuTLS receive requires a retry, this most probably is OK and no error condition\n");
