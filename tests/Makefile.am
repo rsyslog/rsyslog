@@ -2532,6 +2532,18 @@ TESTS_LIBYAML_IMTCP_OSSL = \
 	yaml-imtcp-tls-ossl-errqueue-isolation.sh \
 	yaml-imtcp-tls-ossl-prioritize-san-reject-cn.sh
 
+TESTS_TLS_SHORT_READ_GTLS = \
+	imtcp-tls-gtls-short-read.sh
+
+TESTS_TLS_SHORT_READ_OSSL = \
+	imtcp-tls-ossl-short-read.sh
+
+TESTS_LIBYAML_TLS_SHORT_READ_GTLS = \
+	yaml-imtcp-tls-gtls-short-read.sh
+
+TESTS_LIBYAML_TLS_SHORT_READ_OSSL = \
+	yaml-imtcp-tls-ossl-short-read.sh
+
 TESTS_LIBYAML_IMTCP_GNUTLS = \
 	yaml-sndrcv_tls_gtls_certless_verifydepth.sh \
 	yaml-imtcp-tls-gtls-cn-attribute.sh \
@@ -3489,6 +3501,9 @@ EXTRA_DIST += testsuites/yaml-imtcp-tls-mbedtls-depth-expiry.yaml testsuites/yam
 EXTRA_DIST += $(TESTS_LIBYAML_IMTCP_OSSL)
 EXTRA_DIST += $(TESTS_LIBYAML_IMTCP_GNUTLS)
 EXTRA_DIST += $(TESTS_LIBYAML_OSSL)
+EXTRA_DIST += $(TESTS_TLS_SHORT_READ_GTLS) $(TESTS_TLS_SHORT_READ_OSSL)
+EXTRA_DIST += $(TESTS_LIBYAML_TLS_SHORT_READ_GTLS)
+EXTRA_DIST += $(TESTS_LIBYAML_TLS_SHORT_READ_OSSL)
 EXTRA_DIST += $(TESTS_LIBYAML_IMHIREDIS)
 EXTRA_DIST += $(TESTS_LIBYAML_IMHTTP)
 EXTRA_DIST += $(TESTS_LIBYAML_OMSTDOUT)
@@ -3676,6 +3691,8 @@ EXTRA_DIST += $(TESTS_OSSL)
 EXTRA_DIST += $(TESTS_OSSL_OPENSSL)
 EXTRA_DIST += imtcp-tls-ossl-errqueue-isolation.py
 EXTRA_DIST += override_ossl_shared_curve.c
+EXTRA_DIST += override_ossl_short_read.c
+EXTRA_DIST += override_gtls_short_read.c
 EXTRA_DIST += openssl_shared_curve_probe.c
 EXTRA_DIST += $(TESTS_OSSL_OPENSSL_VALGRIND)
 EXTRA_DIST += $(TESTS_OSSL_OPENSSL_SNI)
@@ -4281,6 +4298,15 @@ liboverride_fstat_la_LIBADD = $(DL_LIBS) $(PTHREADS_LIBS)
 endif # if OS_LINUX
 endif # if ENABLE_IMFILE_TESTS
 
+if ENABLE_GNUTLS
+check_LTLIBRARIES += liboverride_gtls_short_read.la
+liboverride_gtls_short_read_la_SOURCES = override_gtls_short_read.c
+liboverride_gtls_short_read_la_CPPFLAGS = $(GNUTLS_CFLAGS)
+liboverride_gtls_short_read_la_CFLAGS =
+liboverride_gtls_short_read_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
+liboverride_gtls_short_read_la_LIBADD = $(GNUTLS_LIBS) $(DL_LIBS) $(PTHREADS_LIBS)
+endif
+
 if ENABLE_OPENSSL
 check_LTLIBRARIES += liboverride_ossl_send_retry.la
 liboverride_ossl_send_retry_la_SOURCES = override_ossl_send_retry.c
@@ -4294,6 +4320,13 @@ liboverride_ossl_send_retry_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
 # libssl is linked so that it joins the global scope after this fixture:
 # rsyslog loads lmnsd_ossl with local scope, where RTLD_NEXT cannot see it.
 liboverride_ossl_send_retry_la_LIBADD = $(OPENSSL_LIBS) $(DL_LIBS) $(PTHREADS_LIBS)
+
+check_LTLIBRARIES += liboverride_ossl_short_read.la
+liboverride_ossl_short_read_la_SOURCES = override_ossl_short_read.c
+liboverride_ossl_short_read_la_CPPFLAGS = $(OPENSSL_CFLAGS)
+liboverride_ossl_short_read_la_CFLAGS =
+liboverride_ossl_short_read_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
+liboverride_ossl_short_read_la_LIBADD = $(OPENSSL_LIBS) $(DL_LIBS) $(PTHREADS_LIBS)
 
 check_LTLIBRARIES += liboverride_ossl_shared_curve.la
 liboverride_ossl_shared_curve_la_SOURCES = override_ossl_shared_curve.c
@@ -4664,10 +4697,16 @@ TESTS += $(TESTS_LIBYAML_IMTCP_OSSL)
 endif # ENABLE_OSSL
 if ENABLE_GNUTLS_TESTS
 TESTS += $(TESTS_LIBYAML_IMTCP_GNUTLS)
+TESTS += $(TESTS_LIBYAML_TLS_SHORT_READ_GTLS)
 endif # ENABLE_GNUTLS_TESTS
 endif # ENABLE_IMTCP_TESTS
 if ENABLE_OSSL
 TESTS += $(TESTS_LIBYAML_OSSL)
+if ENABLE_OPENSSL
+if ENABLE_IMTCP_TESTS
+TESTS += $(TESTS_LIBYAML_TLS_SHORT_READ_OSSL)
+endif # ENABLE_IMTCP_TESTS
+endif # ENABLE_OPENSSL
 endif # ENABLE_OSSL
 if ENABLE_IMHTTP
 TESTS += $(TESTS_LIBYAML_IMHTTP)
@@ -5649,6 +5688,9 @@ endif
 if ENABLE_GNUTLS_TESTS
 TESTS += $(TESTS_GNUTLS)
 if ENABLE_IMTCP_TESTS
+TESTS += $(TESTS_TLS_SHORT_READ_GTLS)
+endif # ENABLE_IMTCP_TESTS
+if ENABLE_IMTCP_TESTS
 TESTS += $(TESTS_IMTCP_STREAM_ALWAYS_GNUTLS)
 TESTS += $(TESTS_GNUTLS_IMTCP)
 if HAVE_VALGRIND
@@ -5685,6 +5727,9 @@ TESTS += $(TESTS_OSSL)
 
 if ENABLE_OPENSSL
 TESTS += $(TESTS_OSSL_OPENSSL)
+if ENABLE_IMTCP_TESTS
+TESTS += $(TESTS_TLS_SHORT_READ_OSSL)
+endif # ENABLE_IMTCP_TESTS
 if ENABLE_IMTCP_TESTS
 TESTS += $(TESTS_IMTCP_STREAM_ALWAYS_OSSL)
 TESTS += $(TESTS_OSSL_OPENSSL_OMFWD_HASH)
