@@ -32,6 +32,9 @@
         "rpm": "rsyslog-gnutls",
         "opensuse": "rsyslog-module-gtls",
         "apk": "rsyslog-gnutls"
+      },
+      "legacy_package_names": {
+        "apk": ["rsyslog-tls"]
       }
     },
     {

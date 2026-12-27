@@ -817,6 +817,32 @@ def apply_alpine(apkbuild_path, contract_path):
             group, *files = line.strip().split(":")
             plugin_entries[group] = files or [group]
 
+    # A baseline that ships a module under a legacy package name (Alpine
+    # 3.23 calls the GnuTLS driver package rsyslog-tls) is renamed to the
+    # contract name, as newer Alpine releases do.  The renamed package
+    # provides and replaces the old name, so installations upgrade.
+    for module in modules_for(modules, "apk"):
+        group = module["package_names"]["apk"].removeprefix("rsyslog-")
+        for legacy in module.get("legacy_package_names", {}).get("apk", []):
+            legacy_group = legacy.removeprefix("rsyslog-")
+            if legacy_group not in plugin_entries or group in plugin_entries:
+                continue
+            text = replace_once(
+                text,
+                rf"(?m)^(\s*){re.escape(legacy_group)}((?::[^\n]*)?\s*)$",
+                rf"\g<1>{group}\g<2>",
+                f"Alpine legacy plugin package {legacy}",
+            )
+            text = replace_once(
+                text,
+                r'(?m)^(_plugin\(\) \{\n(?:.*\n)*?\tdepends="\$pkgname=\$pkgver-r\$pkgrel"\n)',
+                rf'\g<1>\tcase "$name" in\n\t{group}) provides="$pkgname-{legacy_group}=$pkgver-r$pkgrel"\n'
+                rf'\t\treplaces="$pkgname-{legacy_group}" ;;\n\tesac\n',
+                "Alpine _plugin depends line",
+            )
+            plugin_entries[group] = plugin_entries.pop(legacy_group)
+            print(f"{module['module']}: renamed native package {legacy} to rsyslog-{group}")
+
     def native_flag(configure_flag):
         return re.search(rf"(?m)^\s*{re.escape(configure_flag)}\s*(?:\\)?$", text) is not None
 

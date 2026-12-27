@@ -48,8 +48,9 @@
 #   and a bare release URL. Check the resulting dependency, local source URL,
 #   version fields, and repacked source tarball.  An older APKBUILD without
 #   the omotel plugin line and option (Alpine 3.23) still gets omotel and
-#   the add-on modules through fallback anchors, and a native backport the
-#   source already contains with shifted context is dropped.
+#   the add-on modules through fallback anchors, its rsyslog-tls package is
+#   renamed to rsyslog-gnutls (providing the old name), and a native backport
+#   the source already contains with shifted context is dropped.
 set -eu
 
 test_dir=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
@@ -574,6 +575,17 @@ APKBUILD
 	sed -e '/^[[:blank:]]*omotel$/d' -e 's/--enable-omotel \\/--enable-imfile \\/' \
 		"$alpine_fixture/baseline/APKBUILD" >"$old_fixture/baseline/APKBUILD"
 	refute grep -F omotel "$old_fixture/baseline/APKBUILD"
+	# Alpine 3.23 also names the GnuTLS driver package rsyslog-tls.  The
+	# overlay renames it to the contract name rsyslog-gnutls, which
+	# provides and replaces rsyslog-tls so installations upgrade.
+	sed -i 's/^\tgssapi:imgssapi:omgssapi$/&\n\ttls:lmnsd_gtls/' "$old_fixture/baseline/APKBUILD"
+	cat >>"$old_fixture/baseline/APKBUILD" <<'APKBUILD'
+_plugin() {
+	local name="${subpkgname#"$pkgname"-}"
+	depends="$pkgname=$pkgver-r$pkgrel"
+}
+APKBUILD
+	grep -Fx $'\ttls:lmnsd_gtls' "$old_fixture/baseline/APKBUILD" >/dev/null
 	# The 3.23 baseline also carries a backport that the packaged source
 	# contains with shifted context: git apply --reverse rejects it, patch(1)
 	# reverses it with fuzz and it no longer applies forward, so it must be
@@ -622,6 +634,11 @@ PATCH
 	grep -Fx $'\t\t--enable-omotel \\' "$old_prepared" >/dev/null
 	grep -Fx $'\timbeats' "$old_prepared" >/dev/null
 	test "$(grep -c '^[[:blank:]]*yaml-dev[[:blank:]]*$' "$old_prepared")" -eq 1
+	grep -Fx $'\tgnutls:lmnsd_gtls' "$old_prepared" >/dev/null
+	refute grep -Fx $'\ttls:lmnsd_gtls' "$old_prepared"
+	grep -Fx $'\tgnutls) provides="$pkgname-tls=$pkgver-r$pkgrel"' "$old_prepared" >/dev/null
+	grep -Fx $'\t\treplaces="$pkgname-tls" ;;' "$old_prepared" >/dev/null
+	awk '/^_profile_full\(\)/,/^}/' "$old_prepared" | grep -F 'rsyslog-gnutls=$pkgver-r$pkgrel' >/dev/null
 	if [ "$have_patch_tools" = true ]; then
 		refute grep -F shifted-backport.patch "$old_prepared"
 		grep -Fx $'\tstill-needed.patch' "$old_prepared" >/dev/null
