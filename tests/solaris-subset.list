@@ -182,6 +182,10 @@ skip yaml-pgsql-large-result.sh
 # ommysql transaction replay: LD_PRELOAD of the client library, Linux only.
 skip mysql-txn-reconnect.sh
 
+# imhiredis POP errors: needs a Redis server.
+skip imhiredis-queue-pop-error.sh
+skip yaml-imhiredis-queue-pop-error.sh
+
 # omczmq template ownership at teardown: needs CZMQ and is a memory-ownership
 # check whose real oracle is the sanitizer lane on Linux.
 skip omczmq-template-teardown.sh

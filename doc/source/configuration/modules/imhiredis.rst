@@ -38,6 +38,12 @@ This mode should be preferred if the user wants to use Redis as a caching system
 
 	- imhiredis POPs entries by batches of 10 to improve performances (size of batch is configurable via the batchsize parameter)
 	- when no entries are left in the list, the module sleeps for 1 second before checking the list again. This means messages might be delayed by as much as 1 second between a push to the list and a pop by imhiredis (entries will still be POP'ed out as fast as possible while the list is not empty)
+	- when Redis answers a POP with an error (for example a key of the wrong type, ``LOADING`` or ``READONLY``), the entries already popped in the same batch are still processed, the error is logged once, and imhiredis closes the connection. It reconnects (and looks up the master again) after 10 seconds instead of retrying at once.
+
+.. versionchanged:: 8.2702.0
+   An error reply to a POP command closes the connection and the next attempt
+   follows the 10 second reconnect delay. Before, imhiredis retried at once,
+   which could flood Redis with POP commands.
 
 
 .. _imhiredis_channel_mode:

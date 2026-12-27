@@ -2056,6 +2056,7 @@ TESTS_IMHIREDIS = \
 	imhiredis-stream-readfrom-too-long.sh \
 	imhiredis-queue.sh \
 	imhiredis-queue-lpop.sh \
+	imhiredis-queue-pop-error.sh \
 	imhiredis-redis-restart.sh \
 	imhiredis-redis-start-after.sh \
 	imhiredis-subscribe.sh \
@@ -2349,6 +2350,7 @@ TESTS_LIBYAML_OSSL = \
 	yaml-omfwd-tls-ossl-pkcs11-module-defaults.sh
 
 TESTS_LIBYAML_IMHIREDIS = \
+	yaml-imhiredis-queue-pop-error.sh \
 	yaml-imhiredis-default-server-port-yamlonly.sh
 
 TESTS_LIBYAML_IMHTTP = \

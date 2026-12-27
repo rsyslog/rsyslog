@@ -32,6 +32,11 @@ AI agents working in `contrib/` MUST follow the standardized skills in `.agent/s
   queue records. The YAML test uses the pure-YAML configuration frontend.
 - `tests/imhiredis-queue.sh` covers an explicit host and port as a
   connection/control path. These tests use the standard isolated Redis helper.
+- `tests/imhiredis-queue-pop-error.sh` and its YAML companion
+  `tests/yaml-imhiredis-queue-pop-error.sh` let POP fail with a wrong key type.
+  They check the back-off by the number of POP commands Redis received, and
+  the delivery after the key was corrected.
+
 ## Regression coverage
 
 - `imbatchreport`: `tests/imbatchreport-multiple-inputs.sh` and its native
