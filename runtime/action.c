@@ -1057,6 +1057,11 @@ static rsRetVal actionDoRetryInternal(
                   getActionResumeInRow(pWti, pThis));
         iRet = pThis->pMod->tryResume(pWti->actWrkrInfo[pThis->iActionNbr].actWrkrData);
         DBGPRINTF("actionDoRetry: %s action->tryResume returned %d\n", pThis->pszName, iRet);
+        if (iRet == RS_RET_FORCE_TERM) FINALIZE;
+        if (iRet != RS_RET_OK && iRet != RS_RET_SUSPENDED && iRet != RS_RET_DISABLE_ACTION) {
+            LogError(0, iRet, "action %s: unexpected tryResume result, applying suspension policy", pThis->pszName);
+            iRet = RS_RET_SUSPENDED;
+        }
         if ((getActionResumeInRow(pWti, pThis) > 9) && (getActionResumeInRow(pWti, pThis) % 10 == 0)) {
             bTreatOKasSusp = 1;
             setActionResumeInRow(pWti, pThis, 0);

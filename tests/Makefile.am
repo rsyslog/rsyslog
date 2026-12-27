@@ -851,6 +851,7 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	queue-persist.sh \
 	pipeaction.sh \
 	execonlyonce.sh \
+	action-resume-error.sh \
 	execonlywhenprevsuspended.sh \
 	execonlywhenprevsuspended2.sh \
 	execonlywhenprevsuspended3.sh \
@@ -3829,6 +3830,10 @@ endif
 endif
 
 if ENABLE_TESTBENCH
+check_LTLIBRARIES += omretrytest.la
+omretrytest_la_SOURCES = omretrytest.c
+omretrytest_la_CPPFLAGS = -I$(top_srcdir) $(PTHREADS_CFLAGS) $(RSRT_CFLAGS)
+omretrytest_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
 TESTS += $(TESTS_MINITCP_EXCLUSIVE)
 TESTS += $(TESTS_MINITCP_ABORT_RESERVE)
 TESTS += $(TESTS_IMFILE_FSTAT_RELEVANCE)

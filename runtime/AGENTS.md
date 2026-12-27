@@ -122,6 +122,10 @@ collection, and process orchestration).
   `tests/rscript_reset_root.sh` and its `-vg` wrapper, and the release of
   the turbo snapshot on a `$!` reset by `tests/mmnormalize-turbo-reset.sh`
   (liblognorm turbo required).
+- `action.c` retry handling is covered with the test output module
+  `tests/omretrytest.c` (no external services):
+  `tests/action-resume-error.sh` checks that an unexpected `tryResume` result
+  suspends the action like any other failed resume.
 - When changing exported symbols, update `runtime/Makefile.am` and ensure the library version script (if touched) remains consistent with existing SONAME policies.
 
 - Classic disk-queue serializer callback ABI and message round-trip coverage is
