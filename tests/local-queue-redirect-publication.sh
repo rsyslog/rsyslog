@@ -5,9 +5,10 @@
 # REDIRECT, so the real qqueueLocalSubmit() call must send its one reference to
 # BE. The initialized-daemon fixture checks either one terminal BE outcome or
 # one classified pre-admission rejection after backend closure, never an FE
-# publication, and the redirect counter before it replies. Its explicit
-# producer/shutdown handoff replaces scheduling sleeps; normal shutdown remains
-# the daemon termination oracle.
+# publication, and the redirect counter before it replies. It first waits until
+# the queue has counted all startup messages, so that they are not mistaken for
+# the test message. Its explicit producer/shutdown handoff replaces scheduling
+# sleeps; normal shutdown remains the daemon termination oracle.
 . ${srcdir:=.}/diag.sh init
 . "$srcdir/local-queue-common.sh"
 require_plugin imdiag
