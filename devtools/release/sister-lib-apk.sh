@@ -329,7 +329,10 @@ if upstream == alpine_version:
 else:
     kept = []
     for patch in patches:
-        (dest / patch).unlink(missing_ok=True)
+        try:
+            (dest / patch).unlink()
+        except FileNotFoundError:
+            pass
 replace("source", "\n\t".join([tarball] + kept) + "\n\t")
 
 # Our tarball unpacks to <library>-<upstream>, not <pkgname>-<pkgver>.

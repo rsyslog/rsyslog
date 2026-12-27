@@ -145,7 +145,11 @@ def signature_segment(name, signature):
     info.uname = info.gname = "root"
     header = info.tobuf(format=tarfile.USTAR_FORMAT)
     padding = b"\0" * ((512 - len(signature) % 512) % 512)
-    return gzip.compress(header + signature + padding, compresslevel=9, mtime=0)
+    # CentOS 8 Python supports mtime on GzipFile only.
+    segment = io.BytesIO()
+    with gzip.GzipFile(fileobj=segment, mode="wb", compresslevel=9, mtime=0) as stream:
+        stream.write(header + signature + padding)
+    return segment.getvalue()
 
 
 # --- keys and signatures ----------------------------------------------------
