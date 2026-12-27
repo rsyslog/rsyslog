@@ -284,6 +284,8 @@ PY
 	fi
 	python3 "$(dirname "$0")/package-feature-overlay.py" rpm \
 		"$spec_file" "$feature_contract" opensuse "${addon_args[@]}"
+	# Require at least the library builds that rsyslog is built against.
+	python3 "$(dirname "$0")/own-library-requires.py" "$spec_file"
 
 	rm -rf "$tmp_dir"
 	trap - RETURN
