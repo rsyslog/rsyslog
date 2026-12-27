@@ -14,10 +14,12 @@ ruleset(name="stats") {
 }
 '
 startup
-./msleep 2000
+# the file only exists once impstats has written its first report
+wait_content 'global: origin=dynstats' $RSYSLOG_OUT_LOG
 mv  $RSYSLOG_OUT_LOG ${RSYSLOG2_OUT_LOG}
 issue_HUP
-./msleep 2000
+# after the HUP impstats must reopen the file and report into it
+wait_content 'global: origin=dynstats' $RSYSLOG_OUT_LOG
 shutdown_when_empty
 wait_shutdown
 echo checking pre-HUP file
