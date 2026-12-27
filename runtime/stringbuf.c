@@ -566,7 +566,7 @@ int rsCStrCStrCmp(cstr_t *const __restrict__ pCS1, cstr_t *const __restrict__ pC
         else
             return memcmp(pCS1->pBuf, pCS2->pBuf, pCS1->iStrLen);
     else
-        return pCS1->iStrLen - pCS2->iStrLen;
+        return pCS1->iStrLen < pCS2->iStrLen ? -1 : 1;
 }
 
 
@@ -749,7 +749,8 @@ int rsCStrOffsetSzStrCmp(cstr_t *pCS1, size_t iOffset, uchar *psz, size_t iLenSz
             return memcmp(pCS1->pBuf + iOffset, psz, iLenSz);
         }
     } else {
-        return pCS1->iStrLen - iOffset - iLenSz;
+        /* no subtraction here: the lengths are unsigned */
+        return (pCS1->iStrLen - iOffset) < iLenSz ? -1 : 1;
     }
 }
 

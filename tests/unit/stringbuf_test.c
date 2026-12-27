@@ -258,6 +258,31 @@ static int test_prefix_suffix_helpers(void) {
     return 0;
 }
 
+/* Strings of different length: the comparison result must have the right sign,
+ * also if the first one is shorter. The sanitizer lane also checks that the
+ * unsigned lengths do not wrap.
+ */
+static int test_compare_lengths(void) {
+    cstr_t *shorter = NULL;
+    cstr_t *longer = NULL;
+
+    CHECK(rsCStrConstructFromszStr(&shorter, (uchar *)"!regex") == RS_RET_OK);
+    CHECK(rsCStrConstructFromszStr(&longer, (uchar *)"!ereregex") == RS_RET_OK);
+
+    CHECK(rsCStrOffsetSzStrCmp(shorter, 1, (uchar *)"regex", 5) == 0);
+    CHECK(rsCStrOffsetSzStrCmp(shorter, 1, (uchar *)"contains", 8) < 0);
+    CHECK(rsCStrOffsetSzStrCmp(longer, 1, (uchar *)"regex", 5) > 0);
+    CHECK(rsCStrOffsetSzStrCmp(longer, 1, (uchar *)"contains", 8) != 0);
+
+    CHECK(rsCStrCStrCmp(shorter, shorter) == 0);
+    CHECK(rsCStrCStrCmp(shorter, longer) < 0);
+    CHECK(rsCStrCStrCmp(longer, shorter) > 0);
+
+    rsCStrDestruct(&shorter);
+    rsCStrDestruct(&longer);
+    return 0;
+}
+
 int main(void) {
     struct {
         const char *name;
@@ -269,6 +294,7 @@ int main(void) {
         {"locate_in_szstr_basic_cases", test_locate_in_szstr_basic_cases},
         {"locate_in_szstr_needle_longer_than_haystack", test_locate_in_szstr_needle_longer_than_haystack},
         {"prefix_suffix_helpers", test_prefix_suffix_helpers},
+        {"compare_lengths", test_compare_lengths},
         {"append_parts", test_append_parts},
         {"asprintf_compat", test_asprintf_compat},
         {"cstr_copy_helper", test_cstr_copy_helper},
