@@ -133,6 +133,9 @@ support expectations change.
   `tests/mmjsontransform-output-parent.sh` that the missing parents of an
   output are created. `tests/yaml-mmjsontransform-output.sh` checks both,
   and an output in `$.`, through the YAML frontend.
+- ommysql reads the MySQL client option files one worker at a time, but
+  connects in parallel; `tests/mysql-connect-parallel.sh` checks both with a
+  preloaded `mysql_real_connect()` probe. It needs no MySQL server.
 - When a module requires external services (databases, message queues, etc.),
   document setup steps in the module metadata and reference any helper scripts
   placed under `tests/`.

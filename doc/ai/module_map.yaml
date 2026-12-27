@@ -356,6 +356,7 @@ ommysql:
   requires_serialization: false
   notes:
     - Per-worker MYSQL handle in pWrkrData; no module-level RW lock required after refactor.
+    - mut_option_files serializes only the read of the client option files, which libmysqlclient keeps in unlocked global state; connects run in parallel.
 
 mmjsontransform:
   paths: ["plugins/mmjsontransform/"]
