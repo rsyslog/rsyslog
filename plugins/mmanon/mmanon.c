@@ -877,7 +877,21 @@ static int syntax_ipv6(const uchar *const __restrict__ buf,
         } else if (numLen < 0) {  //':'
             if (lastSep) {
                 if (hadAbbrev) {
-                    isIP = 0;
+                    /* A third ':' after "::" (or "::" after a group that
+                     * follows "::") is only punctuation after a complete
+                     * address if at least one group was parsed and no hex
+                     * digit follows. Otherwise reject, so the scanner retries
+                     * at the next offset and still finds an address such as
+                     * the "::abcd:ef01" in ":::abcd:ef01"; giving the colons
+                     * back there would leave that address unmasked.
+                     */
+                    if (ipParts == 0 || (*nprocessed < buflen && isxdigit(buf[*nprocessed]))) {
+                        isIP = 0;
+                        goto done;
+                    }
+                    /* Leave punctuation after a complete address untouched. */
+                    *nprocessed -= lastAbbrev ? 1 : 2;
+                    isIP = 1;
                     goto done;
                 } else {
                     hadAbbrev = 1;
@@ -899,7 +913,8 @@ static int syntax_ipv6(const uchar *const __restrict__ buf,
             goto done;
         } else {  // no valid num
             if (lastSep) {
-                if (lastAbbrev && ipParts < 8) {
+                if (hadAbbrev && ipParts < 8) {
+                    if (!lastAbbrev) --*nprocessed;
                     isIP = 1;
                     goto done;
                 }
@@ -921,6 +936,7 @@ static int syntax_ipv6(const uchar *const __restrict__ buf,
     }
 
     if ((!lastSep && (ipParts == 8 && !hadAbbrev)) || (ipParts < 8 && hadAbbrev)) {
+        if (lastSep && !lastAbbrev) --*nprocessed;
         isIP = 1;
     }
 

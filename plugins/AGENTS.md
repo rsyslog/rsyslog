@@ -342,3 +342,8 @@ PostgreSQL service of the pgsql test family.
 `tests/mmnormalize-turbo-second-normalize.sh` (liblognorm turbo required)
 checks that a second turbo action keeps the fields of the first one, whether or
 not they were used in between.
+
+## mmanon punctuation after IPv6 addresses
+
+`tests/mmanon_ipv6_port.sh` (imtcp required) compares the complete output for
+ports, trailing colons and runs of colons next to abbreviated addresses.
