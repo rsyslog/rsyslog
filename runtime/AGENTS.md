@@ -105,6 +105,24 @@ collection, and process orchestration).
 - The `$NOW` family of system properties (every part, local time and UTC) and
   the `$uptime` format are covered by `tests/now-family-all-parts.sh`
   (libfaketime required).
+- `statsobj.c` Prometheus HELP text with bytes that are not valid UTF-8 is
+  covered by `tests/stats-prometheus-help-utf8.sh` and
+  `tests/yaml-stats-prometheus-help-utf8.sh` (impstats required).
+- `statsobj.c` sender statistics must not hold up inputs while their report
+  waits for a full queue: `tests/imtcp-impstats-senders-queue-full.sh` and
+  its YAML companion (imtcp and impstats required).
+- `stringbuf.c` cached property filter regexes: `tests/prop-regex-cache.sh`
+  (reuse), `tests/propfilt-regex-concurrency.sh` (first use by several
+  workers at once) and `tests/propfilt-regex-invalid-once.sh` with its YAML
+  companion (an invalid regex is reported once and never matches).
+- `stream.c` debug output of the read buffer is covered by
+  `tests/imfile-debug-read-print.sh` (imfile required). Its oracle is the
+  sanitizer lane.
+- `msg.c` `jsonDeepCopy()` uses a second path for objects with more than 32
+  members. Its result is checked by `deep_copy_many_members` in
+  `tests/unit/turbo_msgdup_test.c`, its cost by
+  `tests/mmjsonparse-deepcopy-many-keys.sh` (imfile, mmjsonparse and python3
+  required), which compares one copy with twenty.
 - The `uuid` message property (format, stable per message and across actions,
   unique per message) is covered by `tests/uuid-property.sh` (uuid support
   required).

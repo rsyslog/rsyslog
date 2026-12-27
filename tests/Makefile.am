@@ -602,6 +602,7 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	mmexternal-SegFault.sh \
 	mmexternal-set-msg-null-crash.sh \
 	mmexternal-set-syslogtag-null-crash.sh \
+	mmexternal-set-prop-longer.sh \
 	mmexternal-interface-output-none.sh \
 	mmexternal-single-instance.sh \
 	mmexternal-reply-eof.sh \
@@ -1003,6 +1004,9 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	rs-substring.sh \
 	rs-int2hex.sh \
 	empty-prop-comparison.sh \
+	propfilt-regex-concurrency.sh \
+	propfilt-regex-invalid-once.sh \
+	prop-regex-cache.sh \
 	rs_optimizer_pri.sh \
 	$(TESTS_RSCRIPT_PRI_RANGE) \
 	cee_simple.sh \
@@ -1445,6 +1449,7 @@ TESTS_IMPTCP_FROMHOST_PORT = \
 
 TESTS_IMTCP_IMPSTATS = \
 	imtcp-impstats.sh \
+	imtcp-impstats-senders-queue-full.sh \
 	queue-mutex-contention-impstats-default.sh \
 	queue-mutex-contention-impstats.sh
 
@@ -2159,6 +2164,7 @@ TESTS_IMPSTATS = \
 	stats-json.sh \
 	stats-prometheus.sh \
 	stats-prometheus-escaping.sh \
+	stats-prometheus-help-utf8.sh \
 	dynstats-json.sh \
 	stats-cee.sh \
 	stats-json-es.sh \
@@ -2172,7 +2178,17 @@ TESTS_IMPSTATS = \
 	omfwd_impstats-udp.sh \
 	omfwd_impstats-tcp.sh
 
+TESTS_LIBYAML_IMTCP_IMPSTATS_SENDERS = \
+	yaml-imtcp-impstats-senders-queue-full.sh
+
+TESTS_LIBYAML_PROPFILT_REGEX = \
+	yaml-propfilt-regex-invalid-once.sh
+
+TESTS_LIBYAML_MMEXTERNAL_SETPROP = \
+	yaml-mmexternal-set-prop-longer.sh
+
 TESTS_IMPSTATS_YAML = \
+	yaml-stats-prometheus-help-utf8.sh \
 	yaml-perctile-simple.sh
 
 TESTS_SIDECAR_PROMETHEUS = sidecar-prometheus-labels.sh
@@ -2519,6 +2535,9 @@ TESTS_MMJSONPARSE_VALGRIND = \
 	json_array_looping-vg.sh \
 	json_object_suicide_in_loop-vg.sh \
 	json_null-vg.sh
+
+TESTS_MMJSONPARSE_IMFILE = \
+	mmjsonparse-deepcopy-many-keys.sh
 
 TESTS_MMJSONPARSE_PART2 = \
 	stop_when_array_has_element.sh \
@@ -2941,6 +2960,7 @@ TESTS_IMFILE_EXTENDED = \
 
 TESTS_IMFILE = \
 	imfile-basic.sh \
+	imfile-debug-read-print.sh \
 	imfile-nul-byte-template-options.sh \
 	imfile-basic-legacy.sh \
 	imfile-delay-message.sh \
@@ -3259,6 +3279,9 @@ EXTRA_DIST += $(TESTS_LIBYAML_OMFWD_NETNS)
 EXTRA_DIST += $(TESTS_RATELIMIT_WATCH)
 EXTRA_DIST += $(TESTS_LIBYAML_IMPTCP_MMJSONPARSE)
 EXTRA_DIST += $(TESTS_LIBYAML_IMTCP)
+EXTRA_DIST += $(TESTS_LIBYAML_MMEXTERNAL_SETPROP)
+EXTRA_DIST += $(TESTS_LIBYAML_PROPFILT_REGEX)
+EXTRA_DIST += $(TESTS_LIBYAML_IMTCP_IMPSTATS_SENDERS)
 EXTRA_DIST += $(TESTS_LIBYAML_IMTCP_MBEDTLS)
 EXTRA_DIST += testsuites/yaml-imtcp-tls-mbedtls-depth-expiry.yaml testsuites/yaml-mbedtls-unsupported-options.yaml
 EXTRA_DIST += $(TESTS_LIBYAML_IMTCP_OSSL)
@@ -3422,6 +3445,7 @@ EXTRA_DIST += $(TESTS_MMJSONPARSE_IMTCP_IMPSTATS_YAML)
 EXTRA_DIST += $(TESTS_MMJSONPARSE_IMPTCP)
 EXTRA_DIST += $(TESTS_MMJSONPARSE_VALGRIND)
 EXTRA_DIST += $(TESTS_MMJSONPARSE_PART2)
+EXTRA_DIST += $(TESTS_MMJSONPARSE_IMFILE)
 EXTRA_DIST += $(TESTS_MMJSONTRANSFORM)
 EXTRA_DIST += $(TESTS_MMJSONTRANSFORM_YAML)
 EXTRA_DIST += $(TESTS_MMJSONTRANSFORM_IMTCP)
@@ -4327,6 +4351,8 @@ TESTS += $(TESTS_LIBYAML_NET_SENDTIMEOUT)
 TESTS += $(TESTS_LIBYAML_OMFILE_SIZELIMIT)
 TESTS += $(TESTS_LIBYAML_OMFWD_NETNS)
 TESTS += $(TESTS_IMUDP_BUFFER_SIZING_LIBYAML) $(TESTS_OMFWD_UDP_SOURCE_FAMILY_LIBYAML)
+TESTS += $(TESTS_LIBYAML_MMEXTERNAL_SETPROP)
+TESTS += $(TESTS_LIBYAML_PROPFILT_REGEX)
 if ENABLE_INOTIFY
 TESTS += $(TESTS_RATELIMIT_WATCH)
 endif # ENABLE_INOTIFY
@@ -4480,6 +4506,9 @@ endif # HAVE_VALGRIND
 if ENABLE_IMTCP_EPOLL
 if ENABLE_IMPSTATS
 TESTS += $(TESTS_IMTCP_IMPSTATS)
+if HAVE_LIBYAML
+TESTS += $(TESTS_LIBYAML_IMTCP_IMPSTATS_SENDERS)
+endif # HAVE_LIBYAML
 TESTS += $(TESTS_IMTCP_STREAM_ALWAYS_ZLIB_IMPSTATS)
 if ENABLE_LIBZSTD
 TESTS += $(TESTS_IMTCP_STREAM_ALWAYS_ZSTD_IMPSTATS)
@@ -5203,6 +5232,9 @@ if HAVE_VALGRIND
 TESTS += $(TESTS_MMJSONPARSE_VALGRIND)
 endif
 TESTS += $(TESTS_MMJSONPARSE_PART2)
+if ENABLE_IMFILE_TESTS
+TESTS += $(TESTS_MMJSONPARSE_IMFILE)
+endif # ENABLE_IMFILE_TESTS
 endif
 
 
@@ -5543,6 +5575,7 @@ EXTRA_DIST += \
 	testsuites/mmexternal-no-output.sh \
 	testsuites/mmexternal-single-instance-bin.sh \
 	testsuites/mmexternal-null-prop-bin.sh \
+	testsuites/mmexternal-longer-prop-bin.sh \
 	testsuites/mmexternal-too-long-reply-bin.sh \
 	testsuites/mmexternal-trickle-no-lf.sh \
 	testsuites/mmsnareparse/sample-custom-pattern.data \

@@ -1,5 +1,13 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
+/* Concurrency & Locking
+ * ---------------------
+ * Sender statistics: mutSenders protects the table of senders and their
+ * counts. Inputs take it for every message if senders.keepTrack is on.
+ * Reports therefore copy the table and release the mutex before they call
+ * the output handler, which may wait for a full queue.
+ */
+
 /* The statsobj object.
  *
  * This object provides a statistics-gathering facility inside rsyslog. This
@@ -554,47 +562,64 @@ finalize_it:
 }
 
 
-/* this function obtains all sender stats. hlper to getAllStatsLines()
- * We need to keep this looked to avoid resizing of the hash table
- * (what could otherwise cause a segfault).
+/* one entry of the sender table, copied for a report */
+typedef struct senderSample {
+    struct senderSample *next;
+    uint64_t nMsgs;
+    char sender[];
+} senderSample;
+
+/* Obtain all sender stats, helper to getAllStatsLines(). The table is copied
+ * while it is locked (it may not be resized then) and reported afterwards. If
+ * memory runs out, the senders not copied keep their count for the next report.
  */
 static void getSenderStats(rsRetVal (*cb)(void *, const char *),
                            void *usrptr,
                            statsFmtType_t fmt,
                            const int8_t bResetCtrs) {
     struct hashtable_itr *itr = NULL;
-    struct sender_stats *stat;
+    senderSample *samples = NULL;
+    senderSample **tail = &samples;
     char fmtbuf[2048];
 
     pthread_mutex_lock(&mutSenders);
-
-    /* Iterator constructor only returns a valid iterator if
-     * the hashtable is not empty
-     */
-    if (hashtable_count(stats_senders) > 0) {
-        itr = hashtable_iterator(stats_senders);
+    if (stats_senders && hashtable_count(stats_senders) > 0 && (itr = hashtable_iterator(stats_senders)) != NULL) {
         do {
-            stat = (struct sender_stats *)hashtable_iterator_value(itr);
-            if (fmt == statsFmt_Legacy) {
-                snprintf(fmtbuf, sizeof(fmtbuf), "_sender_stat: sender=%s messages=%" PRIu64, stat->sender,
-                         stat->nMsgs);
-            } else {
-                snprintf(fmtbuf, sizeof(fmtbuf),
-                         "{ \"name\":\"_sender_stat\", "
-                         "\"origin\":\"impstats\", "
-                         "\"sender\":\"%s\", \"messages\":%" PRIu64 "}",
-                         stat->sender, stat->nMsgs);
-            }
-            fmtbuf[sizeof(fmtbuf) - 1] = '\0';
-            cb(usrptr, fmtbuf);
+            struct sender_stats *stat = hashtable_iterator_value(itr);
+            size_t len = strlen((const char *)stat->sender) + 1;
+            senderSample *sample = malloc(sizeof(*sample) + len);
+            if (!sample) break;
+            memcpy(sample->sender, stat->sender, len);
+            sample->nMsgs = stat->nMsgs;
+            sample->next = NULL;
+            *tail = sample;
+            tail = &sample->next;
             if (bResetCtrs) stat->nMsgs = 0;
         } while (hashtable_iterator_advance(itr));
     }
-
     free(itr);
     pthread_mutex_unlock(&mutSenders);
-}
 
+    for (senderSample *sample = samples; sample; sample = sample->next) {
+        if (fmt == statsFmt_Legacy) {
+            snprintf(fmtbuf, sizeof(fmtbuf), "_sender_stat: sender=%s messages=%" PRIu64, sample->sender,
+                     sample->nMsgs);
+        } else {
+            snprintf(fmtbuf, sizeof(fmtbuf),
+                     "{ \"name\":\"_sender_stat\", "
+                     "\"origin\":\"impstats\", "
+                     "\"sender\":\"%s\", \"messages\":%" PRIu64 "}",
+                     sample->sender, sample->nMsgs);
+        }
+        fmtbuf[sizeof(fmtbuf) - 1] = '\0';
+        cb(usrptr, fmtbuf);
+    }
+    while (samples != NULL) {
+        senderSample *const next = samples->next;
+        free(samples);
+        samples = next;
+    }
+}
 
 /*
  * Prometheus values escaping reserves the U__ prefix. Ordinary legacy-safe
@@ -703,10 +728,16 @@ finalize_it:
     RETiRet;
 }
 
+/* Escape a string for use in the HELP text. The exposition format is UTF-8,
+ * so a byte that is not part of a valid UTF-8 sequence is replaced by U+FFFD;
+ * the metric name still identifies it as _xHH_.
+ */
 static rsRetVal escapePrometheusHelp(const char *input, const char **escaped, char **allocated) {
     size_t i;
     size_t len;
+    size_t consumed;
     size_t out_len = 0;
+    uint32_t codepoint;
     char *out = NULL;
     DEFiRet;
 
@@ -714,21 +745,27 @@ static rsRetVal escapePrometheusHelp(const char *input, const char **escaped, ch
     *escaped = input;
     *allocated = NULL;
     len = strlen(input);
-    for (i = 0; i < len; ++i) {
+    for (i = 0; i < len; i += consumed) {
         if (input[i] == '\\' || input[i] == '"' || input[i] == '\n') break;
+        if (!decodeUtf8Codepoint((const uchar *)input + i, len - i, &consumed, &codepoint)) break;
     }
     if (i == len) FINALIZE;
-    if (len > (SIZE_MAX - 1) / 2) ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
-    CHKmalloc(out = malloc(len * 2 + 1));
-    for (i = 0; i < len; ++i) {
-        if (input[i] == '\\' || input[i] == '"') {
+    /* worst case: every input byte is invalid and becomes the 3-byte U+FFFD */
+    if (len > (SIZE_MAX - 1) / 3) ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
+    CHKmalloc(out = malloc(len * 3 + 1));
+    for (i = 0; i < len; i += consumed) {
+        if (!decodeUtf8Codepoint((const uchar *)input + i, len - i, &consumed, &codepoint)) {
+            memcpy(out + out_len, "\xEF\xBF\xBD", 3);
+            out_len += 3;
+        } else if (input[i] == '\\' || input[i] == '"') {
             out[out_len++] = '\\';
             out[out_len++] = input[i];
         } else if (input[i] == '\n') {
             out[out_len++] = '\\';
             out[out_len++] = 'n';
         } else {
-            out[out_len++] = input[i];
+            memcpy(out + out_len, input + i, consumed);
+            out_len += consumed;
         }
     }
     out[out_len] = '\0';

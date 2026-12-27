@@ -3717,7 +3717,7 @@ static rsRetVal ATTR_NONNULL() jsonField(const struct templateEntry *const pTpe,
 
     pSrc = *ppRes;
     buflen = (*pBufLen == -1) ? (int)ustrlen(pSrc) : *pBufLen;
-    dbgprintf("jsonEncode: datatype: %u, onEmpty: %u val %*s\n", (unsigned)pTpe->data.field.options.dataType,
+    dbgprintf("jsonEncode: datatype: %u, onEmpty: %u val %.*s\n", (unsigned)pTpe->data.field.options.dataType,
               (unsigned)pTpe->data.field.options.onEmpty, buflen, pSrc);
     if (buflen == 0) {
         if (pTpe->data.field.options.onEmpty == TPE_DATAEMPTY_SKIP) {
@@ -5197,6 +5197,80 @@ finalize_it:
     RETiRet;
 }
 
+#ifdef JSON_C_OBJECT_ADD_KEY_IS_NEW
+/* A plain add searches the object for the key first, so building an object with
+ * n members takes O(n^2) key compares. That is fine for a few members, but not
+ * for thousands. Above this member count, jsonDeepCopy() uses copyManyMembers(). */
+    #define JSON_COPY_SEARCH_MAX 32
+
+typedef struct jsonMember_s {
+    const char *key; /* owned by the source object */
+    struct json_object *value; /* owned by the source object */
+    int pos; /* position in the source object */
+    int skip; /* a repeated key, already represented by its first occurrence */
+} jsonMember_t;
+
+static int cmpMemberKey(const void *const a, const void *const b) {
+    const jsonMember_t *const m1 = a;
+    const jsonMember_t *const m2 = b;
+    const int r = strcmp(m1->key, m2->key);
+    return r != 0 ? r : m1->pos - m2->pos;
+}
+
+static int cmpMemberPos(const void *const a, const void *const b) {
+    return ((const jsonMember_t *)a)->pos - ((const jsonMember_t *)b)->pos;
+}
+
+/* Copy all members of src into the empty object dst in O(n log n). The result is
+ * the same as with plain adds: a key that src holds more than once gets one
+ * member, at the position of its first and with the value of its last
+ * occurrence. Sorting by key finds these; after that, every key is known to be
+ * new and can be appended without a search. On error, the caller frees dst. */
+static rsRetVal copyManyMembers(struct json_object *const dst, struct json_object *const src) {
+    const int count = json_object_object_length(src);
+    jsonMember_t *members = NULL;
+    int n = 0;
+    DEFiRet;
+
+    CHKmalloc(members = calloc(count, sizeof(jsonMember_t)));
+    struct json_object_iterator it = json_object_iter_begin(src);
+    struct json_object_iterator itEnd = json_object_iter_end(src);
+    for (; n < count && !json_object_iter_equal(&it, &itEnd); json_object_iter_next(&it), ++n) {
+        members[n].key = json_object_iter_peek_name(&it);
+        members[n].value = json_object_iter_peek_value(&it);
+        members[n].pos = n;
+    }
+
+    qsort(members, n, sizeof(jsonMember_t), cmpMemberKey);
+    for (int first = 0, i = 1; i < n; ++i) {
+        if (strcmp(members[first].key, members[i].key) == 0) {
+            members[first].value = members[i].value;
+            members[i].skip = 1;
+        } else {
+            first = i;
+        }
+    }
+    qsort(members, n, sizeof(jsonMember_t), cmpMemberPos);
+
+    for (int i = 0, added = 0; i < n; ++i) {
+        if (members[i].skip) continue;
+        struct json_object *const json = jsonDeepCopy(members[i].value);
+        if (json != NULL || members[i].value == NULL)
+            json_object_object_add_ex(dst, members[i].key, json, JSON_C_OBJECT_ADD_KEY_IS_NEW);
+        /* the member count is the only failure signal of the add */
+        if (json_object_object_length(dst) != ++added) {
+            json_object_put(json);
+            ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
+        }
+    }
+
+finalize_it:
+    free(members);
+    RETiRet;
+}
+#endif
+
+
 /* Returns NULL for a NULL (JSON null) source and on allocation failure, so
  * a NULL result for a non-NULL source always means out of memory. Every
  * failure libfastjson reports turns the whole copy into NULL; a failed key
@@ -5224,6 +5298,15 @@ struct json_object *jsonDeepCopy(struct json_object *src) {
         case json_type_object:
             dst = json_object_new_object();
             if (dst == NULL) break;
+#ifdef JSON_C_OBJECT_ADD_KEY_IS_NEW
+            if (json_object_object_length(src) > JSON_COPY_SEARCH_MAX) {
+                if (copyManyMembers(dst, src) != RS_RET_OK) {
+                    json_object_put(dst);
+                    dst = NULL;
+                }
+                break;
+            }
+#endif
             struct json_object_iterator it = json_object_iter_begin(src);
             struct json_object_iterator itEnd = json_object_iter_end(src);
             while (!json_object_iter_equal(&it, &itEnd)) {

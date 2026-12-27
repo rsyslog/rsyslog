@@ -256,6 +256,10 @@ arithmetic in the receive path.
   waiting for the helper to exit, so a helper draining stdin terminates.
 - `tests/mmexternal-escaped-reply.sh` checks that replies longer than
   `maxMessageSize` due to JSON escaping are accepted.
+- `tests/mmexternal-set-prop-longer.sh` and its YAML companion check a reply
+  that replaces PROCID and MSGID with values one byte longer
+  (`rsCStrSetSzStr()` in `runtime/stringbuf.c`, also covered by
+  `tests/unit/stringbuf_test.c`).
 
 ## imuxsock timestamp rewrite coverage
 

@@ -1613,7 +1613,7 @@ static rsRetVal TCPSendFrame(void *pvData, char *msg, const size_t len) {
     DEFiRet;
     targetData_t *pTarget = (targetData_t *)pvData;
 
-    DBGPRINTF("omfwd: add %zu bytes to send buffer (curr offs %u, max len %d) msg: %*s\n", len, pTarget->offsSndBuf,
+    DBGPRINTF("omfwd: add %zu bytes to send buffer (curr offs %u, max len %d) msg: %.*s\n", len, pTarget->offsSndBuf,
               pTarget->maxLenSndBuf, (int)len, msg);
     if (pTarget->oversize_owed_len != 0 &&
         (len != pTarget->oversize_owed_len || memcmp(pTarget->oversize_buf, msg, len) != 0)) {

@@ -770,6 +770,52 @@ static void test_deep_copy_duplicate_key(void) {
     msgDestruct(&msg);
 }
 
+/* Objects with many members are copied without a key search per member. The result
+ * must be the same as for small objects: order kept, one member per key at the
+ * position of its first occurrence, and the value of the last one. "dup" is
+ * member 3, 50 and 99 of 100, so it covers more than one repetition. */
+static void test_deep_copy_many_members(void) {
+    struct json_object *const tree = json_object_new_object();
+    struct json_object *copy, *small, *field = NULL;
+    struct json_object_iterator it, end;
+    char key[16];
+    int i;
+
+    CHECK(tree != NULL);
+    for (i = 0; i < 100; ++i) {
+        snprintf(key, sizeof(key), "k%d", (i * 37) % 100);
+        json_object_object_add_ex(tree, (i == 3 || i == 50 || i == 99) ? "dup" : key,
+                                  i == 7 ? NULL : json_object_new_int(i), JSON_C_OBJECT_ADD_KEY_IS_NEW);
+    }
+    CHECK(json_object_object_length(tree) == 100);
+
+    copy = jsonDeepCopy(tree);
+    CHECK(copy != NULL);
+    CHECK(json_object_object_length(copy) == 98);
+    it = json_object_iter_begin(copy);
+    end = json_object_iter_end(copy);
+    for (i = 0; !json_object_iter_equal(&it, &end); json_object_iter_next(&it), ++i) {
+        if (i == 50) ++i; /* the second "dup" */
+        snprintf(key, sizeof(key), "k%d", (i * 37) % 100);
+        CHECK(strcmp(json_object_iter_peek_name(&it), i == 3 ? "dup" : key) == 0);
+        field = json_object_iter_peek_value(&it);
+        if (i == 7)
+            CHECK(field == NULL);
+        else
+            CHECK(json_object_get_int(field) == (i == 3 ? 99 : i));
+    }
+    CHECK(i == 99);
+    json_object_put(copy);
+    json_object_put(tree);
+
+    small = json_object_new_object();
+    CHECK(small != NULL);
+    CHECK((copy = jsonDeepCopy(small)) != NULL);
+    CHECK(json_object_object_length(copy) == 0);
+    json_object_put(copy);
+    json_object_put(small);
+}
+
 /* set $! = "text" stores a scalar root. A snapshot attached afterwards
  * replaces it on materialization; there are no keys to merge into. */
 static void test_materialize_over_scalar_root(void) {
@@ -996,6 +1042,7 @@ static const struct unit_test unit_tests[] = {
     {"materialize_failure_is_reported", test_materialize_failure_is_reported},
     {"deep_copy_keeps_embedded_nul", test_deep_copy_keeps_embedded_nul},
     {"deep_copy_duplicate_key", test_deep_copy_duplicate_key},
+    {"deep_copy_many_members", test_deep_copy_many_members},
     {"materialize_over_scalar_root", test_materialize_over_scalar_root},
     {"shared_readers_vs_overwrite", test_shared_readers_vs_overwrite},
     {"shared_readers_vs_materialize", test_shared_readers_vs_materialize},
