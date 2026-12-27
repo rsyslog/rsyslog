@@ -16,6 +16,11 @@
 # index of its prefix.  See .github/SISTER_LIB_PACKAGES.md.
 ---
 name: sister library packages
+# The target in the run name lets the release check see which targets
+# already have a run in flight.
+run-name: >-
+  sister library packages${{ inputs.target && format(' {0}', inputs.target) || '' }}${{
+  inputs.target && !inputs.publish_to_archive && ' build-only' || '' }}
 
 'on':
   workflow_dispatch:
@@ -63,17 +68,30 @@ name: sister library packages
         required: false
         default: false
         type: boolean
+      source_ref:
+        description: >-
+          Build-only test: build the requested libraries from this git
+          branch or tag of their repository (make dist) instead of the
+          release (refused together with publish_to_archive)
+        required: false
+        default: ''
+        type: string
       report_failure:
         description: Report a failure in a GitHub issue (set by the daily check)
         required: false
         default: false
         type: boolean
-  # Daily check for new release tags (maintainer's go, 2026-12-24).  It
-  # dispatches a publishing run for each target that lacks the newest
-  # release of one of its libraries.  SISTER_LIB_PACKAGES_ENABLED defaults
-  # to true when unset; set it to false to pause the check.
+  # Hourly check for new releases (maintainer's go for a daily check,
+  # 2026-12-24; hourly so that a release is packaged on the day of its
+  # tag, maintainer's request 2026-12-27).  It dispatches a publishing run
+  # for each target that lacks the newest release of one of its
+  # libraries; a release counts once its assets are uploaded.  The 03:17
+  # run is the full daily check, the others look for new releases only.
+  # SISTER_LIB_PACKAGES_ENABLED defaults to true when unset; set it to
+  # false to pause the check.
   schedule:
     - cron: '17 3 * * *'
+    - cron: '47 * * * *'
   pull_request:
     paths:
       - .github/workflows/sister_lib_packages.yml
@@ -124,6 +142,7 @@ jobs:
     env:
       ARCHIVE_GPG_FINGERPRINT: ${{ vars.DEBIAN_DAILY_STABLE_GPG_FINGERPRINT }}
       SCHEDULE_ENABLED: ${{ vars.SISTER_LIB_PACKAGES_ENABLED }}
+      EVENT_SCHEDULE: ${{ github.event.schedule }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Checkout archive automation
@@ -146,6 +165,24 @@ jobs:
             false) echo "SISTER_LIB_PACKAGES_ENABLED=false: check paused"; exit 0 ;;
             *) echo "::error::SISTER_LIB_PACKAGES_ENABLED must be true or false"; exit 1 ;;
           esac
+          # A target with a run of this workflow created in the last three
+          # hours is left alone: that run is still building or waiting for
+          # the archive to apply its publication, or it failed and has
+          # reported that in an issue; the next check after the window
+          # tries again.
+          since="$(date -u -d '3 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
+          recent="$(gh run list --repo "$GITHUB_REPOSITORY" \
+            --workflow sister_lib_packages.yml --event workflow_dispatch \
+            --limit 200 --json displayTitle,createdAt \
+            --jq ".[] | select(.createdAt >= \"$since\") | .displayTitle")"
+          busy() {
+            grep -Fxq "sister library packages $1" <<<"$recent"
+          }
+          # Alpine, Debian and Ubuntu runs check for new releases in their
+          # own plan job.  Once a day they always run; in between only when
+          # an RPM target found a new release.
+          new_release=false
+          [ "$EVENT_SCHEDULE" != '17 3 * * *' ] || new_release=true
           for target in $SCHEDULED_TARGETS; do
             eval "$("$HELPER" target-config "$target")"
             repo_dir="$RUNNER_TEMP/repo-$target"
@@ -159,13 +196,26 @@ jobs:
               continue
             fi
             plan="${plan//$'\n'/ }"
+            new_release=true
             echo "$target: new releases: $plan"
+            if busy "$target"; then
+              echo "$target: a run started in the last three hours; not dispatching another"
+              continue
+            fi
             gh workflow run sister_lib_packages.yml --repo "$GITHUB_REPOSITORY" \
               --ref main -f target="$target" -f publish_to_archive=true \
               -f report_failure=true
             echo "- $target: dispatched publishing run for $plan" >> "$GITHUB_STEP_SUMMARY"
           done
+          if [ "$new_release" != true ]; then
+            echo "No new release: Alpine, Debian and Ubuntu runs not dispatched"
+            exit 0
+          fi
           for target in $SCHEDULED_APK_TARGETS $SCHEDULED_DEB_TARGETS; do
+            if busy "$target"; then
+              echo "$target: a run started in the last three hours; not dispatching another"
+              continue
+            fi
             gh workflow run sister_lib_packages.yml --repo "$GITHUB_REPOSITORY" \
               --ref main -f target="$target" -f publish_to_archive=true \
               -f report_failure=true
@@ -212,7 +262,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            autoconf automake libtool make pkg-config
+            autoconf automake libtool make pkg-config \
+            libgnutls28-dev libssl-dev
 
       - name: Import the archive public key
         run: |
@@ -327,6 +378,9 @@ jobs:
         if: steps.plan.outputs.should_build == 'true'
         env:
           BUILD_LIST: ${{ steps.plan.outputs.build_list }}
+          LIBRARY_SOURCE_REF: ${{ inputs.source_ref }}
+          LIBRARY_SOURCE_LIBRARIES: ${{ inputs.libraries }}
+          LIBRARY_SOURCE_PUBLISH: ${{ steps.plan.outputs.should_publish }}
         run: |
           set -euo pipefail
           for entry in $BUILD_LIST; do
@@ -938,6 +992,7 @@ jobs:
       libraries: ${{ inputs.libraries }}
       publish_to_archive: ${{ inputs.publish_to_archive }}
       verify_only: ${{ inputs.verify_only }}
+      source_ref: ${{ inputs.source_ref }}
 
   # Debian and Ubuntu targets: .deb build, publication and verification
   # live in their own reusable workflow.  Its publication artifact belongs
@@ -956,6 +1011,7 @@ jobs:
       ARCHIVE_PUBLICATION_SIGNING_KEY: ${{ secrets.ARCHIVE_PUBLICATION_SIGNING_KEY }}
     with:
       target: ${{ inputs.target }}
+      source_ref: ${{ inputs.source_ref }}
       libraries: ${{ inputs.libraries }}
       publish_to_archive: ${{ inputs.publish_to_archive }}
       verify_only: ${{ inputs.verify_only }}

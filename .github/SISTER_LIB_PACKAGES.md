@@ -82,13 +82,28 @@ below
   release of every target library) and `publish_to_archive`.  Publication
   needs the workflow from `main`.  `verify_only` re-runs only the install
   test of the published libraries (no build, no publication).
-- Daily check (03:17 UTC): for each RPM target (`SCHEDULED_TARGETS`), compare the newest release tag
-  of each library with the target's signed index and dispatch a publishing
-  run when one is missing.  The repository variable
-  `SISTER_LIB_PACKAGES_ENABLED` defaults to `true`; `false` pauses it.
-  Alpine targets get a publishing run every day instead: their plan job
-  makes the same comparison against the signed APK index and publishes
-  nothing when every library is current.
+  `source_ref` (build-only, refused with `publish_to_archive`) builds the
+  libraries named in `libraries` (required with it) from a git branch or
+  tag of their repository with `make dist`, e.g.
+  `libraries=librelp=2.0.1-9 source_ref=main` to try unreleased changes
+  on a target before tagging.
+- Release check, hourly at :47 plus the full daily check at 03:17 UTC:
+  for each RPM target (`SCHEDULED_TARGETS`), compare the newest release
+  of each library with the target's signed index and dispatch a
+  publishing run when one is missing.  A tag counts as released only once
+  its GitHub release carries the tarball and its `.sha256` (libestr and
+  liblogging are released as tags only and are built from the tag); a
+  publication never builds a library other than those two from a tag.
+  A target that had a publishing run of this workflow in the last three
+  hours gets no new one (it is still building, waiting for the archive,
+  or failed and reported it); "within the hour" therefore holds for the
+  first attempt, and a failed run is retried after the window.  Build-only
+  runs are titled "... build-only" and do not count.  Alpine, Debian and Ubuntu targets get a publishing
+  run at the daily check, and at an hourly check only when an RPM target
+  found a new release; their plan jobs make the same comparison against
+  their own signed index and publish nothing when every library is
+  current.  The repository variable `SISTER_LIB_PACKAGES_ENABLED`
+  defaults to `true`; `false` pauses the check.
 - Pull requests that change the workflow, the helper or the specs run a
   build-only check of every library.
 

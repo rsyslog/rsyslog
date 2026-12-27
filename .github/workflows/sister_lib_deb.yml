@@ -46,6 +46,11 @@ name: sister library deb packages
         required: false
         default: false
         type: boolean
+      source_ref:
+        description: Build-only test - git branch or tag to build the libraries from
+        required: false
+        default: ''
+        type: string
       event_name:
         description: Event of the calling run (pull_request, workflow_dispatch, schedule)
         required: true
@@ -108,7 +113,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            autoconf automake libtool make pkg-config xz-utils
+            autoconf automake libtool make pkg-config xz-utils \
+            libgnutls28-dev libssl-dev
 
       - name: Import the archive public key
         run: |
@@ -186,6 +192,9 @@ jobs:
         if: steps.plan.outputs.should_build == 'true'
         env:
           BUILD_LIST: ${{ steps.plan.outputs.build_list }}
+          LIBRARY_SOURCE_REF: ${{ inputs.source_ref }}
+          LIBRARY_SOURCE_LIBRARIES: ${{ inputs.libraries }}
+          LIBRARY_SOURCE_PUBLISH: ${{ steps.plan.outputs.should_publish }}
         run: |
           set -euo pipefail
           for entry in $BUILD_LIST; do
