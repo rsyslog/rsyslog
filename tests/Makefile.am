@@ -1691,6 +1691,7 @@ TESTS_IMJOURNAL = \
 	imjournal-statefile.sh \
 	imjournal-statefile-directory.sh \
 	imjournal-statefile-fifo.sh \
+	imjournal-statefile-multi-input.sh \
 	imjournal-statefile-symlink.sh \
 	imjournal_ratelimit_name.sh
 
@@ -1702,6 +1703,7 @@ TESTS_IMJOURNAL_YAML = \
 
 TESTS_IMJOURNAL_LIBYAML = \
 	yaml-imjournal-field-bounds.sh \
+	yaml-imjournal-statefile-multi-input.sh \
 	yaml-imjournal-statefile-directory.sh
 
 TESTS_IMJOURNAL_VALGRIND = \

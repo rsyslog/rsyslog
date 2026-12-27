@@ -186,6 +186,10 @@ skip mysql-txn-reconnect.sh
 skip imhiredis-queue-pop-error.sh
 skip yaml-imhiredis-queue-pop-error.sh
 
+# imjournal state path: imjournal exists on Linux only.
+skip imjournal-statefile-multi-input.sh
+skip yaml-imjournal-statefile-multi-input.sh
+
 # omczmq template ownership at teardown: needs CZMQ and is a memory-ownership
 # check whose real oracle is the sanitizer lane on Linux.
 skip omczmq-template-teardown.sh

@@ -157,7 +157,11 @@ and requires libyaml and librelp's backend-selector API.
 state-file path. `tests/imjournal-statefile-fifo.sh` checks a FIFO without a
 writer. `tests/yaml-imjournal-statefile-directory.sh` loads imjournal and its
 parameters from an included YAML file and repeats the directory scenario.
-With the default `IgnoreNonValidStatefile` setting, each test checks that
+`tests/imjournal-statefile-multi-input.sh` and its YAML companion check the
+directory that `input()` instances use for their state files: a FIFO at the
+path is kept and reported, a regular file is replaced. They need no journal
+message.
+With the default `IgnoreNonValidStatefile` setting, each other test checks that
 imjournal delivers the journal message exactly once and preserves the path's
 original type after shutdown.
 

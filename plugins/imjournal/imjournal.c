@@ -1685,6 +1685,41 @@ finalize_it:
 ENDcheckCnf
 
 
+/* With input() instances, cs.stateFile names a directory that holds one
+ * state file per input. A regular file at that path is the state file of an
+ * earlier configuration without input() instances; it is replaced by the
+ * directory, as before. Any other kind of node (FIFO, socket, device,
+ * symbolic link to something that is not a directory) is not removed: the
+ * error is logged and the state files cannot be written until the admin
+ * fixes the path. Called once from activateCnf, before any reader runs.
+ */
+static void prepareStateDir(const char *const path) {
+    struct stat st;
+
+    if (stat(path, &st) == 0 && S_ISDIR(st.st_mode)) return; /* a link to a directory is fine */
+    if (lstat(path, &st) == 0) {
+        if (!S_ISREG(st.st_mode)) {
+            LogError(0, RS_RET_ERR,
+                     "imjournal: state path '%s' is neither a directory nor a regular "
+                     "file; not removing it, state files cannot be written",
+                     path);
+            return;
+        }
+        LogMsg(0, RS_RET_OK, LOG_INFO, "imjournal: replacing state file '%s' by a state directory", path);
+        if (unlink(path) != 0) {
+            LogError(errno, RS_RET_ERR, "imjournal: cannot remove old state file '%s'", path);
+            return;
+        }
+    } else if (errno != ENOENT) {
+        LogError(errno, RS_RET_ERR, "imjournal: cannot check state path '%s'", path);
+        return;
+    }
+    if (mkdir(path, 0700) != 0) {
+        LogError(errno, RS_RET_ERR, "imjournal: cannot create state directory '%s'", path);
+    }
+}
+
+
 BEGINactivateCnf
     instanceConf_t *inst;
     instanceConf_t *root_inst = NULL;
@@ -1755,14 +1790,7 @@ BEGINactivateCnf
             ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
         }
 
-        // TODO(need to delete old state file and create the folder.
-        DIR *stateDir;
-        if (!(stateDir = opendir(cs.stateFile))) {
-            remove(cs.stateFile);
-            mkdir(cs.stateFile, 0700);
-        } else {
-            closedir(stateDir);
-        }
+        prepareStateDir(cs.stateFile);
 
         free(cs.stateFile);
         cs.stateFile = new_stateFile;
