@@ -69,19 +69,21 @@ const char *mysql_error(MYSQL *mysql) {
     return last_error == 0 ? "" : "Lost connection to MySQL server during query";
 }
 
-const char *mysql_get_server_info(MYSQL *mysql) {
-    (void)mysql;
-    return "8.4.0";
-}
-
 unsigned long mysql_get_server_version(MYSQL *mysql) {
     (void)mysql;
     return 80400;
 }
 
-/* The return type of these two differs between client libraries, so take it from
- * the declaration in mysql.h.
+/* The return type of the following functions differs between client libraries
+ * (MySQL and MariaDB), so take it from the declaration in mysql.h.
  */
+__typeof__(mysql_get_server_info((MYSQL *)0)) mysql_get_server_info(MYSQL *mysql) {
+    static char version[] = "8.4.0";
+
+    (void)mysql;
+    return version;
+}
+
 __typeof__(mysql_autocommit((MYSQL *)0, 0)) mysql_autocommit(MYSQL *mysql,
                                                              __typeof__(mysql_autocommit((MYSQL *)0, 0)) mode) {
     (void)mysql;
