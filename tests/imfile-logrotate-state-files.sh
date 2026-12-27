@@ -1,9 +1,12 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-. $srcdir/diag.sh check-inotify-only
+# Rotate three generations of an exact-path input. A renamed file can
+# disappear from the watched namespace before the reader opens it.
+# Require output and a published state file for the current inode before
+# each rename, then check every ID and the final one-file upper bound.
+. "${srcdir:=.}/diag.sh" check-inotify-only
 . ${srcdir:=.}/diag.sh init
 export TESTMESSAGES=1000
-export RETRIES=50
 TESTMESSAGESFULL=$((3 * $TESTMESSAGES - 1))
 export TESTMESSAGESFULL
 # export RSYSLOG_DEBUG="debug nostdout noprintmutexaction"
@@ -101,7 +104,7 @@ write_log_lines() {
 	local start_num
 	start_num=$((($round - 1) * $TESTMESSAGES))
 	echo "Writing $TESTMESSAGES log lines for round $round (starting from msgnum $start_num)"
-	./inputfilegen -m $TESTMESSAGES -i $start_num >> "$RSYSLOG_DYNNAME.input.log"
+	./inputfilegen -m $TESTMESSAGES -i $start_num >> "$RSYSLOG_DYNNAME.input.log" || error_exit 1
 }
 
 rotate_logs() {
@@ -112,15 +115,15 @@ rotate_logs() {
 	fi
 	if [ -f "$RSYSLOG_DYNNAME.input.log.2" ]; then
 		echo "  Moving $RSYSLOG_DYNNAME.input.log.2 to $RSYSLOG_DYNNAME.input.log.3"
-		mv "$RSYSLOG_DYNNAME.input.log.2" "$RSYSLOG_DYNNAME.input.log.3"
+		mv "$RSYSLOG_DYNNAME.input.log.2" "$RSYSLOG_DYNNAME.input.log.3" || error_exit 1
 	fi
 	if [ -f "$RSYSLOG_DYNNAME.input.log.1" ]; then
 		echo "  Moving $RSYSLOG_DYNNAME.input.log.1 to $RSYSLOG_DYNNAME.input.log.2"
-		mv "$RSYSLOG_DYNNAME.input.log.1" "$RSYSLOG_DYNNAME.input.log.2"
+		mv "$RSYSLOG_DYNNAME.input.log.1" "$RSYSLOG_DYNNAME.input.log.2" || error_exit 1
 	fi
 	if [ -f "$RSYSLOG_DYNNAME.input.log" ]; then
 		echo "  Moving $RSYSLOG_DYNNAME.input.log to $RSYSLOG_DYNNAME.input.log.1"
-		mv "$RSYSLOG_DYNNAME.input.log" "$RSYSLOG_DYNNAME.input.log.1"
+		mv "$RSYSLOG_DYNNAME.input.log" "$RSYSLOG_DYNNAME.input.log.1" || error_exit 1
 	fi
 }
 
@@ -128,8 +131,22 @@ rotate_logs() {
 touch "$RSYSLOG_DYNNAME.input.log"
 
 startup
-echo "Started rsyslog, waiting 1 second for initialization..."
-./msleep 1000
+
+wait_generation() {
+    local round=$1 inode state deadline
+    inode=$(stat -c%i "$RSYSLOG_DYNNAME.input.log") || error_exit 1
+    wait_file_lines --abort-on-oversize "$RSYSLOG_OUT_LOG" "$((round * TESTMESSAGES))"
+    deadline=$((SECONDS + TB_TEST_TIMEOUT))
+    while (( SECONDS < deadline )); do
+        for state in "$RSYSLOG_DYNNAME.spool/imfile-state:$inode:"*; do
+            case "$state" in *.tmp.*) continue ;; esac
+            [ -s "$state" ] && return 0
+        done
+        "$TESTTOOL_DIR/msleep" 100
+    done
+    print_state_files "$round"
+    error_exit 1 "no published state for inode $inode in round $round"
+}
 
 # Perform 3 rounds of write->rotate cycle
 for round in 1 2 3; do
@@ -142,16 +159,8 @@ for round in 1 2 3; do
 	# Print inode information
 	print_inode_info "round $round (after write)"
 
-	# Wait for processing
-	echo "Waiting 1 second for processing..."
-	./msleep 1000
-
-	# Rotate logs
+	wait_generation "$round"
 	rotate_logs
-
-	# Wait after rotation
-	echo "Waiting 1 second after rotation..."
-	./msleep 1000
 
 	# Check state files
 	print_state_files $round
@@ -162,14 +171,14 @@ done
 
 # Verify we got the expected number of messages
 expected_messages=$((3 * $TESTMESSAGES))
-wait_file_lines $RSYSLOG_OUT_LOG $expected_messages $RETRIES
+wait_file_lines --abort-on-oversize "$RSYSLOG_OUT_LOG" "$expected_messages"
 shutdown_when_empty
 wait_shutdown
 
 seq_check 0 $TESTMESSAGESFULL
 print_state_files "after shutdown"
 
-# Validate that there is exactly one state file after shutdown
+# The final input was also moved. At most its last state may remain.
 state_count=$(ls -1 "$RSYSLOG_DYNNAME.spool/"imfile-state* 2>/dev/null | wc -l)
 if [ $state_count -gt 1 ]; then
 	echo "FAIL: Multiple state files found ($state_count) - expected max 1"
