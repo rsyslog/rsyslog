@@ -72,6 +72,8 @@ without changing the existing compiled separator behavior.
 
 - `tests/omfile-sizelimitcmd-sigmask.sh` checks that `rotation.sizeLimitCommand`
   starts with an empty signal mask (`execProg()` in `runtime/srutils.c`).
+- `tests/omfile-sizelimitcmd-closefds.sh` checks that the command inherits no
+  descriptor above standard error (imtcp and `/proc` required).
 
 ## omfwd UDP source-address coverage
 

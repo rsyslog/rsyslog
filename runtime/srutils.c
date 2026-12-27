@@ -288,6 +288,11 @@ int execProg(uchar *program, int bWait, uchar *arg1, uchar *arg2) {
     int sig;
     struct sigaction sigAct;
     char *exec_argv[4];
+    /* fallback limit for closing descriptors in the child, computed before
+     * forking (sysconf is not async-signal-safe). Capped like omprog, as
+     * nofile limits can be huge in containers and the parent waits. */
+    const long openMax = sysconf(_SC_OPEN_MAX);
+    const int fdLimit = openMax > 0 && openMax < 65536 ? (int)openMax : 65536;
     int argc = 1;
 
     exec_argv[0] = (char *)program;
@@ -331,6 +336,13 @@ int execProg(uchar *program, int bWait, uchar *arg1, uchar *arg2) {
     sigAct.sa_handler = SIG_DFL;
 
     for (sig = 1; sig < NSIG; ++sig) sigaction(sig, &sigAct, NULL);
+#ifdef HAVE_CLOSE_RANGE
+    if (close_range(3, ~0U, 0) != 0)
+#endif
+    {
+        /* Commands use standard input, output and error only. */
+        for (int fd = 3; fd < fdLimit; ++fd) (void)close(fd);
+    }
     if (sigprocmask(SIG_SETMASK, &sigAct.sa_mask, NULL) != 0) _exit(126);
 
     execvp((char *)program, exec_argv);

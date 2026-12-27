@@ -660,6 +660,7 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	omfile-outchannel.sh \
 	omfile-sizelimitcmd-async.sh \
 	omfile-sizelimitcmd-sigmask.sh \
+	omfile-sizelimitcmd-closefds.sh \
 	omfile_both_files_set.sh \
 	omfile_hup.sh \
 	msgvar-concurrency.sh \
