@@ -5852,7 +5852,9 @@ case $1 in
 		# On macOS, BSD tr with UTF-8 locales can error with "Illegal byte sequence"
 		# when fed /dev/urandom. Force C locale and use head -c (portable) instead of
 		# GNU head --bytes to avoid flaky failures in GitHub Actions runners.
-		export RSYSLOG_DYNNAME="rstb_$(./test_id $(basename $0))$(LC_ALL=C tr -dc 'a-zA-Z0-9' < /dev/urandom | head -c 4)"
+		# Use uppercase letters only: the name shows up in rsyslog's own messages, and
+		# many tests check that a short lowercase word such as "baz" is not in the output.
+		export RSYSLOG_DYNNAME="rstb_$(./test_id $(basename $0))$(LC_ALL=C tr -dc 'A-Z' < /dev/urandom | head -c 4)"
 		export RSYSLOG_OUT_LOG="${RSYSLOG_DYNNAME}.out.log"
 		export RSYSLOG2_OUT_LOG="${RSYSLOG_DYNNAME}_2.out.log"
 		export RSYSLOG_PIDBASE="${RSYSLOG_DYNNAME}:" # also used by instance 2!
