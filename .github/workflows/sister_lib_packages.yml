@@ -768,7 +768,9 @@ jobs:
         # gnupg2-minimal, which conflict with the full packages.
         run: |
           if command -v zypper >/dev/null; then
-            zypper -n install ca-certificates curl gpg2 python3 rpm tar gzip
+            # rpm is preinstalled; SLE BCI 15 ships it as rpm-ndb, which
+            # conflicts with the rpm package.
+            zypper -n install ca-certificates curl gpg2 python3 tar gzip
           else
             dnf -y install --allowerasing ca-certificates curl gnupg2 python3 rpm tar gzip
           fi

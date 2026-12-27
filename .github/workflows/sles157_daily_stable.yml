@@ -767,7 +767,8 @@ jobs:
       - name: Install container prerequisites
         run: |
           # The helpers need Python 3.8 or later; SLE 15 python3 is 3.6.
-          zypper -n install curl gpg2 python311 rpm tar
+          # rpm is preinstalled as rpm-ndb, which conflicts with the rpm package.
+          zypper -n install curl gpg2 python311 tar
           ln -sf /usr/bin/python3.11 /usr/local/bin/python3
           python3 --version
 
