@@ -147,6 +147,14 @@ jobs:
             "$DEBIAN_PACKAGING_BRANCH" \
             /tmp/debian-packaging
 
+      - name: Apply Debian CI control policy before dependency resolution
+        if: needs.debian_package_changes.outputs.any_changed == 'true'
+        run: |
+          "$GITHUB_WORKSPACE/$DEBIAN_CI_HELPER" apply_control_replacements \
+            /tmp/debian-packaging/control \
+            /tmp/debian-ci-policy/control_replacements.tsv \
+            /tmp/debian-ci-policy/control_replacements.reasons.txt
+
       - name: Install Debian build dependencies
         if: needs.debian_package_changes.outputs.any_changed == 'true'
         run: |
@@ -247,6 +255,15 @@ jobs:
             "$DEBIAN_PACKAGING_REPO" \
             "$DEBIAN_PACKAGING_BRANCH" \
             /tmp/debian-packaging
+
+      - name: Apply Debian CI control policy before dependency resolution
+        if: needs.debian_package_changes.outputs.any_changed == 'true'
+        run: |
+          "$GITHUB_WORKSPACE/$DEBIAN_CI_HELPER" apply_control_replacements \
+            /tmp/debian-packaging/control \
+            /tmp/debian-ci-policy/control_replacements.tsv \
+            /tmp/debian-ci-policy/control_replacements.reasons.txt \
+            /tmp/debian-ci-findings.d
 
       - name: Install Debian build dependencies
         if: needs.debian_package_changes.outputs.any_changed == 'true'
