@@ -41,6 +41,15 @@ Examples:
    escapeLF.replacement="[LF]"
    escapeLF.replacement=""
 
+An empty replacement removes the LF, so the lines of a multi-line record are
+joined without a separator. To keep the LF characters in the message, use
+``escapeLF="off"``.
+
+.. versionchanged:: 8.2702.0
+   An empty replacement is also honored with ``readMode="2"``. Before, this
+   read mode kept the LF characters in that case, as with ``escapeLF="off"``.
+   Set ``escapeLF="off"`` if you need the former result.
+
 Input usage
 -----------
 .. _param-imfile-input-escapelf-replacement:
@@ -52,6 +61,15 @@ Input usage
          File="/var/log/example.log"
          Tag="example"
          escapeLF="on" escapeLF.replacement="[LF]")
+
+.. code-block:: yaml
+
+   inputs:
+     - type: imfile
+       file: "/var/log/example.log"
+       tag: "example"
+       escapeLF: "on"
+       escapeLF.replacement: "[LF]"
 
 See also
 --------

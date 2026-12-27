@@ -991,14 +991,11 @@ finalize_it:
 
 /* readMode 2: a record starts with a line that does not begin with a space
  * or TAB; following lines that do begin with one belong to it. A LF inside
- * the record becomes the configured escape text if LF escaping is on and
- * that text is not empty; otherwise the LF is kept. Only an escape text is
- * removed again at the end of the record, so without escaping the record
- * keeps its final LF (historic behaviour).
+ * the record becomes the configured replacement, including an empty
+ * replacement. With escaping disabled the record retains its final LF.
  */
 static rsRetVal ATTR_NONNULL() readLineIndented(
     strm_t *const pThis, cstr_t *const pStr, uchar c, const readLineSep_t *const pSep, const sbool bEscapeLF) {
-    const sbool useEscape = bEscapeLF && pSep->len > 0;
     DEFiRet;
     for (;;) {
         if (cstrLen(pStr) == 0) {
@@ -1009,13 +1006,13 @@ static rsRetVal ATTR_NONNULL() readLineIndented(
             if (!isContinuation) {
                 /* c already belongs to the next record */
                 CHKiRet(strmUnreadChar(pThis, c));
-                if (useEscape) CHKiRet(readLineDropSep(pStr, pSep->len));
+                if (bEscapeLF) CHKiRet(readLineDropSep(pStr, pSep->len));
                 break;
             }
             CHKiRet(cstrAppendChar(pStr, c));
             pThis->bPrevWasNL = 0;
         } else if (c == '\n') {
-            if (useEscape) {
+            if (bEscapeLF) {
                 CHKiRet(rsCStrAppendStrWithLen(pStr, pSep->txt, pSep->len));
             } else {
                 CHKiRet(cstrAppendChar(pStr, '\n'));

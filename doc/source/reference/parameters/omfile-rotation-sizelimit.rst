@@ -41,6 +41,12 @@ Also avoid to configure a too-low limit, especially for busy files. Calling the
 rotation script is relatively performance intense. As such, it could negatively
 affect overall rsyslog performance.
 
+.. versionchanged:: 8.2702.0
+   Limits of 2 GiB and more are used as configured. Before, only the lower
+   32 bits of the value were used, so that the file was rotated much earlier
+   than configured or with every write. A value that does not fit the
+   platform's file size type is refused with an error message.
+
 Action usage
 ------------
 

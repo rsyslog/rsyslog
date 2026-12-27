@@ -49,9 +49,11 @@ returning ``DEFER_COMMIT`` (instead of ``OK``). Refer to the link below for deta
 
    This feature is currently **experimental**. It could change in future releases
    without keeping backwards compatibility with existing configurations or the
-   specified interface. There is also a `known issue
+   specified interface. Older rsyslog versions had a `known issue
    <https://github.com/rsyslog/rsyslog/issues/2420>`_ with the use of
-   transactions together with ``confirmMessages=on``.
+   transactions together with ``confirmMessages=on``: after a failed
+   transaction only the last message was retried. Current versions replay
+   all deferred messages of the transaction.
 
 Implementation status
 ---------------------

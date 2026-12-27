@@ -34,9 +34,7 @@ Note that retries are generally handled in rsyslog by setting ``action.resumeRet
 1. Batching is off (``batch="off"``)
 2. Batching is on and the maximum batch size is 1 (``batch="on" batchMaxSize="1"``)
 
-This custom retry behavior is the result of a bug in rsyslog's handling of transaction commits. See `this issue <https://github.com/rsyslog/rsyslog/issues/2420>`_ for full details. Essentially, if rsyslog hands omhttp 4 messages, and omhttp batches them up but the request fails, rsyslog will only retry the LAST message that it handed the plugin, instead of all 4, even if the plugin returns the correct "defer commit" statuses for messages 1, 2, and 3. This means that omhttp cannot rely on ``action.resumeRetryCount`` for any transaction that processes more than a single message, and explains why the 2 above cases do work correctly.
-
-It looks promising that issue will be resolved at some point, so this behavior can be revisited at that time.
+This custom retry behavior was added because of a bug in rsyslog's handling of transaction commits (`issue 2420 <https://github.com/rsyslog/rsyslog/issues/2420>`_): if rsyslog handed omhttp 4 messages that omhttp batched up and the request failed, rsyslog retried only the LAST message instead of all 4, even though the plugin returned the correct "defer commit" statuses for messages 1, 2, and 3. Current rsyslog versions replay all deferred messages of a failed transaction, so ``action.resumeRetryCount`` also works for batched transactions. On older versions, use the custom retry logic for batches larger than one message.
 
 Input usage
 -----------

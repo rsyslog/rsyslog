@@ -36,6 +36,9 @@
 #include <netdb.h>
 #include <fnmatch.h>
 #include <fcntl.h>
+#include <poll.h>
+#include <limits.h>
+#include <time.h>
 #include <unistd.h>
 #include <netinet/tcp.h>
 #include <sys/time.h>
@@ -640,7 +643,7 @@ static rsRetVal AcceptConnReq(nsd_t *pNsd, nsd_t **ppNew, char *const connInfo) 
     iNewSock = accept(pThis->sock, (struct sockaddr *)&addr, &addrlen);
 
     if (iNewSock < 0) {
-        if (errno == EINTR || errno == EAGAIN) {
+        if (errno == EINTR || errno == EAGAIN || errno == ECONNABORTED) {
             ABORT_FINALIZE(RS_RET_NO_MORE_DATA);
         }
 
@@ -992,7 +995,58 @@ static rsRetVal Send(nsd_t *pNsd, uchar *pBuf, ssize_t *pLenBuf) {
     DEFiRet;
     ISOBJ_TYPE_assert(pThis, nsd_ptcp);
 
-    written = send(pThis->sock, pBuf, *pLenBuf, 0);
+#ifdef MSG_DONTWAIT
+    /* runConf is only read here; it is not replaced while actions run. */
+    const int sendTimeout = (runConf == NULL) ? 0 : runConf->globals.netSendTimeout;
+#else
+    const int sendTimeout = 0; /* no non-blocking send available: keep the old behavior */
+#endif
+
+    if (sendTimeout == 0) {
+        /* net.sendTimeout="0" (default): block until the peer accepts data, as before. */
+        written = send(pThis->sock, pBuf, *pLenBuf, 0);
+    } else {
+#ifdef MSG_DONTWAIT
+        written = send(pThis->sock, pBuf, *pLenBuf, MSG_DONTWAIT);
+        if (written < 0 && errno == EAGAIN) {
+            const int flags = fcntl(pThis->sock, F_GETFL);
+            if (flags < 0) ABORT_FINALIZE(RS_RET_IO_ERROR);
+            if (flags & O_NONBLOCK) {
+                /* Asynchronous caller: keep its retry contract (0 octets written). */
+                written = 0;
+            } else {
+                /* Synchronous caller: wait at most sendTimeout seconds for write progress.
+                 * The limit applies per Send() call, so a peer that keeps reading slowly
+                 * is not cut off; only a peer that stops reading is. */
+                struct timespec deadline;
+                clock_gettime(CLOCK_MONOTONIC, &deadline);
+                deadline.tv_sec += sendTimeout;
+                for (;;) {
+                    struct timespec now;
+                    clock_gettime(CLOCK_MONOTONIC, &now);
+                    long long remaining =
+                        (long long)(deadline.tv_sec - now.tv_sec) * 1000 + (deadline.tv_nsec - now.tv_nsec) / 1000000;
+                    if (remaining <= 0) {
+                        LogError(0, RS_RET_IO_ERROR,
+                                 "nsd_ptcp: peer accepted no data for %d seconds "
+                                 "(net.sendTimeout), closing connection",
+                                 sendTimeout);
+                        ABORT_FINALIZE(RS_RET_IO_ERROR);
+                    }
+                    struct pollfd out = {.fd = pThis->sock, .events = POLLOUT};
+                    const int r = poll(&out, 1, remaining > INT_MAX ? INT_MAX : (int)remaining);
+                    if (r < 0 && errno == EINTR) continue;
+                    if (r < 0) ABORT_FINALIZE(RS_RET_IO_ERROR);
+                    if (r == 0) continue; /* re-check the deadline */
+                    if (!(out.revents & POLLOUT)) ABORT_FINALIZE(RS_RET_IO_ERROR);
+                    written = send(pThis->sock, pBuf, *pLenBuf, MSG_DONTWAIT);
+                    if (written < 0 && (errno == EAGAIN || errno == EINTR)) continue;
+                    break;
+                }
+            }
+        }
+#endif
+    }
 
     if (written == -1) {
         switch (errno) {
