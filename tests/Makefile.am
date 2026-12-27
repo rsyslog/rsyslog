@@ -1052,12 +1052,14 @@ TESTS_SKELETONS = \
 TESTS_INACTIVE = \
 	prop-all-json-concurrency.sh
 
+TESTS_MMSNAREPARSE_IMTCP = \
+	mmsnareparse-linear-scan.sh
+
 TESTS_LIBYAML_MMSNAREPARSE = \
 	yaml-mmsnareparse-debugjson.sh
 
 TESTS_MMSNAREPARSE_MINIMAL = \
 	mmsnareparse-debugjson.sh \
-	mmsnareparse-linear-scan.sh \
 	mmsnareparse-basic.sh \
 	mmsnareparse-json.sh \
 	mmsnareparse-syslog.sh \
@@ -3211,6 +3213,7 @@ EXTRA_DIST += $(TESTS_SKELETONS)
 EXTRA_DIST += $(TESTS_INACTIVE)
 EXTRA_DIST += $(TESTS_MMSNAREPARSE_MINIMAL)
 EXTRA_DIST += $(TESTS_LIBYAML_MMSNAREPARSE)
+EXTRA_DIST += $(TESTS_MMSNAREPARSE_IMTCP)
 EXTRA_DIST += $(TESTS_MMSNAREPARSE_VALGRIND)
 EXTRA_DIST += $(TESTS_OMSENDERTRACK)
 EXTRA_DIST += $(TESTS_OMSENDERTRACK_VALGRIND)
@@ -4242,6 +4245,9 @@ TESTS += $(TESTS_MMSNAREPARSE_MINIMAL)
 if HAVE_LIBYAML
 TESTS += $(TESTS_LIBYAML_MMSNAREPARSE)
 endif # HAVE_LIBYAML
+if ENABLE_IMTCP_TESTS
+TESTS += $(TESTS_MMSNAREPARSE_IMTCP)
+endif # ENABLE_IMTCP_TESTS
 if HAVE_VALGRIND
 TESTS += $(TESTS_MMSNAREPARSE_VALGRIND)
 endif
@@ -4576,11 +4582,17 @@ pgsql-template-cnf6.log: pgsql-template.log
 pgsql-actq-mt-withpause.log: pgsql-template-cnf6.log
 pgsql-template-threads-cnf6.log: pgsql-actq-mt-withpause.log
 pgsql-large-result.log: pgsql-template-threads-cnf6.log
+if HAVE_LIBYAML
+yaml-pgsql-large-result.log: pgsql-large-result.log
+endif # HAVE_LIBYAML
 if HAVE_VALGRIND
 TESTS += $(TESTS_PGSQL_VALGRIND)
 
-yaml-pgsql-large-result.log: pgsql-large-result.log
+if HAVE_LIBYAML
 pgsql-basic-vg.log: yaml-pgsql-large-result.log
+else
+pgsql-basic-vg.log: pgsql-large-result.log
+endif # HAVE_LIBYAML
 pgsql-template-vg.log: pgsql-basic-vg.log
 pgsql-basic-cnf6-vg.log: pgsql-template-vg.log
 pgsql-template-cnf6-vg.log: pgsql-basic-cnf6-vg.log

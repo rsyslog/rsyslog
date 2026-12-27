@@ -12,6 +12,9 @@
 # normalization wins, is covered by the runtime_unit_turbo_msgdup check
 # second_attach_merges_into_materialized_tree). Every record's %$!% line must
 # carry exactly that key set with matching values.
+# The rules do not begin with the space in front of "msgnum": the turbo parser of
+# liblognorm 2.1.0 declines such a rule, the standard parser takes over, and a
+# lost first result would not be noticed.
 . ${srcdir:=.}/diag.sh init
 require_plugin imtcp
 require_plugin mmnormalize
@@ -31,10 +34,10 @@ template(name="tree" type="string" string="%$!%\n")
 
 ruleset(name="normalize") {
 	action(type="mmnormalize" turbo="on"
-		rule="rule=: msgnum:%num:number%:")
+		rule="rule=:%-:char-to:g%gnum:%num:char-to:\\x3a%:")
 	if ($msg contains "0:") then set $.tree = $!;
 	action(type="mmnormalize" turbo="on"
-		rule="rule=: msgnum:%seq:number%:")
+		rule="rule=:%-:char-to:g%gnum:%seq:char-to:\\x3a%:")
 	action(type="omfile" file="'$RSYSLOG_OUT_LOG'" template="tree")
 }
 '
