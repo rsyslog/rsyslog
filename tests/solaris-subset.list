@@ -94,6 +94,11 @@ skip omhiredis-*
 # independent JSON reply parsing with no Solaris portability oracle.
 skip omhttpfs-*
 
+# omelasticsearch retry against a local HTTP stub: platform-neutral module
+# code, covered on Linux.
+skip omelasticsearch-retry-malformed-item.sh
+skip yaml-omelasticsearch-retry-malformed-item.sh
+
 # omazuredce against a refused local proxy: platform-independent retry logic.
 skip omazuredce-offline.sh
 

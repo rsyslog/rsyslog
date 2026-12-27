@@ -5,6 +5,17 @@
  *
  * NOTE: read comments in module-template.h for more specifics!
  *
+ * Concurrency & Locking:
+ * - Each worker owns its curl handles, request buffers and reply; no lock is
+ *   needed for them. The action configuration is read-only after startup.
+ * - The error file descriptors (errorFile and the dynErrorFile cache) are
+ *   shared by all workers and by HUP and are guarded by mutErrFile. Only
+ *   writeDataError() and HUP take it. No other lock of this module is taken and
+ *   no message is passed to the retry ruleset while it is held.
+ * - With retryFailures, a worker handles the items of a reply one by one.
+ *   For an item that cannot be retried it calls writeDataError(), so mutErrFile
+ *   is taken per item and records of different workers may alternate.
+ *
  * Copyright 2011 Nathan Scott.
  * Copyright 2009-2022 Rainer Gerhards and Adiscon GmbH.
  *
@@ -1461,7 +1472,13 @@ typedef struct exeContext {
     ratelimit_t *ratelimiter;
     ruleset_t *retryRuleset;
     struct json_tokener *jTokener;
+    wrkrInstanceData_t *pWrkrData; /* set for the retryfailures context only */
 } context;
+
+static rsRetVal ATTR_NONNULL() writeDataError(wrkrInstanceData_t *const pWrkrData,
+                                              instanceData *const pData,
+                                              fjson_object **const pReplyRoot,
+                                              uchar *const reqmsg);
 
 /*
  * get content to be written in error file using context passed
@@ -1764,6 +1781,10 @@ finalize_it:
  * store the metadata header fields in the metadata object
  * start = first \n + 1
  * end = last \n
+ *
+ * The error messages do not quote the request. They may be routed to this same
+ * action. If its template does not escape them, a quoted request would make the
+ * next request invalid as well, and so on without end.
  */
 static rsRetVal createMsgFromRequest(const char *request, context *ctx, smsg_t **msg, fjson_object *omes) {
     DEFiRet;
@@ -1776,8 +1797,7 @@ static rsRetVal createMsgFromRequest(const char *request, context *ctx, smsg_t *
     if (!(datastart = strchr(request, '\n')) || (datastart[1] != '{')) {
         LogError(0, RS_RET_ERR,
                  "omelasticsearch: malformed original request - "
-                 "could not find start of original data [%s]",
-                 request);
+                 "could not find start of original data");
         ABORT_FINALIZE(RS_RET_ERR);
     }
     datalen = datastart - request;
@@ -1787,8 +1807,8 @@ static rsRetVal createMsgFromRequest(const char *request, context *ctx, smsg_t *
     if (!jo_metadata || (json_error != fjson_tokener_success)) {
         LogError(0, RS_RET_ERR,
                  "omelasticsearch: parse error [%s] - could not convert original "
-                 "request metadata header JSON back into JSON object [%s]",
-                 fjson_tokener_error_desc(json_error), request);
+                 "request metadata header JSON back into JSON object",
+                 fjson_tokener_error_desc(json_error));
         ABORT_FINALIZE(RS_RET_ERR);
     }
     CHKiRet(formatBulkReqOrResp(jo_metadata, omes));
@@ -1797,8 +1817,7 @@ static rsRetVal createMsgFromRequest(const char *request, context *ctx, smsg_t *
     if (!(dataend = strchr(datastart, '\n')) || (dataend[1] != '\0')) {
         LogError(0, RS_RET_ERR,
                  "omelasticsearch: malformed original request - "
-                 "could not find end of original data [%s]",
-                 request);
+                 "could not find end of original data");
         ABORT_FINALIZE(RS_RET_ERR);
     }
     datalen = dataend - datastart;
@@ -1808,8 +1827,8 @@ static rsRetVal createMsgFromRequest(const char *request, context *ctx, smsg_t *
     if (!jo_request || (json_error != fjson_tokener_success)) {
         LogError(0, RS_RET_ERR,
                  "omelasticsearch: parse error [%s] - could not convert original "
-                 "request JSON back into JSON object [%s]",
-                 fjson_tokener_error_desc(json_error), request);
+                 "request JSON back into JSON object",
+                 fjson_tokener_error_desc(json_error));
         ABORT_FINALIZE(RS_RET_ERR);
     }
 
@@ -1826,13 +1845,40 @@ static rsRetVal createMsgFromRequest(const char *request, context *ctx, smsg_t *
     }
     MsgSetMSGoffs(*msg, 0); /* we do not have a header... */
     MsgSetTAG(*msg, (const uchar *)"omes", 4);
-    CHKiRet(msgAddJSON(*msg, (uchar *)"!", jo_request, 0, 0));
+    /* msgAddJSON() takes over the object, also when it fails */
+    fjson_object *const jo_data = jo_request;
+    jo_request = NULL;
+    CHKiRet(msgAddJSON(*msg, (uchar *)"!", jo_data, 0, 0));
 
 finalize_it:
     if (jo_metadata) json_object_put(jo_metadata);
+    if (jo_request) json_object_put(jo_request);
     RETiRet;
 }
 
+
+/* Write one item of a bulk request to the error file. The record has the same
+ * structure as one for a complete bulk request, with a single item.
+ */
+static rsRetVal ATTR_NONNULL()
+    writeItemError(wrkrInstanceData_t *const pWrkrData, char *const request, fjson_object *const response_item) {
+    fjson_object *root = NULL;
+    fjson_object *items = NULL;
+    DEFiRet;
+
+    CHKmalloc(root = fjson_object_new_object());
+    CHKmalloc(items = fjson_object_new_array());
+    fjson_object_object_add(root, "errors", fjson_object_new_boolean(1));
+    fjson_object_array_add(items, fjson_object_get(response_item));
+    fjson_object_object_add(root, "items", items);
+    items = NULL;
+    CHKiRet(writeDataError(pWrkrData, pWrkrData->pData, &root, (uchar *)request));
+
+finalize_it:
+    fjson_object_put(items);
+    fjson_object_put(root);
+    RETiRet;
+}
 
 static rsRetVal getDataRetryFailures(context *ctx,
                                      int itemStatus,
@@ -1850,19 +1896,20 @@ static rsRetVal getDataRetryFailures(context *ctx,
     int need_free_omes = 0;
 
     (void)response;
-    (void)itemStatus;
     (void)response_body;
     CHKmalloc(omes = json_object_new_object());
     need_free_omes = 1;
     /* this adds metadata header fields to omes */
     if (RS_RET_OK != (iRet = createMsgFromRequest(request, ctx, &msg, omes))) {
-        if (iRet != RS_RET_OUT_OF_MEMORY) {
-            STATSCOUNTER_INC(indexBadResponse, mutIndexBadResponse);
-        } else {
-            ABORT_FINALIZE(iRet);
-        }
+        if (msg != NULL) msgDestruct(&msg);
+        if (iRet == RS_RET_OUT_OF_MEMORY) FINALIZE;
+        /* Only this item cannot be turned back into a message. It must not
+         * keep the other items of the batch from being retried. */
+        STATSCOUNTER_INC(indexBadResponse, mutIndexBadResponse);
+        DBGPRINTF("omelasticsearch: item not retried, request: %s\n", request);
+        if (itemStatus) writeItemError(ctx->pWrkrData, request, response_item);
+        ABORT_FINALIZE(RS_RET_OK);
     }
-    CHKmalloc(msg);
     /* this adds response fields as local variables to omes */
     if (RS_RET_OK != (iRet = formatBulkReqOrResp(response_item, omes))) {
         if (iRet != RS_RET_OUT_OF_MEMORY) {
@@ -1994,6 +2041,7 @@ static rsRetVal initializeRetryFailuresContext(wrkrInstanceData_t *pWrkrData, co
     fjson_object_object_add(errRoot, "url", fjson_object_new_string((char *)pWrkrData->restURL));
     ctx->errRoot = errRoot;
     ctx->prepareErrorFileContent = &getDataRetryFailures;
+    ctx->pWrkrData = pWrkrData;
     CHKmalloc(ctx->jTokener = json_tokener_new());
 finalize_it:
     RETiRet;
@@ -2181,6 +2229,7 @@ static rsRetVal ATTR_NONNULL() writeDataError(wrkrInstanceData_t *const pWrkrDat
     ctx.ratelimiter = pWrkrData->pData->ratelimiter;
     ctx.retryRuleset = pWrkrData->pData->retryRuleset;
     ctx.jTokener = NULL;
+    ctx.pWrkrData = NULL;
     DEFiRet;
 
     if (errFileName == NULL) {
@@ -2271,6 +2320,7 @@ static rsRetVal checkResultBulkmode(wrkrInstanceData_t *pWrkrData, fjson_object 
     ctx.retryRuleset = pWrkrData->pData->retryRuleset;
     ctx.statusCheckOnly = 1;
     ctx.jTokener = NULL;
+    ctx.pWrkrData = NULL;
     if (pWrkrData->pData->retryFailures) {
         /* retryFailures owns per-item retry routing via retryRuleset. */
         ctx.statusCheckOnly = 0;
