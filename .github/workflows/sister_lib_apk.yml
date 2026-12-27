@@ -162,7 +162,7 @@ jobs:
             if [ "$should_publish" = true ] || [ "$verify_only" = true ]; then
               index_dir="$RUNNER_TEMP/index-$target"
               # shellcheck disable=SC2016 # expanded inside the container
-              docker run --rm -e TARGET_ARCHITECTURES -e EXPECTED_PUBLIC_KEY_SHA256 \
+              docker run --rm -e TARGET_ARCHITECTURES="$TARGET_ARCHITECTURES" -e EXPECTED_PUBLIC_KEY_SHA256 \
                 -e URL="$ARCHIVE_BASE_URL/$TARGET_PREFIX" -e HELPER \
                 -v "$GITHUB_WORKSPACE:/workspace" -v "$RUNNER_TEMP:/runner-temp" \
                 -w /workspace "$TARGET_IMAGE" sh -ec '

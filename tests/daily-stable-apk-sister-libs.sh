@@ -13,6 +13,8 @@
 #   uses, skips versions published for every architecture (unless forced),
 #   rebuilds a version published for only one architecture, and rejects
 #   unknown libraries and malformed versions
+# - fetch-index refuses an empty architecture list (a missing list once
+#   made the plan rebuild versions that were already published)
 # - prepare replaces pkgver, pkgrel and source with our release tarball,
 #   keeps Alpine's patches only for the same upstream version, drops the
 #   checksums, sets builddir when pkgver differs from the tarball's
@@ -160,5 +162,13 @@ grep -q 'parse-name-value-quoting-support.patch' "$norm" || fail "patch for the 
 [ -f "$work/prepared2/main/liblognorm/parse-name-value-quoting-support.patch" ] ||
 	fail "kept patch file must be copied"
 grep -qx 'builddir="$srcdir/liblognorm-2.1.1"' "$norm" || fail "liblognorm builddir with _p1"
+
+# fetch-index without architectures must fail instead of returning an
+# empty index set, which plan would read as "nothing published".
+if "$helper" fetch-index https://example.invalid "$work/no-arch-index" \
+	"$(printf '%064d' 0)" 2>/dev/null; then
+	fail "fetch-index must refuse an empty architecture list"
+fi
+[ ! -e "$work/no-arch-index" ] || fail "fetch-index without architectures wrote output"
 
 echo "sister-lib-apk host checks passed"
