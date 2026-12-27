@@ -24,8 +24,12 @@ name: sles 15.7 daily stable
         required: false
         default: false
         type: boolean
-  # Dispatch only: a daily schedule follows once the first publication
-  # passed its install check.
+  # Daily schedule enabled with the maintainer's go (2026-12-24, for each
+  # new target once its install check passed). The
+  # SLES157_DAILY_STABLE_ENABLED variable defaults to true when unset;
+  # set it to false to pause scheduled runs without a code change.
+  schedule:
+    - cron: '47 6 * * *'
 
 concurrency:
   group: sles157-daily-stable
