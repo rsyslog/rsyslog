@@ -136,6 +136,9 @@ support expectations change.
 - ommysql reads the MySQL client option files one worker at a time, but
   connects in parallel; `tests/mysql-connect-parallel.sh` checks both with a
   preloaded `mysql_real_connect()` probe. It needs no MySQL server.
+- ommysql returns the whole batch to the queue if the connection is lost inside
+  a transaction; `tests/mysql-txn-reconnect.sh` checks with preloaded client
+  calls that every message is committed. It needs no MySQL server.
 - When a module requires external services (databases, message queues, etc.),
   document setup steps in the module metadata and reference any helper scripts
   placed under `tests/`.

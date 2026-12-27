@@ -1638,6 +1638,7 @@ TESTS_MYSQL = \
 	mysqld-stop.sh
 
 TESTS_MYSQL_CONNECT = \
+	mysql-txn-reconnect.sh \
 	mysql-connect-parallel.sh
 
 TESTS_MYSQL_VALGRIND = \
@@ -3834,6 +3835,11 @@ libmysql_connect_preload_la_CPPFLAGS = $(MYSQL_CFLAGS)
 libmysql_connect_preload_la_CFLAGS =
 libmysql_connect_preload_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
 libmysql_connect_preload_la_LIBADD = $(PTHREADS_LIBS)
+check_LTLIBRARIES += libmysql_txn_reconnect_preload.la
+libmysql_txn_reconnect_preload_la_SOURCES = mysql-txn-reconnect-preload.c
+libmysql_txn_reconnect_preload_la_CPPFLAGS = $(MYSQL_CFLAGS)
+libmysql_txn_reconnect_preload_la_CFLAGS =
+libmysql_txn_reconnect_preload_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
 endif
 endif
 endif

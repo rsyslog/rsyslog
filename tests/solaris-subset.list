@@ -179,6 +179,9 @@ skip yaml-mmsnareparse-debugjson.sh
 skip pgsql-large-result.sh
 skip yaml-pgsql-large-result.sh
 
+# ommysql transaction replay: LD_PRELOAD of the client library, Linux only.
+skip mysql-txn-reconnect.sh
+
 # omczmq template ownership at teardown: needs CZMQ and is a memory-ownership
 # check whose real oracle is the sanitizer lane on Linux.
 skip omczmq-template-teardown.sh

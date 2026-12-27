@@ -325,7 +325,7 @@ static rsRetVal writeMySQL(wrkrInstanceData_t *pWrkrData, const uchar *const psz
     if (mysql_query(pWrkrData->hmysql, pWrkrData->sqlBuf)) {
         const int mysql_err = mysql_errno(pWrkrData->hmysql);
         const char *serverInfo = mysql_get_server_info(pWrkrData->hmysql);
-        const bool isMySQLWaitTimeout = isTransactionStart && mysql_err == ER_CLIENT_INTERACTION_TIMEOUT &&
+        const bool isMySQLWaitTimeout = mysql_err == ER_CLIENT_INTERACTION_TIMEOUT &&
                                         mysql_get_server_version(pWrkrData->hmysql) >= 80024 && serverInfo != NULL &&
                                         strstr(serverInfo, "MariaDB") == NULL;
         /* We assume server error codes are non-recoverable, mainly data errors.
@@ -333,15 +333,20 @@ static rsRetVal writeMySQL(wrkrInstanceData_t *pWrkrData, const uchar *const psz
          * codes. Unfortunately, the API does not provide a specified function for
          * this. Howerver, error codes 2000..2999 are currently client error codes.
          * So we use this as guideline. MySQL 8.0.24+ also reports a wait_timeout
-         * disconnect as server error 4031. Retry it only for START TRANSACTION:
-         * reconnecting after an earlier statement in the transaction could lose
-         * that statement when the connection is closed. MariaDB uses 4031 for a
-         * different, permanent SQL error, so exclude MariaDB servers.
+         * disconnect as server error 4031. MariaDB uses 4031 for a different,
+         * permanent SQL error, so exclude MariaDB servers.
          */
         if ((mysql_err < 2000 || mysql_err > 2999) && !isMySQLWaitTimeout) {
             reportDBError(pWrkrData, 0);
             LogError(0, RS_RET_DATAFAIL, "The error statement was: %s", psz);
             ABORT_FINALIZE(RS_RET_DATAFAIL);
+        }
+        /* Only the opening statement can be retried on another session.
+         * Otherwise the queue must replay the entire transaction. */
+        if (!isTransactionStart) {
+            reportDBError(pWrkrData, 0);
+            closeMySQL(pWrkrData);
+            ABORT_FINALIZE(RS_RET_SUSPENDED);
         }
         /* potentially recoverable error occurred, try to re-init connection and retry */
         closeMySQL(pWrkrData); /* close the current handle */
