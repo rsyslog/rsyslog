@@ -265,7 +265,9 @@ static int test_prefix_suffix_helpers(void) {
 static int test_compare_lengths(void) {
     cstr_t *shorter = NULL;
     cstr_t *longer = NULL;
+    cstr_t *equal = NULL;
 
+    CHECK(rsCStrConstructFromszStr(&equal, (uchar *)"!regex") == RS_RET_OK);
     CHECK(rsCStrConstructFromszStr(&shorter, (uchar *)"!regex") == RS_RET_OK);
     CHECK(rsCStrConstructFromszStr(&longer, (uchar *)"!ereregex") == RS_RET_OK);
 
@@ -274,12 +276,13 @@ static int test_compare_lengths(void) {
     CHECK(rsCStrOffsetSzStrCmp(longer, 1, (uchar *)"regex", 5) > 0);
     CHECK(rsCStrOffsetSzStrCmp(longer, 1, (uchar *)"contains", 8) != 0);
 
-    CHECK(rsCStrCStrCmp(shorter, shorter) == 0);
+    CHECK(rsCStrCStrCmp(shorter, equal) == 0);
     CHECK(rsCStrCStrCmp(shorter, longer) < 0);
     CHECK(rsCStrCStrCmp(longer, shorter) > 0);
 
     rsCStrDestruct(&shorter);
     rsCStrDestruct(&longer);
+    rsCStrDestruct(&equal);
     return 0;
 }
 
