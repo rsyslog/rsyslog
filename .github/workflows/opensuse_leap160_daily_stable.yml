@@ -738,7 +738,7 @@ jobs:
     steps:
       - name: Install container prerequisites
         run: |
-          zypper -n install curl gpg2 python3 rpm tar
+          zypper -n install curl gawk gpg2 python3 rpm tar
 
       - name: Checkout archive automation
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
