@@ -119,7 +119,7 @@ read -r cpu_samples max_delta_ticks over_threshold_samples <<< "$cpu_activity"
 printf 'sender pid %s CPU ticks while handling TLS auth failure: [%s], max %d, sustained threshold %d over %d samples\n' \
 	"$sender_pid" "$cpu_samples" "$max_delta_ticks" "$threshold_ticks" "$sample_count"
 
-content_check "DISABLING action" "$RSYSLOG_DYNNAME.errmsgs"
+wait_content "DISABLING action" "$RSYSLOG_DYNNAME.errmsgs"
 
 shutdown_immediate 2
 $TESTTOOL_DIR/msleep 100
