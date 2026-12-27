@@ -9,6 +9,9 @@
 # smsg_t. Both outputs must carry every sequence number: the MsgDup copy
 # through %$!num%, the shared reference through the full %$!% tree, which
 # is checked record by record. ASan/TSan builds of this test are the gate.
+# The rules do not begin with the space in front of "msgnum": the turbo parser of
+# liblognorm 2.1.0 declines such a rule and the standard parser takes over, so
+# the test would not reach the turbo code.
 . ${srcdir:=.}/diag.sh init
 require_plugin imtcp
 require_plugin mmnormalize
@@ -42,7 +45,7 @@ ruleset(name="copy" queue.type="LinkedList" queue.workerThreads="8") {
 
 ruleset(name="normalize") {
 	action(type="mmnormalize" turbo="on"
-		rule="rule=: msgnum:%num:number%:")
+		rule="rule=:%-:char-to:g%gnum:%num:number%:")
 	action(type="omfile" file="'$RSYSLOG2_OUT_LOG'" template="tree"
 		queue.type="LinkedList" queue.workerThreads="8"
 		flushOnTXEnd="on")

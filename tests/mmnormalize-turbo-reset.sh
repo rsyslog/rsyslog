@@ -5,6 +5,9 @@
 # reset $! replaces the tree, so it must drop the turbo snapshot as unset $!
 # does. append_json() with a non-JSON input returns a NULL value, which
 # leaves $! empty: the snapshot getter must not serve the old fields again.
+# The rules do not begin with the space in front of "msgnum": the turbo parser of
+# liblognorm 2.1.0 declines such a rule and the standard parser takes over, so
+# the test would not reach the turbo code.
 . ${srcdir:=.}/diag.sh init
 require_plugin imtcp
 require_plugin mmnormalize
@@ -25,7 +28,7 @@ template(name="both" type="string" string="%$!num%|%$!%\n")
 
 ruleset(name="normalize") {
 	action(type="mmnormalize" turbo="on"
-		rule="rule=: msgnum:%num:number%:")
+		rule="rule=:%-:char-to:g%gnum:%num:number%:")
 	action(type="omfile" file="'$RSYSLOG_DYNNAME'.seq.log" template="num")
 	reset $! = append_json("x", "y");
 	action(type="omfile" file="'$RSYSLOG_OUT_LOG'" template="both")

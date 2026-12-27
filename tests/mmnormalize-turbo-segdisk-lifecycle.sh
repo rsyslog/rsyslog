@@ -9,6 +9,9 @@
 # does. Every record written after the queue must carry the field. A
 # segmentedDisk action queue is disk-only, so every message crosses the codec;
 # seq_check on the normalized field is the oracle.
+# The rules do not begin with the space in front of "msgnum": the turbo parser of
+# liblognorm 2.1.0 declines such a rule and the standard parser takes over, so
+# the test would not reach the turbo code.
 . ${srcdir:=.}/diag.sh init
 require_plugin imtcp
 require_plugin mmnormalize
@@ -29,7 +32,7 @@ template(name="num" type="string" string="%$!num%\n")
 
 ruleset(name="normalize") {
 	action(type="mmnormalize" turbo="on"
-		rule="rule=: msgnum:%num:number%:")
+		rule="rule=:%-:char-to:g%gnum:%num:number%:")
 	action(type="omfile" file="'$RSYSLOG_OUT_LOG'" template="num"
 		queue.type="segmentedDisk" queue.filename="turbo-segdisk")
 }

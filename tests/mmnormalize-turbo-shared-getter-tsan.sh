@@ -6,19 +6,22 @@
 # A turbo-normalized message is shared by reference with an asynchronous
 # action (default copyMsg=off, so the action queue holds the same smsg_t via
 # MsgAddRef) while the continuing ruleset runs a second turbo mmnormalize
-# action on it. The second normalization releases the first snapshot and
-# attaches a new one while the action worker may still be inside the $!num
-# property getter. Under ThreadSanitizer an unsynchronized getter reports a
-# race on the snapshot slots; under AddressSanitizer it can read freed
-# snapshot memory. Gating the getter lock on iRefCount == 1 is not enough:
-# an acquire load of the refcount is not a happens-before with the locked
-# overwrite, and TSan still reports the race. The getter must take pMsg->mut
+# action on it. The second normalization turns the first snapshot into the
+# JSON tree and merges its own fields into that tree, while the action worker
+# may still be inside the $!num property getter. Under ThreadSanitizer an
+# unsynchronized getter reports a race with this change; under
+# AddressSanitizer it can read freed memory. Gating the getter lock on
+# iRefCount == 1 is not enough: an acquire load of the refcount is not a
+# happens-before with the locked change, and TSan still reports the race. The getter must take pMsg->mut
 # for the slot load and the copy. The post-fix oracle is: no sanitizer
 # report, every sequence number present in the shared-action output, and
 # every sequence number present in the direct output written after the
 # second normalization. Both rules extract the same num value, so the
-# shared reader's per-record value is deterministic whichever snapshot
-# it sees.
+# shared reader's per-record value is deterministic whether it reads the
+# snapshot or the merged tree.
+# The rules do not begin with the space in front of "msgnum": the turbo parser of
+# liblognorm 2.1.0 declines such a rule and the standard parser takes over, so
+# the test would not reach the turbo code.
 . ${srcdir:=.}/diag.sh init
 require_plugin imtcp
 require_plugin mmnormalize
@@ -53,16 +56,16 @@ template(name="num" type="string" string="%$!num%\n")
 
 ruleset(name="normalize") {
 	action(type="mmnormalize" turbo="on"
-		rule="rule=: msgnum:%num:number%:")
+		rule="rule=:%-:char-to:g%gnum:%num:number%:")
 	# shared by reference with the action queue worker, which reads $!num
 	action(type="omfile" file="'$RSYSLOG_OUT_LOG'" template="num"
 		action.copyMsg="off"
 		queue.type="LinkedList" queue.workerThreads="4"
 		queue.dequeueBatchSize="1" queue.workerThreadMinimumMessages="1"
 		flushOnTXEnd="on")
-	# second normalization: releases the first snapshot, attaches another
+	# second normalization: merges its fields into the tree of the first one
 	action(type="mmnormalize" turbo="on"
-		rule="rule=: msgnum:%num:char-to:\\x3a%:")
+		rule="rule=:%-:char-to:g%gnum:%num:char-to:\\x3a%:")
 	# script-level read of the field after the overwrite
 	if $!num == "" then {
 		action(type="omfile" file="'$RSYSLOG_DYNNAME'.empty.log" template="num")

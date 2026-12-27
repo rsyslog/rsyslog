@@ -11,6 +11,9 @@
 # first publication of the shared snapshot counter from concurrent
 # duplicators and shared snapshot release from the copies. ThreadSanitizer
 # must stay silent and every target must receive every sequence number.
+# The rules do not begin with the space in front of "msgnum": the turbo parser of
+# liblognorm 2.1.0 declines such a rule and the standard parser takes over, so
+# the test would not reach the turbo code.
 . ${srcdir:=.}/diag.sh init
 require_plugin imtcp
 require_plugin mmnormalize
@@ -54,7 +57,7 @@ ruleset(name="copy" queue.type="LinkedList" queue.workerThreads="2") {
 }
 
 $ruleset normalize
-action(type="mmnormalize" turbo="on" rule="rule=: msgnum:%num:number%:")
+action(type="mmnormalize" turbo="on" rule="rule=:%-:char-to:g%gnum:%num:number%:")
 $ActionQueueType LinkedList
 $ActionQueueWorkerThreads 2
 $ActionQueueDequeueBatchSize 1
