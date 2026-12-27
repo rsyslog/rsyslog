@@ -995,23 +995,38 @@ wait_rsyslog_startup_pid() {
 	wait_startup_pid $RSYSLOG_PIDBASE$1.pid
 }
 
-# wait until the pid file for rsyslog instance $1 exists and is populated
+# imdiag may be ready before the daemon publishes its PID. Give each wait
+# its own startup budget, even after a slow first instance, but never extend
+# the test deadline. During cleanup only inspect the PID once: error_exit
+# itself calls do_cleanup and must not re-enter the same failing wait.
 wait_rsyslog_instance_pid() {
-	local pidfile="$RSYSLOG_PIDBASE$1.pid"
-	local pid
+	local pidfile="$RSYSLOG_PIDBASE${1:-}.pid"
+	local pid started deadline now
+	started=$(date +%s)
+	deadline=$(( started + TB_STARTUP_MAX_RUNTIME ))
+	if (( TB_STARTTEST + TB_TEST_MAX_RUNTIME < deadline )); then
+		deadline=$(( TB_STARTTEST + TB_TEST_MAX_RUNTIME ))
+	fi
 
 	while :; do
 		if [ -s "$pidfile" ]; then
 			# pid files may not end with a trailing newline, so shell `read`
 			# can report failure even when it consumed a valid pid.
-			pid=$(cat "$pidfile" 2>/dev/null)
-			if [[ "$pid" =~ ^[0-9]+$ ]]; then
-				break
+			# rsyslogd writes a positive decimal PID. Zero would signal
+			# the entire process group during shutdown.
+			pid=$(cat "$pidfile" 2>/dev/null) || pid=
+			if [[ "$pid" =~ ^[1-9][0-9]*$ ]]; then
+				return 0
 			fi
 		fi
-		if [ $(date +%s) -gt $(( TB_STARTTEST + TB_STARTUP_MAX_RUNTIME )) ]; then
+		if [ "${2:-}" = "--cleanup" ]; then
+			printf 'Cannot stop instance during cleanup: no valid pid in %s\n' "$pidfile" >&2
+			return 1
+		fi
+		now=$(date +%s)
+		if (( now >= deadline )); then
 			printf '%s ABORT! Timeout waiting on valid pid file %s after %d seconds\n' \
-				"$(tb_timestamp)" "$pidfile" $TB_STARTUP_MAX_RUNTIME >&2
+				"$(tb_timestamp)" "$pidfile" "$(( now - started ))" >&2
 			error_exit 1
 		fi
 		$TESTTOOL_DIR/msleep 100
@@ -2286,12 +2301,13 @@ shutdown_when_empty() {
 	kill $(cat $RSYSLOG_PIDBASE$1.pid) # note: we do not wait for the actual termination!
 }
 
-# shut rsyslogd down without emptying the queue. $2 is the instance.
+# Shut down instance $1 without emptying the queue. With --cleanup as $2,
+# skip missing or invalid PIDs and continue cleaning up the other instances.
 shutdown_immediate() {
-	pidfile=$RSYSLOG_PIDBASE${1:-}.pid
-	wait_rsyslog_instance_pid "$1"
-	cp $pidfile $pidfile.save
-	kill $(cat $pidfile)
+	local pidfile="$RSYSLOG_PIDBASE${1:-}.pid"
+	wait_rsyslog_instance_pid "${1:-}" "${2:-}" || return 1
+	cp "$pidfile" "$pidfile.save"
+	kill "$(cat "$pidfile")"
 }
 
 
@@ -2658,18 +2674,13 @@ do_cleanup() {
 		test_error_exit_handler
 	fi
 
-	if [ -f $RSYSLOG_PIDBASE.pid ]; then
-		printf 'rsyslog pid file still exists, trying to shutdown...\n'
-		shutdown_immediate ""
-	fi
-	if [ -f ${RSYSLOG_PIDBASE}1.pid ]; then
-		printf 'rsyslog pid file still exists, trying to shutdown...\n'
-		shutdown_immediate 1
-	fi
-	if [ -f ${RSYSLOG_PIDBASE}2.pid ]; then
-		printf 'rsyslog pid file still exists, trying to shutdown...\n'
-		shutdown_immediate 2
-	fi
+	local instance
+	for instance in "" 1 2; do
+		if [ -f "$RSYSLOG_PIDBASE$instance.pid" ]; then
+			printf 'rsyslog pid file still exists, trying to shutdown...\n'
+			shutdown_immediate "$instance" --cleanup || :
+		fi
+	done
 	stop_minitcpsrvrs
 	stop_udp_receivers
 }
