@@ -16,9 +16,11 @@ Everything below that names 3.24 applies to 3.25 with the version changed.
 
 Alpine 3.23 (`alpine323_daily_stable.yml`, `alpine323-daily-stable-policy.yml`,
 `3.23-stable` APKBUILD, `apk/daily-stable/alpine/3.23`, artifact
-`archive-publication-alpine-3.23`) follows the same pattern. It stays
-dispatch-only until its first publication passed install verification and the
-schedule is approved. Alpine 3.22 is not a target: its support ends in May
+`archive-publication-alpine-3.23`) follows the same pattern. Alpine 3.23
+names the GnuTLS driver package `rsyslog-tls`; the overlay renames it to
+`rsyslog-gnutls`, which provides and replaces the old name. It publishes daily
+at 06:37 UTC since its first publication passed install verification on
+2026-12-27. Alpine 3.22 is not a target: its support ends in May
 2027.
 
 rsyslog builds against our own libraries (libestr, libfastjson, liblognorm,
@@ -104,8 +106,8 @@ pinned in `packaging/scheduled-stable/keys/rsyslog-alpine-archive.rsa.pub`;
 the signing jobs check it against `ALPINE_DAILY_STABLE_RSA_PUBLIC_KEY_SHA256`.
 A key rotation replaces the secret, the variable and that file together.
 
-The repository variables `ALPINE324_DAILY_STABLE_ENABLED` and
-`ALPINE325_DAILY_STABLE_ENABLED` default to `true` when unset; set one to
+The repository variables `ALPINE323_DAILY_STABLE_ENABLED`,
+`ALPINE324_DAILY_STABLE_ENABLED` and `ALPINE325_DAILY_STABLE_ENABLED` default to `true` when unset; set one to
 `false` to pause that schedule. Any other value fails preflight, so a
 configuration error cannot appear successful.
 
