@@ -12,11 +12,17 @@
 # the last message (msgnum 19) but not the first one (msgnum 0), and rsyslog
 # reported the discard via its informational message. Without the limit the
 # file would hold all 20 records (> 10 KiB), so each check fails then.
+# rsyslog's own oversize messages go to the global error file, too. Warnings from
+# the config load are not yet cut to maxMessageSize, and the main thread may
+# write them after the last test message, which is then discarded. The
+# insecure-default warnings for plain TCP are that long, so they are turned off
+# with compatibility.defaults.secure.
 . ${srcdir:=.}/diag.sh init
 require_plugin imtcp
 generate_conf
 add_conf '
-global(maxMessageSize="230"
+global(compatibility.defaults.secure="backward-compatible"
+	maxMessageSize="230"
 	oversizemsg.errorfile="'$RSYSLOG_DYNNAME'.oversize.log"
 	oversizemsg.errorfile.rotation.sizelimit="2k"
 	oversizemsg.report="off" oversizemsg.input.mode="truncate")
