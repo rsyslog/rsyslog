@@ -105,6 +105,9 @@ collection, and process orchestration).
 - The `$NOW` family of system properties (every part, local time and UTC) and
   the `$uptime` format are covered by `tests/now-family-all-parts.sh`
   (libfaketime required).
+- `statsobj.c` Prometheus HELP text with bytes that are not valid UTF-8 is
+  covered by `tests/stats-prometheus-help-utf8.sh` and
+  `tests/yaml-stats-prometheus-help-utf8.sh` (impstats required).
 - The `uuid` message property (format, stable per message and across actions,
   unique per message) is covered by `tests/uuid-property.sh` (uuid support
   required).

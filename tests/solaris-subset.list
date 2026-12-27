@@ -175,6 +175,10 @@ skip yaml-omczmq-template-teardown.sh
 skip czmq-curveclient-setup.sh
 skip yaml-czmq-curveclient-setup.sh
 
+# impstats report content: not platform-specific, covered on Linux.
+skip stats-prometheus-help-utf8.sh
+skip yaml-stats-prometheus-help-utf8.sh
+
 # percentile_stats YAML frontend companion: same backend as perctile-simple.sh,
 # which keeps covering the cardinality limit on Solaris.
 skip yaml-perctile-simple.sh

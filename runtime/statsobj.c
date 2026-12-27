@@ -703,10 +703,16 @@ finalize_it:
     RETiRet;
 }
 
+/* Escape a string for use in the HELP text. The exposition format is UTF-8,
+ * so a byte that is not part of a valid UTF-8 sequence is replaced by U+FFFD;
+ * the metric name still identifies it as _xHH_.
+ */
 static rsRetVal escapePrometheusHelp(const char *input, const char **escaped, char **allocated) {
     size_t i;
     size_t len;
+    size_t consumed;
     size_t out_len = 0;
+    uint32_t codepoint;
     char *out = NULL;
     DEFiRet;
 
@@ -714,21 +720,27 @@ static rsRetVal escapePrometheusHelp(const char *input, const char **escaped, ch
     *escaped = input;
     *allocated = NULL;
     len = strlen(input);
-    for (i = 0; i < len; ++i) {
+    for (i = 0; i < len; i += consumed) {
         if (input[i] == '\\' || input[i] == '"' || input[i] == '\n') break;
+        if (!decodeUtf8Codepoint((const uchar *)input + i, len - i, &consumed, &codepoint)) break;
     }
     if (i == len) FINALIZE;
-    if (len > (SIZE_MAX - 1) / 2) ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
-    CHKmalloc(out = malloc(len * 2 + 1));
-    for (i = 0; i < len; ++i) {
-        if (input[i] == '\\' || input[i] == '"') {
+    /* worst case: every input byte is invalid and becomes the 3-byte U+FFFD */
+    if (len > (SIZE_MAX - 1) / 3) ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
+    CHKmalloc(out = malloc(len * 3 + 1));
+    for (i = 0; i < len; i += consumed) {
+        if (!decodeUtf8Codepoint((const uchar *)input + i, len - i, &consumed, &codepoint)) {
+            memcpy(out + out_len, "\xEF\xBF\xBD", 3);
+            out_len += 3;
+        } else if (input[i] == '\\' || input[i] == '"') {
             out[out_len++] = '\\';
             out[out_len++] = input[i];
         } else if (input[i] == '\n') {
             out[out_len++] = '\\';
             out[out_len++] = 'n';
         } else {
-            out[out_len++] = input[i];
+            memcpy(out + out_len, input + i, consumed);
+            out_len += consumed;
         }
     }
     out[out_len] = '\0';

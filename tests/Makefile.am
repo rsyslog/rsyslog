@@ -2119,6 +2119,7 @@ TESTS_IMPSTATS = \
 	stats-json.sh \
 	stats-prometheus.sh \
 	stats-prometheus-escaping.sh \
+	stats-prometheus-help-utf8.sh \
 	dynstats-json.sh \
 	stats-cee.sh \
 	stats-json-es.sh \
@@ -2133,6 +2134,7 @@ TESTS_IMPSTATS = \
 	omfwd_impstats-tcp.sh
 
 TESTS_IMPSTATS_YAML = \
+	yaml-stats-prometheus-help-utf8.sh \
 	yaml-perctile-simple.sh
 
 TESTS_SIDECAR_PROMETHEUS = sidecar-prometheus-labels.sh
