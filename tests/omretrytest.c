@@ -26,6 +26,7 @@ typedef struct {
 typedef struct {
     instanceData *pData;
     int reject;
+    int retried;
 } wrkrInstanceData_t;
 
 BEGINcreateInstance
@@ -58,6 +59,15 @@ BEGINbeginTransaction
 ENDbeginTransaction
 BEGINdoAction
     CODESTARTdoAction;
+    if (getenv("RSYSLOG_TEST_PARTIAL")) {
+        FILE *file = fopen(getenv("RSYSLOG_OUT_LOG"), "a");
+        if (file == NULL) return RS_RET_ERR;
+        const char *number = strstr((char *)ppString[0], "msgnum:") + 7;
+        fprintf(file, "%.8s\n", number);
+        fclose(file);
+        if (number[7] == '3' && !pWrkrData->retried++) return RS_RET_SUSPENDED;
+        return number[7] == '2' ? RS_RET_PREVIOUS_COMMITTED : RS_RET_DEFER_COMMIT;
+    }
     if (strstr((char *)ppString[0], "msgnum:00000000:")) pWrkrData->reject = 1;
     if (strstr((char *)ppString[0], "msgnum:00000002:")) pWrkrData->reject = 2;
     iRet = RS_RET_DEFER_COMMIT;

@@ -126,6 +126,8 @@ collection, and process orchestration).
   `tests/omretrytest.c` (no external services):
   `tests/action-resume-error.sh` checks that an unexpected `tryResume` result
   suspends the action like any other failed resume.
+  `tests/action-pending-replay.sh` checks that a local retry inside a
+  transaction repeats all records since the last commit, not only the last.
 - When changing exported symbols, update `runtime/Makefile.am` and ensure the library version script (if touched) remains consistent with existing SONAME policies.
 
 - Classic disk-queue serializer callback ABI and message round-trip coverage is
