@@ -156,6 +156,10 @@ skip ommail-smtp-trickle.sh
 skip ommail-smtp-quit-timeout.sh
 skip yaml-ommail-smtp-timeout.sh
 
+# imhttp startup under load adds 75 independent queues to expose early
+# requests while the server is registering its routes. Exercise it on Linux.
+skip imhttp-first-request.sh
+
 # omhttp HUP during a POST: YAML companion uses the same backend path as
 # omhttp-hup-during-post.sh, which keeps covering it.
 skip yaml-omhttp-hup-during-post.sh
