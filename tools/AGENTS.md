@@ -60,6 +60,14 @@ without changing the existing compiled separator behavior.
 - Cross-reference changes in `doc/ai/module_map.yaml` if the concurrency or
   locking guidance shifts.
 
+## omfwd network namespace coverage
+
+- `tests/omfwd-netns-tcp-reconnect.sh` (root only) checks that a TCP reconnect
+  inside a batch stays in the configured `networkNamespace`.
+- `tests/omfwd-tcp-missing-namespace.sh` checks that a namespace that does not
+  exist is reported when the connection is set up; no privileges needed.
+- Both have a `yaml-` companion that configures the action through YAML.
+
 ## omfwd UDP source-address coverage
 
 - `tests/omfwd-udp-source-family.sh` and its YAML/send-to-all wrappers check

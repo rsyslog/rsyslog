@@ -183,3 +183,9 @@ skip yaml-perctile-simple.sh
 # both frontends stay covered on Linux.
 skip preservefqdn-hup.sh
 skip yaml-preservefqdn-hup.sh
+
+# omfwd networkNamespace: Linux network namespaces only.
+skip omfwd-netns-tcp-reconnect.sh
+skip yaml-omfwd-netns-tcp-reconnect.sh
+skip omfwd-tcp-missing-namespace.sh
+skip yaml-omfwd-tcp-missing-namespace.sh
