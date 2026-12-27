@@ -177,6 +177,7 @@ struct globals_s {
 
     unsigned dnscacheDefaultTTL; /* 24 hrs default TTL */
     int dnscacheEnableTTL; /* expire entries or not (0) ? */
+    int netSendTimeout; /* plain TCP send: max seconds without write progress, 0 = wait forever */
     int shutdownQueueDoubleSize;
     int optionDisallowWarning; /* complain if message from disallowed sender is received */
     int bSupportCompressionExtension;

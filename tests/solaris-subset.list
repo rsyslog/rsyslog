@@ -200,3 +200,8 @@ skip omfile-sizelimitcmd-closefds.sh
 # omfile size limits of 2 GiB and more, YAML frontend: the RainerScript test
 # stays enabled.
 skip yaml-omfile-sizelimit-large.sh
+
+# net.sendTimeout with a stalled receiver: depends on Linux socket buffer
+# sizes; both frontends stay covered on Linux.
+skip omfwd-tcp-sendtimeout.sh
+skip yaml-omfwd-tcp-sendtimeout.sh

@@ -197,6 +197,7 @@ static struct cnfparamdescr cnfparamdescr[] = {
     {"net.aclresolvehostname", eCmdHdlrBinary, 0},
     {"net.enabledns", eCmdHdlrBinary, 0},
     {"net.permitACLwarning", eCmdHdlrBinary, 0},
+    {"net.sendtimeout", eCmdHdlrNonNegInt, 0},
     {"maxopenfiles", eCmdHdlrPositiveInt, 0},
     {"compatibility.configformat.legacy", eCmdHdlrGetWord, 0},
     {"compatibility.configformat.syslogd", eCmdHdlrGetWord, 0},
@@ -1682,6 +1683,8 @@ rsRetVal glblDoneLoadCnf(void) {
             loadConf->globals.ACLAddHostnameOnFail = (int)cnfparamvals[i].val.d.n;
         } else if (!strcmp(paramblk.descr[i].name, "net.aclresolvehostname")) {
             loadConf->globals.ACLDontResolve = !((int)cnfparamvals[i].val.d.n);
+        } else if (!strcmp(paramblk.descr[i].name, "net.sendtimeout")) {
+            loadConf->globals.netSendTimeout = (int)cnfparamvals[i].val.d.n;
         } else if (!strcmp(paramblk.descr[i].name, "net.enabledns")) {
             SetDisableDNS(!((int)cnfparamvals[i].val.d.n));
         } else if (!strcmp(paramblk.descr[i].name, "net.permitwarning")) {

@@ -134,6 +134,10 @@ collection, and process orchestration).
   `escapeLF.replacement` is covered by
   `tests/imfile-readmode2-empty-replacement.sh` and
   `tests/yaml-imfile-readmode2-empty-replacement.sh` (imfile required).
+- `nsd_ptcp.c` `global(net.sendTimeout)` is covered by
+  `tests/omfwd-tcp-sendtimeout.sh` and its YAML companion
+  `tests/yaml-omfwd-tcp-sendtimeout.sh` (python3): a receiver that stops
+  reading must see a second connection.
 - When changing exported symbols, update `runtime/Makefile.am` and ensure the library version script (if touched) remains consistent with existing SONAME policies.
 
 - Classic disk-queue serializer callback ABI and message round-trip coverage is

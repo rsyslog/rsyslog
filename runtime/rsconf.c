@@ -369,6 +369,7 @@ static void cnfSetDefaults(rsconf_t *pThis) {
 
     pThis->globals.dnscacheDefaultTTL = 24 * 60 * 60;
     pThis->globals.dnscacheEnableTTL = 0;
+    pThis->globals.netSendTimeout = 0;
     pThis->globals.shutdownQueueDoubleSize = 0;
     pThis->globals.optionDisallowWarning = 1;
     pThis->globals.bSupportCompressionExtension = 1;
