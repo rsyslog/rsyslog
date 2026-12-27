@@ -168,6 +168,9 @@ skip yaml-omhttp-hup-during-post.sh
 skip imkafka-json-split-*
 skip yaml-imkafka-json-split-*
 
+# mmsnareparse cost for long descriptions: time ratio, covered on Linux.
+skip mmsnareparse-linear-scan.sh
+
 # omczmq template ownership at teardown: needs CZMQ and is a memory-ownership
 # check whose real oracle is the sanitizer lane on Linux.
 skip omczmq-template-teardown.sh

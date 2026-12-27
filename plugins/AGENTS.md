@@ -315,3 +315,10 @@ uses the configured facility and retains its error severity.
 `tests/yaml-imklog-maxmessagesize.sh` checks that a record larger than the
 default limit is delivered intact when YAML increases the limit and sets
 imklog's LogPath.
+
+## mmsnareparse parser cost and debug output
+
+- `tests/mmsnareparse-linear-scan.sh` (imtcp, python3) compares the time for
+  long uppercase descriptions with that for lowercase ones of the same size.
+- `tests/mmsnareparse-basic.sh` checks a multi-word label that follows
+  capitalized text.

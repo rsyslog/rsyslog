@@ -666,22 +666,19 @@ static inline void trim_inplace(char *s) {
     *end = '\0';
 }
 
-static inline bool looks_like_label_start(const char *p, const char *end) {
-    const char *cursor = p;
-    bool hasAlpha = false;
-    if (cursor == NULL || cursor >= end) return false;
+static inline bool looks_like_label_start(const char *p, const char *end, const char **scanStop) {
+    if (p == NULL || p >= end || !isupper((unsigned char)*p)) return false;
 
-    /* Labels usually begin with an uppercase letter (e.g. "Security ID:"). */
-    if (!isupper((unsigned char)*cursor)) return false;
-
+    /* Probes move forward. A later uppercase word inside the same label
+     * has the same terminator, so we can reuse the previous look-ahead. */
+    const char *cursor = p < *scanStop ? *scanStop : p;
     while (cursor < end) {
-        unsigned char c = (unsigned char)*cursor;
-        if (c == ':') return hasAlpha;
-        if (isalnum(c)) hasAlpha = true;
-        if (!(isalnum(c) || c == ' ' || c == '-' || c == '/' || c == '(' || c == ')' || c == '#')) return false;
+        const unsigned char c = (unsigned char)*cursor;
+        if (!(isalnum(c) || c == ' ' || c == '-' || c == '/' || c == '(' || c == ')' || c == '#')) break;
         ++cursor;
     }
-    return false;
+    *scanStop = cursor;
+    return cursor < end && *cursor == ':';
 }
 
 static rsRetVal tokenize_on_multispace(const char *str, size_t len, token_callback_t callback, void *user_data) {
@@ -689,6 +686,7 @@ static rsRetVal tokenize_on_multispace(const char *str, size_t len, token_callba
     if (str == NULL || len == 0) return RS_RET_OK;
 
     const char *ptr = str;
+    const char *scanStop = str;
     size_t i = 0;
     bool in_token = false;
     size_t start = 0;
@@ -711,7 +709,7 @@ static rsRetVal tokenize_on_multispace(const char *str, size_t len, token_callba
                 }
             }
 
-            if (!treat_as_delim && looks_like_label_start(ptr + j, ptr + len)) {
+            if (!treat_as_delim && looks_like_label_start(ptr + j, ptr + len, &scanStop)) {
                 treat_as_delim = true;
             }
 
@@ -3981,7 +3979,8 @@ static void parse_key_value_sequence(parse_context_t *ctx,
         }
         // If we didn't find a colon right after the key, this isn't a valid key-value pair
         if (keyEnd >= end || *keyEnd != ':') {
-            p++;
+            /* Every suffix of this word ends at the same non-colon. */
+            p = keyEnd;
             continue;
         }
         const char *colon = keyEnd;

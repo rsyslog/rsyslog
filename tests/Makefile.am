@@ -1053,6 +1053,8 @@ TESTS_INACTIVE = \
 	prop-all-json-concurrency.sh
 
 TESTS_MMSNAREPARSE_MINIMAL = \
+	mmsnareparse-debugjson.sh \
+	mmsnareparse-linear-scan.sh \
 	mmsnareparse-basic.sh \
 	mmsnareparse-json.sh \
 	mmsnareparse-syslog.sh \
