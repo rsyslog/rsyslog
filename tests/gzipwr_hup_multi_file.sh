@@ -6,12 +6,17 @@ export TEST_MAX_RUNTIME=7200
 # Exercise multi-file async gzip writing across repeated HUPs. The tcpflood pid
 # and marker prove the background sender completed normally before shutdown and
 # cross-file sequence validation.
+# A HUP must take the action lock that all ten workers use, and each worker
+# keeps it for a whole batch. Almost every message here evicts a file from the
+# dynafile cache, so a default batch of 1024 holds the lock very long on a slow
+# machine. Small batches keep the HUP wait well below the limit of issue_HUP.
 . ${srcdir:=.}/diag.sh init
 export NUMMESSAGES=100000
 generate_conf
 add_conf '
 module(load="../plugins/imtcp/.libs/imtcp")
-main_queue(queue.workerThreads="10" queue.workerThreadMinimumMessages="200")
+main_queue(queue.workerThreads="10" queue.workerThreadMinimumMessages="200"
+	   queue.dequeueBatchSize="32")
 input(type="imtcp" address="127.0.0.1" port="0" listenPortFileName="'$RSYSLOG_DYNNAME'.tcpflood_port")
 
 template(name="outfmt" type="string"
