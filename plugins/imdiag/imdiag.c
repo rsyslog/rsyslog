@@ -1463,8 +1463,9 @@ static rsRetVal ATTR_NONNULL() OnMsgReceived(tcps_sess_t *const pSess, uchar *co
 
     dbgprintf("imdiag received command '%s'\n", cmdBuf);
     if (!ustrcmp(cmdBuf, UCHAR_CONSTANT("getmainmsgqueuesize"))) {
-        CHKiRet(sendResponse(pSess, "%d\n", iOverallQueueSize));
-        DBGPRINTF("imdiag: %d messages in main queue\n", iOverallQueueSize);
+        const unsigned overallQueueSize = PREFER_FETCH_32BIT(iOverallQueueSize);
+        CHKiRet(sendResponse(pSess, "%u\n", overallQueueSize));
+        DBGPRINTF("imdiag: %u messages in main queue\n", overallQueueSize);
     } else if (!ustrcmp(cmdBuf, UCHAR_CONSTANT("waitmainqueueempty"))) {
         CHKiRet(waitMainQEmpty(pSess));
     } else if (!ustrcmp(cmdBuf, UCHAR_CONSTANT("awaitlookuptablereload"))) {
