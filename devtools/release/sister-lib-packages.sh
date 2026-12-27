@@ -30,6 +30,10 @@ SPEC_DIR="${SISTER_LIB_SPEC_DIR:-$REPO_ROOT/packaging/rpm/archive-libs}"
 # Build order: a library only depends on libraries listed before it
 # (must follow .github/package-build-graph.yml, see tests/package-build-graph.sh).
 ALL_LIBRARIES="libestr libfastjson liblognorm librelp liblogging"
+# Libraries released as a tag only, without a GitHub release that carries
+# the dist tarball and its .sha256.  Every other library is released with
+# both assets, and a tag of it counts as released only once they exist.
+TAG_ONLY_LIBRARIES="libestr liblogging"
 
 usage() {
   cat >&2 <<'EOF'
@@ -40,7 +44,10 @@ usage: sister-lib-packages.sh <command> [args]
       archive prefix, build mode and image, Mock config template,
       repository architectures, dist tag, release prefix).
   latest-version <library>
-      Print the highest vX.Y.Z release tag of the library, without "v".
+      Print the highest released vX.Y.Z tag of the library, without "v".
+      For a library with release assets, a tag counts only once its
+      release carries the tarball's .sha256 (the tag is usually pushed
+      before the assets are uploaded).
   package-name <target> <library>
       Print the binary package name the target uses for the library.
   plan <target> <repo-dir> <requested> <force>
@@ -53,8 +60,12 @@ usage: sister-lib-packages.sh <command> [args]
       <repo-dir> are skipped unless <force> is true (build-only runs).
   fetch-source <library> <version> <out-dir>
       Put <tarball-name>-<version>.tar.gz into <out-dir>: the release asset
-      when it exists (checked against its .sha256 asset), otherwise a
-      "make dist" tarball generated from the release tag.
+      (checked against its .sha256 asset), or for a tag-only library a
+      "make dist" tarball generated from the release tag.  With
+      LIBRARY_SOURCE_REF set (build-only tests; refused unless
+      LIBRARY_SOURCE_PUBLISH is false), a "make dist" tarball of that git
+      branch or tag instead, for the libraries named in
+      LIBRARY_SOURCE_LIBRARIES.
   build <target> <arch> <sources-dir> <artifact-dir> <build-log> <dep-repo-url> <library=version[-release]>...
       Build source and binary RPMs in dependency order, inside
       TARGET_BUILD_IMAGE: with Mock (TARGET_BUILD_MODE=mock, an EL
@@ -248,16 +259,42 @@ valid_release() {
   [[ "$1" =~ ^[1-9][0-9]{0,3}$ ]]
 }
 
+tag_only_library() {
+  case " $TAG_ONLY_LIBRARIES " in
+    *" $1 "*) return 0 ;;
+  esac
+  return 1
+}
+
+release_asset_base() {
+  printf 'https://github.com/rsyslog/%s/releases/download/v%s\n' "$1" "$2"
+}
+
 cmd_latest_version() {
-  local library="$1" version
+  local library="$1" version tags
   valid_library "$library" || die "unknown library: $library"
-  version="$(
+  tags="$(
     git ls-remote --tags --refs "https://github.com/rsyslog/$library.git" 'v*' |
       awk '{ sub("refs/tags/v", "", $2); print $2 }' |
-      grep -E '^[0-9]+(\.[0-9]+){1,3}$' | sort -V | tail -n 1
-  )"
-  [ -n "$version" ] || die "no release tag found for $library"
-  printf '%s\n' "$version"
+      grep -E '^[0-9]+(\.[0-9]+){1,3}$' | sort -rV
+  )" || true
+  [ -n "$tags" ] || die "no release tag found for $library"
+  if tag_only_library "$library"; then
+    printf '%s\n' "${tags%%$'\n'*}"
+    return 0
+  fi
+  # Newest tag whose release already carries the checksummed tarball; a
+  # newer tag without it is a release in progress and is picked up by a
+  # later check.
+  while IFS= read -r version; do
+    if curl -fsSL --retry 3 -o /dev/null \
+      "$(release_asset_base "$library" "$version")/$library-$version.tar.gz.sha256"; then
+      printf '%s\n' "$version"
+      return 0
+    fi
+    echo "$library v$version is tagged but not released yet (no published GitHub release with $library-$version.tar.gz.sha256); waiting for it" >&2
+  done <<<"$tags"
+  die "no release with assets found for $library"
 }
 
 # Print "name version release" of every package in the primary metadata of
@@ -352,17 +389,35 @@ cmd_plan() {
 
 cmd_fetch_source() {
   local library="$1" version="$2" out_dir="$3"
-  local base="https://github.com/rsyslog/$library/releases/download/v$version"
-  local tarball="$library-$version.tar.gz" work expected actual rc
+  local base tarball="$library-$version.tar.gz" work expected actual rc
   valid_library "$library" || die "unknown library: $library"
   valid_version "$version" || die "invalid version: $version"
+  base="$(release_asset_base "$library" "$version")"
   mkdir -p "$out_dir"
   work="$(mktemp -d)"
   # shellcheck disable=SC2064 # expand the temporary path now
   trap "rm -rf -- '$work'" RETURN
 
-  rc=0
-  curl -fsSL --retry 3 -o "$work/$tarball.sha256" "$base/$tarball.sha256" || rc=$?
+  local ref="v$version" requested_names
+  if [ -n "${LIBRARY_SOURCE_REF:-}" ] && [ -z "${LIBRARY_SOURCE_LIBRARIES:-}" ]; then
+    die "LIBRARY_SOURCE_REF needs the libraries it applies to (libraries input)"
+  fi
+  # The source ref applies only to the libraries the run asked for by
+  # name (LIBRARY_SOURCE_LIBRARIES, the libraries input); the others of
+  # the build list come from their releases as usual.
+  requested_names=" $(printf '%s\n' ${LIBRARY_SOURCE_LIBRARIES:-} | sed 's/=.*//' | tr '\n' ' ') "
+  if [ -n "${LIBRARY_SOURCE_REF:-}" ] && [[ "$requested_names" == *" $library "* ]]; then
+    [ "${LIBRARY_SOURCE_PUBLISH:-}" = false ] ||
+      die "LIBRARY_SOURCE_REF is for build-only runs; it is refused when publishing"
+    [[ "$LIBRARY_SOURCE_REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]] ||
+      die "invalid LIBRARY_SOURCE_REF: $LIBRARY_SOURCE_REF"
+    ref="$LIBRARY_SOURCE_REF"
+    echo "Build-only test: $library from $ref instead of release $version" >&2
+    rc=1
+  else
+    rc=0
+    curl -fsSL --retry 3 -o "$work/$tarball.sha256" "$base/$tarball.sha256" || rc=$?
+  fi
   if [ "$rc" -eq 0 ]; then
     curl -fsSL --retry 3 -o "$work/$tarball" "$base/$tarball"
     expected="$(awk 'NR == 1 { print $1 }' "$work/$tarball.sha256")"
@@ -374,10 +429,14 @@ cmd_fetch_source() {
     return 0
   fi
 
+  # Only a tag-only library may be built from the tag: for every other
+  # library the published package must contain the released tarball.
+  [ "$ref" != "v$version" ] || tag_only_library "$library" ||
+    die "$library $version has no checksummed release asset (yet)"
   # No checksummed release asset (libestr has none): build the dist
   # tarball from the signed-off release tag itself.
-  echo "No checksummed release asset for $library $version; running make dist from tag v$version" >&2
-  git clone --quiet --depth 1 --branch "v$version" \
+  echo "No checksummed release asset for $library $version; running make dist from $ref" >&2
+  git clone --quiet --depth 1 --branch "$ref" \
     "https://github.com/rsyslog/$library.git" "$work/src"
   (
     cd "$work/src"
@@ -395,8 +454,8 @@ cmd_fetch_source() {
     fi
     make --quiet dist
   )
-  [ -f "$work/src/$tarball" ] || die "make dist did not produce $tarball"
-  echo "Generated $tarball from tag v$version (sha256 $(sha256sum "$work/src/$tarball" | awk '{ print $1 }'))" >&2
+  [ -f "$work/src/$tarball" ] || die "make dist did not produce $tarball (version of $ref differs?)"
+  echo "Generated $tarball from $ref (sha256 $(sha256sum "$work/src/$tarball" | awk '{ print $1 }'))" >&2
   mv "$work/src/$tarball" "$out_dir/$tarball"
 }
 

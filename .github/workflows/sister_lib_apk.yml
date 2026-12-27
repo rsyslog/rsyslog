@@ -40,6 +40,11 @@ name: sister library apk packages
         required: false
         default: false
         type: boolean
+      source_ref:
+        description: Build-only test - git branch or tag to build the libraries from
+        required: false
+        default: ''
+        type: string
     secrets:
       ALPINE_DAILY_STABLE_RSA_PRIVATE_KEY:
         required: false
@@ -99,6 +104,8 @@ jobs:
       REQUESTED: ${{ inputs.libraries }}
       MANUAL_PUBLISH: ${{ inputs.publish_to_archive }}
       VERIFY_ONLY: ${{ inputs.verify_only }}
+      LIBRARY_SOURCE_REF: ${{ inputs.source_ref }}
+      LIBRARY_SOURCE_LIBRARIES: ${{ inputs.libraries }}
       EVENT_NAME: ${{ github.event_name }}
       WORKFLOW_REF: ${{ github.ref }}
       EXPECTED_PUBLIC_KEY_SHA256: ${{ needs.archive_key.outputs.public_key_sha256 }}
@@ -125,7 +132,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            autoconf automake libtool make pkg-config python3-docutils
+            autoconf automake libtool make pkg-config python3-docutils \
+            libgnutls28-dev libssl-dev
 
       - name: Decide what to build
         id: plan
@@ -195,7 +203,8 @@ jobs:
             fi
             for entry in $list; do
               version="${entry#*=}"
-              "$SISTER_LIB_HELPER" fetch-source "${entry%%=*}" "${version%%-*}" "$dir/sources"
+              LIBRARY_SOURCE_PUBLISH="$should_publish" \
+                "$SISTER_LIB_HELPER" fetch-source "${entry%%=*}" "${version%%-*}" "$dir/sources"
             done
             (cd "$dir/sources" && sha256sum ./*.tar.gz | tee SHA256SUMS)
             # shellcheck disable=SC2086 # build list is word-split
