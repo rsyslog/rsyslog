@@ -1764,6 +1764,12 @@ TESTS_OMPROG_VALGRIND = \
 	omprog-single-instance-vg.sh \
 	omprog-transactions-vg.sh
 
+# These run against a local stub, no Elasticsearch server needed.
+TESTS_OMELASTICSEARCH_RETRY_ITEM = omelasticsearch-retry-malformed-item.sh
+EXTRA_DIST += $(TESTS_OMELASTICSEARCH_RETRY_ITEM)
+TESTS_OMELASTICSEARCH_RETRY_ITEM_YAML = yaml-omelasticsearch-retry-malformed-item.sh
+EXTRA_DIST += $(TESTS_OMELASTICSEARCH_RETRY_ITEM_YAML)
+
 TESTS_OMHTTP = \
 	omhttp-auth.sh \
 	omhttp-basic.sh \
@@ -4293,6 +4299,13 @@ endif # HAVE_LIBYAML
 endif # ENABLE_DEFAULT_TESTS
 
 
+
+if ENABLE_ELASTICSEARCH
+TESTS += $(TESTS_OMELASTICSEARCH_RETRY_ITEM)
+if HAVE_LIBYAML
+TESTS += $(TESTS_OMELASTICSEARCH_RETRY_ITEM_YAML)
+endif # HAVE_LIBYAML
+endif # ENABLE_ELASTICSEARCH
 
 if ENABLE_OMHTTP
 TESTS += $(TESTS_OMHTTP)

@@ -22,6 +22,9 @@
 - Mock-server tests that need no Elasticsearch node live in
   `tests/omelasticsearch-*.sh` (for example `omelasticsearch-dynerrorfile.sh`
   for `dynErrorFile`) and are cheap to run locally.
+- `tests/omelasticsearch-retry-malformed-item.sh` (and its `yaml-` companion)
+  checks with a mock server that `retryfailures` retries all other items of a
+  bulk request if one item cannot be parsed. It needs python3 only.
 - `dynErrorFile` shares its path containment checks with omfile `dynaFile`
   via `runtime/dynafile_path.c`; keep both callers in step when changing them.
 

@@ -29,6 +29,12 @@ Description
 -----------
 When enabled, bulk responses are scanned for errors and failed entries are resubmitted with metadata under `$.omes`.
 
+A failed entry can only be resubmitted if its request can be parsed as JSON. This
+is not the case, for example, when the template inserts message content without
+JSON escaping. Such an entry is skipped, counted in ``response.bad`` and written
+to :ref:`param-omelasticsearch-errorfile`, if configured. The other entries of
+the bulk request are resubmitted.
+
 Action usage
 ------------
 .. _param-omelasticsearch-action-retryfailures:

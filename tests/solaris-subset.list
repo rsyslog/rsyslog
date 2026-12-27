@@ -183,3 +183,8 @@ skip yaml-perctile-simple.sh
 # both frontends stay covered on Linux.
 skip preservefqdn-hup.sh
 skip yaml-preservefqdn-hup.sh
+
+# omelasticsearch retry against a local HTTP stub: platform-neutral module
+# code, covered on Linux.
+skip omelasticsearch-retry-malformed-item.sh
+skip yaml-omelasticsearch-retry-malformed-item.sh
