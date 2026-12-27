@@ -797,7 +797,10 @@ static rsRetVal strmReadBuf(strm_t *pThis, int *padBytes) {
         }
         iLenRead = read(pThis->fd, pThis->pIOBuf, toRead);
         DBGOPRINT((obj_t *)pThis, "file %d read %ld bytes\n", pThis->fd, iLenRead);
-        DBGOPRINT((obj_t *)pThis, "file %d read %*s\n", pThis->fd, (unsigned)iLenRead, (char *)pThis->pIOBuf);
+        /* pIOBuf is not NUL-terminated: print with a precision, never past
+         * the bytes just read (iLenRead may also be -1 here) */
+        DBGOPRINT((obj_t *)pThis, "file %d read %.*s\n", pThis->fd, iLenRead > 0 ? (int)iLenRead : 0,
+                  (char *)pThis->pIOBuf);
         /* end crypto */
         if (iLenRead == 0) {
             CHKiRet(strmHandleEOF(pThis));

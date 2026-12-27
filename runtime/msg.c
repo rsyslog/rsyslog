@@ -3717,7 +3717,7 @@ static rsRetVal ATTR_NONNULL() jsonField(const struct templateEntry *const pTpe,
 
     pSrc = *ppRes;
     buflen = (*pBufLen == -1) ? (int)ustrlen(pSrc) : *pBufLen;
-    dbgprintf("jsonEncode: datatype: %u, onEmpty: %u val %*s\n", (unsigned)pTpe->data.field.options.dataType,
+    dbgprintf("jsonEncode: datatype: %u, onEmpty: %u val %.*s\n", (unsigned)pTpe->data.field.options.dataType,
               (unsigned)pTpe->data.field.options.onEmpty, buflen, pSrc);
     if (buflen == 0) {
         if (pTpe->data.field.options.onEmpty == TPE_DATAEMPTY_SKIP) {

@@ -2916,6 +2916,7 @@ TESTS_IMFILE_EXTENDED = \
 
 TESTS_IMFILE = \
 	imfile-basic.sh \
+	imfile-debug-read-print.sh \
 	imfile-nul-byte-template-options.sh \
 	imfile-basic-legacy.sh \
 	imfile-delay-message.sh \

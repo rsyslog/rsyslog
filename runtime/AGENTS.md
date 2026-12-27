@@ -115,6 +115,9 @@ collection, and process orchestration).
   (reuse), `tests/propfilt-regex-concurrency.sh` (first use by several
   workers at once) and `tests/propfilt-regex-invalid-once.sh` with its YAML
   companion (an invalid regex is reported once and never matches).
+- `stream.c` debug output of the read buffer is covered by
+  `tests/imfile-debug-read-print.sh` (imfile required). Its oracle is the
+  sanitizer lane.
 - The `uuid` message property (format, stable per message and across actions,
   unique per message) is covered by `tests/uuid-property.sh` (uuid support
   required).
