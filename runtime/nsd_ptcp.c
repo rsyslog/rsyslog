@@ -640,7 +640,7 @@ static rsRetVal AcceptConnReq(nsd_t *pNsd, nsd_t **ppNew, char *const connInfo) 
     iNewSock = accept(pThis->sock, (struct sockaddr *)&addr, &addrlen);
 
     if (iNewSock < 0) {
-        if (errno == EINTR || errno == EAGAIN) {
+        if (errno == EINTR || errno == EAGAIN || errno == ECONNABORTED) {
             ABORT_FINALIZE(RS_RET_NO_MORE_DATA);
         }
 
