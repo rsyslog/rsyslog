@@ -637,6 +637,8 @@ rsRetVal rsCStrSzStrMatchRegex(cstr_t *pCS1, uchar *psz, int iType, void *rc) {
     static pthread_mutex_t compileLock = PTHREAD_MUTEX_INITIALIZER;
     regex_t **cache = (regex_t **)rc;
     regex_t *compiled;
+    char errbuff[512];
+    int reportError = 0;
     int ret;
     DEFiRet;
 
@@ -664,17 +666,19 @@ rsRetVal rsCStrSzStrMatchRegex(cstr_t *pCS1, uchar *psz, int iType, void *rc) {
             int errcode;
             if ((errcode = regexp.regcomp(fresh, (char *)rsCStrGetSzStrNoNULL(pCS1),
                                           (iType == 1 ? REG_EXTENDED : 0) | REG_NOSUB))) {
-                char errbuff[512];
                 regexp.regerror(errcode, fresh, errbuff, sizeof(errbuff));
                 free(fresh);
                 compiled = &regexCompileFailed;
-                LogError(0, NO_ERRCODE, "Error in regular expression: %s\n", errbuff);
+                reportError = 1;
             } else {
                 compiled = fresh;
             }
             ATOMIC_STORE_PTR((void **)cache, &cacheLock, (void *)compiled);
         }
         pthread_mutex_unlock(&compileLock);
+        /* not under the lock: the message may have to wait for a full queue,
+         * which the workers that wait for the lock are supposed to empty */
+        if (reportError) LogError(0, NO_ERRCODE, "Error in regular expression: %s\n", errbuff);
     }
     if (compiled == &regexCompileFailed) ABORT_FINALIZE(RS_RET_NOT_FOUND);
     ret = regexp.regexec(compiled, (char *)psz, 0, NULL, 0);

@@ -168,6 +168,29 @@ runtime_glbl_localname:
     - Local host name, FQDN, domain and hostname property are written only on the main thread (startup, HUP) and published by atomic pointer swap.
     - Readers may keep the returned pointers; every distinct name is interned in the writer-only localNames list and freed only at ObjClassExit.
 
+runtime_statsobj_senders:
+  paths: ["runtime/statsobj.c"]
+  requires_serialization: false
+  locks:
+    - type: mutex
+      field: mutSenders
+  notes:
+    - mutSenders guards the sender hash table and its counters. Report functions copy names and counts under it and release it before formatting and before the output callback runs, because the callback may wait for a full queue.
+    - Inputs may record a sender at any time; a count that arrives after the copy is part of the next report.
+
+runtime_stringbuf_regex_cache:
+  paths: ["runtime/stringbuf.c", "runtime/stringbuf.h"]
+  requires_serialization: false
+  locks:
+    - type: mutex
+      field: compileLock
+    - type: mutex
+      field: cacheLock (only without atomic builtins)
+  notes:
+    - A regex is compiled once under compileLock into private memory and published into the caller's cache slot with an atomic pointer store; readers load the slot atomically and take no lock on a hit.
+    - A regex that does not compile is published as a static marker, so it is reported once and never matches.
+    - The owner of the slot frees it with rsCStrRegexDestruct() only after all workers that can use it have stopped.
+
 runtime_tcpsrv:
   paths:
     - "runtime/tcpsrv.c"
