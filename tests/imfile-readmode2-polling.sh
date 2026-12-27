@@ -27,22 +27,21 @@ echo 'msgnum:0
  msgnum:1' > $RSYSLOG_DYNNAME.input
 echo 'msgnum:2' >> $RSYSLOG_DYNNAME.input
 
-# sleep a little to give rsyslog a chance to begin processing
-sleep 2
+# The first record is complete once its successor line was read, so its
+# arrival proves that imfile is processing the file before we append.
+wait_file_lines $RSYSLOG_OUT_LOG 1
 
 # write some more lines (see https://github.com/rsyslog/rsyslog/issues/144)
 echo 'msgnum:3
  msgnum:4' >> $RSYSLOG_DYNNAME.input
 echo 'msgnum:5' >> $RSYSLOG_DYNNAME.input # this one shouldn't be written to the output file because of ReadMode 2
 
-# give it time to finish
-sleep 1
+# shutdown_when_empty only proves empty queues, not that imfile has polled
+# the appended lines, so wait for the three complete records first.
+wait_file_lines $RSYSLOG_OUT_LOG 3
 
 shutdown_when_empty # shut down rsyslogd when done processing messages
 wait_shutdown    # we need to wait until rsyslogd is finished!
-
-# give it time to write the output file
-sleep 1
 
 ## check if we have the correct number of messages
 
@@ -50,13 +49,11 @@ NUMLINES=$(grep -c HEADER  $RSYSLOG_OUT_LOG 2>/dev/null)
 
 if [ -z $NUMLINES ]; then
   echo "ERROR: expecting at least a match for HEADER, maybe  $RSYSLOG_OUT_LOG wasn't even written?"
-  exit_test
-  exit 1
+  error_exit 1
 else
   if [ ! $NUMLINES -eq 3 ]; then
     echo "ERROR: expecting 3 headers, got $NUMLINES"
-    exit_test
-    exit 1
+    error_exit 1
   fi
 fi
 
@@ -66,8 +63,7 @@ for i in {1..4}; do
   grep msgnum:$i  $RSYSLOG_OUT_LOG > /dev/null 2>&1
   if [ ! $? -eq 0 ]; then
     echo "ERROR: expecting the string 'msgnum:$i', it's not there"
-    exit_test
-    exit 1
+    error_exit 1
   fi
 done
 
