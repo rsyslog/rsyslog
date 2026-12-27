@@ -118,6 +118,11 @@ collection, and process orchestration).
 - `stream.c` debug output of the read buffer is covered by
   `tests/imfile-debug-read-print.sh` (imfile required). Its oracle is the
   sanitizer lane.
+- `msg.c` `jsonDeepCopy()` uses a second path for objects with more than 32
+  members. Its result is checked by `deep_copy_many_members` in
+  `tests/unit/turbo_msgdup_test.c`, its cost by
+  `tests/mmjsonparse-deepcopy-many-keys.sh` (imfile, mmjsonparse and python3
+  required), which compares one copy with twenty.
 - The `uuid` message property (format, stable per message and across actions,
   unique per message) is covered by `tests/uuid-property.sh` (uuid support
   required).

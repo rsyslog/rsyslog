@@ -1,0 +1,74 @@
+#!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
+# Intent: copying a JSON object with many members (set $.cN = $!, which
+# goes through jsonDeepCopy()) must not take time that grows with the
+# square of the member count.
+# jsonDeepCopy() used to look every key up in the partially built copy
+# before adding it, so one copy of an object with n members cost O(n^2)
+# key compares, paid again on every copy of every message.
+# Setup: imfile reads one line holding a cee JSON object with 20000
+# distinct members (about 280 kB; maxMessageSize raised to fit) and
+# mmjsonparse turns it into $!. Two runs use the same input: the baseline
+# run copies $! once, the copy run copies it into twenty distinct local
+# variables (distinct names, so no merge into an existing object).
+# Parsing itself is not linear (libfastjson's tokener and the merge into
+# $! look keys up too); the baseline run takes that cost out.
+# Oracle: (1) the copy run's last copy holds every member (first and last
+# key via template properties), and (2) the copy run takes less than 5 s
+# longer than the baseline run. The 19 extra copies cost well under one
+# second even under ASan; the quadratic copies cost about 1 s each in an
+# optimized build and more under ASan, so the extra copies add 20 s or
+# more there. Start-up, shutdown and parsing are in both runs and vary by
+# a second or two on a loaded host; 5 s separates the two cases by a wide
+# margin and is not a performance target.
+. ${srcdir:=.}/diag.sh init
+check_command_available python3
+export NUMKEYS=20000
+python3 -c "
+import sys
+n = int(sys.argv[1])
+sys.stdout.write('@cee:{' + ','.join('\"k%d\":%d' % (i, i) for i in range(n)) + '}\n')
+" "$NUMKEYS" > "$RSYSLOG_DYNNAME.json"
+
+# $1: RainerScript statements to run between parse and output
+run_once() {
+	generate_conf
+	add_conf '
+global(maxMessageSize="1m")
+module(load="../plugins/imfile/.libs/imfile")
+module(load="../plugins/mmjsonparse/.libs/mmjsonparse")
+input(type="imfile" File="./'$RSYSLOG_DYNNAME'.input" tag="file:")
+template(name="outfmt" type="string"
+	 string="%$.c20!k0% %$.c20!k'$((NUMKEYS - 1))'% %parsesuccess%\n")
+if $msg contains "@cee:" then {
+	action(type="mmjsonparse")
+	'"$1"'
+	action(type="omfile" file="'$RSYSLOG_OUT_LOG'" template="outfmt")
+}
+'
+	rm -f "$RSYSLOG_OUT_LOG" "$RSYSLOG_DYNNAME.input"
+	cp "$RSYSLOG_DYNNAME.json" "$RSYSLOG_DYNNAME.input"
+	local start
+	start=$(date +%s)
+	startup
+	wait_file_lines "$RSYSLOG_OUT_LOG" 1 400
+	elapsed=$(( $(date +%s) - start ))
+	shutdown_when_empty
+	wait_shutdown
+}
+
+run_once 'set $.c20 = $!;'
+baseline=$elapsed
+export EXPECTED="0 $((NUMKEYS - 1)) OK"
+cmp_exact
+
+copies=
+for i in $(seq 1 20); do copies="$copies set \$.c$i = \$!;"; done
+run_once "$copies"
+cmp_exact
+echo "one copy ${baseline}s, twenty copies ${elapsed}s"
+if [ $(( elapsed - baseline )) -ge 5 ]; then
+	echo "FAIL: 19 more copies of \$! with $NUMKEYS members took $(( elapsed - baseline ))s (limit 5s)"
+	error_exit 1
+fi
+exit_test

@@ -193,6 +193,10 @@ skip yaml-propfilt-regex-invalid-once.sh
 skip mmexternal-set-prop-longer.sh
 skip yaml-mmexternal-set-prop-longer.sh
 
+# time bound for copies of a very large JSON object: needs imfile, covered on
+# Linux.
+skip mmjsonparse-deepcopy-many-keys.sh
+
 # percentile_stats YAML frontend companion: same backend as perctile-simple.sh,
 # which keeps covering the cardinality limit on Solaris.
 skip yaml-perctile-simple.sh
