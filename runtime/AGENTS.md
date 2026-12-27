@@ -130,6 +130,10 @@ collection, and process orchestration).
   transaction repeats all records since the last commit, not only the last.
   `tests/action-multi-error.sh` (python3) checks that each error file record
   of a batch holds the templates of its own message.
+- `stream.c` read mode 2 (indented continuation lines) with an empty
+  `escapeLF.replacement` is covered by
+  `tests/imfile-readmode2-empty-replacement.sh` and
+  `tests/yaml-imfile-readmode2-empty-replacement.sh` (imfile required).
 - When changing exported symbols, update `runtime/Makefile.am` and ensure the library version script (if touched) remains consistent with existing SONAME policies.
 
 - Classic disk-queue serializer callback ABI and message round-trip coverage is

@@ -189,3 +189,7 @@ skip omfwd-netns-tcp-reconnect.sh
 skip yaml-omfwd-netns-tcp-reconnect.sh
 skip omfwd-tcp-missing-namespace.sh
 skip yaml-omfwd-tcp-missing-namespace.sh
+
+# imfile readMode 2 with an empty LF replacement, YAML frontend: the
+# imfile-* family is skipped above as well.
+skip yaml-imfile-readmode2-empty-replacement.sh

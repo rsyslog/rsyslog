@@ -2937,6 +2937,7 @@ TESTS_IMFILE = \
 	imfile-endregex-timeout-with-shutdown-polling.sh \
 	imfile-endmsg.regex.sh \
 	imfile-escapelf.replacement.sh \
+	imfile-readmode2-empty-replacement.sh \
 	imfile-escapelf.replacement-empty.sh \
 	imfile-readmode1.sh \
 	imfile-endregex-oversize.sh \
@@ -3091,6 +3092,7 @@ TESTS_IMFILE_MMNORMALIZE = \
 	imfile-endmsg.regex-with-example.sh
 
 TESTS_IMFILE_YAML = \
+	yaml-imfile-readmode2-empty-replacement.sh \
 	yaml-imfile-multiline.sh
 
 TESTS_IMFILE_IMPSTATS = \
