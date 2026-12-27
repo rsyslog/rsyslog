@@ -30,7 +30,9 @@ printf '\nmsgnum:2' >> $RSYSLOG_DYNNAME.input
 printf 'msgnum:3
  msgnum:4' >> $RSYSLOG_DYNNAME.input
 printf '\nmsgnum:5' >> $RSYSLOG_DYNNAME.input # this one shouldn't be written to the output file because of missing LF
-
+# shutdown_when_empty only proves empty queues, not that imfile has read
+# the data written above, so wait for the expected output first.
+wait_file_lines $RSYSLOG_OUT_LOG 4
 shutdown_when_empty # shut down rsyslogd when done processing messages
 wait_shutdown_vg    # we need to wait until rsyslogd is finished!
 check_exit_vg

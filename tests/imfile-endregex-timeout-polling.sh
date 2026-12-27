@@ -39,14 +39,17 @@ startup
 # to pick up the data (IN MULTIPLE ITERATIONS!)
 echo 'msgnum:0
  msgnum:1' > $RSYSLOG_DYNNAME.input
-./msleep 10000
+# the first record is only written once readTimeout has fired
+wait_file_lines $RSYSLOG_OUT_LOG 1
 echo ' msgnum:2
  msgnum:3' >> $RSYSLOG_DYNNAME.input
 # the next line terminates our test. It is NOT written to the output file,
 # as imfile waits whether or not there is a follow-up line that it needs
 # to combine.
 echo 'END OF TEST' >> $RSYSLOG_DYNNAME.input
-./msleep 2000
+# shutdown_when_empty only proves empty queues, not that imfile has read
+# the data written above, so wait for the expected output first.
+wait_file_lines $RSYSLOG_OUT_LOG 2
 
 shutdown_when_empty # shut down rsyslogd when done processing messages
 wait_shutdown    # we need to wait until rsyslogd is finished!

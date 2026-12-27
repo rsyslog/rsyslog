@@ -51,7 +51,7 @@ echo 'date stdout F msgnum:2' >> $RSYSLOG_DYNNAME.crio.input
 if [ -n "${USE_GDB:-}" ] ; then
 	sleep 54321 || :
 else
-	sleep 1
+	wait_file_lines $RSYSLOG_OUT_LOG 2
 fi
 
 echo 'date stdout P msgnum:3' >> $RSYSLOG_DYNNAME.crio.input
@@ -68,6 +68,9 @@ fi
 echo 'date stdout F msgnum:6' >> $RSYSLOG_DYNNAME.crio.input
 echo 'date stdout P msgnum:7' >> $RSYSLOG_DYNNAME.crio.input
 
+# shutdown_when_empty only proves empty queues, not that imfile has read
+# the data written above, so wait for the expected output first.
+wait_file_lines $RSYSLOG_OUT_LOG 3
 shutdown_when_empty # shut down rsyslogd when done processing messages
 if [ "${USE_VALGRIND:-false}" == "true" ] ; then
 	wait_shutdown_vg
@@ -76,8 +79,6 @@ else
 	wait_shutdown    # we need to wait until rsyslogd is finished!
 fi
 
-# give it time to write the output file
-sleep 1
 
 ## check if we have the correct number of messages
 

@@ -18,9 +18,11 @@ template(name="outfmt" type="string" string="%msg%\n")
 startup
 
 echo '{ "id": "jinqiao1"}' > $RSYSLOG_DYNNAME.input
-./msleep 2000
+wait_file_lines $RSYSLOG_OUT_LOG 1
 echo '{ "id": "jinqiao2"}' >> $RSYSLOG_DYNNAME.input
-
+# shutdown_when_empty only proves empty queues, not that imfile has read
+# the data written above, so wait for the expected output first.
+wait_file_lines $RSYSLOG_OUT_LOG 2
 shutdown_when_empty
 wait_shutdown
 
