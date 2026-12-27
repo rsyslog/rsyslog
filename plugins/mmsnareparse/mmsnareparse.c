@@ -3315,14 +3315,18 @@ static inline struct json_object *ensure_logon_root(parse_context_t *ctx) {
     return ctx->logonDerived;
 }
 
-static inline void append_unparsed(parse_context_t *ctx, const char *text) {
-    struct json_object *arr;
-    if (text == NULL || *text == '\0') return;
+static inline struct json_object *ensure_unparsed(parse_context_t *ctx) {
     if (ctx->unparsed == NULL) {
         ctx->unparsed = json_object_new_array();
         if (ctx->unparsed != NULL) json_object_object_add(ctx->root, "Unparsed", ctx->unparsed);
     }
-    arr = ctx->unparsed;
+    return ctx->unparsed;
+}
+
+static inline void append_unparsed(parse_context_t *ctx, const char *text) {
+    struct json_object *arr;
+    if (text == NULL || *text == '\0') return;
+    arr = ensure_unparsed(ctx);
     if (arr != NULL) json_object_array_add(arr, json_object_new_string(text));
 }
 
@@ -4905,7 +4909,7 @@ static rsRetVal parse_snare_text(
             "tokens[%zu]='%s')\n",
             tokenCount, descriptionIdx, tokenCount > descriptionIdx ? tokens[descriptionIdx] : "N/A");
     }
-    if (ctx.unparsed == NULL && pData->emitDebugJson) ctx.unparsed = json_object_new_array();
+    if (pData->emitDebugJson) ensure_unparsed(&ctx);
 
     rsRetVal vr = validate_field_count(rawMsg, ctx.successfulParses, ctx.totalFields, &ctx.validation);
     if (vr != RS_RET_OK && ctx.validation.mode == VALIDATION_STRICT) {

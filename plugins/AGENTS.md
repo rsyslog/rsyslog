@@ -322,3 +322,6 @@ imklog's LogPath.
   long uppercase descriptions with that for lowercase ones of the same size.
 - `tests/mmsnareparse-basic.sh` checks a multi-word label that follows
   capitalized text.
+- `tests/mmsnareparse-debugjson.sh` and its YAML companion
+  `tests/yaml-mmsnareparse-debugjson.sh` check that `emit.debugjson="on"`
+  adds an empty `Unparsed` array to a fully parsed event.
