@@ -290,6 +290,7 @@ struct queue_s {
         int segdiskIdleCleanupFailures;
         int iSmpInterval; /* line interval of sampling logs */
         sbool bMutexContentionStats; /* opt-in mutex contention diagnostics */
+        unsigned sampling_position; /* global scope, protected by mut */
 };
 
 
