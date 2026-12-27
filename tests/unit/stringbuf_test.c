@@ -203,6 +203,16 @@ static int test_setszstr_requires_finalize(void) {
     CHECK(rsCStrLen(str) == 0);
     CHECK(strcmp((char *)rsCStrGetSzStrNoNULL(str), "") == 0);
 
+    /* A value one byte longer than the previous one fills the old buffer
+     * exactly (old length + NUL). The buffer must still grow, so that
+     * cstrFinalize() has room for the NUL; ASan flags the write otherwise. */
+    CHECK(rsCStrSetSzStr(str, (uchar *)"1234") == RS_RET_OK);
+    cstrFinalize(str);
+    CHECK(rsCStrSetSzStr(str, (uchar *)"12345") == RS_RET_OK);
+    cstrFinalize(str);
+    CHECK(rsCStrLen(str) == 5);
+    CHECK(strcmp((char *)rsCStrGetSzStrNoNULL(str), "12345") == 0);
+
     rsCStrDestruct(&str);
     return 0;
 }

@@ -602,6 +602,7 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	mmexternal-SegFault.sh \
 	mmexternal-set-msg-null-crash.sh \
 	mmexternal-set-syslogtag-null-crash.sh \
+	mmexternal-set-prop-longer.sh \
 	mmexternal-interface-output-none.sh \
 	mmexternal-single-instance.sh \
 	mmexternal-reply-eof.sh \
@@ -2143,6 +2144,9 @@ TESTS_LIBYAML_IMTCP_IMPSTATS_SENDERS = \
 TESTS_LIBYAML_PROPFILT_REGEX = \
 	yaml-propfilt-regex-invalid-once.sh
 
+TESTS_LIBYAML_MMEXTERNAL_SETPROP = \
+	yaml-mmexternal-set-prop-longer.sh
+
 TESTS_IMPSTATS_YAML = \
 	yaml-stats-prometheus-help-utf8.sh \
 	yaml-perctile-simple.sh
@@ -3223,6 +3227,7 @@ EXTRA_DIST += $(TESTS_LIBYAML)
 EXTRA_DIST += $(TESTS_RATELIMIT_WATCH)
 EXTRA_DIST += $(TESTS_LIBYAML_IMPTCP_MMJSONPARSE)
 EXTRA_DIST += $(TESTS_LIBYAML_IMTCP)
+EXTRA_DIST += $(TESTS_LIBYAML_MMEXTERNAL_SETPROP)
 EXTRA_DIST += $(TESTS_LIBYAML_PROPFILT_REGEX)
 EXTRA_DIST += $(TESTS_LIBYAML_IMTCP_IMPSTATS_SENDERS)
 EXTRA_DIST += $(TESTS_LIBYAML_IMTCP_MBEDTLS)
@@ -4274,6 +4279,7 @@ endif # HAVE_VALGRIND
 if HAVE_LIBYAML
 TESTS += $(TESTS_LIBYAML)
 TESTS += $(TESTS_IMUDP_BUFFER_SIZING_LIBYAML) $(TESTS_OMFWD_UDP_SOURCE_FAMILY_LIBYAML)
+TESTS += $(TESTS_LIBYAML_MMEXTERNAL_SETPROP)
 TESTS += $(TESTS_LIBYAML_PROPFILT_REGEX)
 if ENABLE_INOTIFY
 TESTS += $(TESTS_RATELIMIT_WATCH)
@@ -5476,6 +5482,7 @@ EXTRA_DIST += \
 	testsuites/mmexternal-no-output.sh \
 	testsuites/mmexternal-single-instance-bin.sh \
 	testsuites/mmexternal-null-prop-bin.sh \
+	testsuites/mmexternal-longer-prop-bin.sh \
 	testsuites/mmexternal-too-long-reply-bin.sh \
 	testsuites/mmexternal-trickle-no-lf.sh \
 	testsuites/mmsnareparse/sample-custom-pattern.data \

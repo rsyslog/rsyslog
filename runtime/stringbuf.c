@@ -411,7 +411,8 @@ rsRetVal rsCStrSetSzStr(cstr_t *const __restrict__ pThis, uchar *const __restric
         pThis->iBufSize = 0;
     } else {
         const size_t newlen = strlen((char *)pszNew);
-        if (newlen > pThis->iBufSize) {
+        /* Keep one spare byte for cstrFinalize(), which appends the NUL. */
+        if (newlen >= pThis->iBufSize) {
             uchar *const newbuf = (uchar *)realloc(pThis->pBuf, newlen + 1);
             if (newbuf == NULL) {
                 /* we keep the old value, best we can do */
