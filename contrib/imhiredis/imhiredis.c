@@ -1,5 +1,14 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
+/* Concurrency & Locking
+ * ---------------------
+ * Each input() instance is served by one worker thread. That thread alone uses
+ * the instance's connection (conn) and the current master node: it connects,
+ * reads all replies of a batch, and closes the connection after an error, so
+ * that the worker loop connects again after its delay. No locking is needed
+ * for them; the instances are freed after the workers were joined.
+ */
+
 /* imhiredis.c
  * Copyright 2021 aDvens
  *
@@ -1680,6 +1689,7 @@ rsRetVal redisDequeue(instanceConf_t *inst) {
     DEFiRet;
     redisReply *reply = NULL;
     uint replyType = 0, i;
+    int batchError = 0;
 
     assert(inst != NULL);
 
@@ -1699,6 +1709,15 @@ rsRetVal redisDequeue(instanceConf_t *inst) {
             }
         }
 
+        if (i != inst->batchsize) {
+            /* the replies to the commands already queued are drained below,
+             * then the connection is dropped (see finalize_it)
+             */
+            LogMsg(0, RS_RET_REDIS_ERROR, LOG_ERR, "redisDequeue: could not queue POP commands for key '%s' -> %s",
+                   inst->key, inst->conn->errstr);
+            if (i == 0) ABORT_FINALIZE(RS_RET_REDIS_ERROR);
+            batchError = 1;
+        }
         DBGPRINTF("redisDequeue: Dequeuing...\n")
         // parse responses from appended commands
         do {
@@ -1724,12 +1743,15 @@ rsRetVal redisDequeue(instanceConf_t *inst) {
                             // replies are dequeued but are empty = end of list
                             break;
                         case REDIS_REPLY_ERROR:
-                            // There is a problem with the key or the Redis instance
+                            /* Drain all replies already in flight, including successful POPs.
+                             * Report the first error only, then use normal reconnect backoff. */
+                            if (batchError) break;
+                            batchError = 1;
                             LogMsg(0, RS_RET_REDIS_ERROR, LOG_ERR,
                                    "redisDequeue: error "
                                    "while POP'ing key '%s' -> %s",
                                    inst->key, reply->str);
-                            ABORT_FINALIZE(RS_RET_REDIS_ERROR);
+                            break;
                         default:
                             LogMsg(0, RS_RET_OK_WARN, LOG_WARNING,
                                    "redisDequeue: "
@@ -1749,6 +1771,7 @@ rsRetVal redisDequeue(instanceConf_t *inst) {
             // while there are replies to unpack, continue
         } while (--i > 0);
 
+        if (batchError) ABORT_FINALIZE(RS_RET_REDIS_ERROR);
         if (replyType == REDIS_REPLY_NIL) {
             /* sleep 1s between 2 POP tries, when no new entries are available (list is empty)
              * this does NOT limit dequeing rate, but prevents the input from polling Redis too often
@@ -1768,6 +1791,11 @@ rsRetVal redisDequeue(instanceConf_t *inst) {
 
 finalize_it:
     if (reply) freeReplyObject(reply);
+    if (iRet != RS_RET_OK && inst->conn != NULL) {
+        redisFree(inst->conn);
+        inst->currentNode = NULL;
+        inst->conn = NULL;
+    }
     RETiRet;
 }
 

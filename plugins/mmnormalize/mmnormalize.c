@@ -80,6 +80,12 @@ MODULE_CNFNAME("mmnormalize")
  * is configured, callbacks from the action and its worker contexts share the
  * instance-owned FILE; flockfile serializes writes. The action lifetime ends
  * after workers stop, before freeInstance closes that FILE.
+ *
+ * ctxlnLock (per action) protects the shared normalization context: workers
+ * hold it for reading while they normalize, a rulebase reload on HUP holds it
+ * for writing. No code path takes the read lock twice, so a waiting reload may
+ * be preferred over new readers where the platform supports it; otherwise
+ * busy workers could keep it waiting.
  */
 
 static rsRetVal resetConfigVariables(uchar __attribute__((unused)) * pp, void __attribute__((unused)) * pVal);
@@ -316,7 +322,17 @@ ENDinitConfVars
 BEGINcreateInstance
     int lockRet;
     CODESTARTcreateInstance;
-    if ((lockRet = pthread_rwlock_init(&pData->ctxlnLock, NULL)) != 0) {
+    pthread_rwlockattr_t attr;
+    lockRet = pthread_rwlockattr_init(&attr);
+    if (lockRet == 0) {
+#ifdef HAVE_PTHREAD_RWLOCKATTR_SETKIND_NP
+        /* No recursive read sections. A pending reload must get a turn. */
+        lockRet = pthread_rwlockattr_setkind_np(&attr, PTHREAD_RWLOCK_PREFER_WRITER_NONRECURSIVE_NP);
+#endif
+        if (lockRet == 0) lockRet = pthread_rwlock_init(&pData->ctxlnLock, &attr);
+        pthread_rwlockattr_destroy(&attr);
+    }
+    if (lockRet != 0) {
         errno = lockRet;
         ABORT_FINALIZE(RS_RET_CONC_CTRL_ERR);
     }
@@ -760,12 +776,16 @@ BEGINdoAction_NoStrings
                         "mmnormalize: turbo JSON materialization failed, "
                         "falling back to standard normalization\n");
                 } else {
-                    /* If a prior mmnormalize action on the same pMsg
-                     * already populated a snapshot, release it before
-                     * overwriting — rsyslog action chains can stack
-                     * parsers, and each snapshot owns ~6KB of string
-                     * data that would otherwise leak. */
                     MsgLock(pMsg);
+                    if (pMsg->turbo_result != NULL && !pMsg->turbo_json_ready) {
+                        /* Let msgAddJSON project and merge the first result before
+                         * attaching fields from the next successful match. */
+                        MsgUnlock(pMsg);
+                        turbo_result_snapshot_free(snap);
+                        json = fast_result_to_json(result);
+                        if (json != NULL) goto add_json;
+                        goto standard_normalize;
+                    }
                     MsgReleaseTurboResult(pMsg);
                     pMsg->turbo_result = (void *)snap;
                     pMsg->turbo_result_free = turbo_result_snapshot_free;
@@ -792,6 +812,9 @@ BEGINdoAction_NoStrings
     }
 #endif
 
+#ifdef HAVE_LOGNORM_TURBO
+standard_normalize:
+#endif
     /* STANDARD PATH: original ln_normalize (fallback or non-turbo) */
     pthread_rwlock_rdlock(&pWrkrData->pData->ctxlnLock);
     r = ln_normalize(pWrkrData->pData->ctxln, (char *)buf, len, &json);

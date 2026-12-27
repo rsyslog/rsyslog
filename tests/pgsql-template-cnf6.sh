@@ -1,5 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
+# Every insert returns a row. The next command must still succeed and the full sequence must be stored.
 # This file is part of the rsyslog project, released under ASL 2.0
 
 . ${srcdir:=.}/diag.sh init
@@ -11,7 +12,7 @@ add_conf '
 template(name="pgtemplate" type="list" option.sql="on") {
 	constant(value="INSERT INTO SystemEvents (SysLogTag) values ('"'"'")
 	property(name="msg")
-	constant(value="'"'"')")
+	constant(value="'"'"') RETURNING SysLogTag")
 }
 
 module(load="../plugins/ompgsql/.libs/ompgsql")

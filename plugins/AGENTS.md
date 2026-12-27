@@ -136,6 +136,9 @@ support expectations change.
 - ommysql reads the MySQL client option files one worker at a time, but
   connects in parallel; `tests/mysql-connect-parallel.sh` checks both with a
   preloaded `mysql_real_connect()` probe. It needs no MySQL server.
+- ommysql returns the whole batch to the queue if the connection is lost inside
+  a transaction; `tests/mysql-txn-reconnect.sh` checks with preloaded client
+  calls that every message is committed. It needs no MySQL server.
 - When a module requires external services (databases, message queues, etc.),
   document setup steps in the module metadata and reference any helper scripts
   placed under `tests/`.
@@ -154,7 +157,11 @@ and requires libyaml and librelp's backend-selector API.
 state-file path. `tests/imjournal-statefile-fifo.sh` checks a FIFO without a
 writer. `tests/yaml-imjournal-statefile-directory.sh` loads imjournal and its
 parameters from an included YAML file and repeats the directory scenario.
-With the default `IgnoreNonValidStatefile` setting, each test checks that
+`tests/imjournal-statefile-multi-input.sh` and its YAML companion check the
+directory that `input()` instances use for their state files: a FIFO at the
+path is kept and reported, a regular file is replaced. They need no journal
+message.
+With the default `IgnoreNonValidStatefile` setting, each other test checks that
 imjournal delivers the journal message exactly once and preserves the path's
 original type after shutdown.
 
@@ -315,3 +322,32 @@ uses the configured facility and retains its error severity.
 `tests/yaml-imklog-maxmessagesize.sh` checks that a record larger than the
 default limit is delivered intact when YAML increases the limit and sets
 imklog's LogPath.
+
+## mmsnareparse parser cost and debug output
+
+- `tests/mmsnareparse-linear-scan.sh` (imtcp, python3) compares the time for
+  long uppercase descriptions with that for lowercase ones of the same size.
+- `tests/mmsnareparse-basic.sh` checks a multi-word label that follows
+  capitalized text.
+- `tests/mmsnareparse-debugjson.sh` and its YAML companion
+  `tests/yaml-mmsnareparse-debugjson.sh` check that `emit.debugjson="on"`
+  adds an empty `Unparsed` array to a fully parsed event.
+
+## ompgsql result handling
+
+`tests/pgsql-large-result.sh` and its YAML companion
+`tests/yaml-pgsql-large-result.sh` check that rows returned by an insert
+template are not collected in memory. `tests/pgsql-template-cnf6.sh` returns a
+row per insert and checks that the next statement works. They need the
+PostgreSQL service of the pgsql test family.
+
+## mmnormalize turbo results
+
+`tests/mmnormalize-turbo-second-normalize.sh` (liblognorm turbo required)
+checks that a second turbo action keeps the fields of the first one, whether or
+not they were used in between.
+
+## mmanon punctuation after IPv6 addresses
+
+`tests/mmanon_ipv6_port.sh` (imtcp required) compares the complete output for
+ports, trailing colons and runs of colons next to abbreviated addresses.

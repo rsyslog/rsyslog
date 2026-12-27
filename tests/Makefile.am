@@ -1061,7 +1061,14 @@ TESTS_SKELETONS = \
 TESTS_INACTIVE = \
 	prop-all-json-concurrency.sh
 
+TESTS_MMSNAREPARSE_IMTCP = \
+	mmsnareparse-linear-scan.sh
+
+TESTS_LIBYAML_MMSNAREPARSE = \
+	yaml-mmsnareparse-debugjson.sh
+
 TESTS_MMSNAREPARSE_MINIMAL = \
+	mmsnareparse-debugjson.sh \
 	mmsnareparse-basic.sh \
 	mmsnareparse-json.sh \
 	mmsnareparse-syslog.sh \
@@ -1614,10 +1621,14 @@ TESTS_MMNORMALIZE_FAKETIME = \
 TESTS_PGSQL_CONFIG = \
 	pgsql-long-server-config.sh
 
+TESTS_LIBYAML_PGSQL = \
+	yaml-pgsql-large-result.sh
+
 TESTS_PGSQL = \
 	pgsql-basic.sh \
 	pgsql-long-syslogtag.sh \
 	pgsql-basic-cnf6.sh \
+	pgsql-large-result.sh \
 	pgsql-basic-threads-cnf6.sh \
 	pgsql-template.sh \
 	pgsql-template-cnf6.sh \
@@ -1648,6 +1659,7 @@ TESTS_MYSQL = \
 	mysqld-stop.sh
 
 TESTS_MYSQL_CONNECT = \
+	mysql-txn-reconnect.sh \
 	mysql-connect-parallel.sh
 
 TESTS_MYSQL_VALGRIND = \
@@ -1700,6 +1712,7 @@ TESTS_IMJOURNAL = \
 	imjournal-statefile.sh \
 	imjournal-statefile-directory.sh \
 	imjournal-statefile-fifo.sh \
+	imjournal-statefile-multi-input.sh \
 	imjournal-statefile-symlink.sh \
 	imjournal_ratelimit_name.sh
 
@@ -1711,6 +1724,7 @@ TESTS_IMJOURNAL_YAML = \
 
 TESTS_IMJOURNAL_LIBYAML = \
 	yaml-imjournal-field-bounds.sh \
+	yaml-imjournal-statefile-multi-input.sh \
 	yaml-imjournal-statefile-directory.sh
 
 TESTS_IMJOURNAL_VALGRIND = \
@@ -2065,6 +2079,7 @@ TESTS_IMHIREDIS = \
 	imhiredis-stream-readfrom-too-long.sh \
 	imhiredis-queue.sh \
 	imhiredis-queue-lpop.sh \
+	imhiredis-queue-pop-error.sh \
 	imhiredis-redis-restart.sh \
 	imhiredis-redis-start-after.sh \
 	imhiredis-subscribe.sh \
@@ -2358,6 +2373,7 @@ TESTS_LIBYAML_OSSL = \
 	yaml-omfwd-tls-ossl-pkcs11-module-defaults.sh
 
 TESTS_LIBYAML_IMHIREDIS = \
+	yaml-imhiredis-queue-pop-error.sh \
 	yaml-imhiredis-default-server-port-yamlonly.sh
 
 TESTS_LIBYAML_IMHTTP = \
@@ -3217,6 +3233,8 @@ EXTRA_DIST += $(TESTS_DEFAULT)
 EXTRA_DIST += $(TESTS_SKELETONS)
 EXTRA_DIST += $(TESTS_INACTIVE)
 EXTRA_DIST += $(TESTS_MMSNAREPARSE_MINIMAL)
+EXTRA_DIST += $(TESTS_LIBYAML_MMSNAREPARSE)
+EXTRA_DIST += $(TESTS_MMSNAREPARSE_IMTCP)
 EXTRA_DIST += $(TESTS_MMSNAREPARSE_VALGRIND)
 EXTRA_DIST += $(TESTS_OMSENDERTRACK)
 EXTRA_DIST += $(TESTS_OMSENDERTRACK_VALGRIND)
@@ -3284,6 +3302,7 @@ EXTRA_DIST += $(TESTS_CLICKHOUSE_HTTP_LIBYAML)
 EXTRA_DIST += $(TESTS_LIBFAKETIME)
 EXTRA_DIST += $(TESTS_MMNORMALIZE_FAKETIME)
 EXTRA_DIST += $(TESTS_PGSQL)
+EXTRA_DIST += $(TESTS_LIBYAML_PGSQL)
 EXTRA_DIST += $(TESTS_PGSQL_CONFIG)
 EXTRA_DIST += $(TESTS_PGSQL_VALGRIND)
 EXTRA_DIST += $(TESTS_MYSQL)
@@ -3847,6 +3866,11 @@ libmysql_connect_preload_la_CPPFLAGS = $(MYSQL_CFLAGS)
 libmysql_connect_preload_la_CFLAGS =
 libmysql_connect_preload_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
 libmysql_connect_preload_la_LIBADD = $(PTHREADS_LIBS)
+check_LTLIBRARIES += libmysql_txn_reconnect_preload.la
+libmysql_txn_reconnect_preload_la_SOURCES = mysql-txn-reconnect-preload.c
+libmysql_txn_reconnect_preload_la_CPPFLAGS = $(MYSQL_CFLAGS)
+libmysql_txn_reconnect_preload_la_CFLAGS =
+libmysql_txn_reconnect_preload_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
 endif
 endif
 endif
@@ -4246,6 +4270,12 @@ endif
 
 if ENABLE_MMSNAREPARSE
 TESTS += $(TESTS_MMSNAREPARSE_MINIMAL)
+if HAVE_LIBYAML
+TESTS += $(TESTS_LIBYAML_MMSNAREPARSE)
+endif # HAVE_LIBYAML
+if ENABLE_IMTCP_TESTS
+TESTS += $(TESTS_MMSNAREPARSE_IMTCP)
+endif # ENABLE_IMTCP_TESTS
 if HAVE_VALGRIND
 TESTS += $(TESTS_MMSNAREPARSE_VALGRIND)
 endif
@@ -4571,6 +4601,9 @@ TESTS += $(TESTS_PGSQL_CONFIG)
 
 if ENABLE_PGSQL_TESTS
 TESTS += $(TESTS_PGSQL)
+if HAVE_LIBYAML
+TESTS += $(TESTS_LIBYAML_PGSQL)
+endif # HAVE_LIBYAML
 
 pgsql-long-syslogtag.log: pgsql-basic.log
 pgsql-basic-cnf6.log: pgsql-long-syslogtag.log
@@ -4579,10 +4612,18 @@ pgsql-template.log: pgsql-basic-threads-cnf6.log
 pgsql-template-cnf6.log: pgsql-template.log
 pgsql-actq-mt-withpause.log: pgsql-template-cnf6.log
 pgsql-template-threads-cnf6.log: pgsql-actq-mt-withpause.log
+pgsql-large-result.log: pgsql-template-threads-cnf6.log
+if HAVE_LIBYAML
+yaml-pgsql-large-result.log: pgsql-large-result.log
+endif # HAVE_LIBYAML
 if HAVE_VALGRIND
 TESTS += $(TESTS_PGSQL_VALGRIND)
 
-pgsql-basic-vg.log: pgsql-template-threads-cnf6.log
+if HAVE_LIBYAML
+pgsql-basic-vg.log: yaml-pgsql-large-result.log
+else
+pgsql-basic-vg.log: pgsql-large-result.log
+endif # HAVE_LIBYAML
 pgsql-template-vg.log: pgsql-basic-vg.log
 pgsql-basic-cnf6-vg.log: pgsql-template-vg.log
 pgsql-template-cnf6-vg.log: pgsql-basic-cnf6-vg.log

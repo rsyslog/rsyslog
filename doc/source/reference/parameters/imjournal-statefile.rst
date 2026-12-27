@@ -35,6 +35,15 @@ Defines where the module stores its persistent position in the journal. A relati
 path is created inside rsyslog's working directory; an absolute path is used as
 is.
 
+If the configuration has imjournal ``input()`` instances, the path is a
+directory with one state file per input. A regular file at that path, left by an
+earlier configuration without such instances, is replaced by the directory.
+
+.. versionchanged:: 8.2702.0
+   Anything else at that path, for example a FIFO or a device node, is no
+   longer removed. imjournal logs an error and cannot save its position until
+   the path is corrected.
+
 Module usage
 ------------
 .. _param-imjournal-module-statefile:

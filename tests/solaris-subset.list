@@ -168,6 +168,28 @@ skip yaml-omhttp-hup-during-post.sh
 skip imkafka-json-split-*
 skip yaml-imkafka-json-split-*
 
+# mmsnareparse cost for long descriptions: time ratio, covered on Linux.
+skip mmsnareparse-linear-scan.sh
+
+# mmsnareparse debug output: not platform-specific.
+skip mmsnareparse-debugjson.sh
+skip yaml-mmsnareparse-debugjson.sh
+
+# ompgsql result handling: needs a PostgreSQL server and Linux prlimit.
+skip pgsql-large-result.sh
+skip yaml-pgsql-large-result.sh
+
+# ommysql transaction replay: LD_PRELOAD of the client library, Linux only.
+skip mysql-txn-reconnect.sh
+
+# imhiredis POP errors: needs a Redis server.
+skip imhiredis-queue-pop-error.sh
+skip yaml-imhiredis-queue-pop-error.sh
+
+# imjournal state path: imjournal exists on Linux only.
+skip imjournal-statefile-multi-input.sh
+skip yaml-imjournal-statefile-multi-input.sh
+
 # omczmq template ownership at teardown: needs CZMQ and is a memory-ownership
 # check whose real oracle is the sanitizer lane on Linux.
 skip omczmq-template-teardown.sh

@@ -1,4 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+
+/* Concurrency & Locking
+ * ---------------------
+ * Each worker has its own PostgreSQL connection in wrkrInstanceData_t and is
+ * the only user of it, so no locking is needed. execPgSQL() reads all results
+ * of a statement before it returns; after an error it closes the connection,
+ * so no statement is ever started while results of another one are pending.
+ */
 /* ompgsql.c
  * This is the implementation of the build-in output module for PgSQL.
  *
@@ -178,12 +186,25 @@ static rsRetVal connectPgSQL(wrkrInstanceData_t *pWrkrData, int quiet) {
 
 static rsRetVal execPgSQL(wrkrInstanceData_t *pWrkrData, const char *sql, const char *operation) {
     PGconn *const conn = pWrkrData->f_hpgsql;
-    PGresult *const result = PQexec(conn, sql);
-    const ExecStatusType status = PQresultStatus(result);
-
-    if (status == PGRES_COMMAND_OK || status == PGRES_TUPLES_OK) {
-        PQclear(result);
-        return RS_RET_OK;
+    PGresult *result = NULL;
+    ExecStatusType status = PGRES_FATAL_ERROR;
+    int complete = 0;
+    /* Neither RETURNING rows nor asynchronous notifications are consumed
+     * by this output. Release them as they arrive, including across queries. */
+    if (PQsendQuery(conn, sql) && PQsetSingleRowMode(conn)) {
+        for (;;) {
+            result = PQgetResult(conn);
+            PGnotify *notification;
+            while ((notification = PQnotifies(conn)) != NULL) PQfreemem(notification);
+            if (result == NULL) {
+                if (complete && PQstatus(conn) == CONNECTION_OK) return RS_RET_OK;
+                break;
+            }
+            status = PQresultStatus(result);
+            if (status != PGRES_COMMAND_OK && status != PGRES_TUPLES_OK && status != PGRES_SINGLE_TUPLE) break;
+            complete = status != PGRES_SINGLE_TUPLE;
+            PQclear(result);
+        }
     }
 
     const char *const sqlState = result == NULL ? NULL : PQresultErrorField(result, PG_DIAG_SQLSTATE);
