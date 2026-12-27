@@ -513,6 +513,9 @@ cmd_fetch_index() {
   local tmp status code arch
   [[ "$url" == https://* ]] || die "HTTPS is required"
   [[ "$key_sha256" =~ ^[0-9a-f]{64}$ ]] || die "invalid public key SHA-256"
+  # Without architectures nothing would be fetched, and the plan would take
+  # an empty result for a never published prefix and rebuild everything.
+  [ "$#" -gt 0 ] || die "fetch-index needs at least one architecture"
   [ ! -e "$out_dir" ] || die "$out_dir already exists"
   tmp="$(mktemp -d)"
   # shellcheck disable=SC2064 # expand the temporary path now
