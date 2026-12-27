@@ -51,10 +51,12 @@ ENDisCompatibleWithFeature
 BEGINtryResume
     CODESTARTtryResume;
     if (getenv("RSYSLOG_TEST_RESUME_ERROR")) iRet = RS_RET_ERR;
+    if (getenv("RSYSLOG_TEST_UNAVAILABLE")) iRet = RS_RET_SUSPENDED;
 ENDtryResume
 
 BEGINbeginTransaction
     CODESTARTbeginTransaction;
+    if (getenv("RSYSLOG_TEST_UNAVAILABLE")) iRet = RS_RET_SUSPENDED;
     pWrkrData->reject = 0;
 ENDbeginTransaction
 BEGINdoAction
@@ -91,8 +93,9 @@ BEGINnewActInst
     CODESTARTnewActInst;
     (void)lst;
     CHKiRet(createInstance(&pData));
-    CODE_STD_STRING_REQUESTnewActInst(1);
+    CODE_STD_STRING_REQUESTnewActInst(2);
     CHKiRet(OMSRsetEntry(*ppOMSR, 0, (uchar *)strdup("RSYSLOG_FileFormat"), OMSR_NO_RQD_TPL_OPTS));
+    CHKiRet(OMSRsetEntry(*ppOMSR, 1, (uchar *)strdup("RSYSLOG_TraditionalFileFormat"), OMSR_NO_RQD_TPL_OPTS));
     CODE_STD_FINALIZERnewActInst;
 ENDnewActInst
 NO_LEGACY_CONF_parseSelectorAct

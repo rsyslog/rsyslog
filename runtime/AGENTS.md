@@ -128,6 +128,8 @@ collection, and process orchestration).
   suspends the action like any other failed resume.
   `tests/action-pending-replay.sh` checks that a local retry inside a
   transaction repeats all records since the last commit, not only the last.
+  `tests/action-multi-error.sh` (python3) checks that each error file record
+  of a batch holds the templates of its own message.
 - When changing exported symbols, update `runtime/Makefile.am` and ensure the library version script (if touched) remains consistent with existing SONAME policies.
 
 - Classic disk-queue serializer callback ABI and message round-trip coverage is

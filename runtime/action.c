@@ -1867,7 +1867,8 @@ static void ATTR_NONNULL() actionWriteErrorFile(action_t *__restrict__ const pTh
             char tplname[20];
             snprintf(tplname, sizeof(tplname), "template%d", j);
             tplname[sizeof(tplname) - 1] = '\0';
-            fjson_object_object_add(etry, tplname, fjson_object_new_string((char *)actParam(iparams, 1, i, j).param));
+            fjson_object_object_add(etry, tplname,
+                                    fjson_object_new_string((char *)actParam(iparams, pThis->iNumTpls, i, j).param));
         }
 
         char *const rendered = strdup((char *)fjson_object_to_json_string(etry));
