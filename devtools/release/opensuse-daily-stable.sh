@@ -25,18 +25,23 @@ die() {
 
 # OPENSUSE_LEAP_RELEASE selects the target; 16.0 keeps the original caller
 # as is.  The dist tag follows it: 16.0 -> .lp160, 16.1 -> .lp161, and the
-# build-only Tumbleweed target ("tumbleweed") -> .tw.
+# build-only Tumbleweed target ("tumbleweed") -> .tw, SLES 15 SP7
+# ("sles-15.7") -> .sles157.
 export OPENSUSE_LEAP_RELEASE="${OPENSUSE_LEAP_RELEASE:-16.0}"
 case "$OPENSUSE_LEAP_RELEASE" in
 	[1-9][0-9].[0-9])
 		opensuse_dist_tag=".lp${OPENSUSE_LEAP_RELEASE//./}"
 		export OPENSUSE_TARGET_NAME="openSUSE Leap $OPENSUSE_LEAP_RELEASE"
 		;;
+	sles-15.7)
+		opensuse_dist_tag=".sles157"
+		export OPENSUSE_TARGET_NAME="SUSE Linux Enterprise Server 15 SP7"
+		;;
 	tumbleweed)
 		opensuse_dist_tag=".tw"
 		export OPENSUSE_TARGET_NAME="openSUSE Tumbleweed"
 		;;
-	*) die "OPENSUSE_LEAP_RELEASE must look like 16.1 or be tumbleweed: $OPENSUSE_LEAP_RELEASE" ;;
+	*) die "OPENSUSE_LEAP_RELEASE must look like 16.1, tumbleweed or sles-15.7: $OPENSUSE_LEAP_RELEASE" ;;
 esac
 
 cmd_version() {

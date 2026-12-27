@@ -76,9 +76,20 @@ openSUSE Tumbleweed is a build-only test target
 (`opensuse_tumbleweed_daily_stable.yml`, `OPENSUSE_LEAP_RELEASE=tumbleweed`,
 dist tag `.tw`). It builds against Tumbleweed's current source RPM and keeps
 the packages as workflow artifacts; nothing is published to the archive.
-SLES 15 SP7 is not a target yet: its libraries are too old for the current
-feature set, so it follows once rsyslog builds against its own support
-libraries.
+SUSE Linux Enterprise Server 15 SP7 has its own workflow
+(`sles157_daily_stable.yml`, policy `sles157-daily-stable-policy.yml`,
+`OPENSUSE_LEAP_RELEASE=sles-15.7`, dist tag `.sles157`), dispatch-only until
+its first publication passed the install check. It publishes to
+`rpm/daily-stable/sles/15.7` as `archive-publication-sles-15.7`. SLES 15 SP7's
+own libestr/libfastjson/liblognorm are too old for current rsyslog, so it
+builds against our libraries from `rpm/libs/sles/15.7`. It builds in the free
+SLE BCI 15.7 image. The native spec is the public openSUSE Leap 15.6 source
+RPM, which is the SLE 15 rsyslog package that SLES 15 SP7 ships
+(8.2306.0-150600). Build dependencies that the BCI repository lacks
+(qpid-proton, civetweb, hiredis, czmq) come from SUSE Package Hub (openSUSE
+Backports for SLE 15 SP7). The add-on modules that need them therefore need
+Package Hub enabled on the target system as well. The workflow pins the
+signing keys of Package Hub and of the Leap 15.6 source repository.
 ## Archive layout and retention
 
 The repository URL ends in:
