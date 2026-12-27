@@ -42,6 +42,8 @@ collection, and process orchestration).
   `tests/yaml-jsonf-auto-leading-zero.sh` for RainerScript and YAML templates.
   They check leading-zero normalization (including all-zero strings), exact
   integer values beyond native integer ranges, and unchanged string controls.
+- `tests/queue-sampling-isolation.sh` checks independent sampling by global
+  action queues at equal and mixed intervals (imdiag required).
 - Local-graph full-queue input termination and accepted worker handoff have
   deterministic coverage in `tests/local-queue-input-force-term.sh` and
   `tests/local-queue-global-input-force-term.sh` (imdiag and impstats required).
