@@ -33,8 +33,9 @@ echo 'msgnum:0
  msgnum:1' > $RSYSLOG_DYNNAME.input
 echo 'msgnum:2' >> $RSYSLOG_DYNNAME.input
 
-# sleep a little to give rsyslog a chance to begin processing
-sleep 1
+# the first record must be read before the restart, else no state
+# is persisted and the restart proves nothing
+wait_file_lines $RSYSLOG_OUT_LOG 1
 
 # now stop and restart rsyslog so that the file info must be
 # persisted and read again on startup. Results should still be
@@ -62,14 +63,13 @@ echo 'msgnum:6
 msgnum:8' >> $RSYSLOG_DYNNAME.input
 #msgnum:8 must NOT be written as it is unfinished
 
-# give it time to finish
-sleep 1
+# shutdown_when_empty only proves empty queues, not that imfile has read
+# the data written above, so wait for the expected output first.
+wait_file_lines $RSYSLOG_OUT_LOG 4
 
 shutdown_when_empty # shut down rsyslogd when done processing messages
 wait_shutdown    # we need to wait until rsyslogd is finished!
 
-# give it time to write the output file
-sleep 1
 
 ## check if we have the correct number of messages
 

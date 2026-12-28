@@ -43,7 +43,9 @@ echo 'msgnum:4
 # as imfile waits whether or not there is a follow-up line that it needs
 # to combine.
 echo 'END OF TEST' >> $RSYSLOG_DYNNAME.input
-./msleep 200
+# shutdown_when_empty only proves empty queues, not that imfile has read
+# the data written above, so wait for the expected output first.
+wait_file_lines $RSYSLOG_OUT_LOG 3
 
 shutdown_when_empty # shut down rsyslogd when done processing messages
 wait_shutdown    # we need to wait until rsyslogd is finished!
