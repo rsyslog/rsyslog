@@ -6,6 +6,9 @@
 # Verify IPv6 UDP forwarding to a non-standard receiver port. The receiver and
 # sender-side tcpflood listener both publish dynamic ports via port files;
 # success is proved by receiving the full ordered sequence over UDP.
+# The UDP hop gives no delivery signal, so before either instance is stopped
+# the test waits until the receiver's output file has all lines; if they
+# never arrive, that wait fails the test after the harness timeout.
 echo ===============================================================================
 echo \[sndrcv_udp_nonstdpt_v6.sh\]: testing sending and receiving via udp
 

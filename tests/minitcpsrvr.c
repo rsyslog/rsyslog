@@ -67,6 +67,7 @@ int targetPort = -1;
 char *portFileName = NULL;
 char *waitListenFileName = NULL;
 char *waitReadFileName = NULL;
+char *offlineReleaseFileName = NULL;
 char *keepRunningFileName = NULL;
 char *listenReadyFileName = NULL;
 char *acceptReadyFileName = NULL;
@@ -87,7 +88,8 @@ static void usage(void) {
     fprintf(stderr,
             "usage: minitcpsrv [-E] [-R] [-b receiveBufferBytes] [-r response] [-w listenFile] [-L listenReadyFile] "
             "[-A acceptReadyFile] "
-            "[-Q readReleaseFile] [-K keepRunningFile] -t ip-addr -p port -P portFile -f outfile\n"
+            "[-Q readReleaseFile] [-O offlineReleaseFile] [-K keepRunningFile] "
+            "-t ip-addr -p port -P portFile -f outfile\n"
             "-E reserves an exclusive offline port; requires -w and cannot be combined with -R\n");
     exit(1);
 }
@@ -177,6 +179,23 @@ static void waitForReadRelease(void) {
     fprintf(stderr, "minitcpsrv read release file %s found\n", waitReadFileName);
 }
 
+/* After a simulated connection drop (-D/-B), stay offline until the test
+ * creates this file. A test that inspects the offline state can thus finish
+ * its checks first and is not bound to a fixed -S offline period, which a
+ * late-scheduled probe can miss. The wait happens after the -S sleep, if
+ * any. The file is not removed, so later drops are released immediately.
+ * The calling test bounds the wait: it terminates this helper on exit.
+ */
+static void waitForOfflineRelease(void) {
+    if (offlineReleaseFileName == NULL) return;
+
+    fprintf(stderr, "minitcpsrv stays offline until release file %s exists\n", offlineReleaseFileName);
+    while (access(offlineReleaseFileName, F_OK) != 0) {
+        usleep(10000);
+    }
+    fprintf(stderr, "minitcpsrv offline release file %s found\n", offlineReleaseFileName);
+}
+
 static void setReceiveBuffer(int socket_fd) {
     if (receiveBufferSize > 0 &&
         setsockopt(socket_fd, SOL_SOCKET, SO_RCVBUF, &receiveBufferSize, sizeof(receiveBufferSize)) != 0) {
@@ -258,7 +277,7 @@ int main(int argc, char *argv[]) {
     memset(fds, 0, sizeof(fds));
     memset(buffer_offs, 0, sizeof(buffer_offs));
 
-    while ((opt = getopt(argc, argv, "aA:b:B:D:EK:L:Q:Rr:t:p:P:f:s:S:w:")) != -1) {
+    while ((opt = getopt(argc, argv, "aA:b:B:D:EK:L:O:Q:Rr:t:p:P:f:s:S:w:")) != -1) {
         switch (opt) {
             case 'a':  // abort listener: act like the server has died (shutdown and re-open listen socket)
                 abortListener = 1;
@@ -300,6 +319,9 @@ int main(int argc, char *argv[]) {
                 break;
             case 'K':
                 keepRunningFileName = optarg;
+                break;
+            case 'O':  // stay offline after a connection drop until this file exists
+                offlineReleaseFileName = optarg;
                 break;
             case 'Q':
                 waitReadFileName = optarg;
@@ -481,6 +503,7 @@ int main(int argc, char *argv[]) {
                     if (sleepAfterConnDrop > 0) {
                         sleep(sleepAfterConnDrop);
                     }
+                    waitForOfflineRelease();
                     if (abortListener) {
                         /* holdFd still owns the port, so the new listener
                          * gets the same port and no other test can take it.

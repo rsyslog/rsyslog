@@ -9,9 +9,12 @@
 # (fed by tcpflood, 50 messages) to that port with a plain UDP action.
 # Oracle: after both instances are shut down the receiver's output must hold
 # the sequence 1..50 (seq_check 1 50).
-# Timing assumption: UDP can lose datagrams, so the send rate is limited
-# (-b1 -W1) and the test sleeps 5 seconds after sending so that every datagram
-# has reached the receiver's input buffers before shutdown drains them. A
+# Synchronization: the UDP hop gives no delivery signal, so before either
+# instance is stopped the test waits until the receiver's output file has
+# all 50 lines (wait_file_lines). Stopping the sender earlier could drop
+# messages that are still on their way. If the lines never arrive, the wait
+# fails the test after the harness timeout; that bound is hang protection
+# only. UDP can lose datagrams, so the send rate is limited (-b1 -W1); a
 # failure therefore points to a real problem only if it is reproducible.
 # Skipped unless run as root (historic requirement of this test).
 # added 2009-11-11 by Rgerhards
