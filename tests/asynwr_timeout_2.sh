@@ -32,7 +32,8 @@ startup
 # send 35555 messages, make sure file size is not a multiple of
 # 4K, the buffer size!
 tcpflood -m 35555
-sleep 4 # wait for output writer to write and empty buffer
+# the flush timeout must write the buffer without a shutdown
+wait_seq_check 0 35554
 shutdown_when_empty # shut down rsyslogd when done processing messages
 wait_shutdown       # and wait for it to terminate
 seq_check 0 35554
