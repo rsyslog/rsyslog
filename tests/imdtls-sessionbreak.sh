@@ -69,9 +69,13 @@ wait_queueempty
 # session is left instead of sampling once; a session that never goes
 # away still fails after 60 seconds.
 check_command_available netstat
-for ((i = 0; i < 600; i++)); do
-	netstatresult=$(netstat --all --program 2>&1 | grep "ESTABLISHED" | grep "$(cat "$RSYSLOG_PIDBASE.pid")" | grep "$PORT_RCVR")
-	if [[ "$netstatresult" == "" ]]; then
+# The bound is wall-clock time: netstat can take seconds per call.
+# --numeric avoids name lookups, which made single calls take up to
+# 30 seconds; the patterns below match numeric output as well.
+deadline=$(( $(date +%s) + 60 ))
+while :; do
+	netstatresult=$(netstat --all --program --numeric 2>&1 | grep "ESTABLISHED" | grep "$(cat "$RSYSLOG_PIDBASE.pid")" | grep "$PORT_RCVR")
+	if [[ "$netstatresult" == "" ]] || [ "$(date +%s)" -ge "$deadline" ]; then
 		break
 	fi
 	./msleep 100
