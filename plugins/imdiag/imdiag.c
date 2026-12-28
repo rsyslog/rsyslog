@@ -1072,6 +1072,7 @@ static rsRetVal local_queue_redirect_test(tcps_sess_t *pSess) {
     rsRetVal shutdown_result;
     const char *outcome;
     int producer_created = 0;
+    int waited_ms;
     DEFiRet;
 
     if (runConf->pMsgQueue == NULL || runConf->pMsgQueue->local == NULL ||
@@ -1079,7 +1080,15 @@ static rsRetVal local_queue_redirect_test(tcps_sess_t *pSess) {
         CHKiRet(sendResponse(pSess, "ERROR: redirect fixture requires a fresh local main queue\n"));
         FINALIZE;
     }
+    /* Startup messages become visible in the output before the queue counts them
+     * as finished. Wait for that, or they would be charged to this fixture. The
+     * deadline is only a watchdog, as below. */
     qqueueLocalGetSnapshot(runConf->pMsgQueue, &baseline);
+    for (waited_ms = 0; baseline.outstanding != 0; waited_ms += 10) {
+        if (waited_ms >= LOCAL_QUEUE_REDIRECT_GATE_TIMEOUT_MS) ABORT_FINALIZE(RS_RET_TIMED_OUT);
+        srSleep(0, 10000);
+        qqueueLocalGetSnapshot(runConf->pMsgQueue, &baseline);
+    }
     CHKiRet(localQueueSubmitFixtureCreate(&submit_result.message, 1));
     qqueueLocalTestRedirectArm();
     if (pthread_create(&producer, NULL, localQueueRedirectSubmit, &submit_result) != 0) ABORT_FINALIZE(RS_RET_ERR);

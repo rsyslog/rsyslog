@@ -23,6 +23,11 @@ if [[ "$TSAN_OPTIONS" != *"symbolize="* ]]; then
 	export TSAN_OPTIONS="$TSAN_OPTIONS:symbolize=0"
 fi
 
+# The two action queues use old-style directives, so the testbench default for
+# the enqueue timeout does not reach them. They would drop a message after
+# only 50 ms with a full queue, which happens on a busy machine. Every sequence
+# number is required, so wait up to 30 seconds instead. The limit only bounds
+# a hang; a normal run does not wait for it.
 generate_conf
 add_conf '
 module(load="../plugins/imtcp/.libs/imtcp")
@@ -58,11 +63,13 @@ action(type="mmnormalize" turbo="on" rule="rule=: msgnum:%num:number%:")
 $ActionQueueType LinkedList
 $ActionQueueWorkerThreads 2
 $ActionQueueDequeueBatchSize 1
+$ActionQueueTimeoutEnqueue 30000
 $ActionOmrulesetRulesetName target1
 *.* :omruleset:
 $ActionQueueType LinkedList
 $ActionQueueWorkerThreads 2
 $ActionQueueDequeueBatchSize 1
+$ActionQueueTimeoutEnqueue 30000
 $ActionOmrulesetRulesetName target2
 *.* :omruleset:
 call copy
