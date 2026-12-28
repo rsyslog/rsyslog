@@ -164,6 +164,9 @@ typedef struct _instanceData {
     sbool localQualified; /* preopened synchronous stream; cancellation cleanup owns mutWrite */
     modConfData_t *localModConf; /* borrowed resolved module configuration, including legacy instances */
     pthread_mutex_t mutWrite; /**< guard against multiple instances writing to single file */
+    pthread_cond_t condHUPDone; /**< signaled under mutWrite when a HUP has been processed */
+    int nHUPWaiting; /**< number of HUP requests that wait for or hold mutWrite */
+    DEF_ATOMIC_HELPER_MUT(mutHUPWaiting);
     uchar *fname; /**< file or template name (display only) */
     uchar *tplName; /**< name of assigned template */
     uchar *dynaFileBasePath; /**< normalized constant base path for dynafile templates */
@@ -1383,6 +1386,9 @@ BEGINcreateInstance
     pData->localModConf = loadModConf;
     pData->bAddLF = 1;
     pthread_mutex_init(&pData->mutWrite, NULL);
+    pthread_cond_init(&pData->condHUPDone, NULL);
+    pData->nHUPWaiting = 0;
+    INIT_ATOMIC_HELPER_MUT(pData->mutHUPWaiting);
 ENDcreateInstance
 
 
@@ -1415,6 +1421,8 @@ BEGINfreeInstance
         free(pData->cryprovName);
         free(pData->cryprovNameFull);
     }
+    DESTROY_ATOMIC_HELPER_MUT(pData->mutHUPWaiting);
+    pthread_cond_destroy(&pData->condHUPDone);
     pthread_mutex_destroy(&pData->mutWrite);
 ENDfreeInstance
 
@@ -1483,6 +1491,17 @@ BEGINcommitTransaction
 
     pthread_mutex_lock(&pData->mutWrite);
     pthread_cleanup_push(localCommitCancel, pData);
+
+    /* Concurrency & Locking: a pthread mutex is not fair, so with many
+     * workers a HUP could wait behind an unbounded number of batches. A
+     * worker that sees a pending HUP therefore gives mutWrite back and
+     * waits until the HUP is done. The HUP then waits for at most the one
+     * batch that is in progress. The wait is a cancellation point; the
+     * cleanup handler above releases mutWrite, which the wait re-acquires
+     * before it acts on a cancel request. */
+    while (ATOMIC_LOAD_32BIT(&pData->nHUPWaiting, &pData->mutHUPWaiting) > 0) {
+        pthread_cond_wait(&pData->condHUPDone, &pData->mutWrite);
+    }
 
     for (i = 0; i < nParams; ++i) {
         localRet = writeFile(pData, pParams, i);
@@ -2050,6 +2069,8 @@ static rsRetVal resetConfigVariables(uchar __attribute__((unused)) * pp, void __
 
 BEGINdoHUP
     CODESTARTdoHUP;
+    /* announce the HUP before we wait for the lock, see commitTransaction */
+    ATOMIC_INC(&pData->nHUPWaiting, &pData->mutHUPWaiting);
     pthread_mutex_lock(&pData->mutWrite);
     if (pData->bDynamicName) {
         dynaFileFreeCacheEntries(pData);
@@ -2059,6 +2080,8 @@ BEGINdoHUP
         }
         if (pData->localQualified) iRet = local_queue_prepare_action(pData);
     }
+    ATOMIC_DEC(&pData->nHUPWaiting, &pData->mutHUPWaiting);
+    pthread_cond_broadcast(&pData->condHUPDone);
     pthread_mutex_unlock(&pData->mutWrite);
 ENDdoHUP
 
