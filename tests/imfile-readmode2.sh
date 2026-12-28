@@ -1,5 +1,20 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
+# Check imfile ReadMode="2" (indented lines continue the previous message)
+# when the file grows while it is monitored (see
+# https://github.com/rsyslog/rsyslog/issues/144).
+# The file starts with msgnum 0, an indented msgnum 1 and msgnum 2. After
+# startup an unindented msgnum 3, an indented msgnum 4 and msgnum 5 are
+# appended.
+# Oracle: after shutdown the output has exactly 3 messages (0 with 1, 2,
+# and 3 with 4) and contains msgnum 1 to 4. msgnum 5 must not be written:
+# in ReadMode 2 a message ends only when the next unindented line arrives.
+# Synchronization: an empty queue does not show that imfile has read the
+# appended lines, so before shutdown the test waits for the 3 output lines
+# (wait_file_lines); if they never appear, the test fails after the harness
+# timeout. The 500 ms sleep after startup only makes it likely that the
+# append happens while imfile already reads the file; the oracle does not
+# depend on it.
 # This is part of the rsyslog testbench, licensed under ASL 2.0
 #export RSYSLOG_DEBUG="debug nologfuncflow noprintmutexaction stdout"
 #export RSYSLOG_DEBUGLOG="log"

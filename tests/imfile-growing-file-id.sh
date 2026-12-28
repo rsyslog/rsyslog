@@ -6,6 +6,10 @@
 # Grow one watched file across four daemon runs, from an inode-only state
 # ID to a hashed ID. Each state check requires one state file. After the
 # last shutdown, the output must contain sequence 0 through 1999.
+# Synchronization: an empty queue does not show that imfile has read the
+# file, so before each shutdown the test waits until the expected number of
+# lines is in the output (wait_file_lines); if they never appear, the test
+# fails after the harness timeout.
 . ${srcdir:=.}/diag.sh init
 . $srcdir/diag.sh check-inotify-only
 generate_conf
