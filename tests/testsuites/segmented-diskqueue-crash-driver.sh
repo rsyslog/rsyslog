@@ -6,19 +6,6 @@
 # acknowledged sequence; duplicates are allowed by checkpoint replay. The
 # post-unlink oracle polls durable state because output becomes visible before
 # the completing worker finishes the pending-delete state transaction.
-# Optional SEGDISK_EMPTY_ACTIVE_SUFFIX (open or recover): after the last crash
-# an empty file with that suffix is created for the reserved active segment,
-# as a power loss leaves it when the file exists but its header never reached
-# the disk. Only meaningful with the reservation-published point, where no
-# file exists for that ID. Recovery must deliver the full sequence, and the
-# reader must get past the empty file: the store removes it once the commit
-# position has passed it, so the test polls, bounded by TB_TEST_TIMEOUT, until
-# no file is left for that ID. A reader that stalls on the file never removes
-# it and reports "could not validate segment metadata" without pause, which
-# fills the log and the queue quickly. To end such a run at once, the
-# recovery instance's stderr goes to a file and the poll also stops when that
-# report shows up there; the instance is then killed. That stderr check is
-# an early abort only. The oracle is the removed file and the sequence.
 . ${srcdir:=.}/diag.sh init
 check_command_available python3
 require_plugin omtesting
@@ -83,6 +70,19 @@ for ((repeat = 2; repeat <= SEGDISK_FAULT_REPEATS; ++repeat)); do
 	crash_once
 done
 
+# Optional SEGDISK_EMPTY_ACTIVE_SUFFIX (open or recover): after the last crash
+# an empty file with that suffix is created for the reserved active segment,
+# as a power loss leaves it when the file exists but its header never reached
+# the disk. Only meaningful with the reservation-published point, where no
+# file exists for that ID. Recovery must deliver the full sequence, and the
+# reader must get past the empty file: the store removes it once the commit
+# position has passed it, so the test polls, bounded by TB_TEST_TIMEOUT, until
+# no file is left for that ID. A reader that stalls on the file never removes
+# it and reports "could not validate segment metadata" without pause, which
+# fills the log and the queue quickly. To end such a run at once, the
+# recovery instance's stderr goes to a file and the poll also stops when that
+# report shows up there; the instance is then killed. That stderr check is
+# an early abort only. The oracle is the removed file and the sequence.
 if [ -n "${SEGDISK_EMPTY_ACTIVE_SUFFIX:-}" ]; then
 	python3 "$srcdir/segdisk-inspect.py" "$SPOOL_DIR/mainq.segq" >"${RSYSLOG_DYNNAME}.crashed.json"
 	active_id=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(max((s for s in d["state_slots"] if s["valid"]), key=lambda s: s["generation"])["active_segment"])' \
