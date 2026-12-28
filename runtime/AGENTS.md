@@ -92,6 +92,11 @@ collection, and process orchestration).
   x509/name check: only the real subject CN attribute may authorize a peer,
   never `CN=` text inside another attribute, with PrioritizeSAN off and on
   (GnuTLS tests and imtcp required).
+- `tests/imtcp-tls-gtls-permitexpired-unknown-ca.sh` (RainerScript) and
+  `tests/yaml-imtcp-tls-gtls-permitexpired-unknown-ca.sh` (YAML) cover
+  `gtlsChkPeerCertValidity()` in `nsd_gtls.c`: PermitExpiredCerts tolerates
+  only the expiry; an expired certificate that is also self-signed, forged or
+  revoked is refused (GnuTLS tests, imtcp and the openssl tool required).
 - `tests/imtcp-tls-gtls-prioritize-san-types.sh` (RainerScript) and
   `tests/yaml-imtcp-tls-gtls-prioritize-san-types.sh` (YAML) cover the
   `nsd_gtls.c` SAN scan with PrioritizeSAN on: SANs of any type (e.g. URI)

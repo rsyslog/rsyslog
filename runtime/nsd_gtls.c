@@ -100,6 +100,11 @@ static gnutls_dh_params_t dh_params; /**< server DH parameters for anon mode */
  *   again until global teardown, so sessions use them without the lock.
  * - gtlsGlblExit() requires that all sessions of this driver have ended; it
  *   frees anoncredSrv and then, under the lock, dh_params if generated.
+ * - GnuTLS before 3.4 only (mutVerifyFlags, defined next to the verification
+ *   code): sessions of a listener share the credentials and their verify flags.
+ *   Every verification of a peer chain must hold mutVerifyFlags. Whoever sets
+ *   other flags, as the check for PermitExpiredCerts does, must restore the
+ *   default before unlocking. Newer versions do not touch the shared flags.
  */
 static pthread_mutex_t mutDhParams = PTHREAD_MUTEX_INITIALIZER;
 static int bDhParamsReady = 0; /**< guarded by mutDhParams */
@@ -1389,6 +1394,105 @@ static void gtlsLogInvalidCertInfo(nsd_gtls_t *const pThis, const int errCode) {
 }
 
 
+/* gnutls_certificate_get_trust_list() exists since GnuTLS 3.4.0. Older versions
+ * need the verify flags of the credentials instead, which all sessions of a
+ * listener share, so there all verifications are serialized.
+ */
+#if GNUTLS_VERSION_NUMBER < 0x030400
+static pthread_mutex_t mutVerifyFlags = PTHREAD_MUTEX_INITIALIZER;
+#endif
+
+/* Let GnuTLS verify the certificate chain of the peer. Returns the GnuTLS status in *pStatus. */
+static rsRetVal gtlsVerifyPeerChain(nsd_gtls_t *const pThis, unsigned *const pStatus) {
+    int gnuRet;
+    DEFiRet;
+
+#ifdef EXTENDED_CERT_CHECK_AVAILABLE
+    if (pThis->dataTypeCheck != GTLS_NONE) { /* we have configured data to check in addition to cert */
+        gnutls_typed_vdata_st data;
+        data.type = GNUTLS_DT_KEY_PURPOSE_OID;
+        data.data = (uchar *)(pThis->bIsInitiator ? GNUTLS_KP_TLS_WWW_SERVER : GNUTLS_KP_TLS_WWW_CLIENT);
+        data.size = ustrlen(data.data);
+        CHKgnutls(gnutls_certificate_verify_peers(pThis->sess, &data, 1, pStatus));
+        FINALIZE;
+    }
+#endif
+    CHKgnutls(gnutls_certificate_verify_peers2(pThis->sess, pStatus));
+
+finalize_it:
+    RETiRet;
+}
+
+/* Verify the peer chain again with all time checks disabled.
+ * GnuTLS stops evaluating a chain once it finds an expired certificate, so
+ * when it reports EXPIRED it may not have checked the signatures above that
+ * certificate nor the CRLs. PermitExpiredCerts must only waive the expiry,
+ * so before an expired chain is accepted it is verified once more against
+ * the same trust list (CAs and CRLs) with time checks off. Any status other
+ * than 0 rejects the peer. Returns the GnuTLS status in *pStatus.
+ */
+#if GNUTLS_VERSION_NUMBER >= 0x030400
+static rsRetVal gtlsVerifyChainIgnoringTime(nsd_gtls_t *const pThis,
+                                            const gnutls_datum_t *const cert_list,
+                                            const unsigned cert_list_size,
+                                            unsigned *const pStatus) {
+    gnutls_x509_trust_list_t tlist = NULL;
+    gnutls_x509_crt_t *crts = NULL;
+    unsigned nCrts = 0;
+    int gnuRet;
+    DEFiRet;
+
+    *pStatus = GNUTLS_CERT_INVALID;
+    gnutls_certificate_get_trust_list(pThis->xcred, &tlist); /* owned by xcred */
+    CHKmalloc(crts = calloc(cert_list_size, sizeof(gnutls_x509_crt_t)));
+    for (nCrts = 0; nCrts < cert_list_size; ++nCrts) {
+        CHKgnutls(gnutls_x509_crt_init(&crts[nCrts]));
+        gnuRet = gnutls_x509_crt_import(crts[nCrts], &cert_list[nCrts], GNUTLS_X509_FMT_DER);
+        if (gnuRet != 0) {
+            gnutls_x509_crt_deinit(crts[nCrts]);
+            ABORT_FINALIZE(RS_RET_TLS_CERT_ERR);
+        }
+    }
+    const unsigned flags = GNUTLS_VERIFY_DISABLE_TIME_CHECKS | GNUTLS_VERIFY_DISABLE_TRUSTED_TIME_CHECKS;
+    #ifdef EXTENDED_CERT_CHECK_AVAILABLE
+    if (pThis->dataTypeCheck != GTLS_NONE) {
+        gnutls_typed_vdata_st data;
+        data.type = GNUTLS_DT_KEY_PURPOSE_OID;
+        data.data = (uchar *)(pThis->bIsInitiator ? GNUTLS_KP_TLS_WWW_SERVER : GNUTLS_KP_TLS_WWW_CLIENT);
+        data.size = ustrlen(data.data);
+        CHKgnutls(gnutls_x509_trust_list_verify_crt2(tlist, crts, nCrts, &data, 1, flags, pStatus, NULL));
+    } else
+    #endif
+    {
+        CHKgnutls(gnutls_x509_trust_list_verify_crt2(tlist, crts, nCrts, NULL, 0, flags, pStatus, NULL));
+    }
+
+finalize_it:
+    if (crts != NULL) {
+        for (unsigned j = 0; j < nCrts; ++j) gnutls_x509_crt_deinit(crts[j]);
+        free(crts);
+    }
+    RETiRet;
+}
+#else
+static rsRetVal gtlsVerifyChainIgnoringTime(nsd_gtls_t *const pThis,
+                                            const gnutls_datum_t *const cert_list ATTR_UNUSED,
+                                            const unsigned cert_list_size ATTR_UNUSED,
+                                            unsigned *const pStatus) {
+    DEFiRet;
+
+    *pStatus = GNUTLS_CERT_INVALID;
+    pthread_mutex_lock(&mutVerifyFlags);
+    gnutls_certificate_set_verify_flags(pThis->xcred,
+                                        GNUTLS_VERIFY_DISABLE_TIME_CHECKS | GNUTLS_VERIFY_DISABLE_TRUSTED_TIME_CHECKS);
+    iRet = gtlsVerifyPeerChain(pThis, pStatus);
+    gnutls_certificate_set_verify_flags(pThis->xcred, 0); /* the default; not set anywhere else */
+    pthread_mutex_unlock(&mutVerifyFlags);
+    RETiRet;
+}
+#endif
+
+
 /* Verify the validity of the remote peer's certificate.
  * rgerhards, 2008-05-21
  */
@@ -1419,33 +1523,75 @@ static rsRetVal gtlsChkPeerCertValidity(nsd_gtls_t *pThis) {
         free(peer);
         ABORT_FINALIZE(RS_RET_TLS_NO_CERT);
     }
-#ifdef EXTENDED_CERT_CHECK_AVAILABLE
-    if (pThis->dataTypeCheck == GTLS_NONE) {
-#endif
-        CHKgnutls(gnutls_certificate_verify_peers2(pThis->sess, &stateCert));
-#ifdef EXTENDED_CERT_CHECK_AVAILABLE
-    } else { /* we have configured data to check in addition to cert */
-        gnutls_typed_vdata_st data;
-        data.type = GNUTLS_DT_KEY_PURPOSE_OID;
-        if (pThis->bIsInitiator) { /* client mode */
-            data.data = (uchar *)GNUTLS_KP_TLS_WWW_SERVER;
-        } else { /* server mode */
-            data.data = (uchar *)GNUTLS_KP_TLS_WWW_CLIENT;
-        }
-        data.size = ustrlen(data.data);
-        CHKgnutls(gnutls_certificate_verify_peers(pThis->sess, &data, 1, &stateCert));
-    }
+#if GNUTLS_VERSION_NUMBER < 0x030400
+    pthread_mutex_lock(&mutVerifyFlags);
+    iRet = gtlsVerifyPeerChain(pThis, &stateCert);
+    pthread_mutex_unlock(&mutVerifyFlags);
+    CHKiRet(iRet);
+#else
+    CHKiRet(gtlsVerifyPeerChain(pThis, &stateCert));
 #endif
 
     if (stateCert & GNUTLS_CERT_INVALID) {
         /* Default abort code */
         iAbortCode = RS_RET_CERT_INVALID;
 
-        /* provide error details if we have them */
-        if (stateCert & GNUTLS_CERT_EXPIRED) {
+        /* provide error details if we have them. An expired certificate is
+         * only tolerated (PermitExpiredCerts on/warn) when expiry is the sole
+         * reason GnuTLS gives: any other reason (unknown signer, revoked,
+         * ...) must still reject the peer.
+         */
+        const unsigned otherReasons = stateCert & ~(unsigned)(GNUTLS_CERT_INVALID | GNUTLS_CERT_EXPIRED);
+        pszErrCause = NULL;
+        if (otherReasons & GNUTLS_CERT_SIGNER_NOT_FOUND) {
+            pszErrCause = "signer not found";
+            bAbort = RSTRUE;
+        } else if (otherReasons & GNUTLS_CERT_SIGNER_NOT_CA) {
+            pszErrCause = "signer is not a CA";
+            bAbort = RSTRUE;
+        } else if (otherReasons & GNUTLS_CERT_INSECURE_ALGORITHM) {
+            pszErrCause = "insecure algorithm";
+            bAbort = RSTRUE;
+        } else if (otherReasons & GNUTLS_CERT_REVOKED) {
+            pszErrCause = "certificate revoked";
+            bAbort = RSTRUE;
+            iAbortCode = RS_RET_CERT_REVOKED;
+#ifdef EXTENDED_CERT_CHECK_AVAILABLE
+        } else if (otherReasons & GNUTLS_CERT_PURPOSE_MISMATCH) {
+            pszErrCause = "key purpose OID does not match";
+            bAbort = RSTRUE;
+#endif
+        } else if (otherReasons != 0 || !(stateCert & GNUTLS_CERT_EXPIRED)) {
+            pszErrCause = "GnuTLS returned no specific reason";
+            dbgprintf(
+                "GnuTLS returned no specific reason for GNUTLS_CERT_INVALID, certificate "
+                "status is %d\n",
+                stateCert);
+            bAbort = RSTRUE;
+        }
+
+        if (!bAbort && (stateCert & GNUTLS_CERT_EXPIRED)) {
             dbgprintf("GnuTLS returned GNUTLS_CERT_EXPIRED, handling mode %d ...\n", pThis->permitExpiredCerts);
+            if (pThis->permitExpiredCerts != GTLS_EXPIRED_DENY) {
+                /* expiry may be waived, but nothing else: re-check the whole
+                 * chain (signatures, CRLs) without time checks */
+                unsigned stateNoTime;
+                if (gtlsVerifyChainIgnoringTime(pThis, cert_list, cert_list_size, &stateNoTime) != RS_RET_OK ||
+                    stateNoTime != 0) {
+                    dbgprintf("expired chain fails verification without time checks, status %u\n", stateNoTime);
+                    bAbort = RSTRUE;
+                    if (stateNoTime & GNUTLS_CERT_REVOKED) {
+                        pszErrCause = "certificate expired and revoked";
+                        iAbortCode = RS_RET_CERT_REVOKED;
+                    } else {
+                        pszErrCause = "certificate expired and its chain is not valid";
+                    }
+                }
+            }
             /* Handle expired certs */
-            if (pThis->permitExpiredCerts == GTLS_EXPIRED_DENY) {
+            if (bAbort) {
+                /* already rejected above */
+            } else if (pThis->permitExpiredCerts == GTLS_EXPIRED_DENY) {
                 bAbort = RSTRUE;
                 iAbortCode = RS_RET_CERT_EXPIRED;
             } else if (pThis->permitExpiredCerts == GTLS_EXPIRED_WARN) {
@@ -1454,32 +1600,7 @@ static rsRetVal gtlsChkPeerCertValidity(nsd_gtls_t *pThis) {
             } else {
                 dbgprintf("GnuTLS returned GNUTLS_CERT_EXPIRED, but expired certs are permitted.\n");
             }
-            pszErrCause = "certificate expired";
-        } else if (stateCert & GNUTLS_CERT_SIGNER_NOT_FOUND) {
-            pszErrCause = "signer not found";
-            bAbort = RSTRUE;
-        } else if (stateCert & GNUTLS_CERT_SIGNER_NOT_CA) {
-            pszErrCause = "signer is not a CA";
-            bAbort = RSTRUE;
-        } else if (stateCert & GNUTLS_CERT_INSECURE_ALGORITHM) {
-            pszErrCause = "insecure algorithm";
-            bAbort = RSTRUE;
-        } else if (stateCert & GNUTLS_CERT_REVOKED) {
-            pszErrCause = "certificate revoked";
-            bAbort = RSTRUE;
-            iAbortCode = RS_RET_CERT_REVOKED;
-#ifdef EXTENDED_CERT_CHECK_AVAILABLE
-        } else if (stateCert & GNUTLS_CERT_PURPOSE_MISMATCH) {
-            pszErrCause = "key purpose OID does not match";
-            bAbort = RSTRUE;
-#endif
-        } else {
-            pszErrCause = "GnuTLS returned no specific reason";
-            dbgprintf(
-                "GnuTLS returned no specific reason for GNUTLS_CERT_INVALID, certificate "
-                "status is %d\n",
-                stateCert);
-            bAbort = RSTRUE;
+            if (pszErrCause == NULL) pszErrCause = "certificate expired";
         }
     }
 

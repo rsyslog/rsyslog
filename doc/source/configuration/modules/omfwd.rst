@@ -1032,6 +1032,10 @@ It can have one of the following values:
 
 -  warn = Expired certificates are allowed but warning will be logged
 
+``on`` and ``warn`` tolerate only the expiry. A server certificate that is
+expired and also fails another check (for example, it is not issued by a
+trusted CA, its chain is not valid, or it is revoked) is still refused.
+
 
 StreamDriverPermittedPeers
 ^^^^^^^^^^^^^^^^^^^^^^^^^^

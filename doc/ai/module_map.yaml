@@ -281,6 +281,7 @@ netstream_driver_api:
     - Every NSD driver implementation must provide SetTlsCAExtraFiles(), returning its normal unsupported-setting result when it cannot load additional CA sources.
     - The ossl driver accepts comma-separated file lists or strict pkcs11: URI lists; the other current drivers reject non-null extra CA sources as unsupported.
     - nsd_gtls generates the anon server DH parameters when an authMode "anon" listener is set up (never during a handshake, where a peer timeout could expire), guarded by the file-static mutex mutDhParams; after that they are read-only until driver teardown, which requires all sessions to have ended.
+    - With GnuTLS before 3.4, nsd_gtls serializes every peer chain verification with the file-static mutex mutVerifyFlags, because the re-check of an expired chain without time checks sets verify flags on the credentials that all sessions of a listener share. Any new verification call must hold the mutex, and code that changes the flags must restore them to 0 before unlocking. GnuTLS 3.4 and later uses a private trust-list check and needs no lock.
 
 omfile:
   paths: ["plugins/omfile/"]
