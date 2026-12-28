@@ -58,6 +58,8 @@ cat > ${RSYSLOG_DYNNAME}.spool/pod-name2578_namespace-name2578_container-name257
 EOF
 
 startup
+# an empty queue does not show that imfile has read the record
+wait_content '"testid": *2578[^0-9]' $RSYSLOG_OUT_LOG
 wait_queueempty
 shutdown_when_empty
 wait_shutdown

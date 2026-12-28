@@ -73,6 +73,8 @@ startup
 cat > "${RSYSLOG_DYNNAME}.spool/pod-name1_namespace-name1_container-name1-id1.log" <<EOF
 {"log":"{\"message\":\"HEAD1 / 200 1ms - 9.0B\"}\\n","stream":"stdout","time":"2018-04-06T17:26:34.492083106Z","testid":1}
 EOF
+# an empty queue does not show that imfile has read the record
+wait_content '"testid": *1[^0-9]' "$RSYSLOG_OUT_LOG"
 wait_queueempty
 
 # Rotate the projected token. Waiting 1.2 seconds exceeds the module-level
@@ -83,6 +85,7 @@ printf 'token-v2' > "$token_file"
 cat > "${RSYSLOG_DYNNAME}.spool/pod-name2_namespace-name2_container-name2-id2.log" <<EOF
 {"log":"{\"message\":\"HEAD2 / 200 1ms - 9.0B\"}\\n","stream":"stdout","time":"2018-04-06T17:26:34.492083106Z","testid":2}
 EOF
+wait_content '"testid": *2[^0-9]' "$RSYSLOG_OUT_LOG"
 wait_queueempty
 
 shutdown_when_empty

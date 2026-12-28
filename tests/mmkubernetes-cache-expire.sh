@@ -73,6 +73,8 @@ sleep 2
 cat >> ${RSYSLOG_DYNNAME}.spool/pod-name.log <<EOF
 {"message":"msg3","CONTAINER_NAME":"some-prefix_container-name1_pod-name1_namespace-name1_unused1_unused11","CONTAINER_ID_FULL":"id1","testid":3}
 EOF
+# the ttl wait must start only after the cached records were processed
+wait_content '"testid": *3[^0-9]' $RSYSLOG_OUT_LOG
 sleep $cachettl
 # we should see
 # - namespacecachenumentries and podcachenumentries go from 0 to 1 then back to 0
@@ -87,7 +89,8 @@ EOF
 # - namespacecachehits and podcachehits did not increase
 # - namespacecachemisses and podcachemisses increases
 
-# wait for the first batch of tests to complete
+# wait for the last record; an empty queue does not show imfile read it
+wait_content '"testid": *4[^0-9]' $RSYSLOG_OUT_LOG
 wait_queueempty
 
 shutdown_when_empty
