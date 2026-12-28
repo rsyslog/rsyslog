@@ -11,7 +11,10 @@ module(load="../plugins/impstats/.libs/impstats"
 '
 startup
 # Wait for at least two emissions
-./msleep 2500
+count_emissions() {
+    grep -c "resource-usage" "$RSYSLOG_OUT_LOG" 2>/dev/null
+}
+wait_file_lines --count-function count_emissions "$RSYSLOG_OUT_LOG" 2
 shutdown_when_empty
 wait_shutdown
 
@@ -23,7 +26,7 @@ echo "Number of resource-usage entries found: $NUM_EMISSIONS"
 
 if [ "$NUM_EMISSIONS" -lt 2 ]; then
     echo "FAIL: expected at least 2 emissions in log file, but found $NUM_EMISSIONS"
-    exit 1
+    error_exit 1
 fi
 
 echo "SUCCESS: impstats appended as expected"

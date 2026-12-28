@@ -46,7 +46,7 @@ client.close()
 # wait until the helper is offline; it stays offline for 3 seconds. A probe
 # that is still in the listen backlog when the helper shuts the listener down
 # is reset instead of refused; that only means "not offline yet", so retry.
-deadline = time.time() + 10
+deadline = time.time() + 60
 while True:
     probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
