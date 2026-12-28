@@ -1,0 +1,34 @@
+tests/imtcp-tls-mbedtls-depth-expiry.sh
+  s_cc42942fd6b929::t_738c0f7036cdb9 1-65
+tests/imtcp-tls-mbedtls-authorized-peers.sh
+  s_cc42942fd6b929::t_651de6e90f1e3e 1-47
+tests/unit/mbedtls_io_test.c
+  s_cc42942fd6b929::t_738c0f7036cdb9 27-28,38-44,89-95,100
+  s_cc42942fd6b929::t_d0cbfed4d48438 1-26,29-37,45-88,96-99,101-202
+tests/sndrcv_mbedtls_plain_credentials.sh
+  s_cc42942fd6b929::t_651de6e90f1e3e 1-34
+tests/mbedtls-unsupported-options.sh
+  s_cc42942fd6b929::t_3f3dc14ce42567 1-34
+tests/Makefile.am
+  s_cc42942fd6b929::t_738c0f7036cdb9 2397
+  s_cc42942fd6b929::t_651de6e90f1e3e 2396,2399
+  s_cc42942fd6b929::t_d0cbfed4d48438 3345-3350
+  s_cc42942fd6b929::t_3f3dc14ce42567 2398
+  s_cc42942fd6b929::t_66676f65c87974 3351-3352
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fc9003bf0db3cbdc289c03b3dcfbbe9f48c9a467",
+  "prompts": {},
+  "sessions": {
+    "s_cc42942fd6b929": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a208a6-0a28-77b0-bee9-6562c45c5ed9",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}

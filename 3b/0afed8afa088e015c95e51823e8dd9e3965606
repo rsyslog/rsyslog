@@ -1,0 +1,36 @@
+tests/pgsql-transaction-retry.sh
+  s_cc42942fd6b929::t_53e0ad6e6b9349 7-9
+  s_cc42942fd6b929::t_f8c54227f6880c 5-6,50-56
+plugins/ompgsql/ompgsql.c
+  s_cc42942fd6b929::t_6aba4b3b205969 1-4,6-7,9-10,14-18,20,23,26,28-30,38-47,50,52,55-88,92,95-103,108-112,118-120,123-129,134-136,138-140,142-143,146-150,152-154,156-161,163-168,172-178,180,182-204,207-213,215-218,220-259,261-262,264-265,267-269,272-285,288-290,292-305,307,310-312,314-318,320-345,347-348,350-353,355-364,367-388,390,392-398,408,414-416,418
+tests/Makefile.am
+  s_cc42942fd6b929::t_44e4bd24b3b598 1471-1473
+tests/pgsql-commit-retry.sh
+  s_cc42942fd6b929::t_378344676451ad 1-8
+tests/pgsql-connection-contract.sh
+  s_483c8792a37142::t_8273428df25b2e 1-58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3b0afed8afa088e015c95e51823e8dd9e3965606",
+  "prompts": {},
+  "sessions": {
+    "s_483c8792a37142": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22875-04cb-77f3-99a6-526b566d5f44",
+        "model": "unknown"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    },
+    "s_cc42942fd6b929": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a208a6-0a28-77b0-bee9-6562c45c5ed9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}

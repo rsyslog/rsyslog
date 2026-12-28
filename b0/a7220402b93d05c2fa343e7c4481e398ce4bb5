@@ -1,0 +1,21 @@
+plugins/imklog/imklog.c
+  s_2cd037ec792c8d::t_d4316fcbf8d5d8 164,185,194,196
+doc/source/configuration/modules/imklog.rst
+  s_2cd037ec792c8d::t_b9d39a605ae7e9 105-106,110-112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b0a7220402b93d05c2fa343e7c4481e398ce4bb5",
+  "prompts": {},
+  "sessions": {
+    "s_2cd037ec792c8d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25185-c3c6-78a0-9625-3afbacdd50bb",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}

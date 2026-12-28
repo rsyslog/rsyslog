@@ -1,0 +1,36 @@
+tests/Makefile.am
+  s_cc42942fd6b929::t_5d1f5dcd73bcaf 5044,5306
+tests/openssl_mtls_server.c
+  s_cc42942fd6b929::t_66cbf5a9f2bf32 1-2,7,57-58,61,116,131,134
+  s_cc42942fd6b929::t_105ff410e80257 213
+  s_cc42942fd6b929::t_5d1f5dcd73bcaf 5-6,10-14,21-22,24-27,29-32,34-36,38,41-43,45-56,59-60,62-67,70-73,75-79,82-84,87-90,92-101,103,105-107,109,112-113,115,117-118,120-122,124-127,129,146-149,152-154,157-181,186,190-204,206-211,214-215,218-220,223-224,227-231,234-235,237-239,242-244,247-250,253,257-258,260-262,264-265
+  s_cc42942fd6b929::t_4e430a51d28493 130,135,137-142,144,150
+  s_cc42942fd6b929::t_dedfb5de4789bd 8-9,151
+tests/minitcp_listener.c
+  s_cc42942fd6b929::t_e7a68887985974 2-4
+  s_cc42942fd6b929::t_105ff410e80257 17-18,60-63,65,84-87,89-96,99-106,109-112
+  s_cc42942fd6b929::t_3455049d5ca54c 52,67,70,73
+  s_cc42942fd6b929::t_5d1f5dcd73bcaf 1,5-16,19-51,53-59,64,66,68-69,71-72,74-83,88,97-98,107-108,113-114
+tests/minitcpsrvr.c
+  s_cc42942fd6b929::t_5d1f5dcd73bcaf 24,190-193,195
+  s_cc42942fd6b929::t_3455049d5ca54c 189
+tests/minitcp_listener.h
+  s_cc42942fd6b929::t_3455049d5ca54c 8
+  s_cc42942fd6b929::t_5d1f5dcd73bcaf 1-7,9-12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4a13b1f846787f16f75be1683458f8230c1a66b8",
+  "prompts": {},
+  "sessions": {
+    "s_cc42942fd6b929": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a208a6-0a28-77b0-bee9-6562c45c5ed9",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}

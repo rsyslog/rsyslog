@@ -1,0 +1,19 @@
+runtime/nsd_mbedtls_policy.c
+  s_ea3ab5279060c9::t_8c928aa5c8c6c1 250,252-254
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "26f94e2567bc5b5b04bb548dacdc3e1fc34a1a15",
+  "prompts": {},
+  "sessions": {
+    "s_ea3ab5279060c9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a230c0-979e-7d52-be6f-2691e4d40cef",
+        "model": "unknown"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+contrib/imhiredis/imhiredis.c
+  s_cc42942fd6b929::t_7204dd17b07a10 1-2,11-14,16-20,288,483
+doc/ai/relicensing/ledger/contrib__imhiredis__imhiredis.c.yaml
+  s_cc42942fd6b929::t_7204dd17b07a10 1-53
+  s_cc42942fd6b929::t_a77e705a28b08a 54-55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "434acd3cf055ab3538f6ef4777caf574bfca0bcd",
+  "prompts": {},
+  "sessions": {
+    "s_cc42942fd6b929": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a208a6-0a28-77b0-bee9-6562c45c5ed9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}

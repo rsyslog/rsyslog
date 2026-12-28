@@ -1,0 +1,31 @@
+tests/pgsql-connection-contract.sh
+  s_cc42942fd6b929::t_522334d030fa25 7-10,31-40,49,61-64,66,72-75,84,86,90-93
+tests/testsuites/pgsql-connection-contract.yaml
+  s_cc42942fd6b929::t_9ceb0aeeda7551 15-22,46-57
+plugins/ompgsql/ompgsql.c
+  s_ae69381231ba50::t_6f8f6cb17fbed4 299,307-310,316-322,334,345-349,355-358,394-398
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "65469e6d3ab4feea276cbbba82ef5cffabc7cfbc",
+  "prompts": {},
+  "sessions": {
+    "s_ae69381231ba50": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a208a7-2a78-76a0-becc-f921a77dc3f9",
+        "model": "unknown"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    },
+    "s_cc42942fd6b929": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a208a6-0a28-77b0-bee9-6562c45c5ed9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}

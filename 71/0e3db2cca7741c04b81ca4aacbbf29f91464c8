@@ -1,0 +1,35 @@
+.agent/skills/rsyslog-release/SKILL.md
+  s_2cd037ec792c8d::t_ebbcb0c9b0f3e4 37-47
+  s_2cd037ec792c8d::t_9524a19c4d68cf 53-57,72-76
+  s_2cd037ec792c8d::t_bd11d2fcf2b740 84-98
+  s_2cd037ec792c8d::t_26451e8b55572c 129-133
+  s_2cd037ec792c8d::t_acb613fb0f0ea7 153-171
+  s_2cd037ec792c8d::t_24731b9d9bb29f 24-36
+  s_2cd037ec792c8d::t_936a02e8f95524 77
+AGENTS.md
+  s_01b9ee84c69d6c::t_32448d75498e7a 53-58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "710e3db2cca7741c04b81ca4aacbbf29f91464c8",
+  "prompts": {},
+  "sessions": {
+    "s_01b9ee84c69d6c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25557-4308-70e3-b7c8-68d91c61039b",
+        "model": "unknown"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    },
+    "s_2cd037ec792c8d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25185-c3c6-78a0-9625-3afbacdd50bb",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}

@@ -1,0 +1,31 @@
+ChangeLog
+  s_2cd037ec792c8d::t_94811a72a2fd49 4-18,21-55,63-67,74-112,119-126,134-140
+  s_d39eb6fd857fbf::t_73a5c3de9723a6 2
+  s_2cd037ec792c8d::t_8f9d7d554c54bf 19-20,56,127
+  s_2cd037ec792c8d::t_9b51731a602dd4 141
+  s_2cd037ec792c8d::t_226332bd25e4d1 3,57-62,128-133,142-213,219-262,269-292
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f5dd774daf386ebabc076ccf5de452e5bfdf5aed",
+  "prompts": {},
+  "sessions": {
+    "s_2cd037ec792c8d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25185-c3c6-78a0-9625-3afbacdd50bb",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    },
+    "s_d39eb6fd857fbf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25186-d20c-70e3-8dde-a9b85556b1f9",
+        "model": "unknown"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}

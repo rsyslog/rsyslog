@@ -1,0 +1,20 @@
+runtime/modules.h
+  s_cc42942fd6b929::t_18db4aaa7cf8bc 20-22,24-26,28-32
+  s_cc42942fd6b929::t_139469e743fecb 1,84,91,100,132,166
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5440cc174bb9af9166e9fddb56e513d815aca402",
+  "prompts": {},
+  "sessions": {
+    "s_cc42942fd6b929": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a208a6-0a28-77b0-bee9-6562c45c5ed9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}

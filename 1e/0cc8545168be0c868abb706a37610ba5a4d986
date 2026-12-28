@@ -1,0 +1,21 @@
+.agent/skills/rsyslog-release/SKILL.md
+  s_2cd037ec792c8d::t_936a02e8f95524 54
+  s_2cd037ec792c8d::t_9524a19c4d68cf 30-34,49-53
+  s_2cd037ec792c8d::t_bd11d2fcf2b740 61-75
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1e0cc8545168be0c868abb706a37610ba5a4d986",
+  "prompts": {},
+  "sessions": {
+    "s_2cd037ec792c8d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25185-c3c6-78a0-9625-3afbacdd50bb",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}

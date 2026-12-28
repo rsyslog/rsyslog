@@ -1,0 +1,21 @@
+tests/tcpflood.c
+  s_cc42942fd6b929::t_9b80e61fc785f2 165,168-169,1263-1266,1268,1270-1284,1286-1289,1291,1294,1571,1719
+doc/ai/relicensing/ledger/tests__tcpflood.c.yaml
+  s_cc42942fd6b929::t_d46638a4da2f31 17-38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0da05ec68e81336c1428580664af0d896dd45d1b",
+  "prompts": {},
+  "sessions": {
+    "s_cc42942fd6b929": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a208a6-0a28-77b0-bee9-6562c45c5ed9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}

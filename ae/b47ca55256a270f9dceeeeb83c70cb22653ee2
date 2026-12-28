@@ -1,0 +1,35 @@
+plugins/mmaitag/ai_provider_gemini.c
+  s_cc42942fd6b929::t_8dc3cfbc9884e7 1-3
+plugins/impstats/statslog-graph.py
+  s_cc42942fd6b929::t_8dc3cfbc9884e7 3-4
+plugins/mmaitag/ai_provider.h
+  s_cc42942fd6b929::t_8dc3cfbc9884e7 1-3
+plugins/ommongodb/ommongodb_date.c
+  s_cc42942fd6b929::t_8dc3cfbc9884e7 1-3
+plugins/imbeats/lj_parser.c
+  s_cc42942fd6b929::t_8dc3cfbc9884e7 1-3
+plugins/ommongodb/ommongodb_date.h
+  s_cc42942fd6b929::t_8dc3cfbc9884e7 1-3
+plugins/imbeats/lj_parser.h
+  s_cc42942fd6b929::t_8dc3cfbc9884e7 1-3
+plugins/impstats/statslog_regex.py
+  s_cc42942fd6b929::t_8dc3cfbc9884e7 3-4
+plugins/mmaitag/ai_provider_gemini_mock.c
+  s_cc42942fd6b929::t_8dc3cfbc9884e7 1-3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "aeb47ca55256a270f9dceeeeb83c70cb22653ee2",
+  "prompts": {},
+  "sessions": {
+    "s_cc42942fd6b929": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a208a6-0a28-77b0-bee9-6562c45c5ed9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}

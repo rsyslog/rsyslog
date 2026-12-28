@@ -1,0 +1,34 @@
+tests/gssapi-interop.sh
+  s_cc42942fd6b929::t_34cefdfc0edb48 198-203
+.github/actions/upload-flake-evidence/action.yml
+  s_cc42942fd6b929::t_34cefdfc0edb48 8-10,21,24-34,36,38
+devtools/check-flake-evidence-coverage.py
+  s_cc42942fd6b929::t_34cefdfc0edb48 36,47
+devtools/test-gssapi-interop.py
+  s_cc42942fd6b929::t_34cefdfc0edb48 1-66
+devtools/prepare-flake-evidence.py
+  s_cc42942fd6b929::t_34cefdfc0edb48 59,73-87
+.github/workflows/collect_flake_evidence.yml
+  s_cc42942fd6b929::t_34cefdfc0edb48 14
+.github/workflows/gssapi_interop.yml
+  s_cc42942fd6b929::t_34cefdfc0edb48 1-89,91-125
+  s_cc42942fd6b929::t_4ed2ef496c6f0b 90
+devtools/tests/test_flake_evidence.py
+  s_cc42942fd6b929::t_25f5d97714ef02 120-137
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5dd43d22f5826600bb65c0d55f607c794a21fbe3",
+  "prompts": {},
+  "sessions": {
+    "s_cc42942fd6b929": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a208a6-0a28-77b0-bee9-6562c45c5ed9",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+doc/ai/relicensing/ledger/tests__tcpflood.c.yaml
+  s_cc42942fd6b929::t_8b6c7580665094 37-42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "05124e2b4d66aeda0f0de4ffeeb5b8364f72ce4c",
+  "prompts": {},
+  "sessions": {
+    "s_cc42942fd6b929": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a208a6-0a28-77b0-bee9-6562c45c5ed9",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}
