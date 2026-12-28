@@ -9,6 +9,8 @@
 # reclaimed. The configured two-second limits are observed through bounded
 # select/poll loops with a ten-second outer deadline, allowing loaded CI runners
 # several timer sweeps without fixed sleeps or accepting mere silence as success.
+# The wait for the ACK of the valid control client retries for up to 60 seconds;
+# it ends with the first ACK and running into the bound fails the test.
 . ${srcdir:=.}/diag.sh init
 require_yaml_support
 

@@ -7,8 +7,14 @@
 # consumed the first header. Closing the holder must release its reservation,
 # proven by a legitimate direct event receiving an ACK within the same bounded
 # retry window. A high-ratio compressed frame must also close without an ACK,
-# while a low-ratio compressed control remains accepted. Five seconds permits
-# loaded CI scheduling without turning silence/timeouts into a passing oracle.
+# while a low-ratio compressed control remains accepted.
+# Bounds: the three positive waits (until the competing reservation is
+# rejected, and until the direct and the compressed control event are ACKed)
+# retry for up to 60 seconds. They end as soon as the expected answer arrives,
+# so the bound only limits how long a loaded CI host may take; running into it
+# fails the test. The high-ratio frame is a single attempt, not a retry loop:
+# the peer must close within five seconds, and silence, an ACK or a timeout
+# fails the test.
 . ${srcdir:=.}/diag.sh init
 
 generate_conf

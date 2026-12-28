@@ -4,19 +4,27 @@
 # in the work queue for a free worker after the peer has already sent data.
 #
 # Setup: one worker thread, idleTimeout=2s, and a Direct ruleset that writes
-# each event and then sleeps 1.1s (omtesting), so the worker itself spends
-# about 1.1s per event in submission.
-# Stimulus: connection A sends a 4-event window. As soon as A's first event
-# is in the output file, the single worker is known to be busy with A for
-# roughly 3 * 1.1s + the rest of the first sleep, i.e. about 4s, which is
-# about 2s more than idleTimeout. Connection B then connects and immediately
-# sends a complete 1-event window; it waits in the work queue for that time.
+# each event and then passes it to an omprog action with confirmMessages="on".
+# The omprog program is a gate script: it confirms a message only once a
+# release file exists. As the ruleset is Direct, the single imbeats worker is
+# blocked inside the submission of an event for as long as the gate is shut.
+# Stimulus: connection A sends a 4-event window. The gate creates a "held"
+# file when it holds A's first event, so the worker is then known to be
+# blocked. Connection B then connects and sends a complete 1-event window; it
+# waits in the work queue. The client keeps the gate shut until idleTimeout
+# plus 2s have passed on the monotonic clock since B's window was sent. Just
+# before it opens the gate it checks that the output file still holds only
+# A's first event and that B's socket has nothing to read, i.e. the worker was
+# held by A for all that time and B was neither served nor closed. That fixed
+# wait is the point of the test, not a synchronization aid: B must be older
+# than idleTimeout when the worker picks it up. The 2s on top give the
+# listener time to accept and queue B; the client cannot observe that step.
 # Oracle: A is ACKed with 4 and B is ACKed with 1, and all five events are
-# written. Before the fix the worker evaluated B's idle deadline from the
-# accept time when it finally picked B up, closed B as idle and never ACKed
-# it (the client sees EOF or reset). The 2s margin over idleTimeout and the
-# 20s client receive timeout keep the test stable on slow hosts; the sleeps
-# are fixed, so a slower host only lengthens B's queue wait.
+# written in that order. Before the fix the worker evaluated B's idle
+# deadline from the accept time when it finally picked B up, closed B as idle
+# and never ACKed it (the client sees EOF or reset).
+# All other waits (for the held file, for the ACKs, and the gate's own wait
+# for the release file) are bounded by the testbench timeout.
 #
 # The forgiveness only exists on the epoll dispatcher: the portable poll
 # fallback queues sessions without readiness information and charges the wait
@@ -30,33 +38,70 @@ if ! grep -q '^#define HAVE_SYS_EPOLL_H 1' ../config.h ||
 	echo "imbeats charges the work-queue wait without the epoll dispatcher"
 	exit 77
 fi
+require_plugin omprog
+
+IDLE_TIMEOUT=2
+GATE="./$RSYSLOG_DYNNAME.gate.sh"
+GATE_RELEASE="$RSYSLOG_DYNNAME.gate.release"
+GATE_HELD="$RSYSLOG_DYNNAME.gate.held"
+
+# The gate confirms every message it reads, but not before the release file
+# exists. It gives up after the testbench timeout so that it cannot outlive a
+# failed test.
+cat > "$GATE" <<'GATE_SCRIPT'
+#!/bin/bash
+release=$1
+held=$2
+limit=$3
+msleep=$4
+echo OK
+while read -r _; do
+	if [ ! -e "$release" ]; then
+		: > "$held"
+		end=$(( $(date +%s) + limit ))
+		while [ ! -e "$release" ]; do
+			if [ "$(date +%s)" -ge "$end" ]; then
+				exit 1
+			fi
+			"$msleep" 50
+		done
+	fi
+	echo OK
+done
+GATE_SCRIPT
+chmod +x "$GATE"
 
 generate_conf
 add_conf '
 module(load="../plugins/imbeats/.libs/imbeats")
-module(load="../plugins/omtesting/.libs/omtesting")
+module(load="../plugins/omprog/.libs/omprog")
 
 template(name="outfmt" type="string" string="%msg%\n")
 
 ruleset(name="main" queue.type="Direct") {
   action(type="omfile" file="'$RSYSLOG_OUT_LOG'" template="outfmt")
-  :omtesting:sleep 1 100000
+  action(type="omprog" template="outfmt"
+         binary="'$GATE' '$GATE_RELEASE' '$GATE_HELD' '$TB_TEST_TIMEOUT' '$TESTTOOL_DIR'/msleep"
+         confirmMessages="on"
+         confirmTimeout="'$(( (TB_TEST_TIMEOUT + 60) * 1000 ))'")
 }
 
 input(type="imbeats"
       port="0"
       listenPortFileName="'$RSYSLOG_DYNNAME'.imbeats.port"
       ruleset="main"
-      idleTimeout="2"
+      idleTimeout="'$IDLE_TIMEOUT'"
       workerThreads="1")
 '
 
 startup
 assign_rs_port "$RSYSLOG_DYNNAME.imbeats.port"
 
-if ! $PYTHON - "$RS_PORT" "$RSYSLOG_OUT_LOG" > "$RSYSLOG_DYNNAME.imbeats.ack" <<'PY'
+if ! $PYTHON - "$RS_PORT" "$RSYSLOG_OUT_LOG" "$GATE_RELEASE" "$GATE_HELD" \
+	"$IDLE_TIMEOUT" "$TB_TEST_TIMEOUT" > "$RSYSLOG_DYNNAME.imbeats.ack" <<'PY'
 import json
 import os
+import select
 import socket
 import struct
 import sys
@@ -64,6 +109,10 @@ import time
 
 port = int(sys.argv[1])
 out_log = sys.argv[2]
+gate_release = sys.argv[3]
+gate_held = sys.argv[4]
+idle_timeout = int(sys.argv[5])
+wait_limit = int(sys.argv[6])
 
 
 def window(prefix, count):
@@ -88,22 +137,45 @@ def recv_ack(sock, name):
     print("%s %s" % (name, data.hex() if data else "eof"))
 
 
-sock_a = socket.create_connection(("127.0.0.1", port), timeout=20)
-sock_a.settimeout(20)
+sock_a = socket.create_connection(("127.0.0.1", port), timeout=wait_limit)
+sock_a.settimeout(wait_limit)
 sock_a.sendall(window("busy", 4))
 
-# Wait until the worker is inside A's submission (first event written).
-deadline = time.monotonic() + 60
+# Wait until the gate holds A's first event: the worker is now blocked.
+deadline = time.monotonic() + wait_limit
 while time.monotonic() < deadline:
-    if os.path.exists(out_log) and os.path.getsize(out_log) > 0:
+    if os.path.exists(gate_held):
         break
     time.sleep(0.05)
 else:
     sys.exit("worker never started submitting connection A")
 
-sock_b = socket.create_connection(("127.0.0.1", port), timeout=20)
-sock_b.settimeout(20)
+sock_b = socket.create_connection(("127.0.0.1", port), timeout=wait_limit)
+sock_b.settimeout(wait_limit)
 sock_b.sendall(window("queued", 1))
+b_sent = time.monotonic()
+
+# Barrier: keep the worker blocked in A until B has waited longer than
+# idleTimeout. This wait is what the test is about; see the header.
+hold = idle_timeout + 2
+while time.monotonic() - b_sent < hold:
+    time.sleep(0.05)
+
+# Still inside the hold: the worker must not have got past A's first event,
+# and B must have been neither answered nor closed.
+with open(out_log, encoding="utf-8", errors="replace") as f:
+    written = f.read().splitlines()
+if written != ['{"message":"busy-1"}']:
+    sys.exit("gate did not hold the worker in connection A: %r" % (written,))
+readable, _, _ = select.select([sock_b], [], [], 0)
+if readable:
+    sys.exit("connection B was answered or closed while A held the worker")
+sys.stderr.write(
+    "B waited %.1fs behind A, idleTimeout is %ds\n" % (time.monotonic() - b_sent, idle_timeout)
+)
+
+with open(gate_release, "w"):
+    pass
 
 recv_ack(sock_a, "A")
 recv_ack(sock_b, "B")
@@ -111,6 +183,7 @@ sock_a.close()
 sock_b.close()
 PY
 then
+	: > "$GATE_RELEASE" # do not leave the worker blocked during cleanup
 	error_exit 1
 fi
 
