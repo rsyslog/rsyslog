@@ -37,11 +37,27 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+
+/* Concurrency & Locking
+ *
+ * instanceData is shared by all workers of an action. mutWrite protects the
+ * stream, the dynafile cache and all other state that changes at run time.
+ * commitTransaction(), HUP processing and the janitor callback hold it for
+ * their whole run, so a file is never written and closed at the same time.
+ *
+ * The dynafile cache is per action and is used only with mutWrite held. The
+ * file access clock (clockFileAccess) is shared by all actions and is updated
+ * atomically, or under mutClock where atomics are not available.
+ *
+ * With asynchronous writing the stream has its own writer thread and lock,
+ * see stream.c. mutWrite is taken before the stream's lock.
+ */
 #include "config.h"
 #include <stdio.h>
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 #include <assert.h>
 #include <limits.h>
@@ -73,6 +89,7 @@
 #include "statsobj.h"
 #include "sigprov.h"
 #include "cryprov.h"
+#include "libcry_common.h"
 #include "parserif.h"
 #include "janitor.h"
 #include "rsconf.h"
@@ -246,6 +263,31 @@ typedef struct _instanceData {
 typedef struct wrkrInstanceData {
     instanceData *pData;
 } wrkrInstanceData_t;
+
+/**
+ * @brief Check whether a path component ends in a provider sidecar suffix.
+ *
+ * The comparison ignores case, because on a case-insensitive file system
+ * another spelling of the suffix selects the same file.
+ *
+ * @param name Rendered dynafile path.
+ * @param suffix Reserved suffix, e.g. ".encinfo".
+ * @return Non-zero if any component of @p name ends in @p suffix.
+ */
+static int dynaFileUsesReservedSuffix(const uchar *const name, const char *const suffix) {
+    const size_t lenSuffix = strlen(suffix);
+    const char *component = (const char *)name;
+    while (1) {
+        const size_t lenComponent = strcspn(component, "/");
+        if (lenComponent >= lenSuffix && strncasecmp(component + lenComponent - lenSuffix, suffix, lenSuffix) == 0) {
+            return 1;
+        }
+        if (component[lenComponent] == '\0') {
+            return 0;
+        }
+        component += lenComponent + 1;
+    }
+}
 
 /**
  * @brief Validate a rendered dynamic file name before it can be opened.
@@ -1185,6 +1227,20 @@ static rsRetVal ATTR_NONNULL()
         STATSCOUNTER_INC(pData->ctrLevel0, pData->mutCtrLevel0);
         /* LRU needs only a strictly monotonically increasing counter, so such a one could do */
         FINALIZE;
+    }
+
+    /* The encryption and signature providers own their sidecar names,
+     * including directories that would prevent a future sidecar from
+     * opening. A rendered name with such a component is not written. */
+    if ((pData->useCryprov && dynaFileUsesReservedSuffix(newFileName, ENCINFO_SUFFIX)) ||
+        (pData->useSigprov && (dynaFileUsesReservedSuffix(newFileName, ".logsig") ||
+                               dynaFileUsesReservedSuffix(newFileName, ".logsig.parts") ||
+                               dynaFileUsesReservedSuffix(newFileName, ".ksistate")))) {
+        LogError(0, RS_RET_DISCARDMSG,
+                 "omfile: dynafile '%s' uses a file name suffix reserved for the "
+                 "encryption or signature provider - discarding message",
+                 newFileName);
+        ABORT_FINALIZE(RS_RET_DISCARDMSG);
     }
 
     /* Cached names were checked before insertion. Validate only paths that

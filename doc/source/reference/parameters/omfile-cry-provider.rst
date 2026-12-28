@@ -34,6 +34,11 @@ the encryption feature is turned on.
 Currently, there are two providers called ":doc:`gcry <../../configuration/cryprov_gcry>`" and
 ":doc:`ossl <../../configuration/cryprov_ossl>`".
 
+The provider keeps its state in a file next to each log file, named like
+the log file plus ``.encinfo``. With a dynafile, a rendered name that has a
+path component ending in ``.encinfo`` (in upper or lower case) is therefore
+not written: the message is discarded and an error is logged.
+
 Action usage
 ------------
 

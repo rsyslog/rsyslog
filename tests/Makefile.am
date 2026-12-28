@@ -1168,8 +1168,9 @@ TESTS_LIBGCRYPT = \
 	queue-encryption-disk_keyfile.sh \
 	queue-encryption-disk_keyprog-invalid-len.sh \
 	queue-encryption-disk_keyprog.sh \
-	queue-encryption-da.sh \
-	diskqueue-write-error-rollback-cry.sh
+	diskqueue-write-error-rollback-cry.sh \
+	omfile-encrypted-names.sh \
+	queue-encryption-da.sh
 
 TESTS_GNUTLS_WRONG_OPT = \
 	tcpflood_wrong_option_output.sh
@@ -1249,6 +1250,9 @@ TESTS_DEFAULT_VALGRIND = \
 	rscript_trim-vg.sh \
 	rscript_split-vg.sh \
 	rscript_append_json-vg.sh
+
+TESTS_LIBGCRYPT_IMTCP = \
+	omfile-dynafile-cry-statefile.sh
 
 TESTS_LIBGCRYPT_VALGRIND = \
 	queue-encryption-disk_keyfile-vg.sh
@@ -3438,6 +3442,7 @@ EXTRA_DIST += $(TESTS_OMSENDERTRACK_LIBYAML)
 EXTRA_DIST += $(TESTS_LIBZSTD)
 EXTRA_DIST += $(TESTS_LIBZSTD_VALGRIND)
 EXTRA_DIST += $(TESTS_LIBGCRYPT)
+EXTRA_DIST += $(TESTS_LIBGCRYPT_IMTCP)
 EXTRA_DIST += $(TESTS_GNUTLS_WRONG_OPT)
 EXTRA_DIST += $(TESTS_OSSL_WRONG_OPT)
 EXTRA_DIST += $(TESTS_DEFAULT_VALGRIND)
@@ -4568,6 +4573,9 @@ endif
 
 if ENABLE_LIBGCRYPT
 TESTS += $(TESTS_LIBGCRYPT)
+if ENABLE_IMTCP_TESTS
+TESTS += $(TESTS_LIBGCRYPT_IMTCP)
+endif # ENABLE_IMTCP_TESTS
 endif # ENABLE_LIBGCRYPT
 if HAVE_VALGRIND
 # note if the same test is added multiple times, it still is only executed once!
@@ -5709,6 +5717,20 @@ if ENABLE_IMPTCP
 TESTS += $(TESTS_IMPTCP_TABESCAPE)
 endif
 
+
+# YAML companions of tests registered above.
+TESTS_CRY_NAMES_YAML = yaml-omfile-encrypted-names.sh
+EXTRA_DIST += $(TESTS_CRY_NAMES_YAML)
+TESTS_CRY_NAMES_IMTCP_YAML = yaml-omfile-dynafile-cry-statefile.sh
+EXTRA_DIST += $(TESTS_CRY_NAMES_IMTCP_YAML)
+if ENABLE_LIBGCRYPT
+if HAVE_LIBYAML
+TESTS += $(TESTS_CRY_NAMES_YAML)
+if ENABLE_IMTCP_TESTS
+TESTS += $(TESTS_CRY_NAMES_IMTCP_YAML)
+endif # ENABLE_IMTCP_TESTS
+endif # HAVE_LIBYAML
+endif # ENABLE_LIBGCRYPT
 
 if ENABLE_OMRULESET
 TESTS += $(TESTS_OMRULESET)
