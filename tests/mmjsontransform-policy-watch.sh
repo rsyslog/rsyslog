@@ -59,6 +59,27 @@ if obj != expected:
 PY
 }
 
+# A successful watch reload (inotify event, debounce, reload) is asynchronous
+# and only reported in debug output. So resend the probe message until the
+# new policy is in effect; the expected mapping itself is unchanged and a
+# reload that never happens still fails after the testbench timeout.
+send_until_json() {
+	local deadline=$(( $(date +%s) + TB_TEST_TIMEOUT ))
+	while :; do
+		: > "$RSYSLOG_OUT_LOG"
+		tcpflood -Ttcp -m1 -M "$1"
+		wait_file_lines "$RSYSLOG_OUT_LOG" 1 100
+		if check_json "$RSYSLOG_OUT_LOG" "$2"; then
+			return 0
+		fi
+		if [ "$(date +%s)" -ge "$deadline" ]; then
+			echo "FAIL: new policy not in effect after $TB_TEST_TIMEOUT seconds"
+			error_exit 1
+		fi
+		./msleep 500
+	done
+}
+
 startup
 
 ./msleep 1000
@@ -79,10 +100,8 @@ map:
 YAML
 ./msleep 1000
 
-tcpflood -Ttcp -m1 -M '"<166>Mar 10 01:00:00 host app: { \"usr\": \"bob\", \"ctx\": { \"old\": 2 }, \"debug\": true }"'
-wait_file_lines "$RSYSLOG_OUT_LOG" 1 100
-check_json "$RSYSLOG_OUT_LOG" '{"actor":{"name":"bob"},"ctx":{"after":2},"debug":true}'
-if [ $? -ne 0 ]; then error_exit 1; fi
+send_until_json '"<166>Mar 10 01:00:00 host app: { \"usr\": \"bob\", \"ctx\": { \"old\": 2 }, \"debug\": true }"' \
+	'{"actor":{"name":"bob"},"ctx":{"after":2},"debug":true}'
 : > "$RSYSLOG_OUT_LOG"
 
 cat > "$POLICY_TMP" <<'YAML'
@@ -96,10 +115,8 @@ YAML
 mv -f "$POLICY_TMP" "$POLICY_FILE"
 ./msleep 1000
 
-tcpflood -Ttcp -m1 -M '"<166>Mar 10 01:00:00 host app: { \"usr\": \"carol\", \"ctx\": { \"old\": 3 } }"'
-wait_file_lines "$RSYSLOG_OUT_LOG" 1 100
-check_json "$RSYSLOG_OUT_LOG" '{"user.name":"carol","ctx.new":3}'
-if [ $? -ne 0 ]; then error_exit 1; fi
+send_until_json '"<166>Mar 10 01:00:00 host app: { \"usr\": \"carol\", \"ctx\": { \"old\": 3 } }"' \
+	'{"user.name":"carol","ctx.new":3}'
 
 shutdown_when_empty
 wait_shutdown
