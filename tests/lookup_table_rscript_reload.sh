@@ -27,22 +27,24 @@ startup
 # the last message ..002 should cause successful lookup-table reload
 cp -f $srcdir/testsuites/xlate_more.lkp_tbl $RSYSLOG_DYNNAME.xlate.lkp_tbl
 injectmsg  0 3
-await_lookup_table_reload
+# The reload is requested while the last message is processed, so the
+# queue must be drained before waiting for the reload to complete.
 wait_queueempty
+await_lookup_table_reload
 content_check "msgnum:00000000: foo_old"
 content_check "msgnum:00000001: bar_old"
 assert_content_missing "baz"
 cp -f $srcdir/testsuites/xlate_more_with_duplicates_and_nomatch.lkp_tbl $RSYSLOG_DYNNAME.xlate.lkp_tbl
 injectmsg  0 3
-await_lookup_table_reload
 wait_queueempty
+await_lookup_table_reload
 content_check "msgnum:00000000: foo_new"
 content_check "msgnum:00000001: bar_new"
 content_check "msgnum:00000002: baz"
 rm -f $RSYSLOG_DYNNAME.xlate.lkp_tbl # this should lead to unsuccessful reload
 injectmsg  0 3
-await_lookup_table_reload
 wait_queueempty
+await_lookup_table_reload
 injectmsg  0 2
 echo doing shutdown
 shutdown_when_empty
