@@ -44,7 +44,7 @@ Notes
 ~~~~~
 - Expect the canonical names ``kern``, ``user``, ``mail``, ``daemon``,
   ``auth``, ``syslog``, ``lpr``, ``news``, ``uucp``, ``cron``, ``authpriv``,
-  ``ftp``, system-reserved slots, and ``local0``..``local7``.
+  ``ftp``, system-reserved slots, and ``local0`` through ``local7``.
 - Some systems expose small spelling differences; compare strings carefully if
   you expect portable configurations.
 - Facility selection is independent from severity, but both values combine into
