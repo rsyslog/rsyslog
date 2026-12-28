@@ -19,7 +19,8 @@ module(	load="../plugins/imtcp/.libs/imtcp"
 input(
 	type="imtcp"
 	name="imtcp"
-	port="'$TCPFLOOD_PORT'"
+	port="0"
+	listenPortFileName="'$RSYSLOG_DYNNAME'.tcpflood_port"
 	ruleset="print"
 )
 

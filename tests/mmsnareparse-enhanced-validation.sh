@@ -18,7 +18,7 @@ template(name="validation_test_json" type="list" option.jsonf="on") {
     property(outname="event_json" name="$!win" format="jsonf")
 }
 
-input(type="imtcp" port="'$TCPFLOOD_PORT'")
+input(type="imtcp" port="0" listenPortFileName="'$RSYSLOG_DYNNAME'.tcpflood_port")
 action(type="mmsnareparse"
        rootpath="!win"
        validation_mode="strict"
