@@ -2511,6 +2511,14 @@ static void mainloop(void) {
     sigaddset(&sigblockset, SIGTERM);
     sigaddset(&sigblockset, SIGCHLD);
     sigaddset(&sigblockset, SIGHUP);
+    /* SIGTTOU announces a new internal message (see iminternalAddMsg()).
+     * It must stay pending while we are not inside pselect(): if its
+     * handler ran between processImInternal() and pselect(), the wakeup
+     * would be lost and the message would stay in the internal list until
+     * the next signal or the next janitor run. pselect() unblocks it
+     * atomically with starting to wait.
+     */
+    sigaddset(&sigblockset, SIGTTOU);
     next_janitor_run_ms = mainloopMonotonicMs() + ((uint64_t)runConf->globals.janitorInterval * 60ULL * 1000ULL);
 
     do {
