@@ -1,6 +1,9 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # This file is part of the rsyslog project, released  under ASL 2.0
+# The receiver must log the rejection. tcpflood can finish before the sender
+# reads its input. Wait for the receiver output and check the same diagnostic
+# again after both daemons exit cleanly.
 . ${srcdir:=.}/diag.sh init
 export NUMMESSAGES=1
 # uncomment for debugging support:
@@ -52,14 +55,15 @@ action( type="omfwd"
 ' 2
 startup 2
 
-# now inject the messages into instance 2. It will connect to instance 1,
-# and that instance will record the data.
 tcpflood -m$NUMMESSAGES -i1
-# shut down sender when everything is sent, receiver continues to run concurrently
-#shutdown_when_empty 2
+receiver_error="\(no ciphersuites in common\|The handshake negotiation failed\)"
+# Flush pending internal messages. An idle queue alone can precede the error.
+wait_queueempty
+wait_content "$receiver_error"
+
+shutdown_when_empty 2
 wait_shutdown 2
-# now it is time to stop the receiver as well
-#shutdown_when_empty
+shutdown_when_empty
 wait_shutdown
-content_check --regex "\(no ciphersuites in common\|The handshake negotiation failed\)"
+content_check --regex "$receiver_error"
 exit_test
