@@ -6,6 +6,19 @@
 # acknowledged sequence; duplicates are allowed by checkpoint replay. The
 # post-unlink oracle polls durable state because output becomes visible before
 # the completing worker finishes the pending-delete state transaction.
+# Optional SEGDISK_EMPTY_ACTIVE_SUFFIX (open or recover): after the last crash
+# an empty file with that suffix is created for the reserved active segment,
+# as a power loss leaves it when the file exists but its header never reached
+# the disk. Only meaningful with the reservation-published point, where no
+# file exists for that ID. Recovery must deliver the full sequence, and the
+# reader must get past the empty file: the store removes it once the commit
+# position has passed it, so the test polls, bounded by TB_TEST_TIMEOUT, until
+# no file is left for that ID. A reader that stalls on the file never removes
+# it and reports "could not validate segment metadata" without pause, which
+# fills the log and the queue quickly. To end such a run at once, the
+# recovery instance's stderr goes to a file and the poll also stops when that
+# report shows up there; the instance is then killed. That stderr check is
+# an early abort only. The oracle is the removed file and the sequence.
 . ${srcdir:=.}/diag.sh init
 check_command_available python3
 require_plugin omtesting
@@ -70,6 +83,22 @@ for ((repeat = 2; repeat <= SEGDISK_FAULT_REPEATS; ++repeat)); do
 	crash_once
 done
 
+if [ -n "${SEGDISK_EMPTY_ACTIVE_SUFFIX:-}" ]; then
+	python3 "$srcdir/segdisk-inspect.py" "$SPOOL_DIR/mainq.segq" >"${RSYSLOG_DYNNAME}.crashed.json"
+	active_id=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(max((s for s in d["state_slots"] if s["valid"]), key=lambda s: s["generation"])["active_segment"])' \
+		"${RSYSLOG_DYNNAME}.crashed.json")
+	printf -v active_base '%s/mainq.segq/segment-%020d' "$SPOOL_DIR" "$active_id"
+	if ls "$active_base".* >/dev/null 2>&1; then
+		echo "FAIL: setup: the reserved active segment $active_id already has a file"
+		ls -l "$active_base".*
+		error_exit 1
+	fi
+	: > "$active_base.$SEGDISK_EMPTY_ACTIVE_SUFFIX"
+	echo "created empty $active_base.$SEGDISK_EMPTY_ACTIVE_SUFFIX"
+	RECOVERY_STDERR="$PWD/${RSYSLOG_DYNNAME}.recovery.stderr"
+	export RS_REDIR=">>$RECOVERY_STDERR 2>&1"
+fi
+
 write_conf '# no delay after crash'
 export QUEUE_EMPTY_CHECK_FUNC=wait_seq_check_dupes
 wait_seq_check_dupes() {
@@ -97,6 +126,21 @@ assert not [s for s in d["segments"] if s["id"] < newest["first_live_segment"]]
 }
 
 startup
+if [ -n "${SEGDISK_EMPTY_ACTIVE_SUFFIX:-}" ]; then
+	deadline=$(( $(date +%s) + TB_TEST_TIMEOUT ))
+	while ls "$active_base".* >/dev/null 2>&1; do
+		if grep -q 'could not validate segment metadata' "$RECOVERY_STDERR" 2>/dev/null ||
+		   [ "$(date +%s)" -ge "$deadline" ]; then
+			kill -9 "$(getpid)"
+			echo "FAIL: the reader did not get past the empty segment file:"
+			ls -l "$active_base".*
+			grep 'segmentedDisk' "$RECOVERY_STDERR" | head -5
+			error_exit 1
+		fi
+		$TESTTOOL_DIR/msleep 100
+	done
+	wait_seq_check 0 $((NUMMESSAGES - 1)) -d
+fi
 if [ "$SEGDISK_FAULT_POINT" = segment-unlinked ]; then
 	# The crash occurs after unlink but before pending-delete state can be
 	# cleared. Output can become visible before the worker completes its batch,
