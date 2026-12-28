@@ -7,7 +7,18 @@
 # port from the running rsyslog process, avoiding get_free_port races with
 # parallel tests. Success is proven by all killed tcpflood clients leaving no
 # established DTLS session owned by the receiver before shutdown.
+#
+# Oracle: imdtls serves each client on its own connected UDP socket bound to
+# the listener port, which netstat reports as ESTABLISHED. After the last
+# client was killed, netstat is polled until it shows no such socket for the
+# receiver's pid and port. A sample only counts if netstat succeeded and
+# listed the receiver's listening UDP socket. The poll is bounded by
+# TB_TEST_TIMEOUT; a remaining session or no usable sample fails the test.
+# The one-second sleep per round only gives the client time to connect
+# before it is killed; it is not part of the oracle.
 . ${srcdir:=.}/diag.sh init
+# netstat is the oracle; skip before the receiver is started
+check_command_available netstat
 export NUMMESSAGES=1000
 export DTLS_SESSIONBREAK_ROUNDS=${DTLS_SESSIONBREAK_ROUNDS:-16}
 export USE_VALGRIND="yes"
@@ -65,17 +76,30 @@ done;
 
 wait_queueempty
 
-# The receiver notices a killed client asynchronously. Poll until no
-# session is left instead of sampling once; a session that never goes
-# away still fails after 60 seconds.
-check_command_available netstat
-# The bound is wall-clock time: netstat can take seconds per call.
-# --numeric avoids name lookups, which made single calls take up to
-# 30 seconds; the patterns below match numeric output as well.
-deadline=$(( $(date +%s) + 60 ))
+# The receiver notices a killed client asynchronously, so poll until no
+# session is left instead of sampling once. A sample only counts if netstat
+# succeeded and listed the receiver's own listening UDP socket: a failed or
+# incomplete sample must not look like "no sessions". --numeric avoids name
+# lookups, which made single calls take up to 30 seconds. A session that
+# never goes away, or the lack of a usable sample, fails once
+# TB_TEST_TIMEOUT has passed.
+rsyslogd_pid=$(cat "$RSYSLOG_PIDBASE.pid")
+sessions_closed=0
+netstatresult=
+deadline=$(( $(date +%s) + TB_TEST_TIMEOUT ))
 while :; do
-	netstatresult=$(netstat --all --program --numeric 2>&1 | grep "ESTABLISHED" | grep "$(cat "$RSYSLOG_PIDBASE.pid")" | grep "$PORT_RCVR")
-	if [[ "$netstatresult" == "" ]] || [ "$(date +%s)" -ge "$deadline" ]; then
+	if sample=$(netstat --all --program --numeric --udp 2>&1) &&
+	   printf '%s\n' "$sample" | grep -v "ESTABLISHED" |
+		grep " $rsyslogd_pid/" | grep -q ":$PORT_RCVR "; then
+		netstatresult=$(printf '%s\n' "$sample" | grep "ESTABLISHED" | grep "$rsyslogd_pid" | grep "$PORT_RCVR")
+		if [[ "$netstatresult" == "" ]]; then
+			sessions_closed=1
+			break
+		fi
+	else
+		netstatresult="no usable netstat sample: $sample"
+	fi
+	if [ "$(date +%s)" -ge "$deadline" ]; then
 		break
 	fi
 	./msleep 100
@@ -85,7 +109,7 @@ openfd=$(ls -l "/proc/$(cat $RSYSLOG_PIDBASE$1.pid)/fd" | wc -l)
 shutdown_when_empty
 wait_shutdown
 
-if [[ "$netstatresult" == "" ]]
+if [ "$sessions_closed" -eq 1 ]
 then
 	echo "OK!"
 else
