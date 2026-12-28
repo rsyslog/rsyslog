@@ -1,6 +1,16 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # Verify that imdtls drops CA-authenticated peers that fail its permitted-peer check.
+#
+# Setup: two imdtls listeners, one with tls.authmode="name" and one with
+# "fingerprint". The client certificate is signed by the test CA, but neither
+# its name nor its fingerprint is permitted.
+# Stimulus: one tcpflood DTLS client per listener, each sending one message.
+# Oracle: each listener logs its own rejection ("peer name not authorized" for
+# name mode, "Fingerprint check failed" for fingerprint mode), imdtls logs
+# "Cert Verify FAILED" once per client, and the message is not delivered.
+# All three reports are awaited before shutdown (bounded by TB_TEST_TIMEOUT),
+# so both listeners have provably handled their client; there is no sleep.
 . ${srcdir:=.}/diag.sh init
 
 export NUMMESSAGES=1
@@ -47,9 +57,14 @@ tcpflood -b1 -W1000 -p"$name_port" -m1 -Tdtls -x"$srcdir/tls-certs/ca.pem" \
 tcpflood -b1 -W1000 -p"$fingerprint_port" -m1 -Tdtls -x"$srcdir/tls-certs/ca.pem" \
 	-Z"$attacker_cert" -z"$attacker_key" -L0
 
-wait_content 'Cert Verify FAILED'
+# both listeners must have rejected their client before shutdown
+wait_content 'peer name not authorized'
+wait_content 'Fingerprint check failed'
+content_check_with_count 'Cert Verify FAILED' 2 "$TB_TEST_TIMEOUT"
 shutdown_when_empty
 wait_shutdown
-content_check 'Cert Verify FAILED'
+content_check 'peer name not authorized'
+content_check 'Fingerprint check failed'
+content_count_check 'Cert Verify FAILED' 2
 assert_content_missing 'msgnum:00000000'
 exit_test

@@ -1,6 +1,17 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # add 2017-12-29 by Rainer Gerhards, released under ASL 2.0
+#
+# mmexternal is configured with a binary that does not exist. rsyslogd runs
+# under valgrind (leak check off) and must report the failed exec without
+# crashing or triggering valgrind errors.
+# Stimulus: one message via imtcp makes mmexternal fork and try to execute
+# the binary.
+# Oracle: the "failed to execute" report shows up in the output file. It is
+# originates in the forked child, so it arrives asynchronously; the test waits
+# for it (bounded by TB_TEST_TIMEOUT) before shutdown instead of sleeping.
+# After shutdown the report is checked again and check_exit_vg verifies the
+# valgrind result.
 . ${srcdir:=.}/diag.sh init
 generate_conf
 add_conf '
