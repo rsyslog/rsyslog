@@ -22,7 +22,8 @@ startup
 # and so we do not know for sure which numbers are skipped. So we inject
 # those 10 to get past that point.
 injectmsg 0 10
-./msleep 500
+# these ten must be processed before the bulk arrives, see above
+wait_queueempty
 injectmsg 10 990
 shutdown_when_empty
 wait_shutdown

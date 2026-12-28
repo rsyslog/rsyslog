@@ -27,7 +27,9 @@ $OMFileAsyncWriting on
 startup
 tcpflood -m $NUMMESSAGES
 printf 'waiting for timeout to occur\n'
-sleep 15 # GOOD SLEEP - we wait for the timeout! long to take care of slow test machines...
+# The file must become complete through the flush timeout alone, without
+# a shutdown. Poll for that instead of assuming it takes at most 15 s.
+wait_seq_check
 printf 'timeout should now have occurred - check file state\n'
 seq_check
 shutdown_when_empty

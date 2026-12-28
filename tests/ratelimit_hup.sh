@@ -43,8 +43,12 @@ echo "Checking ports for $PORT_RCVR:"
 ss -ulpn | grep $PORT_RCVR
 tcpflood -Tudp -p$PORT_RCVR -m $SENDMESSAGES -M "msgnum:"
 
-# Allow time for processing
-./msleep 3000
+# Wait until all 20 datagrams were processed. The output also receives
+# other messages, so count the test messages only.
+count_test_messages() {
+    grep -c "msgnum:" "$RSYSLOG_OUT_LOG" 2>/dev/null
+}
+wait_file_lines --count-function count_test_messages "$RSYSLOG_OUT_LOG" 20
 
 # Verify Phase 1
 content_count=$(grep -c "msgnum:" $RSYSLOG_OUT_LOG)

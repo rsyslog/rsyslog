@@ -20,7 +20,9 @@ template(name="outfmt" type="string" string="%msg:F,58:2%\n")
 '
 startup
 tcpflood -m$((NUMMESSAGES / 2)) -P129
-./msleep 5000 #wait for flush
+# The data must become visible through the flush interval alone, without
+# a shutdown. Poll for that instead of assuming it takes at most 5 s.
+wait_seq_check 0 2499
 seq_check 0 2499
 tcpflood -i$((NUMMESSAGES / 2)) -m$((NUMMESSAGES / 2)) -P129
 shutdown_when_empty
