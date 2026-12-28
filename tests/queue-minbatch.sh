@@ -27,7 +27,7 @@ printf '%s waiting a bit to ensure batch is not yet written\n' "$(tb_timestamp)"
 sleep 5
 # at this point in time, nothing must have been written and so the output
 # file must not even exist.
-check_file_not_exists $RSYSLOG_OUT_NAME
+check_file_not_exists $RSYSLOG_OUT_LOG
 printf '%s %s\n' "$(tb_timestamp)" "output file does not yet exist - GOOD!"
 printf '%s waiting on timeout\n' "$(tb_timestamp)" 
 sleep 30
