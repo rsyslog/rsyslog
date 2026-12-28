@@ -40,8 +40,16 @@ for (( i=1; i<=NUMMESSAGES; i++ ))
 do
   curl -si -H Content-Type:application/json -H "BAZ: skat" -H "daddle: doodle" -H "fiddle: faddle" \
     http://localhost:$IMHTTP_PORT/postrequest -d '[{"foo":"bar","bar":"foo"},{"one":"two","three":"four"}]' &
+  pids[${i}]=$!
 done
-sleep 2
+
+# reap all clients; imhttp submits the message before it replies
+for pid in ${pids[*]};
+do
+  wait $pid
+done
+
+wait_file_lines $RSYSLOG_OUT_LOG $NUMMESSAGES
 wait_queueempty
 echo "doing shutdown"
 shutdown_when_empty
