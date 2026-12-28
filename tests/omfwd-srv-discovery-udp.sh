@@ -13,7 +13,7 @@ UDP_PORT_FILE="$RSYSLOG_DYNNAME.udp_port"
 UDP_OUT="$RSYSLOG_OUT_LOG"
 DNS_PORT_FILE="$RSYSLOG_DYNNAME.dns_port"
 
-python3 - <<'PY' "$UDP_PORT_FILE" "$UDP_OUT" "$NUMMESSAGES" &
+python3 - <<'PY' "$UDP_PORT_FILE" "$UDP_OUT" "$NUMMESSAGES" "$TB_TEST_TIMEOUT" &
 import socket
 import sys
 import time
@@ -27,7 +27,7 @@ with open(portfile, "w", encoding="utf-8") as f:
     f.write(str(sock.getsockname()[1]))
 sock.settimeout(15)
 received = 0
-end_time = time.time() + 20
+end_time = time.time() + int(sys.argv[4])
 with open(outfile, "w", encoding="utf-8", errors="ignore") as f:
     while received < expected and time.time() < end_time:
         try:
@@ -83,6 +83,8 @@ startup
 injectmsg 0 $NUMMESSAGES
 shutdown_when_empty
 wait_shutdown
+# let the receiver write what it already has before it is stopped
+wait_file_lines "$UDP_OUT" "$NUMMESSAGES"
 
 kill $DNS_PID 2>/dev/null
 kill $UDP_PID 2>/dev/null
@@ -93,7 +95,7 @@ trap - EXIT
 
 if [ "$(wc -l < "$UDP_OUT")" -ne "$NUMMESSAGES" ]; then
     echo "Unexpected UDP message count"
-    exit 1
+    error_exit 1
 fi
 
 exit_test

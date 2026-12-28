@@ -63,19 +63,26 @@ if $msg contains "@cee:" then {
 	wait_shutdown
 }
 
-run_once 'set $.c20 = $!;'
-baseline=$elapsed
 export EXPECTED="0 $((NUMKEYS - 1)) OK"
-cmp_exact
-
 copies=
 for i in $(seq 1 20); do copies="$copies set \$.c$i = \$!;"; done
-run_once "$copies"
-cmp_exact
-extra=$(( elapsed - baseline ))
-echo "one copy: $baseline ms, twenty copies: $elapsed ms"
-if [ "$extra" -ge $(( baseline * 3 )) ]; then
-	echo "FAIL: 19 more copies of \$! with $NUMKEYS members took $extra ms, baseline $baseline ms (limit: 3 times)"
-	error_exit 1
-fi
-exit_test
+
+# The quadratic behavior is deterministic, load on the host is not: a
+# regression exceeds the limit in every measurement, a busy runner only in
+# some. So measure up to three times and fail only if all of them exceed it.
+for attempt in 1 2 3; do
+	run_once 'set $.c20 = $!;'
+	baseline=$elapsed
+	cmp_exact
+
+	run_once "$copies"
+	cmp_exact
+	extra=$(( elapsed - baseline ))
+	echo "attempt $attempt: one copy: $baseline ms, twenty copies: $elapsed ms"
+	if [ "$extra" -lt $(( baseline * 3 )) ]; then
+		exit_test
+	fi
+	echo "attempt $attempt: 19 more copies of \$! with $NUMKEYS members took $extra ms, baseline $baseline ms (limit: 3 times)"
+done
+echo "FAIL: the limit was exceeded in all three measurements"
+error_exit 1

@@ -18,7 +18,7 @@ main_queue(queue.type="segmentedDisk" queue.filename="mainq"
 	queue.workerThreads="3" queue.workerThreadMinimumMessages="1"
 	queue.checkpointInterval="1")
 template(name="outfmt" type="string" string="%msg:F,58:2%\n")
-:msg, contains, "msgnum:00000000:" :omtesting:sleep 5 0
+:msg, contains, "msgnum:00000000:" :omtesting:sleep 20 0
 if ($msg contains "msgnum:") then
 	action(type="omfile" file="'$RSYSLOG_OUT_LOG'" template="outfmt")
 '

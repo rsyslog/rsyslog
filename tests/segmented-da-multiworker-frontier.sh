@@ -5,7 +5,7 @@
 #
 # Seed a pure segmented queue, crash it with twelve uncommitted events, then
 # reopen that store as an automatic segmented DA child with three one-record
-# workers. Workers 1 and 2 hold events 0 and 1 for five and two seconds, so
+# workers. Workers 1 and 2 hold events 0 and 1 for twenty and two seconds, so
 # worker 3 must emit event 2. State inspection proves the durable frontier stays
 # behind the held batch and then crosses the already completed suffix. A 750 ms
 # wait beyond the 500 ms idle timeout proves an in-flight batch prevents store
@@ -39,7 +39,7 @@ main_queue(queue.type="LinkedList" queue.filename="mainq"
 	queue.workerThreadMinimumMessages="1" queue.checkpointInterval="1"
 	queue.diskQueueType="auto" queue.diskQueueIdleTimeout="500")
 template(name="outfmt" type="string" string="%msg:F,58:2%\n")
-:msg, contains, "msgnum:00000000:" :omtesting:sleep 5 0
+:msg, contains, "msgnum:00000000:" :omtesting:sleep 20 0
 :msg, contains, "msgnum:00000001:" :omtesting:sleep 2 0
 if ($msg contains "msgnum:") then
 	action(type="omfile" file="'"$RSYSLOG_OUT_LOG"'" template="outfmt")
