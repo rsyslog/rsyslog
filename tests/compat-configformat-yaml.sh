@@ -222,7 +222,7 @@ content_check 'compatibility.defaults.secure' "${RSYSLOG_DYNNAME}.bad-secure.log
 write_yaml_action_config "${RSYSLOG_DYNNAME}.strict-dirty.yaml" \
 '  compatibility.defaults.secure: "strict"
   typo.parameter: "bad"'
-timeout 10s ../tools/rsyslogd -C -n -i"${RSYSLOG_DYNNAME}:strict.pid" -M"${modpath}" \
+timeout "${TB_TEST_TIMEOUT}s" ../tools/rsyslogd -C -n -i"${RSYSLOG_DYNNAME}:strict.pid" -M"${modpath}" \
     -f"${RSYSLOG_DYNNAME}.strict-dirty.yaml" >"${RSYSLOG_DYNNAME}.strict-dirty.log" 2>&1
 rc=$?
 if [ $rc -ne 2 ]; then

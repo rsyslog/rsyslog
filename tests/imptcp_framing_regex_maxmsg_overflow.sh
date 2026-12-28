@@ -13,7 +13,7 @@ module(load="../plugins/imptcp/.libs/imptcp")
 input(type="imptcp" port="0" framing.delimiter.regex="^<[0-9]{2}>")
 '
 
-timeout 10s ../tools/rsyslogd -n -iNONE -f"${TESTCONF_NM}.conf" -M../runtime/.libs:../.libs >"${RSYSLOG_DYNNAME}.log" 2>&1
+timeout "${TB_TEST_TIMEOUT}s" ../tools/rsyslogd -n -iNONE -f"${TESTCONF_NM}.conf" -M../runtime/.libs:../.libs >"${RSYSLOG_DYNNAME}.log" 2>&1
 status=$?
 if [ "$status" -eq 124 ]; then
     error_exit 1 "imptcp regex size validation timed out during startup"

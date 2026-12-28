@@ -17,7 +17,7 @@ PRIMARY="$PWD/$RSYSLOG_DYNNAME.primary"
 WITNESS="$PWD/$RSYSLOG_DYNNAME.witness"
 
 wait_preopened_file() {
-    local deadline=$(( $(date +%s) + 15 ))
+    local deadline=$(( $(date +%s) + TB_TEST_TIMEOUT ))
     while [ ! -f "$1" ]; do
         [ "$(date +%s)" -lt "$deadline" ] || error_exit 1 "HUP did not prepare $1"
         "$TESTTOOL_DIR/msleep" 100

@@ -41,7 +41,7 @@ if `cat /dev/zero` == "" then
     stop
 ' 2
 
-	timeout 5s ../tools/rsyslogd -C -N1 -M"${RSYSLOG_MODDIR}" \
+	timeout "${TB_TEST_TIMEOUT}s" ../tools/rsyslogd -C -N1 -M"${RSYSLOG_MODDIR}" \
 		-f"${TESTCONF_NM}2.conf" >"${RSYSLOG_DYNNAME}.devzero.log" 2>&1
 	ret=$?
 	if [ $ret -eq 124 ]; then
