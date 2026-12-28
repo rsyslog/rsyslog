@@ -3679,19 +3679,28 @@ $PYTHON -c 'import socket; s=socket.socket(); s.bind(("", 0)); print(s.getsockna
 # process keeps the port bound WITHOUT listening: no other socket can bind it,
 # and connect() attempts get ECONNREFUSED. The helper exits on its own after
 # TB_TEST_TIMEOUT seconds; call release_closed_tcp_port to stop it earlier.
+# With "shared" as $1, the helper sets SO_REUSEADDR. On Linux, a listener that
+# names this port and sets SO_REUSEADDR as well (imtcp, imptcp) can then use it,
+# but the kernel still does not hand it out for port="0" or for outgoing
+# connections. Use this for a receiver that the test stops and starts again on
+# the same port: otherwise a parallel test can get the port during the outage
+# and receive this test's messages.
 # Sets RESERVED_CLOSED_TCP_PORT and RESERVED_CLOSED_TCP_PORT_PID.
 reserve_closed_tcp_port() {
 	local portfile="${RSYSLOG_DYNNAME}.closed_tcp_port"
+	local shared="${1:-}"
 	rm -f "$portfile" "$portfile.tmp"
 	$PYTHON -c '
 import os, socket, sys, time
 s = socket.socket()
+if sys.argv[3] == "shared":
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 s.bind(("127.0.0.1", 0))
 with open(sys.argv[1] + ".tmp", "w") as f:
     f.write(str(s.getsockname()[1]))
 os.rename(sys.argv[1] + ".tmp", sys.argv[1])
 time.sleep(int(sys.argv[2]))
-' "$portfile" "${TB_TEST_TIMEOUT:-600}" </dev/null >/dev/null 2>&1 &
+' "$portfile" "${TB_TEST_TIMEOUT:-600}" "$shared" </dev/null >/dev/null 2>&1 &
 	export RESERVED_CLOSED_TCP_PORT_PID=$!
 	wait_file_exists "$portfile"
 	export RESERVED_CLOSED_TCP_PORT="$(cat "$portfile")"
