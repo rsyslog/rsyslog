@@ -3,6 +3,9 @@
 # Validate mmutf8fix structured data handling for invalid UTF-8.
 # mmutf8fix must sanitize pszStrucData so that mmpstrucdata
 # parses clean UTF-8 values into the $! property tree.
+# Every message uses its own TCP connection, so their order in the output is
+# not guaranteed. The test passes if the output has exactly the expected lines,
+# in any order; all lines differ, so each one still identifies its message.
 # add 2026-04 Charles-Antoine Mathieu, released under ASL 2.0
 . ${srcdir:=.}/diag.sh init
 generate_conf
@@ -53,11 +56,12 @@ echo 'hello | world | valid msg
 ok | Brain?Twist | invalid NBSP
 ok | Galer?a | invalid latin1
 ok | España | valid multibyte
- |  | no SD at all' > "$RSYSLOG_OUT_LOG.expect"
+ |  | no SD at all' | LC_ALL=C sort > "$RSYSLOG_OUT_LOG.expect"
+LC_ALL=C sort "$RSYSLOG_OUT_LOG" > "$RSYSLOG_OUT_LOG.sorted"
 
-if ! cmp "$RSYSLOG_OUT_LOG.expect" $RSYSLOG_OUT_LOG; then
-  echo "invalid response generated, $RSYSLOG_OUT_LOG diff:"
-  LANG=C diff --text -u "$RSYSLOG_OUT_LOG.expect" $RSYSLOG_OUT_LOG
+if ! cmp "$RSYSLOG_OUT_LOG.expect" "$RSYSLOG_OUT_LOG.sorted"; then
+  echo "invalid response generated, sorted $RSYSLOG_OUT_LOG diff:"
+  LANG=C diff --text -u "$RSYSLOG_OUT_LOG.expect" "$RSYSLOG_OUT_LOG.sorted"
   error_exit 1
 fi
 
