@@ -68,6 +68,9 @@ collection, and process orchestration).
   `stream.c` size-limit rotation with `asyncWriting="on"`, i.e. that the async
   writer thread survives a rotation. `tests/omfile-sizelimitcmd-many.sh` covers
   the same rotation path with the default synchronous writer.
+- `tests/omfile-gcry-invalid-info-vg.sh` covers `libgcry.c` cleanup when the
+  `.encinfo` file cannot be opened: valgrind must report no lost cipher
+  (libgcrypt required; also with YAML).
 - `runtime_unit_obj_construct` covers the object constructor macros in
   `obj-types.h`: an error in the constructor body must reach the caller of
   `Construct()`, and the caller's pointer must stay untouched.

@@ -106,6 +106,13 @@ skip yaml-imtcp-zlib-buffer-boundary.sh
 skip mmcount-*
 skip yaml-mmcount-*
 
+# libgcry invalid .encinfo handling: platform-independent, checked with valgrind
+# on Linux.
+skip omfile-gcry-invalid-info.sh
+skip omfile-gcry-invalid-info-vg.sh
+skip yaml-omfile-gcry-invalid-info.sh
+skip yaml-omfile-gcry-invalid-info-vg.sh
+
 # mmfields numbered-field naming: platform-independent string split, covered
 # on Linux.
 skip mmfields-numbered.sh

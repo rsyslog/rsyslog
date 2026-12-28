@@ -1159,6 +1159,7 @@ TESTS_LIBZSTD_VALGRIND = \
         zstd-vg.sh
 
 TESTS_LIBGCRYPT = \
+	omfile-gcry-invalid-info.sh \
 	queue-encryption-disk.sh \
 	queue-encryption-disk_keyfile.sh \
 	queue-encryption-disk_keyprog-invalid-len.sh \
@@ -1247,6 +1248,7 @@ TESTS_DEFAULT_VALGRIND = \
 	rscript_append_json-vg.sh
 
 TESTS_LIBGCRYPT_VALGRIND = \
+	omfile-gcry-invalid-info-vg.sh \
 	queue-encryption-disk_keyfile-vg.sh
 TESTS_LIBYAML_OMFWD_NETNS = \
 	yaml-omfwd-netns-tcp-reconnect.sh \
@@ -4729,6 +4731,19 @@ TESTS += $(TESTS_SNMP_FULL)
 endif # if ENABLE_SNMP_TESTS
 endif # if ENABLE_SNMP
 
+
+# YAML companions of tests registered above.
+TESTS_GCRY_INFO_YAML = yaml-omfile-gcry-invalid-info.sh
+TESTS_GCRY_INFO_YAML_VALGRIND = yaml-omfile-gcry-invalid-info-vg.sh
+EXTRA_DIST += $(TESTS_GCRY_INFO_YAML) $(TESTS_GCRY_INFO_YAML_VALGRIND)
+if ENABLE_LIBGCRYPT
+if HAVE_LIBYAML
+TESTS += $(TESTS_GCRY_INFO_YAML)
+if HAVE_VALGRIND
+TESTS += $(TESTS_GCRY_INFO_YAML_VALGRIND)
+endif # HAVE_VALGRIND
+endif # HAVE_LIBYAML
+endif # ENABLE_LIBGCRYPT
 
 if ENABLE_MMCOUNT
 TESTS += $(TESTS_MMCOUNT)
