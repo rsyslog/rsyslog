@@ -1162,6 +1162,7 @@ TESTS_LIBGCRYPT = \
 	queue-encryption-disk.sh \
 	queue-encryption-disk_keyfile.sh \
 	queue-encryption-disk_keyprog-invalid-len.sh \
+	omfile-gcry-padding.sh \
 	queue-encryption-disk_keyprog.sh \
 	queue-encryption-da.sh \
 	diskqueue-write-error-rollback-cry.sh
@@ -4828,6 +4829,15 @@ endif # CLICKHOUSE_TESTS
 if ENABLE_UUID
 TESTS += $(TESTS_UUID)
 endif
+
+# YAML companion of a test registered above.
+TESTS_GCRY_PADDING_YAML = yaml-omfile-gcry-padding.sh
+EXTRA_DIST += $(TESTS_GCRY_PADDING_YAML)
+if ENABLE_LIBGCRYPT
+if HAVE_LIBYAML
+TESTS += $(TESTS_GCRY_PADDING_YAML)
+endif # HAVE_LIBYAML
+endif # ENABLE_LIBGCRYPT
 
 if ENABLE_LIBFAKETIME
 TESTS += $(TESTS_LIBFAKETIME)

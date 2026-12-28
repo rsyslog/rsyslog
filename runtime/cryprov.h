@@ -33,6 +33,10 @@
 #define CRYPROV_PARAMTYPE_REGULAR 0
 #define CRYPROV_PARAMTYPE_DISK 1
 
+/* Encrypt() pads in place. Reserve one block beyond the logical write
+ * capacity, including for the largest OpenSSL block (EVP_MAX_BLOCK_LENGTH). */
+#define CRYPROV_MAX_PADDING 32U
+
 /* interface */
 BEGINinterface(cryprov) /* name must also be changed in ENDinterface macro! */
     rsRetVal (*Construct)(void *ppThis);

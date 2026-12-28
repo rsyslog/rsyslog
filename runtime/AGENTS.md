@@ -141,6 +141,9 @@ collection, and process orchestration).
 - The `uuid` message property (format, stable per message and across actions,
   unique per message) is covered by `tests/uuid-property.sh` (uuid support
   required).
+- `tests/omfile-gcry-padding.sh` covers the `stream.c` buffer reserve for
+  encryption padding with an `ioBufferSize` that is no multiple of the cipher
+  block size, synchronous and asynchronous (libgcrypt required; also with YAML).
 - JSON variable array subscripts (`$!name[N]`: index, leading zero, past the
   end, empty or non-numeric index, literal fallback) are covered by
   `tests/json-array-index-forms.sh` (mmjsonparse required).

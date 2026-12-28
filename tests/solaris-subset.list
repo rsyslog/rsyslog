@@ -118,6 +118,10 @@ skip yaml-omfile-dirgroup-swap.sh
 # Redis output: needs a redis-server, no portability relevance.
 skip omhiredis-*
 
+# libgcry padding of encrypted files: platform-independent, covered on Linux.
+skip omfile-gcry-padding.sh
+skip yaml-omfile-gcry-padding.sh
+
 # omhttpfs exception handling against a local HttpFS fixture: platform-
 # independent JSON reply parsing with no Solaris portability oracle.
 skip omhttpfs-*
