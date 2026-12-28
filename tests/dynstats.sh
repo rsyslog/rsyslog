@@ -31,7 +31,8 @@ content_check "baz 003 0"
 content_check "foo 004 0"
 content_check "baz 005 0"
 content_check "foo 006 0"
-rst_msleep 1100 # wait for stats flush
+# wait for a stats report that starts after the messages were counted
+wait_for_stats_flush ${RSYSLOG_DYNNAME}.out.stats.log
 echo doing shutdown
 shutdown_when_empty
 echo wait on shutdown

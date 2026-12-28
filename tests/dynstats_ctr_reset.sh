@@ -30,10 +30,12 @@ startup
 injectmsg_file $srcdir/testsuites/dynstats_input_1
 injectmsg_file $srcdir/testsuites/dynstats_input_2
 wait_queueempty
-sleep 1
+# a report must lie between the two injections and one after the last;
+# wait for it instead of assuming the 1 s interval fits into a sleep
+wait_for_stats_flush ${RSYSLOG_DYNNAME}.out.stats.log
 injectmsg_file $srcdir/testsuites/dynstats_input_3
 wait_queueempty
-sleep 1
+wait_for_stats_flush ${RSYSLOG_DYNNAME}.out.stats.log
 echo doing shutdown
 shutdown_when_empty
 echo wait on shutdown
