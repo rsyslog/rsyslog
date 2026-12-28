@@ -63,7 +63,8 @@ startup 2
 # now inject the messages into instance 2. It will connect to instance 1,
 # and that instance will record the data.
 tcpflood -m50 -i1
-sleep 5 # make sure all data is received in input buffers
+# UDP hop: wait until the receiver has written everything
+wait_file_lines "$RSYSLOG_OUT_LOG" 50
 # shut down sender when everything is sent, receiver continues to run concurrently
 shutdown_when_empty 2
 wait_shutdown 2

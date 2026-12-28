@@ -17,7 +17,8 @@ action(type="omfile" file="'$RSYSLOG_OUT_LOG'")
 '
 # note: we do not need to generate any messages, config error occurs on startup
 startup
-sleep 5 # TODO: FIXME - just checking if we terminate too early
+wait_content "Error: Certificate file could not be accessed"
+wait_content "OpenSSL Error Stack:"
 shutdown_when_empty
 wait_shutdown
 content_check "Error: Certificate file could not be accessed"

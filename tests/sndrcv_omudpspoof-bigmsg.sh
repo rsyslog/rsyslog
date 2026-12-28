@@ -79,7 +79,8 @@ startup 2
 # tcpflood -m$NUMMESSAGES -i1 -d 1024
 tcpflood -m$NUMMESSAGES -i1 -d $MESSAGESIZE
 
-sleep 5 # make sure all data is received in input buffers
+# UDP hop: wait until the receiver has written everything
+wait_file_lines "$RSYSLOG_OUT_LOG" "$NUMMESSAGES"
 # shut down sender when everything is sent, receiver continues to run concurrently
 shutdown_when_empty 2
 wait_shutdown 2
