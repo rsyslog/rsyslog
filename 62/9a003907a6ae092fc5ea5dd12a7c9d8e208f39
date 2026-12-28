@@ -1,0 +1,19 @@
+tools/omfile.c
+  s_2848e2fb46e221::t_99e7682c05c134 167-169,1389-1391,1424-1425,1495-1505,2072-2073,2083-2084
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "629a003907a6ae092fc5ea5dd12a7c9d8e208f39",
+  "prompts": {},
+  "sessions": {
+    "s_2848e2fb46e221": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9cef531f-dc8a-546c-994f-6e4dedb92cb2",
+        "model": "unknown"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}
