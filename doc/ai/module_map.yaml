@@ -307,6 +307,8 @@ omclickhouse:
 omelasticsearch:
   paths: ["plugins/omelasticsearch/"]
   requires_serialization: false
+  notes:
+    - The rate limiter that feeds the retry ruleset is shared by all workers of an action and must be set thread-safe.
 
 omsnmp:
   paths: ["plugins/omsnmp/"]
@@ -356,6 +358,8 @@ omkinesis:
 contrib_omhttp:
   paths: ["contrib/omhttp/"]
   requires_serialization: false
+  notes:
+    - The rate limiter that feeds the retry ruleset is shared by all workers of an action and must be set thread-safe.
 
 contrib_mmkubernetes:
   paths: ["contrib/mmkubernetes/"]

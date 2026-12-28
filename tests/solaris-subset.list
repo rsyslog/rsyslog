@@ -57,6 +57,15 @@ keep imfile-rename.sh
 # deliberate 3 s pause, no Solaris-specific need.
 skip imbeats-idle-between-windows.sh
 
+# Rate limiters shared by worker threads (imhttp, omhttp, omelasticsearch): load
+# tests of module logic, covered on Linux.
+skip imhttp-ratelimit-threads.sh
+skip omelasticsearch-retry-ratelimit-threads.sh
+skip omhttp-retry-ratelimit-threads.sh
+skip yaml-imhttp-ratelimit-threads.sh
+skip yaml-omelasticsearch-retry-ratelimit-threads.sh
+skip yaml-omhttp-retry-ratelimit-threads.sh
+
 # imbeats session-close diagnostics: the message text and its rate limiter are
 # platform-independent, and both tests wait for an idleTimeout. Covered on
 # Linux for both config frontends; no Solaris portability oracle.

@@ -5,6 +5,14 @@
  *
  * This file is originally contribution to rsyslog.
  *
+ * Concurrency & Locking:
+ * - CivetWeb calls the request handlers from its own worker threads, in
+ *   parallel also for one input. They share the input's instanceConf_t.
+ * - All of them submit through the one rate limiter inst->ratelimiter. It keeps
+ *   the last message for the repeated-message reduction, so newInpInst() puts
+ *   it into thread-safe mode before the server starts. ratelimit_t->mut then
+ *   guards that state.
+ *
  * Copyright 2025 Adiscon GmbH and Others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -1678,6 +1686,8 @@ BEGINnewInpInst
         CHKiRet(ratelimitNew(&inst->ratelimiter, "imhttp", NULL));
         ratelimitSetLinuxLike(inst->ratelimiter, (unsigned)inst->ratelimitInterval, (unsigned)inst->ratelimitBurst);
     }
+    /* All CivetWeb worker threads of this input share one rate limiter. */
+    ratelimitSetThreadSafe(inst->ratelimiter);
 
 finalize_it:
     CODE_STD_FINALIZERnewInpInst cnfparamvalsDestruct(pvals, &inppblk);

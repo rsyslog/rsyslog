@@ -487,6 +487,17 @@ TESTS_IMPTCP_TABESCAPE = \
 	proprepltest-rfctag-udp.sh \
 	proprepltest-rfctag.sh
 
+TESTS_IMHTTP_RATELIMIT_YAML = yaml-imhttp-ratelimit-threads.sh
+EXTRA_DIST += $(TESTS_IMHTTP_RATELIMIT_YAML)
+TESTS_OMHTTP_RATELIMIT_YAML = yaml-omhttp-retry-ratelimit-threads.sh
+EXTRA_DIST += $(TESTS_OMHTTP_RATELIMIT_YAML)
+
+# Runs against a local stub, no Elasticsearch server needed.
+TESTS_OMELASTICSEARCH_STUB = omelasticsearch-retry-ratelimit-threads.sh
+EXTRA_DIST += $(TESTS_OMELASTICSEARCH_STUB)
+TESTS_OMELASTICSEARCH_STUB_YAML = yaml-omelasticsearch-retry-ratelimit-threads.sh
+EXTRA_DIST += $(TESTS_OMELASTICSEARCH_STUB_YAML)
+
 TESTS_ELASTICSEARCH_MINIMAL = \
 	es-duplicated-ruleset.sh \
 	es-basic.sh \
@@ -1836,6 +1847,7 @@ TESTS_OMHTTP = \
 	omhttp-batch-newline.sh \
 	omhttp-retry.sh \
 	omhttp-retry-ruleset-recovery.sh \
+	omhttp-retry-ratelimit-threads.sh \
 	omhttp-retry-timeout.sh \
 	wti-shutdown-saveonshutdown-omhttp.sh \
 	omhttp-httpheaderkey.sh \
@@ -2021,6 +2033,7 @@ TESTS_IMHTTP = \
 	imhttp-metrics-limit.sh \
 	imhttp-healthcheck-api-key-auth.sh \
 	imhttp-metrics-api-key-auth.sh \
+	imhttp-ratelimit-threads.sh \
 	imhttp_ratelimit_name.sh
 
 TESTS_IMHTTP_VALGRIND = \
@@ -4189,6 +4202,13 @@ endif
 
 
 
+if ENABLE_ELASTICSEARCH
+TESTS += $(TESTS_OMELASTICSEARCH_STUB)
+if HAVE_LIBYAML
+TESTS += $(TESTS_OMELASTICSEARCH_STUB_YAML)
+endif # HAVE_LIBYAML
+endif
+
 if ENABLE_ELASTICSEARCH_TESTS_MINIMAL
 TESTS += $(TESTS_ELASTICSEARCH_MINIMAL)
 
@@ -4403,6 +4423,7 @@ TESTS += $(TESTS_LIBYAML_OSSL)
 endif # ENABLE_OSSL
 if ENABLE_IMHTTP
 TESTS += $(TESTS_LIBYAML_IMHTTP)
+TESTS += $(TESTS_IMHTTP_RATELIMIT_YAML)
 endif # ENABLE_IMHTTP
 if ENABLE_OMSTDOUT
 TESTS += $(TESTS_LIBYAML_OMSTDOUT)
@@ -4423,6 +4444,7 @@ if ENABLE_OMHTTP
 TESTS += $(TESTS_OMHTTP)
 if HAVE_LIBYAML
 TESTS += $(TESTS_OMHTTP_YAML)
+TESTS += $(TESTS_OMHTTP_RATELIMIT_YAML)
 endif
 if HAVE_VALGRIND
 TESTS += $(TESTS_OMHTTP_VALGRIND)

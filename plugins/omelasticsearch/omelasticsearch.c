@@ -15,6 +15,10 @@
  * - With retryFailures, a worker handles the items of a reply one by one.
  *   For an item that cannot be retried it calls writeDataError(), so mutErrFile
  *   is taken per item and records of different workers may alternate.
+ * - With retryfailures="on", all workers submit through the one rate limiter
+ *   pData->ratelimiter. It keeps the last message for the repeated-message
+ *   reduction, so newActInst() puts it into thread-safe mode before any worker
+ *   exists. ratelimit_t->mut then guards that state.
  *
  * Copyright 2011 Nathan Scott.
  * Copyright 2009-2022 Rainer Gerhards and Adiscon GmbH.
@@ -3127,6 +3131,8 @@ BEGINnewActInst
                                   (unsigned)pData->ratelimitBurst);
         }
         ratelimitSetNoTimeCache(pData->ratelimiter);
+        /* All workers of this action submit to the retry ruleset through it. */
+        ratelimitSetThreadSafe(pData->ratelimiter);
     }
 
     /* node created, let's add to list of instance configs for the module */

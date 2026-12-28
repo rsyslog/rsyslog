@@ -299,6 +299,14 @@ priority injection, split messages, and short inputs. The `yaml-imklog-secondary
 companions cover YAML configuration. These use a regular file as LogPath; YAML
 coverage requires libyaml.
 
+## omelasticsearch retry rate limiter
+
+`tests/omelasticsearch-retry-ratelimit-threads.sh` covers the rate limiter that
+all workers of an action share for `retryruleset`, with
+`$RepeatedMsgReduction on`. A local stub rejects every bulk item; no
+Elasticsearch server is needed. The `yaml-` companion configures the action
+through YAML.
+
 ## immark interval validation
 
 `tests/immark-interval-validation.sh` uses configuration-validation mode only
