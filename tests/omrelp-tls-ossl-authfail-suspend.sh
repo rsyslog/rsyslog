@@ -47,7 +47,11 @@ action(type="omfile" file="'$RSYSLOG_DYNNAME.errmsgs'")
 startup 2
 
 injectmsg2 1 $NUMMESSAGES
-sleep 2
+# Both instances keep running here. Wait for the suspension diagnostic
+# and for a stats report that has counted the queued messages instead of
+# assuming both appear within two seconds.
+wait_content "suspending action" "$RSYSLOG_DYNNAME.errmsgs"
+wait_content "issue_5636_omrelp queue: origin=core.queue .*enqueued=[5-9][0-9]" "$STATSFILE"
 
 content_check "suspending action" "$RSYSLOG_DYNNAME.errmsgs"
 if grep -q "DISABLING action" "$RSYSLOG_DYNNAME.errmsgs"; then
@@ -63,5 +67,11 @@ shutdown_immediate 2
 wait_shutdown 2 30
 shutdown_immediate
 wait_shutdown "" 30
+
+# the action must also not have been disabled later on
+if grep -q "DISABLING action" "$RSYSLOG_DYNNAME.errmsgs"; then
+	echo "FAIL: omrelp disabled action despite tls.permanentFailureDisablesAction=off"
+	error_exit 1
+fi
 
 exit_test
