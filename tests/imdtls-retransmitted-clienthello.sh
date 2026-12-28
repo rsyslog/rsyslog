@@ -9,13 +9,20 @@
 # Setup: a proxy forwards the handshake and sends the second client datagram,
 # the ClientHello with cookie, three times in a row.
 # Oracle: the proxy log proves that the copies were sent, and the client's
-# message is delivered. Delivery is polled for at most 40 seconds. That
-# permits CI scheduling delays while staying below the 60-second session
-# timeout, so expiry of a stalled session cannot satisfy the oracle.
+# message is delivered while the session of the first ClientHello still
+# exists. A stalled handshake only recovers when that session expires, so
+# the delivery deadline must stay clearly below the session lifetime. The
+# delivery poll is bounded by TB_TEST_TIMEOUT wall-clock seconds, which
+# permits CI scheduling delays, and the imdtls session timeout is set to
+# four times that bound, so expiry cannot satisfy the oracle. The deadline
+# is measured in elapsed time, not in loop iterations, so that it cannot
+# stretch on a slow host. The poll for the proxy port is a setup wait.
 . ${srcdir:=.}/diag.sh init
 check_command_available python3
 
 export NUMMESSAGES=1
+# must stay well above the delivery deadline below, see header
+dtls_session_timeout=$(( TB_TEST_TIMEOUT * 4 ))
 generate_conf
 port_file="$RSYSLOG_DYNNAME.imdtls.port"
 add_conf '
@@ -23,7 +30,8 @@ global(defaultNetstreamDriverCAFile="'$srcdir'/tls-certs/ca.pem"
        defaultNetstreamDriverCertFile="'$srcdir'/tls-certs/cert.pem"
        defaultNetstreamDriverKeyFile="'$srcdir'/tls-certs/key.pem")
 module(load="../plugins/imdtls/.libs/imdtls")
-input(type="imdtls" port="0" listenPortFileName="'$port_file'" timeout="60")
+input(type="imdtls" port="0" listenPortFileName="'$port_file'"
+      timeout="'$dtls_session_timeout'")
 *.* action(type="omfile" file="'$RSYSLOG_OUT_LOG'")
 '
 startup
@@ -64,8 +72,13 @@ client_pid=$!
 exec {client_fd}> "$client_input"
 printf '<13>Nov 13 09:00:00 clienthost retransmit-message\n' >&"$client_fd"
 
-for ((attempt = 0; attempt < 400; ++attempt)); do
-    grep -q 'retransmit-message' "$RSYSLOG_OUT_LOG" 2>/dev/null && break
+delivered=0
+delivery_deadline=$(( SECONDS + TB_TEST_TIMEOUT ))
+while (( SECONDS < delivery_deadline )); do
+    if grep -q 'retransmit-message' "$RSYSLOG_OUT_LOG" 2>/dev/null; then
+        delivered=1
+        break
+    fi
     sleep 0.1
 done
 if ! grep -q '^CLIENT 2 sent=3 ' "$RSYSLOG_DYNNAME.proxy.log"; then
@@ -73,9 +86,10 @@ if ! grep -q '^CLIENT 2 sent=3 ' "$RSYSLOG_DYNNAME.proxy.log"; then
     cat "$RSYSLOG_DYNNAME.proxy.log"
     error_exit 1
 fi
-if ! grep -q 'retransmit-message' "$RSYSLOG_OUT_LOG"; then
+if [ "$delivered" -ne 1 ]; then
     echo "FAIL: handshake stalled after a retransmitted ClientHello; proxy log:"
     cat "$RSYSLOG_DYNNAME.proxy.log"
+    error_exit 1
 fi
 content_check 'retransmit-message'
 
