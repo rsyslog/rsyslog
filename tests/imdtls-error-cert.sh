@@ -6,6 +6,9 @@
 # fixture intentionally pairs an invalid private key file with a certificate
 # path so startup fails before any listener becomes functional. No traffic is
 # sent; the configured rsyslog diagnostics are the pass/fail oracle.
+# The diagnostics are written asynchronously after startup, so the test
+# waits, bounded by the testbench timeout, until both expected messages
+# are in the output file, and checks them again after shutdown.
 . ${srcdir:=.}/diag.sh init
 generate_conf
 

@@ -1,9 +1,12 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # Verify omudpspoof delivery to UDP destination port 2514 with source port
-# 514. Send only 50 messages to limit UDP loss, and allow five seconds for
-# receive buffers to drain. After both daemons exit, the receiver file
-# must contain sequence 1 through 50.
+# 514. tcpflood sends only 50 messages to the sender instance, to limit
+# UDP loss. The UDP hop is not covered by the sender's queue state, so
+# the test waits, bounded by the testbench timeout, until the receiver
+# output holds 50 lines before it stops the sender and then the receiver.
+# Lost datagrams make that wait fail. After both daemons exit, the
+# receiver file must contain sequence 1 through 50 (seq_check).
 # added 2009-11-11 by Rgerhards
 # Developed by Adiscon GmbH for the rsyslog testbench.
 # Licensed under the Apache License, Version 2.0. See COPYING.ASL20.

@@ -14,8 +14,13 @@
 # Developed by Adiscon GmbH for the rsyslog testbench.
 # Licensed under the Apache License, Version 2.0. See COPYING.ASL20.
 #
-# Allow five seconds for the UDP receiver to consume buffered data before
-# stopping the sender and receiver.
+# tcpflood sends 50 messages to the sender instance, which forwards them
+# through omudpspoof to the imudp receiver instance. The UDP hop is not
+# covered by the sender's queue state, so the test waits, bounded by the
+# testbench timeout, until the receiver output holds 50 lines before it
+# stops the sender and then the receiver. Lost datagrams make that wait
+# fail. The final oracle is seq_check 1 50 on the receiver output after
+# both instances exited.
 echo ===============================================================================
 echo \[sndrcv_omudpspoof.sh\]: testing sending and receiving via omudp
 echo This test must be run as root [raw socket access required]

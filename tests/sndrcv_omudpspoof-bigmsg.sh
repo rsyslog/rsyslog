@@ -5,9 +5,15 @@
 # Developed by Adiscon GmbH for the rsyslog testbench.
 # Licensed under the Apache License, Version 2.0. See COPYING.ASL20.
 #
-# Send one message with a 65,000-byte payload through omudpspoof. Allow
-# five seconds for UDP delivery before stopping the two instances. Require
-# one occurrence of the payload marker in the receiver output.
+# Send one message with a 65,000-byte payload via tcpflood to the sender
+# instance, which forwards it through omudpspoof (mtu 1500, so it is
+# fragmented) to the imudp receiver instance.
+# The UDP hop is not covered by the sender's queue state, so the test
+# waits, bounded by the testbench timeout, until the receiver output
+# holds one line before it stops the sender and then the receiver. A
+# lost datagram makes that wait fail.
+# Oracle after both instances exited: exactly one occurrence of the
+# payload marker in the receiver output.
 echo This test must be run as root [raw socket access required]
 if [ "$EUID" -ne 0 ]; then
     exit 77 # Not root, skip this test
