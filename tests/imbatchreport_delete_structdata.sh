@@ -1,6 +1,21 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # add 2019-09-03 by Philippe Duveau, released under ASL 2.0
+# Checks that imbatchreport extracts structured data from the end of a
+# report and deletes the report after it was sent (delete mode).
+# Setup: one report matching the "reports" glob. It ends in a bracketed
+# trailer with START (timestampkey), KSH (programkey) and DURATION that
+# spans two lines. maxmessagesize is 820, so the report fits.
+# Output oracle: the output file holds exactly one RFC5424 record
+# (cmp_exact). Its timestamp is taken from START, its APP-NAME from
+# KSH, its structured data is the trailer joined to one line, and its
+# message is the whole report with runs of spaces collapsed
+# (deduplicatespace="on").
+# Filesystem oracle: no .done, .sent or .rejected file is left.
+# Why the wait: the input polls once per second and an empty main queue
+# does not show that it has read the report. The test therefore waits,
+# bounded by the testbench timeout, for the first output line before it
+# shuts down; the oracles are evaluated after shutdown.
 . ${srcdir:=.}/diag.sh init
 generate_conf
 add_conf '

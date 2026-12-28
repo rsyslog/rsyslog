@@ -1,6 +1,20 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # add 2019-09-03 by Philippe Duveau, released under ASL 2.0
+# Checks that imbatchreport sends a report that fits into the maximum
+# message size and then deletes it (delete mode).
+# Setup: one report without structured data matching the "reports"
+# glob. maxmessagesize is 820, so the report fits.
+# Output oracle: the output file holds exactly one RFC5424 record
+# (cmp_exact). Its timestamp is the modification time of the report,
+# its APP-NAME is the configured tag, it has no structured data, and
+# its message is the whole report with runs of spaces collapsed
+# (deduplicatespace="on").
+# Filesystem oracle: no .done, .sent or .rejected file is left.
+# Why the wait: the input polls once per second and an empty main queue
+# does not show that it has read the report. The test therefore waits,
+# bounded by the testbench timeout, for the first output line before it
+# shuts down; the oracles are evaluated after shutdown.
 . ${srcdir:=.}/diag.sh init
 generate_conf
 add_conf '
