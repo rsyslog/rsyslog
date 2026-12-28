@@ -1143,10 +1143,25 @@ static rsRetVal create_placeholder_segment(segdisk_store_t *s, const uint64_t id
         if (r == RS_RET_OK && rename(tmp, sealed) != 0) r = RS_RET_IO_ERROR;
         if (r != RS_RET_OK) unlink(tmp);
     }
+    /* A placeholder whose directory entry may not be durable is not kept:
+     * the caller then falls back to treating the reservation as not live. */
+    if (r == RS_RET_OK && s->cfg.sync_files && sync_dir(s) != RS_RET_OK) {
+        unlink(sealed);
+        r = RS_RET_IO_ERROR;
+    }
     free(tmp);
     free(sealed);
-    if (r == RS_RET_OK && s->cfg.sync_files) r = sync_dir(s);
     return r;
+}
+
+/* The durable state shows whether a reserved segment ever held data: a
+ * checkpoint records the writer position, and the data and commit frontiers
+ * name the segments that were written and read. Only an ID that none of them
+ * mentions is a reservation that was never used. */
+static sbool reservation_is_unused(const segdisk_store_t *s, const uint64_t id) {
+    if (s->persisted_writer_segment == id && s->persisted_writer_count != 0) return 0;
+    if (s->committed_segment == id) return 0;
+    return s->last_data_segment < id;
 }
 
 static rsRetVal prepare_existing_active(segdisk_store_t *s) {
@@ -1217,9 +1232,13 @@ static rsRetVal prepare_existing_active(segdisk_store_t *s) {
         /* Reservation publication can survive a crash before file creation.
          * The ID remains consumed. If older segments are live, the ID lies
          * inside the range the reader will walk, so it gets an empty sealed
-         * segment. Otherwise, or if that file cannot be written, the
-         * nonexistent segment is not live. */
+         * segment, but only if the state shows that it never held data. A
+         * segment that had data and is gone stays a gap, so that the reader
+         * reports the loss. In that case, and if no older segment is live or
+         * the placeholder cannot be written, the nonexistent segment is not
+         * live. */
         if (s->first_live_segment != 0 && s->first_live_segment != s->active_segment &&
+            reservation_is_unused(s, s->active_segment) &&
             create_placeholder_segment(s, s->active_segment) == RS_RET_OK) {
             s->stats.bytes += (int64_t)(SEG_HDR_LEN + FOOT_LEN) - accounted_bytes;
             if (s->stats.bytes < 0) s->stats.bytes = 0;

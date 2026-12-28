@@ -7,7 +7,9 @@
 # post-unlink oracle polls durable state because output becomes visible before
 # the completing worker finishes the pending-delete state transaction.
 # None of the crash points loses a segment, so the recovery run must not
-# report one as missing; its output is kept in a file for that check.
+# report one as missing. rsyslogd's own messages are written by a configured
+# omfile action to a separate diagnostics file, which is checked for that
+# report after the synchronized shutdown.
 . ${srcdir:=.}/diag.sh init
 check_command_available python3
 require_plugin omtesting
@@ -15,7 +17,7 @@ require_plugin omtesting
 : "${SEGDISK_FAULT_REPEATS:=1}"
 export NUMMESSAGES=400
 SPOOL_DIR="$PWD/${RSYSLOG_DYNNAME}.spool"
-RSYSLOGD_LOG="$PWD/${RSYSLOG_DYNNAME}.rsyslogd.log"
+DIAG_LOG="$PWD/${RSYSLOG_DYNNAME}.diag.log"
 
 write_conf() {
 	generate_conf
@@ -30,6 +32,8 @@ template(name="outfmt" type="string" string="%msg:F,58:2%\n")
 '"$1"'
 if ($msg contains "msgnum:") then
 	action(type="omfile" file="'$RSYSLOG_OUT_LOG'" template="outfmt")
+if ($syslogtag startswith "rsyslogd") then
+	action(type="omfile" file="'$DIAG_LOG'")
 '
 }
 
@@ -128,7 +132,6 @@ assert not [s for s in d["segments"] if s["id"] < newest["first_live_segment"]]
 	return 1
 }
 
-export RS_REDIR=">>$RSYSLOGD_LOG 2>&1"
 startup
 if [ -n "${SEGDISK_EMPTY_ACTIVE_SUFFIX:-}" ]; then
 	deadline=$(( $(date +%s) + TB_TEST_TIMEOUT ))
@@ -157,8 +160,11 @@ if [ "$SEGDISK_FAULT_POINT" = segment-unlinked ]; then
 fi
 shutdown_when_empty
 wait_shutdown
-cat "$RSYSLOGD_LOG"
-check_not_present 'is missing during lazy dequeue' "$RSYSLOGD_LOG"
+if [ ! -s "$DIAG_LOG" ]; then
+	echo "FAIL: no rsyslogd message reached the diagnostics file $DIAG_LOG"
+	error_exit 1
+fi
+check_not_present 'is missing during lazy dequeue' "$DIAG_LOG"
 seq_check 0 $((NUMMESSAGES - 1)) -d
 rm -rf "$SPOOL_DIR"
 exit_test
