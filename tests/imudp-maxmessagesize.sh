@@ -11,6 +11,12 @@
 # The excess of the capped message may follow as a further message (split
 # handling); only the FIRST message per input is evaluated, so the check does not
 # depend on the oversize handling mode.
+# Synchronization: UDP gives no delivery signal and the output action is
+# unfiltered, so rsyslog's own startup messages also land in the output file
+# and a line count cannot show that both datagrams were processed. Before
+# shutdown the test therefore waits for one line from each input ("capped|"
+# and "uncapped|" at line start, wait_content). A datagram that never
+# arrives fails the test after TB_TEST_TIMEOUT; that is hang protection only.
 . ${srcdir:=.}/diag.sh init
 require_plugin imudp
 generate_conf
@@ -28,8 +34,10 @@ assign_tcpflood_port "$RSYSLOG_DYNNAME.port1"
 assign_tcpflood_port2 "$RSYSLOG_DYNNAME.port2"
 tcpflood -Tudp -p$TCPFLOOD_PORT -m1 -d400
 tcpflood -Tudp -p$TCPFLOOD_PORT2 -m1 -d400
-# UDP input: an empty queue does not show that imudp has read everything
-wait_file_lines "$RSYSLOG_OUT_LOG" 2
+# UDP input: an empty queue does not show that imudp has read everything,
+# and other lines may be in the file: wait for a line from each input
+wait_content '^capped|'
+wait_content '^uncapped|'
 shutdown_when_empty
 wait_shutdown
 
