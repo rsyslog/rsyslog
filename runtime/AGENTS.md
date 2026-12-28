@@ -161,6 +161,9 @@ collection, and process orchestration).
 - The root character of JSON property descriptor names (`!`, `.` or `/`),
   from which `msgAddJSON()` takes the tree, is covered by
   `tests/mmjsontransform-output-tree.sh`.
+- `tests/gzipwr-evict.sh` covers `stream.c` closing gzip files with
+  `asyncWriting="on"` on dynafile cache eviction: every file must be complete
+  (also with YAML).
 - `msg.c` property name resolution (aliases, case-insensitive names, `!`/`$!`
   JSON references), `pri-text` and the `date.inUTC` option are covered by
   `tests/property-name-aliases.sh` and its YAML twin

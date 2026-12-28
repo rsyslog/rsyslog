@@ -914,6 +914,7 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	gzipwr_flushOnTXEnd.sh \
 	gzipwr_large.sh \
 	gzipwr_large_dynfile.sh \
+	gzipwr-evict.sh \
 	gzipwr_hup.sh \
 	dynfile_invld_async.sh \
 	dynfile_invld_sync.sh \
@@ -5504,6 +5505,15 @@ TESTS += $(TESTS_MMRFC5424ADDHMAC)
 endif
 endif
 
+
+# YAML companion of a test registered above.
+TESTS_GZIP_EVICT_YAML = yaml-gzipwr-evict.sh
+EXTRA_DIST += $(TESTS_GZIP_EVICT_YAML)
+if ENABLE_DEFAULT_TESTS
+if HAVE_LIBYAML
+TESTS += $(TESTS_GZIP_EVICT_YAML)
+endif # HAVE_LIBYAML
+endif # ENABLE_DEFAULT_TESTS
 
 if ENABLE_MMRM1STSPACE
 TESTS += $(TESTS_MMRM1STSPACE)
