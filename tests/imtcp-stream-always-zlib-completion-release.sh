@@ -38,7 +38,7 @@ if $msg contains "zlib-completion-release" then
 '
 startup
 
-python3 - "$TCPFLOOD_PORT" "$RSYSLOG_DEBUGLOG" "$RSYSLOG_OUT_LOG" "$RSYSLOG2_OUT_LOG" <<'PY'
+python3 - "$TCPFLOOD_PORT" "$RSYSLOG_DEBUGLOG" "$RSYSLOG_OUT_LOG" "$RSYSLOG2_OUT_LOG" "$TB_TEST_TIMEOUT" <<'PY'
 import socket
 import sys
 import time
@@ -79,7 +79,7 @@ def wait_for(path, marker, deadline):
 payload = b"<129>Mar 10 01:00:00 127.0.0.1 tag: zlib-completion-release\n"
 with socket.create_connection(("127.0.0.1", port)) as connection:
     connection.sendall(zlib.compress(payload))
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + float(sys.argv[5])
     wait_for(debug_path, release_marker, deadline)
     wait_for(output_path, message_marker, deadline)
     connection.sendall(b"x")

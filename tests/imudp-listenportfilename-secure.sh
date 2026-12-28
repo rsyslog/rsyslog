@@ -19,9 +19,21 @@ input(type="imudp" address="127.0.0.1" port="0" listenPortFileName="'$PORT_FILE'
 
 startup_common
 set +e
-timeout 3 ../tools/rsyslogd -C -n -i"${RSYSLOG_PIDBASE}.pid" -M"$RSYSLOG_MODDIR" -f"$CONF_FILE" \
-    >"${RSYSLOG_DYNNAME}.startup.log" 2>&1
-rc=$?
+# Wait for the refusal instead of giving rsyslogd a fixed three seconds:
+# on a slow start the message would otherwise be missed.
+../tools/rsyslogd -C -n -i"${RSYSLOG_PIDBASE}.pid" -M"$RSYSLOG_MODDIR" -f"$CONF_FILE" \
+    >"${RSYSLOG_DYNNAME}.startup.log" 2>&1 &
+bgpid=$!
+wait_content "listenPortFileName: refusing to write to non-regular file" "${RSYSLOG_DYNNAME}.startup.log"
+if kill -0 "$bgpid" 2>/dev/null; then
+    # still running after the refusal, as with the former timeout (124)
+    kill "$bgpid"
+    wait "$bgpid" 2>/dev/null
+    rc=124
+else
+    wait "$bgpid"
+    rc=$?
+fi
 set -e
 if [ "$rc" -eq 0 ]; then
     echo "FAIL: expected foreground rsyslogd to keep running or report an error after activation, rc=$rc"
