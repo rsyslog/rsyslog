@@ -4,8 +4,10 @@
 # Verifies that imtcp releases a completed zlib inflater while its TCP socket
 # remains open. The debug lifecycle marker proves inflateEnd() already ran;
 # the delivered message and the diagnostic caused by a subsequent byte prove
-# that same socket remained open after cleanup. Polling allows ten seconds for
-# a loaded CI runner, while those state markers—not elapsed time—are the oracle.
+# that same socket remained open after cleanup. The polls for the three
+# markers share one deadline of TB_TEST_TIMEOUT seconds, the testbench
+# timeout, so that a loaded CI runner has time; those state markers, not
+# elapsed time, are the oracle.
 . ${srcdir:=.}/diag.sh init
 if [ "$(uname)" = "Darwin" ] &&
 	{ [[ "${CFLAGS:-}" == *"sanitize=thread"* ]] || [ -n "${TSAN_OPTIONS:-}" ]; }; then
