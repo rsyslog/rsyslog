@@ -22,7 +22,20 @@ EOF
 	pid=$!
 	status=0
 	reaped=0
-	for ((seconds = 0; seconds < 3; seconds++)); do
+	# Start the observation window at the diagnostic, not at fork time,
+	# so a slow startup cannot be mistaken for a wrong policy result.
+	for ((i = 0; i < 300; i++)); do
+		grep -Fq 'zsock_attach to' "$log" && break
+		kill -0 "$pid" 2>/dev/null || break
+		$TESTTOOL_DIR/msleep 100
+	done
+	# best-effort must survive 3 seconds; require-all only has to exit,
+	# so it gets a generous bound and still fails with 124 on a hang.
+	window=3
+	if [ "$policy" = require-all ]; then
+		window=30
+	fi
+	for ((seconds = 0; seconds < window; seconds++)); do
 		if ! kill -0 "$pid" 2>/dev/null; then
 			wait "$pid"
 			status=$?
