@@ -46,7 +46,7 @@ trap cleanup_helpers EXIT
 mkfifo "$attacker_input"
 python3 "$srcdir/imdtls-two-flight-proxy.py" "$port" > "$RSYSLOG_DYNNAME.proxy.log" 2>&1 &
 proxy_pid=$!
-for ((attempt = 0; attempt < 100; ++attempt)); do
+for ((attempt = 0; attempt < TB_TEST_TIMEOUT * 10; ++attempt)); do
     grep -q '^PORT ' "$RSYSLOG_DYNNAME.proxy.log" && break
     sleep 0.1
 done
@@ -58,7 +58,7 @@ openssl s_client -dtls1_2 -connect "127.0.0.1:$proxy_port" -quiet \
     -CAfile "$srcdir/tls-certs/ca.pem" < "$attacker_input" > "$RSYSLOG_DYNNAME.attacker.log" 2>&1 &
 attacker_pid=$!
 exec {attacker_fd}> "$attacker_input"
-for ((attempt = 0; attempt < 100; ++attempt)); do
+for ((attempt = 0; attempt < TB_TEST_TIMEOUT * 10; ++attempt)); do
     grep -q '^SERVER 2 ' "$RSYSLOG_DYNNAME.proxy.log" && break
     sleep 0.1
 done
@@ -67,7 +67,7 @@ grep -q '^SERVER 2 ' "$RSYSLOG_DYNNAME.proxy.log" || error_exit 1
 start_tcpflood_async honest_pid honest_marker -b1 -W1000 -p"$port" -m1 -Tdtls \
     -x"$srcdir/tls-certs/ca.pem" -Z"$srcdir/tls-certs/cert.pem" \
     -z"$srcdir/tls-certs/key.pem" -L0 > "$RSYSLOG_DYNNAME.honest.log" 2>&1
-for ((attempt = 0; attempt < 200; ++attempt)); do
+for ((attempt = 0; attempt < TB_TEST_TIMEOUT * 10; ++attempt)); do
     grep -q 'msgnum:00000000' "$RSYSLOG_OUT_LOG" 2>/dev/null && break
     sleep 0.1
 done

@@ -16,7 +16,7 @@ wait_receiver_ready() {
     ready_file=$2
     count=1
 
-    while [ "$count" -le 100 ]; do
+    while [ "$count" -le "$TB_TIMEOUT_STARTSTOP" ]; do
         if [ -r "$ready_file" ] && [ "$(cat "$ready_file")" = "$expected_generation" ]; then
             return
         fi

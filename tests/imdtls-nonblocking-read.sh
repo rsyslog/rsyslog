@@ -55,7 +55,7 @@ first_client_pid=$!
 exec {first_fd}> "$first_input"
 printf '<13>Nov 13 09:00:00 firsthost first-message\n' >&"$first_fd"
 
-for ((attempt = 0; attempt < 200; ++attempt)); do
+for ((attempt = 0; attempt < TB_TEST_TIMEOUT * 10; ++attempt)); do
     grep -q 'first-message' "$RSYSLOG_OUT_LOG" 2>/dev/null && break
     sleep 0.1
 done
@@ -68,7 +68,7 @@ second_client_pid=$!
 exec {second_fd}> "$second_input"
 printf '<13>Nov 13 09:00:00 secondhost second-message\n' >&"$second_fd"
 
-for ((attempt = 0; attempt < 200; ++attempt)); do
+for ((attempt = 0; attempt < TB_TEST_TIMEOUT * 10; ++attempt)); do
     grep -q 'second-message' "$RSYSLOG_OUT_LOG" 2>/dev/null && break
     sleep 0.1
 done

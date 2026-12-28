@@ -86,7 +86,7 @@ run_case() {
     python3 "$srcdir/imdtls-permittedpeer-pacing-proxy.py" "$port" "$prefix.release" 100 \
         >"$prefix.proxy.log" 2>&1 &
     proxy_pid=$!
-    for ((attempt=0; attempt<100; attempt++)); do
+    for ((attempt=0; attempt<TB_TEST_TIMEOUT*10; attempt++)); do
         grep -q '^PORT ' "$prefix.proxy.log" 2>/dev/null && break
         kill -0 "$proxy_pid" 2>/dev/null || break
         sleep 0.1
