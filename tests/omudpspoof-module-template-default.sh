@@ -53,7 +53,7 @@ $RuleSet spoof_test
        sourceTemplate="spoofaddr" template="explicitAction")
 :msg, contains, "msgnum:" :omudpspoof:
 $RuleSet RSYSLOG_DefaultRuleset
-input(type="imtcp" port="'"$TCPFLOOD_PORT"'" ruleset="spoof_test")
+input(type="imtcp" port="0" listenPortFileName="'$RSYSLOG_DYNNAME'.tcpflood_port" ruleset="spoof_test")
 ' 2
 startup 2
 
