@@ -23,7 +23,7 @@ module(load="../plugins/imtcp/.libs/imtcp")
 module(load="../plugins/omudpspoof/.libs/omudpspoof")
 
 global(maxMessageSize="64k")
-input(type="imtcp" port="'$TCPFLOOD_PORT'")
+input(type="imtcp" port="0" listenPortFileName="'$RSYSLOG_DYNNAME'.tcpflood_port")
 
 template(name="spoofaddr" type="string" string="127.0.0.1")
 template(name="payload" type="string" string="%msg%\n")
