@@ -8,6 +8,14 @@
 # EOF read path cannot hang or grow without bound on non-regular inputs. Failed
 # reads are reported as parser errors and config validation fails in expression
 # context.
+# "Quickly" is part of the negative oracle, so its time limit is deliberately
+# short and not TB_TEST_TIMEOUT: a reader that consumes /dev/zero would grow
+# for the whole limit. To keep a slow or loaded runner from tripping it, the
+# limit is not a fixed literal: the /proc validation above runs the same
+# rsyslogd startup, its wall time is measured, and the /dev/zero validation
+# gets twice that plus five seconds. Startup cost is thus separated from the
+# five-second allowance for the rejection itself. A timeout (exit 124), a
+# successful validation or a missing parser error each fail the test.
 . ${srcdir:=.}/diag.sh init
 
 if [ ! -r /proc/self/comm ]; then
@@ -21,8 +29,11 @@ if `cat /proc/self/comm` != "" then
     stop
 '
 
+startup_begin=$(date +%s)
 ../tools/rsyslogd -C -N1 -M"${RSYSLOG_MODDIR}" -f"${TESTCONF_NM}.conf" >"${RSYSLOG_DYNNAME}.log" 2>&1
-if [ $? -ne 0 ]; then
+ret=$?
+startup_secs=$(( $(date +%s) - startup_begin ))
+if [ $ret -ne 0 ]; then
     echo "FAIL: expected config validation with /proc backtick cat to succeed"
     cat "${RSYSLOG_DYNNAME}.log"
     error_exit 1
@@ -41,11 +52,13 @@ if `cat /dev/zero` == "" then
     stop
 ' 2
 
-	timeout "${TB_TEST_TIMEOUT}s" ../tools/rsyslogd -C -N1 -M"${RSYSLOG_MODDIR}" \
+	# short on purpose, see header: twice the measured startup time plus 5s
+	devzero_limit=$(( 2 * startup_secs + 5 ))
+	timeout "${devzero_limit}s" ../tools/rsyslogd -C -N1 -M"${RSYSLOG_MODDIR}" \
 		-f"${TESTCONF_NM}2.conf" >"${RSYSLOG_DYNNAME}.devzero.log" 2>&1
 	ret=$?
 	if [ $ret -eq 124 ]; then
-		echo "FAIL: /dev/zero backtick cat validation timed out"
+		echo "FAIL: /dev/zero backtick cat validation timed out after ${devzero_limit}s"
 		cat "${RSYSLOG_DYNNAME}.devzero.log"
 		error_exit 1
 	fi
