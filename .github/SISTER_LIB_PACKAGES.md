@@ -98,16 +98,65 @@ below
   hours gets no new one (it is still building, waiting for the archive,
   or failed and reported it); "within the hour" therefore holds for the
   first attempt, and a failed run is retried after the window.  Build-only
-  runs are titled "... build-only" and do not count.  Alpine, Debian and Ubuntu targets get a publishing
-  run at the daily check, and at an hourly check only when an RPM target
+  runs are titled "... build-only" and do not count.  Alpine, Debian and
+  Ubuntu targets get a publishing run at the daily check, and at an hourly check only when an RPM target
   found a new release; their plan jobs make the same comparison against
   their own signed index and publish nothing when every library is
   current.  The repository variable `SISTER_LIB_PACKAGES_ENABLED`
   defaults to `true`; `false` pauses the check.
+- Release trigger from the library repositories: a dispatch with
+  `target=release-check` runs the same release check at once.  librelp,
+  libfastjson and liblognorm send it when a release is published (their
+  workflow `package-archive.yml` waits up to an hour for the `.sha256`
+  asset first); libestr and liblogging, released as tags only, send it
+  when a `v*` tag is pushed.  Without the token the library workflow
+  only logs a notice and the hourly check picks the release up.
 - Pull requests that change the workflow, the helper or the specs run a
   build-only check of every library.
 
 The server poller accepts only `schedule` and `workflow_dispatch` runs.
+
+### Dispatch token for the library repositories
+
+The library repositories need one credential that may start workflows in
+`rsyslog/rsyslog`:
+
+1. As a member of the `rsyslog` organization, create a fine-grained
+   personal access token (Settings, Developer settings, Personal access
+   tokens, Fine-grained tokens): resource owner `rsyslog`, repository
+   access "Only select repositories" with `rsyslog/rsyslog` alone,
+   repository permission "Actions: Read and write" (GitHub adds
+   "Metadata: Read-only"), no other permission, an expiry of at most one
+   year.  If the organization requires approval for fine-grained tokens,
+   approve it under the organization's settings.
+2. In each of libestr, libfastjson, liblognorm, librelp and liblogging,
+   create the environment `package-archive` (Settings, Environments)
+   with the deployment rule "Selected branches and tags" and the single
+   tag rule `v*`, and store the token there as the environment secret
+   `RSYSLOG_PACKAGES_DISPATCH_TOKEN`.  The trigger job runs in that
+   environment, so only runs for a `v*` tag can read the token; a
+   workflow on a branch or a pull request cannot.
+3. The tag rule alone does not say who may use the token: anyone who can
+   push a `v*` tag runs that tag's workflow code with the secret.  So in
+   each of the five repositories also add a tag ruleset (Settings,
+   Rules, Rulesets, New tag ruleset): enforcement "Active", target tags
+   matching `v*`, rules "Restrict creations", "Restrict updates" and
+   "Restrict deletions", and in the bypass list only the people or team
+   who make releases.  Then only they can create the tag runs that read
+   the token.
+4. Before the token expires, create a new one and replace the secrets.
+
+"Actions: write" is the narrowest permission GitHub offers for starting
+a workflow, but it is broader than that: the holder can also re-run,
+cancel and delete runs of `rsyslog/rsyslog` and disable or enable its
+workflows.  It grants no write access to code, releases or secrets, and
+a run it starts is an ordinary `workflow_dispatch` of code already on
+`main`.  The environment and the tag ruleset above limit who can use
+the token; if it leaks anyway, revoke it, check the repository's workflow list for
+disabled workflows and the Actions log for cancelled runs.
+
+A GitHub App with the same single permission would avoid a personal
+token; it is the better long-term option if more automation needs it.
 
 ## Alpine targets
 
@@ -165,9 +214,8 @@ same as for the RPM targets; the APK work runs in the reusable workflow
 
 ## Follow-up work
 
-Starting the build right when a release tag is pushed, building candidate
-packages before the release, and rebuilding rsyslog when a library release
-needs it are tracked in the packaging follow-up issue
+Building candidate packages before the release, and rebuilding rsyslog
+when a library release needs it, are tracked in the packaging follow-up issue
 https://github.com/rsyslog/rsyslog/issues/8349.
 
 ## Debian and Ubuntu targets
