@@ -8,7 +8,7 @@
 generate_conf
 add_conf '
 module(load="../plugins/imfile/.libs/imfile")
-input(type="imfile" file="/tmp/notyet.txt" tag="testing-tag" config.enabled="off")
+input(type="imfile" file="'$RSYSLOG_DYNNAME'.notyet.txt" tag="testing-tag" config.enabled="off")
 action(type="omfile" file="'$RSYSLOG_OUT_LOG'")
 '
 startup
