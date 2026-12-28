@@ -74,6 +74,8 @@ collection, and process orchestration).
 - `runtime_unit_net_cmphost` covers the sender comparison in
   `net_cmphost.h`: equal link-local IPv6 addresses on different interfaces
   are different hosts, and the port never matters.
+- `tests/zstd-plain.sh` covers `stream.c` closing an uncompressed file while
+  the zstd driver is selected (zstd required; also with YAML).
 - `tests/lookup-regex-limit.sh` (RainerScript) and
   `tests/yaml-lookup-regex-limit.sh` (YAML) cover the `lookup.c`
   `regex.maxKeyLength` boundary: a key at the limit is still matched, a

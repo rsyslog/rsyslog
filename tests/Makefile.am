@@ -1152,6 +1152,7 @@ TESTS_OMSENDERTRACK_LIBYAML = \
 	yaml-omsendertrack-statefile-recovery.sh
 
 TESTS_LIBZSTD = \
+        zstd-plain.sh \
         zstd.sh
 
 TESTS_LIBZSTD_VALGRIND = \
@@ -5362,6 +5363,15 @@ TESTS += $(TESTS_OMSTDOUT)
 endif
 
 
+
+# YAML companion of a test registered above.
+TESTS_ZSTD_PLAIN_YAML = yaml-zstd-plain.sh
+EXTRA_DIST += $(TESTS_ZSTD_PLAIN_YAML)
+if ENABLE_LIBZSTD
+if HAVE_LIBYAML
+TESTS += $(TESTS_ZSTD_PLAIN_YAML)
+endif # HAVE_LIBYAML
+endif # ENABLE_LIBZSTD
 
 if ENABLE_PMNORMALIZE
 TESTS += $(TESTS_PMNORMALIZE)

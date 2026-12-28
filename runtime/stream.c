@@ -1463,7 +1463,7 @@ BEGINobjDestruct(strm) /* be sure to specify the object type also in END and COD
      * IMPORTANT: we MUST free this only AFTER the ansyncWriter has been stopped, else
      * we get random errors...
      */
-    if (pThis->compressionDriver == STRM_COMPRESS_ZSTD) {
+    if (pThis->compressionDriver == STRM_COMPRESS_ZSTD && pThis->zstd.cctx != NULL) {
         zstdw.Destruct(pThis);
     }
     if (pThis->prevLineSegment) cstrDestruct(&pThis->prevLineSegment);

@@ -34,6 +34,10 @@ skip imtcp-permittedpeer-invalid-input.sh
 # zlib/zstd writers (about 320 s) and sender/receiver round trips (about 300 s).
 skip gzipwr_*
 skip sndrcv_*
+# zstd stream context reuse: library logic, covered on Linux.
+skip zstd-plain.sh
+skip yaml-zstd-plain.sh
+
 # omudpspoof raw-socket round trip and config checks: not portability-relevant.
 skip omudpspoof-invalid-source.sh
 skip omudpspoof-mtu-range.sh
