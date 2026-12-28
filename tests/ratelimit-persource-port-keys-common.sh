@@ -76,6 +76,11 @@ for mode in port ip_port host_port; do
 	tcpflood -p"$(cat "${RSYSLOG_DYNNAME}.${mode}.listen")" -c32 -Y -m64 \
 		-h"other-header-${mode}" >/dev/null
 done
+# wait until every listener has written its 34 allowed messages
+for mode in port ip_port host_port; do
+	wait_file_lines "${RSYSLOG_DYNNAME}.${mode}.out" 34
+done
+# keep a window in which messages that should have been dropped can show up
 sleep 2
 shutdown_when_empty
 wait_shutdown
