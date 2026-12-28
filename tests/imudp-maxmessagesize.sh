@@ -28,6 +28,8 @@ assign_tcpflood_port "$RSYSLOG_DYNNAME.port1"
 assign_tcpflood_port2 "$RSYSLOG_DYNNAME.port2"
 tcpflood -Tudp -p$TCPFLOOD_PORT -m1 -d400
 tcpflood -Tudp -p$TCPFLOOD_PORT2 -m1 -d400
+# UDP input: an empty queue does not show that imudp has read everything
+wait_file_lines "$RSYSLOG_OUT_LOG" 2
 shutdown_when_empty
 wait_shutdown
 

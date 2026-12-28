@@ -24,6 +24,8 @@ ruleset(name="ruleset1") {
 startup
 tcpflood -m1 -T "udp" -M "\"<27>xapi: [error|xen3|15|Guest liveness monitor D:bca30ab3f1c1|master_connection] Connection to master died. I will continue to retry indefinitely (suppressing future logging of this message)\""
 tcpflood -m1 -T "udp" -M "\"This is a message!\""
+# UDP input: an empty queue does not show that imudp has read everything
+wait_file_lines "$RSYSLOG_OUT_LOG" 2
 shutdown_when_empty
 wait_shutdown
 

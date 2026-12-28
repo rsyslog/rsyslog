@@ -29,6 +29,8 @@ tcpflood -m1 -T "udp" -M "\"<13>last message repeated 5.2 times\""
 tcpflood -m1 -T "udp" -M "\"<167>Mar  6 16:57:54 172.20.245.8 TAG: Rest of message...\""
 tcpflood -m1 -T "udp" -M "\"<167>Mar  6 16:57:54 172.20.245.8 TAG long message ================================================================================\""
 tcpflood -m1 -T "udp" -M "\"<34>1 2003-11-11T22:14:15.003Z mymachine.example.com su - ID47 last message repeated 5 times\""
+# UDP input: an empty queue does not show that imudp has read everything
+wait_file_lines "$RSYSLOG_OUT_LOG" 8
 shutdown_when_empty
 wait_shutdown
 

@@ -20,6 +20,8 @@ ruleset(name="ruleset1") {
 '
 startup
 tcpflood -m1 -T "udp" -M "\"<167>Mar  6 16:57:54 172.20.245.8 test: before HT	after HT (do NOT remove TAB!)\""
+# UDP input: an empty queue does not show that imudp has read everything
+wait_file_lines "$RSYSLOG_OUT_LOG" 1
 shutdown_when_empty
 wait_shutdown
 
