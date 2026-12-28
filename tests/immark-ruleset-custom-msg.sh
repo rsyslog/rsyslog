@@ -14,8 +14,8 @@ ruleset(name="rs") {
 '
 
 startup
-printf 'sleeping a bit so we get mark messages...\n'
-sleep 3 # this should be good even on slow machines - we need just one
+# we need just one mark message; wait for it instead of a fixed time
+wait_content "rsyslogd: My MARK Message"
 shutdown_when_empty
 wait_shutdown
 content_check "rsyslogd: My MARK Message"

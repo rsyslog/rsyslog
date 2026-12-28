@@ -15,13 +15,15 @@ ruleset(name="ruleset1") {
 action(type="omfile" file=`echo $RSYSLOG2_OUT_LOG`)
 '
 startup
-./msleep 3000
+# the input file must still be missing when imfile first looks for it,
+# so wait for that report before the file is created
+wait_content "No such file or directory" "$RSYSLOG2_OUT_LOG"
 
 echo 'testmessage1
 testmessage2
 testmessage3' > $RSYSLOG_DYNNAME.input
 
-./msleep 2000
+wait_file_lines "$RSYSLOG_OUT_LOG" 3
 rm ./'$RSYSLOG_DYNNAME'.input
 ./msleep 3000
 shutdown_when_empty

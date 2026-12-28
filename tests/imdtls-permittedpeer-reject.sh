@@ -47,7 +47,7 @@ tcpflood -b1 -W1000 -p"$name_port" -m1 -Tdtls -x"$srcdir/tls-certs/ca.pem" \
 tcpflood -b1 -W1000 -p"$fingerprint_port" -m1 -Tdtls -x"$srcdir/tls-certs/ca.pem" \
 	-Z"$attacker_cert" -z"$attacker_key" -L0
 
-sleep 2
+wait_content 'Cert Verify FAILED'
 shutdown_when_empty
 wait_shutdown
 content_check 'Cert Verify FAILED'
