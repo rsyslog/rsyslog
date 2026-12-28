@@ -24,13 +24,14 @@ local1.*	action(type="omfile" file="'$RSYSLOG_OUT_LOG'" template="outfmt")
 startup
 # send a message with trailing LF
 ./syslog_caller -fsyslog_inject-l -m1
-# the sleep below is needed to prevent too-early termination of rsyslogd
+# shutdown_when_empty only proves empty queues, not that the input has
+# read what was just sent. Wait for the expected output; the short sleep
+# stays so that unexpected extra messages can still show up.
+wait_file_lines "$RSYSLOG_OUT_LOG" 1
 ./msleep 100
 shutdown_when_empty # shut down rsyslogd when done processing messages
 wait_shutdown	# we need to wait until rsyslogd is finished!
-cmp $RSYSLOG_OUT_LOG $srcdir/resultdata/imuxsock_traillf.log
-if [ ! $? -eq 0 ]; then
-echo "imuxsock_traillf_root.sh failed"
-exit 1
-fi;
+# The reference file resultdata/imuxsock_traillf.log no longer exists.
+export EXPECTED=" test"
+cmp_exact
 exit_test
