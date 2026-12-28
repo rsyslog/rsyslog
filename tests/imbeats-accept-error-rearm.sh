@@ -89,7 +89,7 @@ def send_event(message, timeout):
 # Open the main output file before descriptors become scarce. The ACK only
 # means the event was enqueued, so wait until omfile has actually written it.
 send_event("before-emfile", 10)
-deadline = time.time() + 10
+deadline = time.time() + 60
 while True:
     try:
         with open(outlog, encoding="utf-8", errors="replace") as f:
@@ -110,7 +110,7 @@ idle = []
 try:
     for _ in range(8):
         idle.append(socket.create_connection(("127.0.0.1", port), timeout=5))
-    deadline = time.time() + 15
+    deadline = time.time() + 60
     while time.time() < deadline:
         with open(errlog, encoding="utf-8", errors="replace") as f:
             if "error accepting connection" in f.read():

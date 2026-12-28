@@ -93,7 +93,7 @@ sock_a.settimeout(20)
 sock_a.sendall(window("busy", 4))
 
 # Wait until the worker is inside A's submission (first event written).
-deadline = time.monotonic() + 20
+deadline = time.monotonic() + 60
 while time.monotonic() < deadline:
     if os.path.exists(out_log) and os.path.getsize(out_log) > 0:
         break

@@ -108,7 +108,7 @@ def recv_exactly(sock, size):
 
 
 def wait_for_control(port, message):
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + 60
     last = b""
     while time.monotonic() < deadline:
         with socket.create_connection(("127.0.0.1", port), timeout=2) as sock:

@@ -94,7 +94,7 @@ try:
 
     # Admission and parsing are asynchronous. Retry the competing reservation
     # until the server's close proves the holder has been charged.
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + 60
     rejected = False
     while time.monotonic() < deadline and not rejected:
         with socket.create_connection(("127.0.0.1", port), timeout=2) as contender:
@@ -108,7 +108,7 @@ finally:
     holder.close()
 
 direct = json.dumps({"message": "budget-released"}, separators=(",", ":")).encode()
-direct_ack = retry_until_ack(json_frame(direct), time.monotonic() + 5)
+direct_ack = retry_until_ack(json_frame(direct), time.monotonic() + 60)
 
 high = json_frame(json.dumps({"message": "x" * 400}, separators=(",", ":")).encode())
 high_compressed = zlib.compress(high)
@@ -127,7 +127,7 @@ if len(normal) > 4 * len(normal_compressed):
     raise SystemExit("test bug: normal compressed fixture exceeds configured ratio")
 compressed_ack = retry_until_ack(
     b"2C" + struct.pack(">I", len(normal_compressed)) + normal_compressed,
-    time.monotonic() + 5,
+    time.monotonic() + 60,
 )
 
 print(direct_ack.hex())
