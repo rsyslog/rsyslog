@@ -6,6 +6,8 @@
 # acknowledged sequence; duplicates are allowed by checkpoint replay. The
 # post-unlink oracle polls durable state because output becomes visible before
 # the completing worker finishes the pending-delete state transaction.
+# None of the crash points loses a segment, so the recovery run must not
+# report one as missing; its output is kept in a file for that check.
 . ${srcdir:=.}/diag.sh init
 check_command_available python3
 require_plugin omtesting
@@ -13,6 +15,7 @@ require_plugin omtesting
 : "${SEGDISK_FAULT_REPEATS:=1}"
 export NUMMESSAGES=400
 SPOOL_DIR="$PWD/${RSYSLOG_DYNNAME}.spool"
+RSYSLOGD_LOG="$PWD/${RSYSLOG_DYNNAME}.rsyslogd.log"
 
 write_conf() {
 	generate_conf
@@ -125,6 +128,7 @@ assert not [s for s in d["segments"] if s["id"] < newest["first_live_segment"]]
 	return 1
 }
 
+export RS_REDIR=">>$RSYSLOGD_LOG 2>&1"
 startup
 if [ -n "${SEGDISK_EMPTY_ACTIVE_SUFFIX:-}" ]; then
 	deadline=$(( $(date +%s) + TB_TEST_TIMEOUT ))
@@ -153,6 +157,8 @@ if [ "$SEGDISK_FAULT_POINT" = segment-unlinked ]; then
 fi
 shutdown_when_empty
 wait_shutdown
+cat "$RSYSLOGD_LOG"
+check_not_present 'is missing during lazy dequeue' "$RSYSLOGD_LOG"
 seq_check 0 $((NUMMESSAGES - 1)) -d
 rm -rf "$SPOOL_DIR"
 exit_test
