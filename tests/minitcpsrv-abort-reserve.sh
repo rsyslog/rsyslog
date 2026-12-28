@@ -6,7 +6,7 @@
 # concurrently running test can end up receiving this helper's sender traffic
 # (seen as omfwd-lb-1target-retry delivering into omfwd-lb-2target-hash-failover).
 # Stimulus: one line makes the helper drop the connection and go offline for
-# 3 seconds. Oracle, all while offline: a connect is refused and a competing
+# 10 seconds. Oracle, all while offline: a connect is refused and a competing
 # SO_REUSEADDR socket cannot bind and listen on the port. Afterwards the
 # helper's listen-ready marker reappears, a second line is accepted on the
 # same port, and the output file holds exactly both lines.
@@ -23,7 +23,7 @@ KEEP_FILE="$RSYSLOG_DYNNAME.abort-keep"
 rm -f "$READY_FILE" "$PORT_FILE"
 touch "$KEEP_FILE"
 ./minitcpsrv -t127.0.0.1 -p 0 -P "$PORT_FILE" -f "$RSYSLOG_OUT_LOG" \
-	-L "$READY_FILE" -K "$KEEP_FILE" -a -D1 -B1 -S3 &
+	-L "$READY_FILE" -K "$KEEP_FILE" -a -D1 -B1 -S10 &
 MINITCPSRVR_PIDS="${MINITCPSRVR_PIDS:-} $!"
 wait_file_exists "$PORT_FILE"
 wait_file_exists "$READY_FILE"
@@ -43,7 +43,8 @@ client.connect(('127.0.0.1', port))
 client.sendall(b'first\n')
 client.close()
 
-# wait until the helper is offline; it stays offline for 3 seconds. A probe
+# wait until the helper is offline; it stays offline for 10 seconds, so that
+# a probe that is scheduled late on a loaded host still sees it. A probe
 # that is still in the listen backlog when the helper shuts the listener down
 # is reset instead of refused; that only means "not offline yet", so retry.
 deadline = time.time() + 60
