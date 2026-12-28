@@ -65,7 +65,17 @@ done;
 
 wait_queueempty
 
-netstatresult=$(netstat --all --program 2>&1 | grep "ESTABLISHED" | grep "$(cat "$RSYSLOG_PIDBASE.pid")" | grep "$PORT_RCVR")
+# The receiver notices a killed client asynchronously. Poll until no
+# session is left instead of sampling once; a session that never goes
+# away still fails after 60 seconds.
+check_command_available netstat
+for ((i = 0; i < 600; i++)); do
+	netstatresult=$(netstat --all --program 2>&1 | grep "ESTABLISHED" | grep "$(cat "$RSYSLOG_PIDBASE.pid")" | grep "$PORT_RCVR")
+	if [[ "$netstatresult" == "" ]]; then
+		break
+	fi
+	./msleep 100
+done
 openfd=$(ls -l "/proc/$(cat $RSYSLOG_PIDBASE$1.pid)/fd" | wc -l)
 
 shutdown_when_empty

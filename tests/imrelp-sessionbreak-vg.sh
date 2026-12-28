@@ -50,12 +50,23 @@ for ((i=1;i<=5;i++)); do
 	./msleep 500;
 
 	kill -9 $tcpflood_pid # >/dev/null 2>&1;
+	wait $tcpflood_pid >/dev/null 2>&1 || true
 	echo "killed tcpflood instance $i (PID $tcpflood_pid)"
 done;
 
 wait_queueempty
 
-netstatresult=$(netstat --all --program 2>&1 | grep "ESTABLISHED" | grep $(cat $RSYSLOG_PIDBASE.pid) | grep $TCPFLOOD_PORT)
+# The receiver notices a killed client asynchronously. Poll until no
+# session is left instead of sampling once; a session that never goes
+# away still fails after 60 seconds.
+check_command_available netstat
+for ((i = 0; i < 600; i++)); do
+	netstatresult=$(netstat --all --program 2>&1 | grep "ESTABLISHED" | grep $(cat $RSYSLOG_PIDBASE.pid) | grep $TCPFLOOD_PORT)
+	if [[ "$netstatresult" == "" ]]; then
+		break
+	fi
+	./msleep 100
+done
 openfd=$(ls -l "/proc/$(cat $RSYSLOG_PIDBASE$1.pid)/fd" | wc -l)
 
 shutdown_when_empty
