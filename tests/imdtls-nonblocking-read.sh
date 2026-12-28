@@ -1,13 +1,22 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # An idle DTLS client must not prevent a second client from being served.
-# Poll for each delivery for at most 20 seconds (200 x 0.1 seconds), allowing
-# loaded CI runners to complete handshakes and writes. The stalled session's
-# 60-second timeout is longer than both delivery windows combined, so a second
-# delivery cannot be explained by recovery after that session expires.
+# The first client connects, sends one message and then stays connected and
+# idle. Once that message is in the output, a second client connects and
+# sends one message.
+# Oracle: the second message must be delivered while the idle first session
+# still exists. A listener that blocks on the idle session only recovers
+# when that session expires, so the delivery deadlines must stay clearly
+# below the session lifetime. Each delivery poll is bounded by
+# TB_TEST_TIMEOUT wall-clock seconds to tolerate loaded CI runners, and the
+# imdtls session timeout is set to four times that bound. It is thus longer
+# than both delivery windows combined, so the second delivery cannot be
+# explained by recovery after the first session expires.
 . ${srcdir:=.}/diag.sh init
 
 export NUMMESSAGES=2
+# must stay well above both delivery deadlines below, see header
+dtls_session_timeout=$(( TB_TEST_TIMEOUT * 4 ))
 selfsigned_key="$RSYSLOG_DYNNAME.selfsigned.key"
 selfsigned_cert="$RSYSLOG_DYNNAME.selfsigned.pem"
 openssl req -x509 -newkey rsa:2048 -nodes -keyout "$selfsigned_key" \
@@ -20,7 +29,8 @@ global(defaultNetstreamDriverCAFile="'$srcdir'/tls-certs/ca.pem"
        defaultNetstreamDriverCertFile="'$srcdir'/tls-certs/cert.pem"
        defaultNetstreamDriverKeyFile="'$srcdir'/tls-certs/key.pem")
 module(load="../plugins/imdtls/.libs/imdtls")
-input(type="imdtls" port="0" listenPortFileName="'$port_file'" timeout="60")
+input(type="imdtls" port="0" listenPortFileName="'$port_file'"
+      timeout="'$dtls_session_timeout'")
 *.* action(type="omfile" file="'$RSYSLOG_OUT_LOG'")
 '
 startup
@@ -55,7 +65,8 @@ first_client_pid=$!
 exec {first_fd}> "$first_input"
 printf '<13>Nov 13 09:00:00 firsthost first-message\n' >&"$first_fd"
 
-for ((attempt = 0; attempt < TB_TEST_TIMEOUT * 10; ++attempt)); do
+delivery_deadline=$(( SECONDS + TB_TEST_TIMEOUT ))
+while (( SECONDS < delivery_deadline )); do
     grep -q 'first-message' "$RSYSLOG_OUT_LOG" 2>/dev/null && break
     sleep 0.1
 done
@@ -68,7 +79,8 @@ second_client_pid=$!
 exec {second_fd}> "$second_input"
 printf '<13>Nov 13 09:00:00 secondhost second-message\n' >&"$second_fd"
 
-for ((attempt = 0; attempt < TB_TEST_TIMEOUT * 10; ++attempt)); do
+delivery_deadline=$(( SECONDS + TB_TEST_TIMEOUT ))
+while (( SECONDS < delivery_deadline )); do
     grep -q 'second-message' "$RSYSLOG_OUT_LOG" 2>/dev/null && break
     sleep 0.1
 done
