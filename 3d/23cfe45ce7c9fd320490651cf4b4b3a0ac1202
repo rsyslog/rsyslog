@@ -1,0 +1,21 @@
+runtime/segdisk_store.c
+  s_1e8a02a07ae26e::t_6d4e7db8970a0b 1065-1101,1168-1180
+tests/testsuites/segmented-diskqueue-crash-driver.sh
+  s_1e8a02a07ae26e::t_9d532b19efbd28 9-10,18,102,116-117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3d23cfe45ce7c9fd320490651cf4b4b3a0ac1202",
+  "prompts": {},
+  "sessions": {
+    "s_1e8a02a07ae26e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e87a999b-f9f5-5c55-af30-374b4e82b1ce",
+        "model": "unknown"
+      },
+      "human_author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}
