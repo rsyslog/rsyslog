@@ -8,7 +8,12 @@
 export NUMMESSAGES=2500
 export QUEUE_EMPTY_CHECK_FUNC=wait_seq_check
 
-# IMPORTANT: nothing permitted to listen on $TCPFLOOD_PORT!
+# The primary action targets RESERVED_CLOSED_TCP_PORT: reserve_closed_tcp_port
+# (below) keeps that port bound without listening, so its connects are
+# refused and nothing else can listen there while the test runs.
+# Oracle: the external state file says READY, but the target is really down,
+# so all NUMMESSAGES messages must arrive via the failover action. The
+# sequence check runs as queue-empty predicate (wait_seq_check).
 # mimic some good state in external statefile:
 printf "%s" "READY" > $RSYSLOG_DYNNAME.STATE
 
