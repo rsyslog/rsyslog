@@ -7,7 +7,7 @@
     "Docker profiles evaluate config.enabled with the image's ENV defaults; inputs that depend on unresolved settings are listed under config.conditional."
   ],
   "description": "Per-distribution rsyslog exposure profiles derived from public package metadata.",
-  "generated_at": "2026-12-21T10:59:34Z",
+  "generated_at": "2026-12-28T12:40:21Z",
   "schema_version": 1,
   "targets": {
     "adiscon-daily": {
@@ -135,9 +135,9 @@
       "package": {
         "name": "rsyslog",
         "priority": "optional",
-        "sha256": "a45b4caa73f89b684c6d6dd8f56614a2c08d82d640518fe14c63ea578d44bfbc",
-        "url": "https://packages.rsyslog.com/apt/daily-stable/ubuntu/26.04/pool/main/r/rsyslog/rsyslog_8.2612.20-1adiscon1_amd64.deb",
-        "version": "8.2612.20-1adiscon1"
+        "sha256": "2c52e3394d34d518f2a119bcd24f21c09c723597b5db5c6213e9d57fad52eef5",
+        "url": "https://packages.rsyslog.com/apt/daily-stable/ubuntu/26.04/pool/main/r/rsyslog/rsyslog_8.2612.27-1adiscon1_amd64.deb",
+        "version": "8.2612.27-1adiscon1"
       },
       "privileges": {
         "basis": "rsyslogd drops privileges after start-up (inputs opened as root)",
@@ -2126,8 +2126,8 @@
       "package": {
         "comps_default_groups": [],
         "name": "rsyslog",
-        "url": "https://download.opensuse.org/tumbleweed/repo/oss/x86_64/rsyslog-8.2608.0-9.1.x86_64.rpm",
-        "version": "8.2608.0-9.1"
+        "url": "https://download.opensuse.org/tumbleweed/repo/oss/x86_64/rsyslog-8.2608.0-10.1.x86_64.rpm",
+        "version": "8.2608.0-10.1"
       },
       "privileges": {
         "basis": "no privilege drop configured",
