@@ -36,6 +36,8 @@ case $(uname) in
 esac
 echo "Batch report to consume ${RSYSLOG_DYNNAME}.rtl.done for ${datelog}"
 startup
+# an empty queue does not show that the input has read the file
+wait_file_lines "$RSYSLOG_OUT_LOG" 1
 shutdown_when_empty
 wait_shutdown
 export EXPECTED='<134>1 '${datelog}'.000000+00:00 server batch - - - File too large : ./'${RSYSLOG_DYNNAME}'.rtl.done'
