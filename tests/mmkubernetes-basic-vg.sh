@@ -86,6 +86,8 @@ cat > ${RSYSLOG_DYNNAME}.spool/pod-test-not-found-and-busy.log <<EOF
 {"message":"this record should have no namespace or pod metadata and retry","CONTAINER_NAME":"some-prefix_container-name-8_pod-name-8_namespace-name-8-busy_unused8_unused88","CONTAINER_ID_FULL":"id8","testid":10}
 EOF
 
+# imfile must have picked the records up before the retry gap starts
+wait_content '"testid": *10[^0-9]' $RSYSLOG_OUT_LOG
 wait_queueempty
 sleep 5 # greater than busyretryinterval
 
@@ -94,6 +96,8 @@ cat >> ${RSYSLOG_DYNNAME}.spool/pod-test-not-found-and-busy.log <<EOF
 {"message":"this record should have no pod metadata and retry","CONTAINER_NAME":"some-prefix_container-name-9_pod-name-9-busy_namespace-name-9_unused9_unused99","CONTAINER_ID_FULL":"id9","testid":12}
 EOF
 
+# imfile must have picked the records up before the retry gap starts
+wait_content '"testid": *12[^0-9]' $RSYSLOG_OUT_LOG
 wait_queueempty
 sleep 5 # greater than busyretryinterval
 
@@ -102,6 +106,8 @@ cat >> ${RSYSLOG_DYNNAME}.spool/pod-test-not-found-and-busy.log <<EOF
 {"message":"this record should process normally","CONTAINER_NAME":"some-prefix_container-name-10_pod-name-10_namespace-name-10_unused10_unused100","CONTAINER_ID_FULL":"id10","testid":14}
 EOF
 
+# imfile must have picked the records up before the retry gap starts
+wait_content '"testid": *14[^0-9]' $RSYSLOG_OUT_LOG
 wait_queueempty
 sleep 5 # greater than busyretryinterval
 
@@ -110,7 +116,8 @@ cat >> ${RSYSLOG_DYNNAME}.spool/pod-test-error.log <<EOF
 {"message":"this record should process normally","CONTAINER_NAME":"some-prefix_container-name-12_pod-name-12_namespace-name-12_unused12_unused112","CONTAINER_ID_FULL":"id12","testid":16}
 EOF
 
-
+# a new file: wait until imfile found and read it before shutting down
+wait_content '"testid": *16[^0-9]' $RSYSLOG_OUT_LOG
 shutdown_when_empty
 if [ "${USE_VALGRIND:-false}" == "true" ] ; then
 	wait_shutdown_vg
