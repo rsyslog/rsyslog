@@ -2580,15 +2580,15 @@ void ratelimitForbidOutputPace(ratelimit_t *ratelimit) {
  * - handle "last message repeated n times" logic
  * - handle actual (discarding) rate-limiting
  * This function returns RS_RET_OK, if the caller shall process
- * the message regularly and RS_RET_DISCARD if the caller must
- * discard the message. The caller should also discard the message
- * if another return status occurs. This places some burden on the
- * caller logic, but provides best performance. Demanding this
- * cooperative mode can enable a faulty caller to thrash up part
- * of the system, but we accept that risk (a faulty caller can
- * always do all sorts of evil, so...)
+ * the message regularly. In that case the caller still owns pMsg.
+ * It returns RS_RET_DISCARDMSG if the message must not be processed.
+ * In that case pMsg has been consumed: it was either destructed
+ * (rate-limited or early parsing failed) or retained by the
+ * ratelimiter for "last message repeated n times" processing. The
+ * caller must neither destruct nor otherwise access pMsg after
+ * RS_RET_DISCARDMSG. No other return status is currently produced.
  * If *ppRepMsg != NULL on return, the caller must enqueue that
- * message before the original message.
+ * message before the original message (or destruct it).
  */
 rsRetVal ATTR_NONNULL(1, 2, 3)
     ratelimitMsg(ratelimit_t *__restrict__ const ratelimit, smsg_t *pMsg, smsg_t **ppRepMsg) {
@@ -2612,6 +2612,8 @@ rsRetVal ATTR_NONNULL(1, 2, 3)
         if ((pMsg->msgFlags & NEEDS_PARSING) != 0) {
             if ((localRet = parser.ParseMsg(pMsg)) != RS_RET_OK) {
                 DBGPRINTF("Message discarded, parsing error %d\n", localRet);
+                /* RS_RET_DISCARDMSG means "consumed" to all callers */
+                msgDestruct(&pMsg);
                 ABORT_FINALIZE(RS_RET_DISCARDMSG);
             }
         }

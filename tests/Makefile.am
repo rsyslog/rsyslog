@@ -888,6 +888,7 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	imuxsock_annotate_escape.sh \
 	imuxsock_scm_rights.sh \
 	imuxsock-NUL.sh \
+	imuxsock-empty-msg.sh \
 	imuxsock-pri-digit-limit.sh \
 	imuxsock-timestamp-rewrite.sh \
 	imuxsock_traillf.sh \
@@ -1125,6 +1126,7 @@ TESTS_OSSL_WRONG_OPT = \
 
 TESTS_DEFAULT_VALGRIND = \
 	imuxsock-NUL-vg.sh \
+	imuxsock-empty-msg-vg.sh \
 	imuxsock-timestamp-rewrite-vg.sh \
 	omusrmsg-noabort-vg.sh \
 	omfile_hup-vg.sh \
@@ -1305,6 +1307,7 @@ TESTS_IMTCP = \
 	allowed-sender-tcp-hostname-fail.sh \
 	allowed-sender-wildcard-invalid-bits.sh \
 	imtcp-discard-truncated-msg.sh \
+	imtcp-msgreduc-zlib-empty.sh \
 	imtcp-ruleset-no-queue-warning.sh \
 	imtcp-basic.sh \
 	imtcp-bind-failure.sh \
@@ -1425,6 +1428,7 @@ TESTS_IMTCP_YAML = \
 TESTS_IMTCP_VALGRIND = \
 	senders-gone-away-vg.sh \
 	smtradfile-final-lf-vg.sh \
+	imtcp-msgreduc-zlib-empty-vg.sh \
 	imtcp-octet-framing-too-long-vg.sh \
 	omfwd-rebind-tcp-vg.sh \
 	smfile-final-lf-vg.sh
@@ -3289,6 +3293,9 @@ EXTRA_DIST += $(TESTS_LIBYAML)
 EXTRA_DIST += $(TESTS_LIBYAML_NET_SENDTIMEOUT)
 EXTRA_DIST += $(TESTS_LIBYAML_OMFILE_SIZELIMIT)
 EXTRA_DIST += $(TESTS_LIBYAML_OMFWD_NETNS)
+TESTS_RATELIMIT_LEAK_YAML = yaml-imuxsock-empty-msg.sh
+TESTS_RATELIMIT_LEAK_IMTCP_YAML = yaml-imtcp-msgreduc-zlib-empty.sh
+EXTRA_DIST += $(TESTS_RATELIMIT_LEAK_YAML) $(TESTS_RATELIMIT_LEAK_IMTCP_YAML)
 EXTRA_DIST += $(TESTS_RATELIMIT_WATCH)
 EXTRA_DIST += $(TESTS_LIBYAML_IMPTCP_MMJSONPARSE)
 EXTRA_DIST += $(TESTS_LIBYAML_IMTCP)
@@ -4367,6 +4374,7 @@ TESTS += $(TESTS_LIBYAML)
 TESTS += $(TESTS_LIBYAML_NET_SENDTIMEOUT)
 TESTS += $(TESTS_LIBYAML_OMFILE_SIZELIMIT)
 TESTS += $(TESTS_LIBYAML_OMFWD_NETNS)
+TESTS += $(TESTS_RATELIMIT_LEAK_YAML)
 TESTS += $(TESTS_IMUDP_BUFFER_SIZING_LIBYAML) $(TESTS_OMFWD_UDP_SOURCE_FAMILY_LIBYAML)
 TESTS += $(TESTS_LIBYAML_MMEXTERNAL_SETPROP)
 TESTS += $(TESTS_LIBYAML_PROPFILT_REGEX)
@@ -4509,6 +4517,7 @@ endif # ENABLE_LIBZSTD
 
 if HAVE_LIBYAML
 TESTS += $(TESTS_IMTCP_YAML)
+TESTS += $(TESTS_RATELIMIT_LEAK_IMTCP_YAML)
 endif # HAVE_LIBYAML
 if ENABLE_IMPTCP
 TESTS += $(TESTS_RATELIMIT)
