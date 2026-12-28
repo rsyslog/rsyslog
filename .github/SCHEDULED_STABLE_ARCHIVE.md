@@ -64,7 +64,9 @@ and aarch64/arm64.
      index against the signed checksums, every package against its index
      entry and, for RPM and APK, every package signature.  It copies the `rsyslog` source package of
      that version and the newest packages of our own libraries the daily
-     repository holds (`library_sources`).  Any mismatch stops the run.
+     repository holds (`library_sources`).  If the daily rebuilt that version
+     (same upstream version, higher release), the newest build is taken, the
+     one the daily channel serves.  Any mismatch stops the run.
    - `apk_index` (APK only, no keys): builds the unsigned `APKINDEX.tar.gz`
      per architecture with the Alpine tooling, merged with the published
      index.

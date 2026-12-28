@@ -592,7 +592,12 @@ jobs:
   verify:
     name: verify published ${{ matrix.arch }} repository
     needs: [plan, collect, publish]
-    if: needs.plan.outputs.family != 'apk'
+    # publish runs with always() because apk_index is skipped for APT and
+    # RPM; without an explicit status check this job would inherit that
+    # skip and never run.
+    if: >-
+      always() && needs.publish.result == 'success' && needs.collect.result == 'success' &&
+      needs.plan.outputs.family != 'apk'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
@@ -773,7 +778,9 @@ jobs:
   verify_apk:
     name: verify published ${{ matrix.arch }} APK repository
     needs: [plan, collect, publish]
-    if: needs.plan.outputs.family == 'apk'
+    if: >-
+      always() && needs.publish.result == 'success' && needs.collect.result == 'success' &&
+      needs.plan.outputs.family == 'apk'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
@@ -863,3 +870,24 @@ jobs:
         uses: $/.github/actions/upload-flake-evidence
         with:
           job-name: ${{ inputs.target }} scheduled stable publication verification
+
+  verified:
+    # A promotion counts only with a successful install check; this job
+    # fails the run if the check for the target's family did not succeed
+    # (failed, cancelled or skipped).
+    name: require install verification
+    needs: [plan, verify, verify_apk]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check the verification result
+        env:
+          FAMILY: ${{ needs.plan.outputs.family }}
+          VERIFY: ${{ needs.verify.result }}
+          VERIFY_APK: ${{ needs.verify_apk.result }}
+        run: |
+          set -euo pipefail
+          if [ "$FAMILY" = apk ]; then result="$VERIFY_APK"; else result="$VERIFY"; fi
+          echo "install verification for $FAMILY: $result"
+          [ "$result" = success ]

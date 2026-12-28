@@ -340,9 +340,12 @@ def select_apt(packages, repo, version):
     chosen = {}
     rsyslog = {v: pkgs for v, pkgs in by_source.get("rsyslog", {}).items()
                if deb_upstream(v) == version}
-    if len(rsyslog) != 1:
-        die(f"expected exactly one rsyslog {version} source version, found {sorted(rsyslog)}")
-    (full_version, pkgs), = rsyslog.items()
+    if not rsyslog:
+        die(f"no rsyslog {version} source version in the daily repository")
+    # A daily can be rebuilt with the same upstream version (for example
+    # after a library rebuild); the newest build is the one it serves.
+    full_version = sorted(rsyslog, key=functools.cmp_to_key(dpkg_compare))[-1]
+    pkgs = rsyslog[full_version]
     chosen["rsyslog"] = full_version
     selected.extend(pkgs)
     for library in repo.get("library_sources", []):
@@ -542,9 +545,11 @@ def select_rpm(repo_name, repo, by_source, version):
     selected = []
     if repo.get("provides_rsyslog", True):
         matches = {evr: e for evr, e in by_source.get("rsyslog", {}).items() if evr[0] == version}
-        if len(matches) != 1:
-            die(f"{repo_name}: expected exactly one rsyslog {version} build, found {sorted(matches)}")
-        (evr, entries), = matches.items()
+        if not matches:
+            die(f"{repo_name}: no rsyslog {version} build in the daily repository")
+        # Same-version rebuilds: promote the newest, which the daily serves.
+        evr = sorted(matches, key=functools.cmp_to_key(evr_compare))[-1]
+        entries = matches[evr]
         chosen["rsyslog"] = "-".join(evr)
         selected.extend(entries)
     for library in repo.get("library_sources", []):
