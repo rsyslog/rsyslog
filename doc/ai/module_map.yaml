@@ -288,6 +288,14 @@ omfile:
   locks:
     - type: mutex
       field: pData.mutWrite
+    - type: cond
+      field: pData.condHUPDone
+    - type: atomic-counter
+      field: pData.nHUPWaiting
+  notes:
+    - doHUP() and commitTransaction() both take pData.mutWrite. A pthread mutex is not fair, so a worker that commits batch after batch could keep doHUP() waiting for a long time. doHUP() therefore increments nHUPWaiting before it locks mutWrite, and decrements it and broadcasts condHUPDone before it unlocks.
+    - commitTransaction() waits on condHUPDone, with mutWrite held, while nHUPWaiting is nonzero, and only then writes its batch. The wait releases mutWrite, so the waiting doHUP() gets the lock. The wait is a cancellation point; mutWrite is released by the cleanup handler that is already pushed at that point.
+    - nHUPWaiting is changed only through the atomic helpers and is read under mutWrite in commitTransaction(). The decrement and the broadcast happen under mutWrite, so a wakeup cannot be lost.
 
 omfwd:
   paths: ["plugins/omfwd/"]
