@@ -169,7 +169,7 @@ key_uri="pkcs11:token=$token_label;object=client-key;type=private"
 ./openssl_mtls_server 0 "$workdir/server.pem" "$workdir/server.key" "$workdir/ca.pem" \
 	"$port_file" "$server_capture" 2>"$server_stderr" &
 server_pid=$!
-wait_file_exists_for_process "$port_file" "$server_pid" 10 "OpenSSL MTLS helper" "$server_stderr"
+wait_file_exists_for_process "$port_file" "$server_pid" "$TB_TIMEOUT_STARTSTOP" "OpenSSL MTLS helper" "$server_stderr"
 server_port=$(cat "$port_file")
 
 generate_conf
