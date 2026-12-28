@@ -1,6 +1,14 @@
 --------------------------------------------------------------------------------------
 Scheduled Release 8.2702.0 (aka 2027.02) 2027-02-16
 
+- 2026-12-28: pmrfc3164: create the headerless error file with mode 0600
+  Behavior change: a new headerless.errorfile is accessible by its owner
+  only; before, only the umask limited its mode. Existing files keep their
+  mode. If another account reads the file, create it in advance, writable
+  by rsyslog, with the wanted owner and mode, also before each HUP that
+  follows a rotation by renaming.
+  See https://github.com/rsyslog/rsyslog/pull/8470
+
 - 2026-12-26: omelasticsearch: add dynErrorFile for template-based error files
   The errorFile name can now be built from a template per message, like
   dynSearchIndex does for the index, e.g. one error file per index or

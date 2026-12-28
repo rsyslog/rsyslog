@@ -32,6 +32,8 @@
 #include <string.h>
 #include <assert.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <ctype.h>
 #include <unistd.h>
 #include "syslogd.h"
@@ -246,6 +248,22 @@ BEGINdoHUPParser
 ENDdoHUPParser
 
 
+/** Open the headerless error file for append. It contains log data, so a new
+ * file is accessible by the owner only. An existing file keeps its mode.
+ */
+static ATTR_NONNULL() FILE* openHeaderlessErrFile(const char* const path) {
+    const int fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, S_IRUSR | S_IWUSR);
+    if (fd == -1) return NULL;
+    FILE* const fp = fdopen(fd, "a");
+    if (fp == NULL) {
+        const int errno_save = errno;
+        close(fd);
+        errno = errno_save;
+    }
+    return fp;
+}
+
+
 /** Handle a headerless message by setting defaults and marking the object */
 static ATTR_NONNULL() rsRetVal handleHeaderlessMessage(smsg_t* pMsg, instanceConf_t* const pInst, uchar* p2parse) {
     DEFiRet;
@@ -264,7 +282,7 @@ static ATTR_NONNULL() rsRetVal handleHeaderlessMessage(smsg_t* pMsg, instanceCon
     if (pInst->pszHeaderlessErrFile != NULL) {
         pthread_mutex_lock(&pInst->mutErrFile);
         if (pInst->fpHeaderlessErr == NULL) {
-            pInst->fpHeaderlessErr = fopen((char*)pInst->pszHeaderlessErrFile, "a");
+            pInst->fpHeaderlessErr = openHeaderlessErrFile((char*)pInst->pszHeaderlessErrFile);
             if (pInst->fpHeaderlessErr == NULL) {
                 LogError(errno, RS_RET_ERR, "pmrfc3164: cannot open error file %s", pInst->pszHeaderlessErrFile);
             }

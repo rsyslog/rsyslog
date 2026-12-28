@@ -30,6 +30,13 @@ Description
 -----------
 If specified, raw headerless input is appended to this file before further processing. The file is created if it does not already exist.
 
+Because it contains log data, a new file is created with mode ``0600``. An
+existing file keeps its mode; check it after an upgrade, as older versions
+applied only the umask. If another account must read the file, create it in
+advance, writable by rsyslog, with the owner and mode you need. When the file
+is rotated by renaming, create the new one before the HUP signal is sent, for
+example with the ``create`` option of ``logrotate``.
+
 Module usage
 ------------
 
