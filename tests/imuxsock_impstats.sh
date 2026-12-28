@@ -27,6 +27,8 @@ startup
 # 1000 messages should be enough
 seq 1 1000 | sed 's/^/Test message /' | logger -d -u $RSYSLOG_DYNNAME-testbench_socket
 
+# wait until imuxsock has read all messages and impstats has reported it
+wait_content "submitted=750 ratelimit.discarded=250" "$STATSFILE"
 shutdown_when_empty
 wait_shutdown
 

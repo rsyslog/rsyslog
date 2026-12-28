@@ -18,6 +18,8 @@ if $msg contains "msgnum:" then
 # generate a very small file so that imfile cannot generate file_id (simple case)
 ./inputfilegen -m1 > $RSYSLOG_DYNNAME.input
 startup
+# an empty queue does not show that the input has read everything
+wait_file_lines "$RSYSLOG_OUT_LOG" 1
 shutdown_when_empty
 wait_shutdown
 seq_check 0 0 # check we got the messages correctly

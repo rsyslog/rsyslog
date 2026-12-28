@@ -40,8 +40,8 @@ echo 'msgnum:3
  msgnum:4' >> $RSYSLOG_DYNNAME.input
 echo 'msgnum:5' >> $RSYSLOG_DYNNAME.input # this one shouldn't be written to the output file because of ReadMode 2
 
-# give it time to finish
-
+# wait until imfile has read and rsyslog has written the three messages
+wait_file_lines "$RSYSLOG_OUT_LOG" 3
 shutdown_when_empty # shut down rsyslogd when done processing messages
 wait_shutdown    # we need to wait until rsyslogd is finished!
 

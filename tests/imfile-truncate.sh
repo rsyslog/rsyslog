@@ -32,6 +32,8 @@ wait_queueempty # wait for message to be processed
 echo 'msgnum:3
 msgnum:4' >> $RSYSLOG_DYNNAME.input
 
+# an empty queue does not show that the input has read everything
+wait_file_lines "$RSYSLOG_OUT_LOG" 5
 shutdown_when_empty # shut down rsyslogd when done processing messages
 wait_shutdown
 

@@ -23,6 +23,9 @@ action(type="omfile" template="outfmt"
 '
 echo '<167>Mar  1 01:00:00 172.20.245.8 tag msgnum:00000000:240:XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX' > $RSYSLOG_DYNNAME.input
 startup
+# an empty queue does not show that the input has read everything
+wait_content 'msgnum:00000000:240:'
+wait_content 'message too long.*begin of message is:'
 shutdown_when_empty # shut down rsyslogd when done processing messages
 wait_shutdown
 
