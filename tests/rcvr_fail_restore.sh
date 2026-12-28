@@ -104,6 +104,7 @@ wait_queueempty
 #
 echo step 2
 
+check_closed_tcp_port
 shutdown_when_empty
 wait_shutdown
 
@@ -170,6 +171,7 @@ fi
 #
 echo step 5
 echo "*** done primary test *** now checking if DA can be restarted"
+check_closed_tcp_port
 shutdown_when_empty
 wait_shutdown
 
