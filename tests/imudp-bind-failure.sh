@@ -5,7 +5,9 @@
 # imudp listener. Only inputStartupPolicy=require-all may abort startup. When
 # IPv6 is available, a successful IPv6 bind must not hide the failed IPv4 bind.
 # A ten-second bound detects a strict-mode hang; surviving three seconds
-# proves the compatibility cases stayed running. The port file proves that the
+# after the bind diagnostic was logged proves the compatibility cases stayed
+# running. Counting from the diagnostic rather than from process start keeps
+# a slow startup from ending the window before the bind was attempted. The port file proves that the
 # holder is listening before each conflicting rsyslogd starts.
 # A two-second termination grace is followed by SIGKILL if a daemon hangs.
 # Test both RainerScript and YAML when the YAML frontend is built. Diagnostics
@@ -51,13 +53,24 @@ trap cleanup_holder EXIT
 
 # Keep the startup bound portable to macOS, where GNU timeout is unavailable.
 # Return 124 when rsyslogd is still running at the deadline, after stopping it.
+# With a fourth argument, the deadline starts once that text is in the log.
 run_bounded() {
 	local seconds=$1
 	local config=$2
 	local log=$3
+	local diagnostic=${4:-}
 	local pid elapsed status
 	"$daemon" -n -iNONE -f "$config" -M "$modules" > "$log" 2>&1 &
 	pid=$!
+	if [ -n "$diagnostic" ]; then
+		# up to 30 seconds for the diagnostic; the caller still checks for it
+		for ((elapsed = 0; elapsed < 300; elapsed++)); do
+			if grep -Fq "$diagnostic" "$log" || ! kill -0 "$pid" 2>/dev/null; then
+				break
+			fi
+			$TESTTOOL_DIR/msleep 100
+		done
+	fi
 	for ((elapsed = 0; elapsed < seconds; elapsed++)); do
 		if ! kill -0 "$pid" 2>/dev/null; then
 			wait "$pid"
@@ -136,7 +149,7 @@ EOF
 			fi
 			grep -Fq 'activation of module imudp failed' "$log" || error_exit 1 "$format $case_name missing activation error"
 		else
-			run_bounded 3 "$config" "$log"
+			run_bounded 3 "$config" "$log" "Could not create udp listener"
 			status=$?
 			if [ "$status" -ne 124 ]; then
 				cat "$log"
