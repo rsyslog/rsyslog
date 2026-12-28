@@ -195,7 +195,7 @@ key_uri="pkcs11:token=$token_label;object=client-key;type=private"
 ./openssl_mtls_server 0 "$workdir/server-bad.pem" "$workdir/server-bad.key" "$workdir/trusted-ca.pem" \
 	"$port_file" "$bad_capture" 2>"$bad_stderr" &
 bad_server_pid=$!
-wait_file_exists_for_process "$port_file" "$bad_server_pid" 10 "OpenSSL MTLS helper" "$bad_stderr"
+wait_file_exists_for_process "$port_file" "$bad_server_pid" "$TB_TIMEOUT_STARTSTOP" "OpenSSL MTLS helper" "$bad_stderr"
 server_port=$(cat "$port_file")
 
 generate_conf
@@ -240,7 +240,7 @@ fi
 ./openssl_mtls_server "$server_port" "$workdir/server-good.pem" "$workdir/server-good.key" "$workdir/trusted-ca.pem" \
 	"$workdir/server-good.port" "$good_capture" 2>"$good_stderr" &
 good_server_pid=$!
-wait_file_exists_for_process "$workdir/server-good.port" "$good_server_pid" 10 "OpenSSL MTLS helper" "$good_stderr"
+wait_file_exists_for_process "$workdir/server-good.port" "$good_server_pid" "$TB_TIMEOUT_STARTSTOP" "OpenSSL MTLS helper" "$good_stderr"
 
 wait_file_lines "$good_capture" 1
 shutdown_when_empty

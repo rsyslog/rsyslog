@@ -97,7 +97,7 @@ run_bounded() {
 	return "$status"
 }
 
-wait_file_exists_for_process "$portfile" "$holder_pid" 10 "imudp holder" "$holder_log"
+wait_file_exists_for_process "$portfile" "$holder_pid" "$TB_TIMEOUT_STARTSTOP" "imudp holder" "$holder_log"
 port=$(cat "$portfile")
 case "$port" in
 	''|*[!0-9]*) error_exit 1 "invalid holder port: $port" ;;

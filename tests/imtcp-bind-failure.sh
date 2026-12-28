@@ -41,7 +41,7 @@ trap cleanup_holder EXIT
 
 . ${srcdir:=.}/testsuites/imtcp-bind-failure-common.sh
 
-wait_file_exists_for_process "$portfile" "$holder_pid" 10 "imtcp holder" "$holder_log"
+wait_file_exists_for_process "$portfile" "$holder_pid" "$TB_TIMEOUT_STARTSTOP" "imtcp holder" "$holder_log"
 # A live process that never publishes the requested file must time out rather
 # than being mistaken for ready. Zero allows one 100 ms poll; this deliberately
 # absent file tests the timeout branch, not daemon startup speed. The holder
