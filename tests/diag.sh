@@ -910,6 +910,55 @@ cmp_exact_file() {
 	fi
 }
 
+# Translate the RainerScript config $CONF_FILE to YAML and run the test with it.
+# startup_common() does this if RSYSLOG_CONF_AS_YAML is "YES".
+# A yaml-<area>-<what>.sh companion exports that variable and then includes the
+# RainerScript test, so that the YAML loader sees the same parameters without a
+# second copy of the config. This also works for tests with -N1 checks and for
+# tests that start several instances or change their config between starts.
+#
+# $CONF_FILE is set to a small wrapper config. It holds what has no YAML form
+# (legacy $-directives, which must start in the first column) and includes the
+# YAML file. The name of the default ruleset is reserved, so the YAML file uses
+# another name and the wrapper makes that ruleset the default one.
+#
+# The translation fails the test if it is not complete: a construct that the
+# translator can only report as unsupported would silently change the test.
+translate_conf_to_yaml() {
+	local base="${CONF_FILE##*/}"
+	require_yaml_support
+	base="${RSYSLOG_DYNNAME}.as-yaml.${base%.conf}"
+	rm -f "$base.yaml"
+	grep -v '^\$' "$CONF_FILE" > "$base.in.conf"
+	if ! ../tools/rsyslogd -C -N1 -M"$RSYSLOG_MODDIR" -f"$base.in.conf" -F yaml -o "$base.yaml" \
+		> "$base.log" 2>&1 || [ ! -s "$base.yaml" ]; then
+		echo "FAIL: config $CONF_FILE could not be translated to YAML"
+		cat "$base.log" "$CONF_FILE"
+		error_exit 1
+	fi
+	# the two excluded notes describe complete, equivalent output
+	if grep "# TRANSLATION" "$base.yaml" |
+		grep -v -e "top-level statements normalized into explicit" \
+			-e "legacy action syntax preserved as script text"; then
+		echo "FAIL: translation of $CONF_FILE to YAML is not complete"
+		cat "$base.yaml"
+		error_exit 1
+	fi
+	{
+		# startup() looks for this name to set TCPFLOOD_PORT
+		grep -m1 '\.tcpflood_port' "$CONF_FILE" | sed 's/^/# /'
+		grep '^\$' "$CONF_FILE"
+		printf 'include(file="%s")\n' "$base.yaml"
+		if grep -q 'name: "RSYSLOG_DefaultRuleset"' "$base.yaml"; then
+			printf '$DefaultRuleset rstb_default\n'
+		fi
+	} > "$base.conf"
+	sed -i 's/name: "RSYSLOG_DefaultRuleset"/name: "rstb_default"/' "$base.yaml"
+	echo "YAML form of $CONF_FILE is:"
+	cat -n "$base.yaml"
+	CONF_FILE="$base.conf"
+}
+
 # code common to all startup...() functions
 startup_common() {
 	instance=
@@ -948,6 +997,9 @@ startup_common() {
 	if [ ! -f $CONF_FILE ]; then
 	    echo "ERROR: config file '$CONF_FILE' not found!"
 	    error_exit 1
+	fi
+	if [ "$RSYSLOG_CONF_AS_YAML" = "YES" ] && [ "$RSYSLOG_YAML_ONLY" != "1" ]; then
+		translate_conf_to_yaml
 	fi
 	echo config $CONF_FILE is:
 	cat -n $CONF_FILE

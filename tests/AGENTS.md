@@ -175,6 +175,11 @@ minimal containers. Findings are review prompts, not automatic blockers.
   Register the test in `tests/Makefile.am` under the same module conditionals
   as its RainerScript counterpart.  See the `rsyslog_config` skill for full
   conventions.
+  Without a second copy of the config, a companion can also export
+  `RSYSLOG_CONF_AS_YAML="YES"` and include the RainerScript test: `startup()`
+  then translates that config to YAML and starts rsyslogd with the result. The
+  test fails if the translation is not complete. A test that does not call
+  `startup()` calls `translate_conf_to_yaml` itself.
 - Name Valgrind-enabled wrappers with the `-vg.sh` suffix and toggle Valgrind by
   exporting `USE_VALGRIND` before including the non-`vg` script using the `.`
   command. Use `tests/timereported-utc-vg.sh` as the reference layout: it
