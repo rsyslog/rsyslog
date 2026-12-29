@@ -145,7 +145,12 @@ def signature_segment(name, signature):
     info.uname = info.gname = "root"
     header = info.tobuf(format=tarfile.USTAR_FORMAT)
     padding = b"\0" * ((512 - len(signature) % 512) % 512)
-    return gzip.compress(header + signature + padding, compresslevel=9, mtime=0)
+    # gzip.compress() takes mtime only from Python 3.8 on; GzipFile works
+    # with the Python 3.6 of the older testbench platforms too.
+    out = io.BytesIO()
+    with gzip.GzipFile(fileobj=out, mode="wb", compresslevel=9, mtime=0) as stream:
+        stream.write(header + signature + padding)
+    return out.getvalue()
 
 
 # --- keys and signatures ----------------------------------------------------

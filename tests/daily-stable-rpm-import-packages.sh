@@ -86,6 +86,7 @@ make_repo() {
 	python3 -I - "$dir" "$@" <<'PY'
 import gzip
 import hashlib
+import io
 import pathlib
 import sys
 
@@ -113,7 +114,11 @@ primary = (
     '<metadata xmlns="http://linux.duke.edu/metadata/common" '
     f'packages="{len(packages)}">' + "".join(packages) + "</metadata>\n"
 ).encode()
-primary_gz = gzip.compress(primary, mtime=0)
+# GzipFile instead of gzip.compress(mtime=...), which needs Python 3.8.
+buffer = io.BytesIO()
+with gzip.GzipFile(fileobj=buffer, mode="wb", mtime=0) as stream:
+    stream.write(primary)
+primary_gz = buffer.getvalue()
 primary_digest = hashlib.sha256(primary_gz).hexdigest()
 primary_name = f"{primary_digest}-primary.xml.gz"
 (root / "repodata" / primary_name).write_bytes(primary_gz)
