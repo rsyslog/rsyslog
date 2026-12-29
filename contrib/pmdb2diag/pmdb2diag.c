@@ -152,27 +152,50 @@ BEGINparse2
     DBGPRINTF("db2parse Time %.30s\n", timepos);
     ms = strptime(timepos, pInst->timeformat, &tm);
 
-    if (ms > timepos && *(ms - 1) == pInst->sepSec) {
-        /* the timestamp could be properly interpreted by strptime & our format then set proper timestamp  */
-        int secfrac = 0, tzoff = 0;
+    if (ms != NULL && ms > timepos && *(ms - 1) == pInst->sepSec) {
+        /* The timestamp could be interpreted by strptime and our format. The
+         * fraction (1..9 digits) must follow, then either the zone offset in
+         * minutes ("+120", "-330", at most 23:59) or the end of the
+         * timestamp (no zone: +00:00, as before). The offset is read directly
+         * after the fraction, not searched for elsewhere in the record.
+         * Anything else is not a timestamp we can trust: keep the record and
+         * skip only the timestamp update (the message keeps its reception
+         * time), so no data is lost and no out-of-range offset is stored. */
+        char *tzpos = ms;
+        long minutes = 0;
+        char offsetMode = '+';
+        sbool tsValid = 1;
+        while (tzpos < end && isdigit((unsigned char)*tzpos)) ++tzpos;
+        if (tzpos == ms || tzpos - ms > 9) {
+            tsValid = 0;
+        } else if (tzpos < end && (*tzpos == '+' || *tzpos == '-')) {
+            char *tail;
+            offsetMode = *tzpos;
+            if (!isdigit((unsigned char)tzpos[1])) {
+                tsValid = 0;
+            } else {
+                minutes = strtol(tzpos + 1, &tail, 10);
+                if (minutes > 23 * 60 + 59 || (*tail && !isspace((unsigned char)*tail))) tsValid = 0;
+            }
+        } else if (tzpos < end && !isspace((unsigned char)*tzpos)) {
+            tsValid = 0;
+        }
 
-        char *tzpos = strchr(ms, '+');
-        if (!tzpos) tzpos = strchr(ms, '-');
-        if (!tzpos) tzpos = (char *)"+";
-
-        sscanf(ms, (*tzpos == '+') ? "%d+%d " : "%d-%d ", &secfrac, &tzoff);
-
-        pMsg->tTIMESTAMP.year = tm.tm_year + 1900;
-        pMsg->tTIMESTAMP.month = tm.tm_mon + 1;
-        pMsg->tTIMESTAMP.day = tm.tm_mday;
-        pMsg->tTIMESTAMP.hour = tm.tm_hour;
-        pMsg->tTIMESTAMP.minute = tm.tm_min;
-        pMsg->tTIMESTAMP.second = tm.tm_sec;
-        pMsg->tTIMESTAMP.secfrac = secfrac;
-        pMsg->tTIMESTAMP.secfracPrecision = tzpos - ms;
-        pMsg->tTIMESTAMP.OffsetMode = *tzpos;
-        pMsg->tTIMESTAMP.OffsetHour = tzoff / 60;
-        pMsg->tTIMESTAMP.OffsetMinute = tzoff % 60;
+        if (tsValid) {
+            pMsg->tTIMESTAMP.year = tm.tm_year + 1900;
+            pMsg->tTIMESTAMP.month = tm.tm_mon + 1;
+            pMsg->tTIMESTAMP.day = tm.tm_mday;
+            pMsg->tTIMESTAMP.hour = tm.tm_hour;
+            pMsg->tTIMESTAMP.minute = tm.tm_min;
+            pMsg->tTIMESTAMP.second = tm.tm_sec;
+            pMsg->tTIMESTAMP.secfrac = (int)strtol(ms, NULL, 10);
+            pMsg->tTIMESTAMP.secfracPrecision = tzpos - ms;
+            pMsg->tTIMESTAMP.OffsetMode = offsetMode;
+            pMsg->tTIMESTAMP.OffsetHour = (int)(minutes / 60);
+            pMsg->tTIMESTAMP.OffsetMinute = (int)(minutes % 60);
+        } else {
+            DBGPRINTF("db2parse: fraction or zone offset not usable, keeping the reception time\n");
+        }
     }
 
     pid = bounded_memchr(rawStart + pInst->levelpos + lvl_len, rawLen - (pInst->levelpos + lvl_len), ':');

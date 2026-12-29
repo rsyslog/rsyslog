@@ -1,5 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
+# Verify DB2 fields and exact RFC3339 conversion, including a non-hour timezone offset.
+# A plus in the record body must leave the negative timezone unchanged.
 # add 2019-03-09 by Philippe Duveau, released under ASL 2.0
 . ${srcdir:=.}/diag.sh init
 generate_conf
@@ -17,10 +19,10 @@ ruleset(name="ruleset" parser="db2.diag.cust") {
 }
 '
 {
-    echo '2015-05-06-16.53.26.989430+120 E1876227378A1702     LEVEL: Critical'
+    echo '2015-05-06-16.53.26.989430+330 E1876227378A1702     LEVEL: Critical'
     echo 'PID     : 4390941              TID : 89500          PROC : db2sysc 0'
     echo 'INSTANCE: db2itst              NODE : 000           DB   : DBTST'
-    echo '2015-05-06-16.53.26.989440+120 E1876227378A1702     LEVEL: Alert'
+    echo '2015-05-06-16.53.26.989440-120 E+876227378A1702     LEVEL: Alert'
     echo 'PID     : 4390942              TID : 89500          PROC : db2sysc 0'
     echo 'INSTANCE: db2itst              NODE : 000           DB   : DBTST'
     echo '2015-05-06-16.53.26.989450+120 E1876227378A1702     LEVEL: Severe'
@@ -47,8 +49,8 @@ startup
 shutdown_when_empty
 wait_shutdown
 cmp - $RSYSLOG_OUT_LOG <<!end
-time: 2015-05-06T16:53:26.989430+02:00, level: emerg, app: db2sysc, procid: 4390941 msg: 2015-05-06-16.53.26.989430+120 E1876227378A1702     LEVEL: Critical\nPID     : 4390941              TID : 89500          PROC : db2sysc 0\nINSTANCE: db2itst              NODE : 000           DB   : DBTST
-time: 2015-05-06T16:53:26.989440+02:00, level: alert, app: db2sysc, procid: 4390942 msg: 2015-05-06-16.53.26.989440+120 E1876227378A1702     LEVEL: Alert\nPID     : 4390942              TID : 89500          PROC : db2sysc 0\nINSTANCE: db2itst              NODE : 000           DB   : DBTST
+time: 2015-05-06T16:53:26.989430+05:30, level: emerg, app: db2sysc, procid: 4390941 msg: 2015-05-06-16.53.26.989430+330 E1876227378A1702     LEVEL: Critical\nPID     : 4390941              TID : 89500          PROC : db2sysc 0\nINSTANCE: db2itst              NODE : 000           DB   : DBTST
+time: 2015-05-06T16:53:26.989440-02:00, level: alert, app: db2sysc, procid: 4390942 msg: 2015-05-06-16.53.26.989440-120 E+876227378A1702     LEVEL: Alert\nPID     : 4390942              TID : 89500          PROC : db2sysc 0\nINSTANCE: db2itst              NODE : 000           DB   : DBTST
 time: 2015-05-06T16:53:26.989450+02:00, level: crit, app: db2sysc, procid: 4390943 msg: 2015-05-06-16.53.26.989450+120 E1876227378A1702     LEVEL: Severe\nPID     : 4390943              TID : 89500          PROC : db2sysc 0\nINSTANCE: db2itst              NODE : 000           DB   : DBTST
 time: 2015-05-06T16:53:26.989460+02:00, level: err, app: db2sysc, procid: 4390944 msg: 2015-05-06-16.53.26.989460+120 E1876227378A1702     LEVEL: Error\nPID     : 4390944              TID : 89500          PROC : db2sysc 0\nINSTANCE: db2itst              NODE : 000           DB   : DBTST
 time: 2015-05-06T16:53:26.989470+02:00, level: warning, app: db2sysc, procid: 4390945 msg: 2015-05-06-16.53.26.989470+120 E1876227378A1702     LEVEL: Warning\nPID     : 4390945              TID : 89500          PROC : db2sysc 0\nINSTANCE: db2itst              NODE : 000           DB   : DBTST

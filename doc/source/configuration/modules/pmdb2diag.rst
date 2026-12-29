@@ -51,6 +51,13 @@ timeformat
 
 Format of the timestamp in d2diag log included decimal separator between seconds and second fractions.
 
+The second fractions (1 to 9 digits) must follow directly, then the time
+zone offset in minutes (for example ``+120`` or ``-330``, at most 23 hours 59
+minutes). Without an offset the timestamp is taken as UTC (``+00:00``). If the
+fractions or the offset are malformed or out of range, the record is still
+parsed (level, PID and program are set), but its timestamp is not used: the
+message keeps the time it was received.
+
 timepos
 ^^^^^^^
 

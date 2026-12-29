@@ -31,6 +31,9 @@ AI agents working in `contrib/` MUST follow the standardized skills in `.agent/s
 - `tests/pmdb2diag-mmanon-msgoffset.sh` (needs imtcp and mmanon) verifies
   that pmdb2diag leaves a valid MSG offset when fed by a network input: the
   exact `%msg%` output after mmanon is the oracle.
+- `tests/pmdb2diag_tzoff_range.sh` and its YAML companion (need imtcp) verify
+  that a record with an impossible time zone offset is kept, but without its
+  timestamp.
 
 ## imhttp regression coverage
 

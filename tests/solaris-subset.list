@@ -420,3 +420,7 @@ skip yaml-imuxsock-annotate-z.sh
 # imbatchreport: no Solaris-specific code, covered on Linux.
 skip imbatchreport-*
 skip yaml-imbatchreport-*
+
+# pmdb2diag: no Solaris-specific code, covered on Linux.
+skip pmdb2diag_tzoff_range.sh
+skip yaml-pmdb2diag_tzoff_range.sh
