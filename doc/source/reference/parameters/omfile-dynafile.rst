@@ -55,6 +55,19 @@ races, or malicious local filesystem state. For untrusted inputs,
 ``secpath-replace`` or ``securePath="replace"`` remains the strongest
 recommended pattern.
 
+omfile opens the normalized path, the same one it checked, and creates
+missing parent directories only along that path. A rendered name equal
+to the fixed directory itself is rejected, and a name that ends in ``/``,
+``/.`` or ``/..`` keeps naming a directory, so no regular file is created
+for it.
+
+Up to version 8.2612, omfile opened the rendered name instead. This makes a
+difference for a template with ``..`` in its fixed text after a symbolic link.
+For example, if ``/log/link`` is a symbolic link, a file name that begins with
+``/log/link/../`` was created next to the target of the link. It is now created
+in ``/log``. Escaped fields do not change this. Write the real directory into
+the template instead.
+
 Backward-compatibility change
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

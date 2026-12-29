@@ -47,10 +47,19 @@ int dynafilePathTplIsInspectable(const struct template *pTpl);
 
 /**
  * Check a rendered file name. If base is meaningful, the name must normalize
- * to base or below it. Without a base, absolute names and leading ".." are
+ * to a location below it. Without a base, absolute names and leading ".." are
  * rejected, and relative names are rejected while the working directory is
  * the filesystem root. This is a lexical check, not a filesystem sandbox.
+ *
+ * If the verdict is DYNAFILE_PATH_OK, *ppChecked receives the newly allocated
+ * normalized name; otherwise it is NULL. The caller must open that name and not
+ * the rendered one, because the kernel resolves ".." against the filesystem and
+ * may end up elsewhere. A name that ends in a directory keeps a trailing slash,
+ * so that no regular file is created for it.
  */
-rsRetVal dynafilePathCheck(const uchar *fileName, const uchar *base, dynafilePathVerdict_t *pVerdict);
+rsRetVal dynafilePathCheck(const uchar *fileName,
+                           const uchar *base,
+                           dynafilePathVerdict_t *pVerdict,
+                           uchar **ppChecked);
 
 #endif /* #ifndef INCLUDED_DYNAFILE_PATH_H */
