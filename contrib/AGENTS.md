@@ -24,6 +24,15 @@ AI agents working in `contrib/` MUST follow the standardized skills in `.agent/s
   that pmdb2diag leaves a valid MSG offset when fed by a network input: the
   exact `%msg%` output after mmanon is the oracle.
 
+## imhttp regression coverage
+
+- `tests/imhttp-ratelimit-threads.sh` covers the rate limiter that all CivetWeb
+  worker threads of an imhttp input share: parallel clients post distinct
+  messages with `$RepeatedMsgReduction on`; every message must be stored once
+  and rsyslogd must stay up. `tests/omhttp-retry-ratelimit-threads.sh` does the
+  same for the workers of an omhttp action with `retry.ruleset`. Both have a
+  `yaml-` companion that configures module, input and action through YAML.
+
 ## imhiredis regression coverage
 
 - `tests/imhiredis-queue-lpop.sh` and

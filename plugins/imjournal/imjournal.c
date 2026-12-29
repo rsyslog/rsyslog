@@ -666,9 +666,7 @@ static rsRetVal enqMsg(uchar *msg,
 
     /* ratelimitAddMsg() takes over pMsg: it submits it, keeps it for
      * repeated-message reduction or frees it, also on error returns.
-     * Its only exit that does not is the parse-failure discard for
-     * messages flagged NEEDS_PARSING, which imjournal never sets. So
-     * pMsg must not be used or freed here afterwards.
+     * So pMsg must not be used or freed here afterwards.
      */
     iRet = ratelimitAddMsg(ratelimiter, NULL, pMsg);
     pMsg = NULL;

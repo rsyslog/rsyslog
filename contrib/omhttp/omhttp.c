@@ -14,6 +14,15 @@
  * The profile configuration is based on this method :
  *      profile="techno:vendor:endpoint"
  *
+ * Concurrency & Locking:
+ * - instanceData is shared by all workers of an action. mutErrFile guards the
+ *   error file and mutGlobalState the health state arrays of the servers.
+ * - With retry="on", all workers submit through the one rate limiter
+ *   pData->ratelimiter. It keeps the last message for the repeated-message
+ *   reduction, so newActInst() puts it into thread-safe mode before any worker
+ *   exists. ratelimit_t->mut then guards that state.
+ * - wrkrInstanceData_t (curl handles, batch, buffers) belongs to one worker.
+ *
  * Copyright 2011 Nathan Scott.
  * Copyright 2009-2018 Rainer Gerhards and Adiscon GmbH.
  * Copyright 2018 Christian Tramnitz
@@ -2984,6 +2993,8 @@ BEGINnewActInst
                                   (unsigned)pData->ratelimitBurst);
         }
         ratelimitSetNoTimeCache(pData->ratelimiter);
+        /* All workers of this action submit to the retry ruleset through it. */
+        ratelimitSetThreadSafe(pData->ratelimiter);
     }
 
 

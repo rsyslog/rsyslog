@@ -299,6 +299,14 @@ priority injection, split messages, and short inputs. The `yaml-imklog-secondary
 companions cover YAML configuration. These use a regular file as LogPath; YAML
 coverage requires libyaml.
 
+## omelasticsearch retry rate limiter
+
+`tests/omelasticsearch-retry-ratelimit-threads.sh` covers the rate limiter that
+all workers of an action share for `retryruleset`, with
+`$RepeatedMsgReduction on`. A local stub rejects every bulk item; no
+Elasticsearch server is needed. The `yaml-` companion configures the action
+through YAML.
+
 ## immark interval validation
 
 `tests/immark-interval-validation.sh` uses configuration-validation mode only
@@ -306,6 +314,13 @@ coverage requires libyaml.
 rejection through modern and legacy syntax. The YAML companion
 `tests/yaml-immark-interval-validation.sh` checks the module parameter through
 that frontend. Neither regression starts a negative-period input thread.
+
+## imdtls session end
+
+`tests/imdtls-close-notify-trailing.sh` and its YAML companion
+`tests/yaml-imdtls-close-notify-trailing.sh` send one datagram after the client's
+close_notify through a local relay. rsyslogd must release the session and stay
+idle. The tests measure CPU time and need a Linux-style `/proc`.
 
 ## imklog internal message facility
 
@@ -320,6 +335,12 @@ uses the configured facility and retains its error severity.
   port that never answers and expect the handshake timeout error (default
   10000 ms, 2000 ms via `handshakeTimeout` in the YAML variant). They need
   only OpenSSL and python3, no external services.
+
+## imdtls peer certificate reference
+
+`tests/imdtls-permittedpeer-reject-vg.sh` runs the permitted-peer reject test
+under valgrind. It fails if imdtls keeps its reference to the peer certificate
+after the name or fingerprint check.
 
 ## imklog maximum message size
 

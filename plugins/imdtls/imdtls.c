@@ -5,6 +5,17 @@
  *
  * \author  Andre Lorbach <alorbach@adiscon.com>
  *
+ * Concurrency & Locking:
+ * - runInput() starts one thread per listener. That thread alone works on the
+ *   listener's client table (dtlsClients), its SSL sessions and their sockets,
+ *   so they need no lock.
+ * - Sessions are accepted, read and cleaned up on that thread, also when the
+ *   peer sends close_notify, a session times out or the input stops.
+ * - On shutdown runInput() wakes the listener threads and joins them before it
+ *   closes the listen sockets. freeCnf() runs after that and releases what is
+ *   left in the client table together with the instance.
+ * - The configuration of an instance is read-only once its thread runs.
+ *
  * Copyright (C) 2023 Adiscon GmbH.
  *
  * This file is part of rsyslog.
@@ -400,7 +411,7 @@ finalize_it:
  */
 static int imdtls_verify_callback(int status, SSL *ssl) {
     DEFiRet;
-    X509 *certpeer;
+    X509 *certpeer = NULL;
     instanceConf_t *inst = NULL;
 
     dbgprintf("imdtls_verify_callback: get SSL [%p]\n", (void *)ssl);
@@ -444,6 +455,7 @@ static int imdtls_verify_callback(int status, SSL *ssl) {
         }
     }
 finalize_it:
+    X509_free(certpeer);
     if (iRet != RS_RET_OK) {
         DBGPRINTF("imdtls_verify_callback: FAILED\n");
         status = 0;
@@ -717,7 +729,13 @@ static void DTLSReadClient(instanceConf_t *inst, int idx, short revents) {
                     BIO *wbio = SSL_get_wbio(ssl);
                     BIO_flush(wbio);
                 } else if (err == SSL_ERROR_ZERO_RETURN) {
-                    DBGPRINTF("imdtls: SSL_ERROR_ZERO_RETURN on index %d.\n", idx);
+                    /* The peer sent close_notify, so the session is over.
+                     * Release it now: otherwise a datagram that arrives
+                     * later keeps the socket readable, poll() returns at
+                     * once and SSL_read() keeps returning ZERO_RETURN until
+                     * the session timeout, using a full CPU core. */
+                    DBGPRINTF("imdtls: SSL_ERROR_ZERO_RETURN on index %d, session closed by peer.\n", idx);
+                    DTLScleanupSession(inst, idx);
                     break;
                 } else if (err == SSL_ERROR_SYSCALL) {
                     DBGPRINTF("imdtls: SSL_ERROR_SYSCALL on index %d ERRNO %d\n", idx, errno);

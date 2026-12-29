@@ -84,6 +84,11 @@ collection, and process orchestration).
   refresh on HUP with `preserveFQDN="on"`: each HUP picks up the current
   `gethostname()` result (LD_PRELOAD override), including a return to a name
   seen before, and every message is stamped with the name valid at that time.
+- `ratelimitMsg()` in `ratelimit.c` must release a message whose early parse
+  fails: `tests/imuxsock-empty-msg.sh` (default severity threshold of the
+  local socket) and `tests/imtcp-msgreduc-zlib-empty.sh` (repeated-message
+  reduction). Only their `-vg` wrappers detect the leak. Both base tests have a
+  `yaml-` companion for the YAML frontend.
 - `tests/imtcp-tls-gtls-certinfo-long-names.sh` (and its `-vg` wrapper)
   covers the `nsd_gtls.c` peer certificate-info dump with a long DN and SAN,
   i.e. the name buffer growth path (GnuTLS tests and imtcp required).
@@ -92,6 +97,11 @@ collection, and process orchestration).
   x509/name check: only the real subject CN attribute may authorize a peer,
   never `CN=` text inside another attribute, with PrioritizeSAN off and on
   (GnuTLS tests and imtcp required).
+- `tests/imtcp-tls-gtls-permitexpired-unknown-ca.sh` (RainerScript) and
+  `tests/yaml-imtcp-tls-gtls-permitexpired-unknown-ca.sh` (YAML) cover
+  `gtlsChkPeerCertValidity()` in `nsd_gtls.c`: PermitExpiredCerts tolerates
+  only the expiry; an expired certificate that is also self-signed, forged or
+  revoked is refused (GnuTLS tests, imtcp and the openssl tool required).
 - `tests/imtcp-tls-gtls-prioritize-san-types.sh` (RainerScript) and
   `tests/yaml-imtcp-tls-gtls-prioritize-san-types.sh` (YAML) cover the
   `nsd_gtls.c` SAN scan with PrioritizeSAN on: SANs of any type (e.g. URI)

@@ -18,6 +18,10 @@ StreamDriver.PermitExpiredCerts
 
 Control how the imbeats TLS stream driver handles expired peer certificates.
 
+With the gtls driver, ``on`` and ``warn`` tolerate only the expiry: a
+certificate that is expired and also fails another check (for example,
+not issued by a trusted CA) is still refused.
+
 .. summary-end
 
 This parameter applies to :doc:`../../configuration/modules/imbeats`.

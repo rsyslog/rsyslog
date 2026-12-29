@@ -487,6 +487,17 @@ TESTS_IMPTCP_TABESCAPE = \
 	proprepltest-rfctag-udp.sh \
 	proprepltest-rfctag.sh
 
+TESTS_IMHTTP_RATELIMIT_YAML = yaml-imhttp-ratelimit-threads.sh
+EXTRA_DIST += $(TESTS_IMHTTP_RATELIMIT_YAML)
+TESTS_OMHTTP_RATELIMIT_YAML = yaml-omhttp-retry-ratelimit-threads.sh
+EXTRA_DIST += $(TESTS_OMHTTP_RATELIMIT_YAML)
+
+# Runs against a local stub, no Elasticsearch server needed.
+TESTS_OMELASTICSEARCH_STUB = omelasticsearch-retry-ratelimit-threads.sh
+EXTRA_DIST += $(TESTS_OMELASTICSEARCH_STUB)
+TESTS_OMELASTICSEARCH_STUB_YAML = yaml-omelasticsearch-retry-ratelimit-threads.sh
+EXTRA_DIST += $(TESTS_OMELASTICSEARCH_STUB_YAML)
+
 TESTS_ELASTICSEARCH_MINIMAL = \
 	es-duplicated-ruleset.sh \
 	es-basic.sh \
@@ -888,6 +899,7 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	imuxsock_annotate_escape.sh \
 	imuxsock_scm_rights.sh \
 	imuxsock-NUL.sh \
+	imuxsock-empty-msg.sh \
 	imuxsock-pri-digit-limit.sh \
 	imuxsock-timestamp-rewrite.sh \
 	imuxsock_traillf.sh \
@@ -1125,6 +1137,7 @@ TESTS_OSSL_WRONG_OPT = \
 
 TESTS_DEFAULT_VALGRIND = \
 	imuxsock-NUL-vg.sh \
+	imuxsock-empty-msg-vg.sh \
 	imuxsock-timestamp-rewrite-vg.sh \
 	omusrmsg-noabort-vg.sh \
 	omfile_hup-vg.sh \
@@ -1305,6 +1318,7 @@ TESTS_IMTCP = \
 	allowed-sender-tcp-hostname-fail.sh \
 	allowed-sender-wildcard-invalid-bits.sh \
 	imtcp-discard-truncated-msg.sh \
+	imtcp-msgreduc-zlib-empty.sh \
 	imtcp-ruleset-no-queue-warning.sh \
 	imtcp-basic.sh \
 	imtcp-bind-failure.sh \
@@ -1425,6 +1439,7 @@ TESTS_IMTCP_YAML = \
 TESTS_IMTCP_VALGRIND = \
 	senders-gone-away-vg.sh \
 	smtradfile-final-lf-vg.sh \
+	imtcp-msgreduc-zlib-empty-vg.sh \
 	imtcp-octet-framing-too-long-vg.sh \
 	omfwd-rebind-tcp-vg.sh \
 	smfile-final-lf-vg.sh
@@ -1832,6 +1847,7 @@ TESTS_OMHTTP = \
 	omhttp-batch-newline.sh \
 	omhttp-retry.sh \
 	omhttp-retry-ruleset-recovery.sh \
+	omhttp-retry-ratelimit-threads.sh \
 	omhttp-retry-timeout.sh \
 	wti-shutdown-saveonshutdown-omhttp.sh \
 	omhttp-httpheaderkey.sh \
@@ -2017,6 +2033,7 @@ TESTS_IMHTTP = \
 	imhttp-metrics-limit.sh \
 	imhttp-healthcheck-api-key-auth.sh \
 	imhttp-metrics-api-key-auth.sh \
+	imhttp-ratelimit-threads.sh \
 	imhttp_ratelimit_name.sh
 
 TESTS_IMHTTP_VALGRIND = \
@@ -2394,6 +2411,7 @@ TESTS_LIBYAML_IMTCP_OSSL = \
 
 TESTS_LIBYAML_IMTCP_GNUTLS = \
 	yaml-imtcp-tls-gtls-cn-attribute.sh \
+	yaml-imtcp-tls-gtls-permitexpired-unknown-ca.sh \
 	yaml-imtcp-tls-gtls-prioritize-san-types.sh
 
 TESTS_LIBYAML_IMTCP_MBEDTLS = \
@@ -2642,6 +2660,7 @@ TESTS_GNUTLS = \
 
 TESTS_GNUTLS_IMTCP = \
 	imtcp-tls-gtls-certinfo-long-names.sh \
+	imtcp-tls-gtls-permitexpired-unknown-ca.sh \
 	imtcp-tls-gtls-prioritize-san-types.sh
 
 TESTS_GNUTLS_IMTCP_VALGRIND = \
@@ -2890,14 +2909,16 @@ TESTS_IMDTLS = \
 	imdtls-error-cert.sh \
 	imdtls-permittedpeer-reject.sh \
 	imdtls-permittedpeer-late-handshake.sh \
-	imdtls-sessionbreak.sh
+	imdtls-sessionbreak.sh \
+	imdtls-close-notify-trailing.sh
 
 TESTS_IMDTLS_YAML = \
 	yaml-imdtls-permittedpeer-late-handshake.sh
 
 TESTS_IMDTLS_VALGRIND = \
 	imdtls-basic-vg.sh \
-	imdtls-sessionbreak-vg.sh
+	imdtls-sessionbreak-vg.sh \
+	imdtls-permittedpeer-reject-vg.sh
 
 TESTS_IMDTLS_OMDTLS = \
 	omdtls-server-identity.sh \
@@ -3285,6 +3306,9 @@ EXTRA_DIST += $(TESTS_LIBYAML)
 EXTRA_DIST += $(TESTS_LIBYAML_NET_SENDTIMEOUT)
 EXTRA_DIST += $(TESTS_LIBYAML_OMFILE_SIZELIMIT)
 EXTRA_DIST += $(TESTS_LIBYAML_OMFWD_NETNS)
+TESTS_RATELIMIT_LEAK_YAML = yaml-imuxsock-empty-msg.sh
+TESTS_RATELIMIT_LEAK_IMTCP_YAML = yaml-imtcp-msgreduc-zlib-empty.sh
+EXTRA_DIST += $(TESTS_RATELIMIT_LEAK_YAML) $(TESTS_RATELIMIT_LEAK_IMTCP_YAML)
 EXTRA_DIST += $(TESTS_RATELIMIT_WATCH)
 EXTRA_DIST += $(TESTS_LIBYAML_IMPTCP_MMJSONPARSE)
 EXTRA_DIST += $(TESTS_LIBYAML_IMTCP)
@@ -3498,8 +3522,11 @@ EXTRA_DIST += $(TESTS_RELP_GNUTLS_CFG)
 EXTRA_DIST += $(TESTS_RELP_VALGRIND)
 EXTRA_DIST += $(TESTS_IMDTLS)
 EXTRA_DIST += $(TESTS_IMDTLS_YAML)
+TESTS_IMDTLS_CLOSE_NOTIFY_YAML = yaml-imdtls-close-notify-trailing.sh
+EXTRA_DIST += $(TESTS_IMDTLS_CLOSE_NOTIFY_YAML)
 EXTRA_DIST += testsuites/yaml-imdtls-permittedpeer-late-handshake.yaml
 EXTRA_DIST += imdtls-two-flight-proxy.py
+EXTRA_DIST += imdtls-close-notify-trailing-proxy.py
 EXTRA_DIST += imdtls-permittedpeer-pacing-proxy.py
 EXTRA_DIST += $(TESTS_IMDTLS_VALGRIND)
 EXTRA_DIST += $(TESTS_IMDTLS_OMDTLS)
@@ -4175,6 +4202,13 @@ endif
 
 
 
+if ENABLE_ELASTICSEARCH
+TESTS += $(TESTS_OMELASTICSEARCH_STUB)
+if HAVE_LIBYAML
+TESTS += $(TESTS_OMELASTICSEARCH_STUB_YAML)
+endif # HAVE_LIBYAML
+endif
+
 if ENABLE_ELASTICSEARCH_TESTS_MINIMAL
 TESTS += $(TESTS_ELASTICSEARCH_MINIMAL)
 
@@ -4360,6 +4394,7 @@ TESTS += $(TESTS_LIBYAML)
 TESTS += $(TESTS_LIBYAML_NET_SENDTIMEOUT)
 TESTS += $(TESTS_LIBYAML_OMFILE_SIZELIMIT)
 TESTS += $(TESTS_LIBYAML_OMFWD_NETNS)
+TESTS += $(TESTS_RATELIMIT_LEAK_YAML)
 TESTS += $(TESTS_IMUDP_BUFFER_SIZING_LIBYAML) $(TESTS_OMFWD_UDP_SOURCE_FAMILY_LIBYAML)
 TESTS += $(TESTS_LIBYAML_MMEXTERNAL_SETPROP)
 TESTS += $(TESTS_LIBYAML_PROPFILT_REGEX)
@@ -4388,6 +4423,7 @@ TESTS += $(TESTS_LIBYAML_OSSL)
 endif # ENABLE_OSSL
 if ENABLE_IMHTTP
 TESTS += $(TESTS_LIBYAML_IMHTTP)
+TESTS += $(TESTS_IMHTTP_RATELIMIT_YAML)
 endif # ENABLE_IMHTTP
 if ENABLE_OMSTDOUT
 TESTS += $(TESTS_LIBYAML_OMSTDOUT)
@@ -4408,6 +4444,7 @@ if ENABLE_OMHTTP
 TESTS += $(TESTS_OMHTTP)
 if HAVE_LIBYAML
 TESTS += $(TESTS_OMHTTP_YAML)
+TESTS += $(TESTS_OMHTTP_RATELIMIT_YAML)
 endif
 if HAVE_VALGRIND
 TESTS += $(TESTS_OMHTTP_VALGRIND)
@@ -4502,6 +4539,7 @@ endif # ENABLE_LIBZSTD
 
 if HAVE_LIBYAML
 TESTS += $(TESTS_IMTCP_YAML)
+TESTS += $(TESTS_RATELIMIT_LEAK_IMTCP_YAML)
 endif # HAVE_LIBYAML
 if ENABLE_IMPTCP
 TESTS += $(TESTS_RATELIMIT)
@@ -5396,6 +5434,7 @@ if ENABLE_IMDTLS
 TESTS += $(TESTS_IMDTLS)
 if HAVE_LIBYAML
 TESTS += $(TESTS_IMDTLS_YAML)
+TESTS += $(TESTS_IMDTLS_CLOSE_NOTIFY_YAML)
 endif # HAVE_LIBYAML
 if HAVE_VALGRIND
 TESTS += $(TESTS_IMDTLS_VALGRIND)
