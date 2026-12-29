@@ -2290,6 +2290,7 @@ TESTS_OMHIREDIS_VALGRIND = \
 	omhiredis-stream-vg.sh
 
 TESTS_IMPSTATS = \
+	stats-legacy-single-line.sh \
 	impstats-hup.sh \
 	impstats-overwrite.sh \
 	impstats-no-overwrite.sh \
@@ -2337,6 +2338,7 @@ TESTS_IMPSTATS_IMTCP_YAML = yaml-stats-prometheus-ctr-destruct.sh
 EXTRA_DIST += $(TESTS_IMPSTATS_IMTCP) $(TESTS_IMPSTATS_IMTCP_YAML)
 
 TESTS_IMPSTATS_YAML = \
+	yaml-stats-legacy-single-line.sh \
 	yaml-stats-prometheus-help-utf8.sh \
 	yaml-perctile-simple.sh
 
@@ -3342,7 +3344,11 @@ TESTS_IMFILE_YAML = \
 
 TESTS_IMFILE_IMPSTATS = \
 	imfile-statistics.sh \
+	imfile-statistics-ctlchar-name.sh \
 	imfile-truncate-empty-buffer.sh
+
+TESTS_IMFILE_IMPSTATS_YAML = \
+	yaml-imfile-statistics-ctlchar-name.sh
 
 TESTS_IMFILE_VALGRIND = \
 	imfile-basic-vg.sh \
@@ -3736,7 +3742,7 @@ EXTRA_DIST += $(TESTS_PMLASTMSG)
 EXTRA_DIST += $(TESTS_IMFILE_EXTENDED)
 EXTRA_DIST += $(TESTS_IMFILE)
 EXTRA_DIST += $(TESTS_IMFILE_MMNORMALIZE)
-EXTRA_DIST += $(TESTS_IMFILE_IMPSTATS)
+EXTRA_DIST += $(TESTS_IMFILE_IMPSTATS) $(TESTS_IMFILE_IMPSTATS_YAML)
 EXTRA_DIST += $(TESTS_IMFILE_YAML)
 EXTRA_DIST += $(TESTS_IMFILE_LINK_OWNER) $(TESTS_IMFILE_LINK_OWNER_YAML)
 EXTRA_DIST += $(TESTS_IMFILE_VALGRIND)
@@ -4768,6 +4774,9 @@ TESTS += $(TESTS_IMFILE_MMNORMALIZE)
 endif
 if ENABLE_IMPSTATS
 TESTS += $(TESTS_IMFILE_IMPSTATS)
+if HAVE_LIBYAML
+TESTS += $(TESTS_IMFILE_IMPSTATS_YAML)
+endif # HAVE_LIBYAML
 endif
 if HAVE_LIBYAML
 TESTS += $(TESTS_IMFILE_YAML)

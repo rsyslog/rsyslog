@@ -39,6 +39,12 @@ implementation. ES 2.0 no longer supports valid JSON and disallows dots inside
 names. The ``json-elasticsearch`` format option replaces those dots by the bang
 ("!") character. So ``discarded.full`` becomes ``discarded!full``.
 
+With ``legacy``, control characters such as a line feed in a counter name are
+written as spaces, so that one object always stays in one line. Counter names
+can contain message data (``dyn_inc()``) or file names. Before version
+8.2702.0 they were written unchanged, and whoever controls such a name could
+add lines to the statistics.
+
 Options:
 
 * ``json``
