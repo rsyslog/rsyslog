@@ -449,7 +449,7 @@ TESTS_LOCAL_QUEUE_PRODUCER_LIFECYCLE = local-queue-imtcp-producer-exit.sh
 EXTRA_DIST += $(TESTS_LOCAL_QUEUE_FAILURES) $(TESTS_LOCAL_QUEUE_STARTUP_FAILURE) \
 	$(TESTS_LOCAL_QUEUE_PRODUCER_LIFECYCLE)
 
-TESTS_IMFIFO = imfifo.sh imfifo-vg.sh yaml-imfifo.sh imfifo-startup-failure.sh
+TESTS_IMFIFO = imfifo.sh imfifo-vg.sh yaml-imfifo.sh imfifo-startup-failure.sh imfifo-nonblocking.sh yaml-imfifo-nonblocking.sh
 EXTRA_DIST += $(TESTS_IMFIFO)
 
 TESTS_GSSAPI = \
@@ -4532,6 +4532,8 @@ endif
 if ENABLE_IMFIFO
 TESTS += imfifo.sh
 TESTS += imfifo-startup-failure.sh
+TESTS += imfifo-nonblocking.sh
+TESTS += yaml-imfifo-nonblocking.sh
 if HAVE_VALGRIND
 TESTS += imfifo-vg.sh
 endif

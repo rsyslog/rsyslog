@@ -312,7 +312,7 @@ BEGINrunInput
     /* Open all pipes */
     for (pInst = runModConf->root; pInst != NULL; pInst = pInst->next) {
         /* Open O_RDWR to prevent blocking on startup and receiving EOF on disconnect */
-        pInst->fd = open((char *)pInst->pszFileName, O_RDWR);
+        pInst->fd = open((char *)pInst->pszFileName, O_RDWR | O_NONBLOCK);
         if (pInst->fd == -1) {
             LogError(errno, RS_RET_FILE_NOT_FOUND, "imfifo: named pipe '%s' could not be opened", pInst->pszFileName);
             startupFailed = 1;

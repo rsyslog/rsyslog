@@ -96,3 +96,5 @@ exact message bytes against ordinary-space and dedup-off controls.
   length of the raw message is right after pmaixforwardedfrom shortened it.
 - `tests/pm-rewrite-length-cisconames.sh` and its YAML companion: the same for
   pmcisconames.
+- `tests/imfifo-nonblocking.sh` and its YAML companion: the pipe descriptors of
+  imfifo are non-blocking (Linux /proc).
