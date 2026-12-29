@@ -314,6 +314,8 @@ TESTS_SEGMENTED_DISK_QUEUE = \
 	segmented-diskqueue-checkpoint-1.sh \
 	segmented-diskqueue-checkpoint-5.sh \
 	segmented-diskqueue-crash-reservation.sh \
+	segmented-diskqueue-crash-reservation-empty-open.sh \
+	segmented-diskqueue-crash-reservation-empty-recover.sh \
 	segmented-diskqueue-crash-reservation-repeat.sh \
 	segmented-diskqueue-crash-create.sh \
 	segmented-diskqueue-crash-seal-write.sh \

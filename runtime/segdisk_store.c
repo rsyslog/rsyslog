@@ -520,6 +520,21 @@ static rsRetVal load_segment(segdisk_store_t *s, uint64_t id, segdisk_segment_t 
         free_segment(&seg);
         return RS_RET_IO_ERROR;
     }
+    if (!seg->sealed && st.st_size < (off_t)SEG_HDR_LEN) {
+        /* The file was created, but the crash came before its header
+         * reached the disk. Records follow the header, so such a file
+         * cannot hold one. It is not damaged data: tell the reader to go
+         * on with the next segment. The file is removed with the regular
+         * cleanup once the commit position has passed it. */
+        ++s->stats.corruption_events;
+        LogMsg(0, RS_RET_NO_DATA, LOG_WARNING,
+               "%s: segmentedDisk segment '%s' ends inside its header (%lld bytes) and cannot hold a record; "
+               "continuing with the next segment",
+               s->queue_name, seg->path, (long long)st.st_size);
+        close(fd);
+        free_segment(&seg);
+        return RS_RET_NO_DATA;
+    }
     r = validate_segment_header(s, fd, seg);
     if (r == RS_RET_OK && seg->sealed) {
         if (st.st_size < (int64_t)(SEG_HDR_LEN + FOOT_LEN)) {
@@ -1401,6 +1416,12 @@ rsRetVal segdiskStoreDequeueBatch(segdisk_store_t *s, batch_t *batch, int max, i
                              "%s: segmentedDisk expected segment %" PRIu64
                              " is missing during lazy dequeue; continuing with the next segment",
                              s->queue_name, s->read_segment_id);
+                    ++s->read_segment_id;
+                    s->read_offset = SEG_HDR_LEN;
+                    continue;
+                }
+                if (r == RS_RET_NO_DATA) {
+                    /* headerless crash leftover, reported by load_segment() */
                     ++s->read_segment_id;
                     s->read_offset = SEG_HDR_LEN;
                     continue;
