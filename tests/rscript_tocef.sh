@@ -1,6 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # Test for tocef() and cef_ext_escape() RainerScript functions.
+# Check that both kinds of header field turn CR and LF into spaces.
 # Verifies CEF header construction, header escaping, and extension
 # value escaping per the CEF spec (Character Encoding section). The
 # oracle compares the complete rendered output exactly so formatting,
@@ -43,8 +44,10 @@ set $!cef5 = tocef("0", "V", "P", "1.0", "200", "file copy", "3",
                    "filePath=" & cef_ext_escape("C:\\dir\\file.txt") &
                    " msg=" & cef_ext_escape("status=ok"));
 
+set $!cef7 = tocef("0", "A\rB", "P", "1.0", "x\ny", "one\r\ntwo", "5", "");
+
 template(name="outfmt" type="string"
-    string="%!cef1%\n%!cef2%\n%!cef3%\n%!cef4%\n%!ext1%\n%!ext2%\n%!ext3%\n%!ext4%\n%!cef5%\n%!cef6%\n")
+    string="%!cef1%\n%!cef2%\n%!cef3%\n%!cef4%\n%!ext1%\n%!ext2%\n%!ext3%\n%!ext4%\n%!cef5%\n%!cef6%\n%!cef7%\n")
 local4.* action(type="omfile" file=`echo $RSYSLOG_OUT_LOG` template="outfmt")
 '
 startup
@@ -60,6 +63,7 @@ user\=admin
 line1\nline2
 line1\rline2
 CEF:0|V|P|1.0|200|file copy|3|filePath=C:\\dir\\file.txt msg=status\=ok
-CEF:0|V|P|1.0|CVE\=2021\%1234\#x|vuln|8|'
+CEF:0|V|P|1.0|CVE\=2021\%1234\#x|vuln|8|
+CEF:0|A B|P|1.0|x y|one  two|5|'
 cmp_exact $RSYSLOG_OUT_LOG
 exit_test

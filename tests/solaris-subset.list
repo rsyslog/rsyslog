@@ -424,3 +424,6 @@ skip yaml-imbatchreport-*
 # pmdb2diag: no Solaris-specific code, covered on Linux.
 skip pmdb2diag_tzoff_range.sh
 skip yaml-pmdb2diag_tzoff_range.sh
+
+# rainerscript: no Solaris-specific code, covered on Linux.
+skip rscript_tocef_header_crlf.sh

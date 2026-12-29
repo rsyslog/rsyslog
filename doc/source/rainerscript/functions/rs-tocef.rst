@@ -55,7 +55,10 @@ Returns a string containing the complete CEF line:
 ``CEF:version|vendor|product|devversion|eventclassid|name|severity|extensions``
 
 The seven header fields are automatically escaped per the CEF spec:
-backslash becomes ``\\`` and pipe becomes ``\|``.
+backslash becomes ``\\`` and pipe becomes ``\|``. CR and LF characters,
+for which CEF defines no header escape, become spaces, so that a header field
+cannot start a new line. The extensions are appended as they are; use
+``cef_ext_escape()`` for values that come from a message.
 
 Examples
 --------
