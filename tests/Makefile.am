@@ -3411,6 +3411,8 @@ EXTRA_DIST += $(TESTS_MAIL)
 EXTRA_DIST += $(TESTS_MAIL_YAML)
 EXTRA_DIST += $(TESTS_MAIL_MMJSONPARSE)
 EXTRA_DIST += $(TESTS_MMANON)
+EXTRA_DIST += pm-rewrite-length-cisconames.sh yaml-pm-rewrite-length-cisconames.sh \
+	pm-rewrite-length-aixforwardedfrom.sh yaml-pm-rewrite-length-aixforwardedfrom.sh
 EXTRA_DIST += $(TESTS_CLICKHOUSE_LIBYAML)
 EXTRA_DIST += $(TESTS_CLICKHOUSE)
 EXTRA_DIST += $(TESTS_CLICKHOUSE_VALGRIND)
@@ -5556,6 +5558,17 @@ TESTS += $(TESTS_PMDB2DIAG_MMANON)
 endif
 endif
 
+
+if ENABLE_IMTCP_TESTS
+if ENABLE_PMCISCONAMES
+TESTS += pm-rewrite-length-cisconames.sh
+TESTS += yaml-pm-rewrite-length-cisconames.sh
+endif
+if ENABLE_PMAIXFORWARDEDFROM
+TESTS += pm-rewrite-length-aixforwardedfrom.sh
+TESTS += yaml-pm-rewrite-length-aixforwardedfrom.sh
+endif
+endif # ENABLE_IMTCP_TESTS
 
 if ENABLE_PMCISCOIOS
 TESTS += $(TESTS_PMCISCOIOS)

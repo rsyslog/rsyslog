@@ -111,8 +111,7 @@ BEGINparse
         ABORT_FINALIZE(RS_RET_COULD_NOT_PARSE);
     }
     memmove(p2parse, p2parse + skipLen, lenMsg);
-    *(p2parse + lenMsg) = '\n';
-    *(p2parse + lenMsg + 1) = '\0';
+    p2parse[lenMsg] = '\0';
     pMsg->iLenRawMsg -= skipLen;
     pMsg->iLenMSG -= skipLen;
     /* now look for the : after the hostname to walk past the hostname, also watch for a space in case this isn't
@@ -136,8 +135,7 @@ really an AIX log, but has a similar preamble */
     /* bump the message portion up by one character to overwrite the extra : */
     lenMsg -= 1;
     memmove(p2parse, p2parse + 1, lenMsg);
-    *(p2parse + lenMsg) = '\n';
-    *(p2parse + lenMsg + 1) = '\0';
+    p2parse[lenMsg] = '\0';
     pMsg->iLenRawMsg -= 1;
     pMsg->iLenMSG -= 1;
     /* now, claim to abort so that something else can parse the now modified message */

@@ -320,3 +320,13 @@ skip yaml-mmanon-linear-scan.sh
 
 # YAML companion: same oracle as the base test
 skip yaml-template-jsonr-incomplete-unicode-escape.sh
+
+# pmcisconames, pmaixforwardedfrom: no Solaris-specific code, covered on Linux.
+skip pm-rewrite-length-aixforwardedfrom.sh
+skip yaml-pm-rewrite-length-aixforwardedfrom.sh
+skip pm-rewrite-length-cisconames.sh
+skip yaml-pm-rewrite-length-cisconames.sh
+
+# non-core module, covered on Linux
+skip imhiredis-malformed-replies.sh
+skip yaml-imhiredis-malformed-replies.sh

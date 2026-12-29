@@ -90,3 +90,9 @@ exact message bytes against ordinary-space and dedup-off controls.
   the peer, no AMQP broker is needed (python3).
 - `tests/mmdarwin-failed-connect-fd.sh` and its YAML companion: mmdarwin leaks
   no socket on failed connects (Linux /proc).
+- `tests/imhiredis-malformed-replies.sh` and its YAML companion: imhiredis
+  checks reply types before it uses them as text (python3).
+- `tests/pm-rewrite-length-aixforwardedfrom.sh` and its YAML companion: the
+  length of the raw message is right after pmaixforwardedfrom shortened it.
+- `tests/pm-rewrite-length-cisconames.sh` and its YAML companion: the same for
+  pmcisconames.
