@@ -9,6 +9,9 @@
 # string-passing outputs render a subtree through tplToString(); the
 # tplToJSON() path used by JSON-passing outputs is covered by the
 # runtime_unit_turbo_msgdup unit test.
+# The rules do not begin with the space in front of "msgnum": the turbo parser of
+# liblognorm 2.1.0 declines such a rule and the standard parser takes over, so
+# the test would not reach the turbo code.
 . ${srcdir:=.}/diag.sh init
 require_plugin imtcp
 require_plugin mmnormalize
@@ -29,7 +32,7 @@ template(name="field" type="subtree" subtree="$!num")
 
 ruleset(name="normalize") {
 	action(type="mmnormalize" turbo="on"
-		rule="rule=: msgnum:%num:number%:")
+		rule="rule=:%-:char-to:g%gnum:%num:number%:")
 	action(type="omfile" file="'$RSYSLOG_OUT_LOG'" template="tree"
 		queue.type="LinkedList" queue.workerThreads="2")
 	action(type="omfile" file="'$RSYSLOG2_OUT_LOG'" template="field")

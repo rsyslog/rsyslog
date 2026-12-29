@@ -13,6 +13,9 @@
 # ThreadSanitizer is the detector. The oracle after the fix: no report, every sequence number in the
 # shared-action output (the field exists in both states), and every record
 # in the direct output carries both the field and the set key.
+# The rules do not begin with the space in front of "msgnum": the turbo parser of
+# liblognorm 2.1.0 declines such a rule and the standard parser takes over, so
+# the test would not reach the turbo code.
 . ${srcdir:=.}/diag.sh init
 require_plugin imtcp
 require_plugin mmnormalize
@@ -46,7 +49,7 @@ template(name="numk" type="string" string="%$!num%-%$!k%\n")
 
 ruleset(name="normalize") {
 	action(type="mmnormalize" turbo="on"
-		rule="rule=: msgnum:%num:number%:")
+		rule="rule=:%-:char-to:g%gnum:%num:number%:")
 	action(type="omfile" file="'$RSYSLOG_OUT_LOG'" template="num"
 		action.copyMsg="off"
 		queue.type="LinkedList" queue.workerThreads="4"

@@ -7,6 +7,9 @@
 # "$!". Every output record is checked: the line count must match, every line
 # must contain a "$!" object with the num field, and the extracted num values
 # must form the complete sequence.
+# The rules do not begin with the space in front of "msgnum": the turbo parser of
+# liblognorm 2.1.0 declines such a rule and the standard parser takes over, so
+# the test would not reach the turbo code.
 . ${srcdir:=.}/diag.sh init
 require_plugin imtcp
 require_plugin mmnormalize
@@ -26,7 +29,7 @@ template(name="jm" type="string" string="%jsonmesg%\n")
 
 ruleset(name="normalize") {
 	action(type="mmnormalize" turbo="on"
-		rule="rule=: msgnum:%num:number%:")
+		rule="rule=:%-:char-to:g%gnum:%num:number%:")
 	action(type="omfile" file="'$RSYSLOG_OUT_LOG'" template="jm")
 }
 '

@@ -27,7 +27,8 @@ if [[ "$TSAN_OPTIONS" != *"symbolize="* ]]; then
 	export TSAN_OPTIONS="$TSAN_OPTIONS:symbolize=0"
 fi
 
-printf '%s\n' 'rule=:%payload:rest%' > "$RSYSLOG_DYNNAME.rulebase"
+# version=2: a version 1 rulebase never uses the turbo parser
+printf '%s\n' 'version=2' 'rule=:%payload:rest%' > "$RSYSLOG_DYNNAME.rulebase"
 
 generate_conf
 add_conf '

@@ -8,6 +8,9 @@
 # materialized. After each unset, both the single-field getter (%$!num%) and
 # the full tree (%$!%) must be empty for every record. A third output written
 # before the first unset proves the pipeline did normalize every record.
+# The rules do not begin with the space in front of "msgnum": the turbo parser of
+# liblognorm 2.1.0 declines such a rule and the standard parser takes over, so
+# the test would not reach the turbo code.
 . ${srcdir:=.}/diag.sh init
 require_plugin imtcp
 require_plugin mmnormalize
@@ -28,14 +31,14 @@ template(name="both" type="string" string="%$!num%|%$!%\n")
 
 ruleset(name="normalize") {
 	action(type="mmnormalize" turbo="on"
-		rule="rule=: msgnum:%num:number%:")
+		rule="rule=:%-:char-to:g%gnum:%num:number%:")
 	action(type="omfile" file="'$RSYSLOG_DYNNAME'.seq.log" template="num")
 	# turbo-only unset: no JSON tree exists yet
 	unset $!;
 	action(type="omfile" file="'$RSYSLOG_OUT_LOG'" template="both")
 	# fresh snapshot, materialize it, then unset
 	action(type="mmnormalize" turbo="on"
-		rule="rule=: msgnum:%num:number%:")
+		rule="rule=:%-:char-to:g%gnum:%num:number%:")
 	set $.tree = $!;
 	unset $!;
 	action(type="omfile" file="'$RSYSLOG2_OUT_LOG'" template="both")
