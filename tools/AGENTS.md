@@ -104,3 +104,6 @@ without changing the existing compiled separator behavior.
   opened does not cost a message for the next file of the batch.
 - `tests/omfile-dynafile-unopenable-existing.sh` and its YAML companion: the
   same if the name exists and is a directory.
+- `tests/ompipe-high-fd.sh`: ompipe works with a descriptor above FD_SETSIZE
+  (LD_PRELOAD helper, not with ASan). Its YAML companion is
+  yaml-ompipe-high-fd.sh.

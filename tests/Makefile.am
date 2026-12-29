@@ -273,6 +273,9 @@ TESTS_OMPIPE_MODULE_TEMPLATE = ompipe-module-template.sh ompipe-default-template
 EXTRA_DIST += $(TESTS_OMPIPE_MODULE_TEMPLATE)
 
 TESTS_OMPIPE_LEGACY_PATH = ompipe-legacy-path-length.sh
+TESTS_OMPIPE_HIGH_FD = ompipe-high-fd.sh
+TESTS_OMPIPE_HIGH_FD_YAML = yaml-ompipe-high-fd.sh
+EXTRA_DIST += $(TESTS_OMPIPE_HIGH_FD) $(TESTS_OMPIPE_HIGH_FD_YAML)
 TESTS_OMPIPE_LEGACY_PATH_VALGRIND = ompipe-legacy-path-length-vg.sh
 EXTRA_DIST += $(TESTS_OMPIPE_LEGACY_PATH) $(TESTS_OMPIPE_LEGACY_PATH_VALGRIND)
 
@@ -4092,6 +4095,12 @@ liboverride_omfwd_udp_family_la_CFLAGS =
 liboverride_omfwd_udp_family_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
 liboverride_omfwd_udp_family_la_LIBADD = $(DL_LIBS)
 
+check_LTLIBRARIES += liboverride_open_highfd.la
+liboverride_open_highfd_la_SOURCES = override_open_highfd.c
+liboverride_open_highfd_la_CFLAGS =
+liboverride_open_highfd_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
+liboverride_open_highfd_la_LIBADD = $(DL_LIBS)
+
 check_LTLIBRARIES += liboverride_getnameinfo_ctrl.la
 liboverride_getnameinfo_ctrl_la_SOURCES = override_getnameinfo_ctrl.c
 liboverride_getnameinfo_ctrl_la_CFLAGS =
@@ -4399,6 +4408,10 @@ TESTS += $(TESTS_QUEUE_BENCHMARK_THROUGHPUT_LOCAL)
 endif
 TESTS += $(TESTS_WTP_TARGETED_WAKEUP)
 TESTS += $(TESTS_OMPIPE_LEGACY_PATH)
+TESTS += $(TESTS_OMPIPE_HIGH_FD)
+if HAVE_LIBYAML
+TESTS += $(TESTS_OMPIPE_HIGH_FD_YAML)
+endif # HAVE_LIBYAML
 TESTS += $(TESTS_OMPIPE_MODULE_TEMPLATE)
 TESTS += $(TESTS_JSON_OMITIFZERO)
 TESTS += $(TESTS_SEGMENTED_DISK_QUEUE)

@@ -42,6 +42,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/file.h>
+#include <poll.h>
 
 #include "rsyslog.h"
 #include "syslogd.h"
@@ -67,7 +68,7 @@ DEF_OMOD_STATIC_DATA;
 typedef struct _instanceData {
     uchar *pipe; /* pipe or template name (display only) */
     uchar *tplName; /* format template to use */
-    short fd; /* pipe descriptor for (current) pipe */
+    int fd; /* pipe descriptor for (current) pipe */
     pthread_mutex_t mutWrite; /* guard against multiple instances writing to same pipe */
     sbool bHadError; /* did we already have/report an error on this pipe? */
     sbool bTryResumeReopen; /* should we attempt to reopen the pipe on action resume? */
@@ -286,8 +287,7 @@ ENDfreeWrkrInstance
 
 BEGINtryResume
     instanceData *__restrict__ const pData = pWrkrData->pData;
-    fd_set wrds;
-    struct timeval tv;
+    struct pollfd out;
     int ready;
     CODESTARTtryResume;
     if (pData->fd == -1) {
@@ -299,11 +299,9 @@ BEGINtryResume
          * to check if we can write again. /dev/xconsole is the
          * ugly example of why this is necessary.
          */
-        FD_ZERO(&wrds);
-        FD_SET(pData->fd, &wrds);
-        tv.tv_sec = 0;
-        tv.tv_usec = 0;
-        ready = select(pData->fd + 1, NULL, &wrds, NULL, &tv);
+        out.fd = pData->fd;
+        out.events = POLLOUT;
+        ready = poll(&out, 1, 0);
         DBGPRINTF("ompipe: tryResume: ready to write fd %d: %d\n", pData->fd, ready);
         if (ready != 1) {
             if (pData->bTryResumeReopen && pData->fd != -1) {
