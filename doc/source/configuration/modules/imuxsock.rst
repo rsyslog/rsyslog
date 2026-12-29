@@ -530,6 +530,10 @@ two jails, and assigns different hostnames to each of the jails:
          Socket="/jail/1/dev/log") input(type="imuxsock"
          HostName="jail2.example.net" Socket="/jail/2/dev/log")
 
+Make sure that ``/jail/1/dev`` and ``/jail/2/dev``, and all directories above
+them, can only be changed by root of the host, not by users inside the jail.
+See the warning at :ref:`param-imuxsock-socket`.
+
 Read from socket on temporary file system
 -----------------------------------------
 

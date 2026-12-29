@@ -67,6 +67,7 @@
     #include <sys/prctl.h>
 #endif
 #include "rsyslog.h"
+#include "socket_mode.h"
 #include "cfsysline.h"
 #include "prop.h"
 #include "dirty.h"
@@ -527,14 +528,14 @@ static rsRetVal startupUXSrv(ptcpsrv_t *pSrv) {
         ABORT_FINALIZE(RS_RET_ERR_CRE_AFUX);
     }
 
-    if (chown(local.sun_path, pSrv->fileUID, pSrv->fileGID) != 0) {
+    if (lchown(local.sun_path, pSrv->fileUID, pSrv->fileGID) != 0) {
         if (pSrv->bFailOnPerms) {
             LogError(errno, RS_RET_ERR_CRE_AFUX, "imptcp: unix socket chown error");
             ABORT_FINALIZE(RS_RET_ERR_CRE_AFUX);
         }
     }
 
-    if (chmod(local.sun_path, pSrv->fCreateMode) != 0) {
+    if (setSocketMode(local.sun_path, pSrv->fCreateMode) != 0) {
         if (pSrv->bFailOnPerms) {
             LogError(errno, RS_RET_ERR_CRE_AFUX, "imptcp: unix socket chmod error");
             ABORT_FINALIZE(RS_RET_ERR_CRE_AFUX);

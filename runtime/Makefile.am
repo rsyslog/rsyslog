@@ -131,6 +131,7 @@ librsyslog_la_SOURCES = \
 	hashtable.c \
 	keyed_hash.h \
 	hashtable.h \
+	socket_mode.h \
 	hashtable_itr.c \
 	hashtable_itr.h \
 	hashtable_private.h \
