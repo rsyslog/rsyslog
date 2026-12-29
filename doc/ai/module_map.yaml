@@ -166,6 +166,7 @@ runtime_ratelimit:
     - Per-source key policy uses a versioned atomic snapshot of the template pointer and packed mode flags; readers retry across updates, and the key-policy mutex is only the no-atomics fallback.
     - perSourceMaxStates is enforced approximately through shard-local caps; values below the shard count keep one active state per shard, and per_source_evicted reports source-state evictions.
     - HUP snapshots named configs under shard read locks, then reloads policy files without holding registry locks.
+    - The repeat-reduction base (pMsg for "last message repeated") is a private MsgDup copy or a consumed repeat. It is never a reference to a message that continues through the rule set.
 
 runtime_glbl_localname:
   paths: ["runtime/glbl.c", "runtime/glbl.h"]

@@ -1602,7 +1602,7 @@ TESTS_MAIL_MMJSONPARSE = \
 	ommail-subject-template-header-sendmail.sh \
 	ommail-subject-template-header-smtp.sh
 
-TESTS_MMANON_IMTCP = mmanon-linear-scan.sh yaml-mmanon-linear-scan.sh
+TESTS_MMANON_IMTCP = mmanon-linear-scan.sh yaml-mmanon-linear-scan.sh mmanon-msgreduc-race.sh
 EXTRA_DIST += $(TESTS_MMANON_IMTCP)
 
 TESTS_MMANON = \

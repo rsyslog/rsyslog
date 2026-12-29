@@ -2331,7 +2331,15 @@ rsRetVal ratelimitNewFromConfig(
     return ratelimitNewFromConfigForScope(ppThis, conf, configname, modname, dynname, RATELIMIT_SCOPE_INPUT);
 }
 
-/* generate a "repeated n times" message */
+/* generate a "repeated n times" message
+ *
+ * When nsupp > 0, ratelimit->pMsg is the last suppressed repeat and is
+ * owned exclusively by the ratelimiter (see doLastMessageRepeatedNTimes()).
+ * The returned message is handed to the caller for enqueueing. With
+ * nsupp == 1 that is ratelimit->pMsg itself (extra reference); every
+ * caller therefore drops the ratelimiter's own reference right after
+ * this call and never accesses ratelimit->pMsg again before replacing it.
+ */
 static smsg_t *ratelimitGenRepMsg(ratelimit_t *ratelimit) {
     smsg_t *repMsg;
     size_t lenRepMsg;
@@ -2339,8 +2347,7 @@ static smsg_t *ratelimitGenRepMsg(ratelimit_t *ratelimit) {
 
     if (ratelimit->nsupp == 1) { /* we simply use the original message! */
         repMsg = MsgAddRef(ratelimit->pMsg);
-    } else { /* we need to duplicate, original message may still be in use in other
-              * parts of the system!  */
+    } else { /* MSG text differs: build it in a copy of our private msg */
         if ((repMsg = MsgDup(ratelimit->pMsg)) == NULL) {
             DBGPRINTF("Message duplication failed, dropping repeat message.\n");
             goto done;
@@ -2354,6 +2361,20 @@ done:
     return repMsg;
 }
 
+/* "last message repeated n times" processing.
+ *
+ * Ownership rule: ratelimit->pMsg is private to the ratelimiter. It must
+ * never be an object that is (or will be) visible to other threads,
+ * because the next call reads its MSG, HOSTNAME, PROCID and APPNAME
+ * without any lock that queue workers honor. A message that is passed on
+ * for regular processing may be rewritten concurrently by actions (e.g.
+ * mmanon, mmutf8fix reallocate the raw message buffer), so for a new
+ * message we retain a private duplicate, not a reference. A suppressed
+ * repeat (RS_RET_DISCARDMSG) is consumed by us and not enqueued by the
+ * caller, so it can be retained directly.
+ * If the duplicate cannot be created, ratelimit->pMsg stays NULL; the
+ * message is still processed normally, only reduction is lost for it.
+ */
 static rsRetVal doLastMessageRepeatedNTimes(ratelimit_t *ratelimit, smsg_t *pMsg, smsg_t **ppRepMsg) {
     int bNeedUnlockMutex = 0;
     DEFiRet;
@@ -2372,7 +2393,7 @@ static rsRetVal doLastMessageRepeatedNTimes(ratelimit_t *ratelimit, smsg_t *pMsg
         /* use current message, so we have the new timestamp
          * (means we need to discard previous one) */
         msgDestruct(&ratelimit->pMsg);
-        ratelimit->pMsg = pMsg;
+        ratelimit->pMsg = pMsg; /* consumed: caller does not enqueue it */
         ABORT_FINALIZE(RS_RET_DISCARDMSG);
     } else { /* new message, do "repeat processing" & save it */
         if (ratelimit->pMsg != NULL) {
@@ -2382,7 +2403,11 @@ static rsRetVal doLastMessageRepeatedNTimes(ratelimit_t *ratelimit, smsg_t *pMsg
             }
             msgDestruct(&ratelimit->pMsg);
         }
-        ratelimit->pMsg = MsgAddRef(pMsg);
+        /* pMsg goes to the queue: keep a private copy, never a reference */
+        ratelimit->pMsg = MsgDup(pMsg);
+        if (ratelimit->pMsg == NULL) {
+            DBGPRINTF("ratelimit: message duplication failed, no repeat reduction for this message\n");
+        }
     }
 
 finalize_it:

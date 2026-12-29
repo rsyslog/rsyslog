@@ -77,6 +77,9 @@ skip yaml-imhttp-ratelimit-threads.sh
 skip yaml-omelasticsearch-retry-ratelimit-threads.sh
 skip yaml-omhttp-retry-ratelimit-threads.sh
 
+# mmanon: non-core module, covered on Linux
+skip mmanon-msgreduc-race.sh
+
 # imbeats session-close diagnostics: the message text and its rate limiter are
 # platform-independent, and both tests wait for an idleTimeout. Covered on
 # Linux for both config frontends; no Solaris portability oracle.
