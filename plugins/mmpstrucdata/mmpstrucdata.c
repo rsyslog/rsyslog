@@ -383,11 +383,10 @@ static rsRetVal ATTR_NONNULL() parse_sd(instanceData *const pData, smsg_t *const
     }
     json_object_object_add(jroot, (char *)pData->container, json);
     json = NULL;
-    CHKiRet(msgAddJSON(pMsg, pData->jsonRoot, jroot, 0, 0));
-    jroot = NULL;
+    /* msgAddJSON takes ownership even when the path is invalid. */
+    iRet = msgAddJSON(pMsg, pData->jsonRoot, jroot, 0, 0);
 finalize_it:
     if (iRet != RS_RET_OK && json != NULL) json_object_put(json);
-    if (jroot != NULL) json_object_put(jroot);
     RETiRet;
 }
 
@@ -397,11 +396,10 @@ static rsRetVal ATTR_NONNULL() parse_null_sd(instanceData *const pData, smsg_t *
 
     CHKmalloc(jroot = json_object_new_object());
     json_object_object_add(jroot, (char *)pData->container, NULL);
-    CHKiRet(msgAddJSON(pMsg, pData->jsonRoot, jroot, 0, 0));
-    jroot = NULL;
+    /* msgAddJSON takes ownership even when the path is invalid. */
+    iRet = msgAddJSON(pMsg, pData->jsonRoot, jroot, 0, 0);
 
 finalize_it:
-    if (jroot != NULL) json_object_put(jroot);
     RETiRet;
 }
 
