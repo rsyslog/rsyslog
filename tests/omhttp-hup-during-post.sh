@@ -21,6 +21,7 @@ release="$RSYSLOG_DYNNAME.http.release"
 $PYTHON - "$port_file" "$record" "$started" "$release" <<'PY' &
 import http.server
 import os
+import socketserver
 import sys
 import time
 
@@ -55,7 +56,12 @@ class H(http.server.BaseHTTPRequestHandler):
         self.wfile.write(b"OK")
 
 
-srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+# http.server.ThreadingHTTPServer needs Python 3.7; CentOS 8 has 3.6
+class ThreadingServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+
+
+srv = ThreadingServer(("127.0.0.1", 0), H)
 with open(port_file + ".tmp", "w") as f:
     f.write(str(srv.server_address[1]))
 os.rename(port_file + ".tmp", port_file)
