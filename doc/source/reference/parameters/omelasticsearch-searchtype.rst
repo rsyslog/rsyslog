@@ -29,6 +29,12 @@ Description
 -----------
 Specifies the document type. Set to an empty string to omit the type which is required for Elasticsearch 7 and later.
 
+In non-bulk mode, when dynSearchType is on, the rendered type is
+percent-encoded before it is placed in the request URL, so message-derived
+text cannot change the URL structure; a value that renders to exactly `.`
+or `..` is rejected. A static searchType value is used exactly as configured
+and is not encoded.
+
 Action usage
 ------------
 .. _param-omelasticsearch-action-searchtype:

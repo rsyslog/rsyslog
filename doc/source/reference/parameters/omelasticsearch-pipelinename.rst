@@ -29,6 +29,11 @@ Description
 -----------
 Adds an ingest pipeline name to the request so events are pre-processed before indexing. By default no pipeline is used.
 
+In non-bulk mode, when dynPipelineName is on, the rendered pipeline name
+is percent-encoded before it is placed in the request URL as the
+`pipeline` query value. A static pipelineName value is used exactly as
+configured and is not encoded.
+
 Action usage
 ------------
 .. _param-omelasticsearch-action-pipelinename:

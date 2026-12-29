@@ -1179,6 +1179,69 @@ finalize_it:
 }
 
 
+/* Percent-encode a dynamic template value for use in the non-bulk
+ * request URL. Message-derived values must stay inside the single
+ * URL segment or query value the operator assigned them to, so every
+ * byte outside the RFC 3986 unreserved set is encoded.
+ */
+static int addUrlEncodedBuf(es_str_t **const buf, const uchar *const str) {
+    static const char hex[] = "0123456789ABCDEF";
+    const uchar *chunk = str;
+    int r = 0;
+
+    if (str == NULL) return 0;
+
+    const uchar *p;
+    for (p = str; *p != 0; ++p) {
+        if ((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || *p == '-' ||
+            *p == '.' || *p == '_' || *p == '~') {
+            continue;
+        }
+        char esc[3];
+        esc[0] = '%';
+        esc[1] = hex[*p >> 4];
+        esc[2] = hex[*p & 0x0f];
+        if (p > chunk) r = es_addBuf(buf, (const char *)chunk, (size_t)(p - chunk));
+        if (r == 0) r = es_addBuf(buf, esc, sizeof(esc));
+        if (r != 0) return r;
+        chunk = p + 1;
+    }
+    if (p > chunk) r = es_addBuf(buf, (const char *)chunk, (size_t)(p - chunk));
+    return r;
+}
+
+
+/* Append a search index, search type, parent or pipeline value to the
+ * non-bulk request URL. A dynamic (template-rendered) value is
+ * percent-encoded, so message-derived text stays inside the single
+ * URL segment or query value the operator assigned it to. A static
+ * configuration value is appended unchanged: an operator may
+ * deliberately configure a pre-encoded value (for example an
+ * Elasticsearch date math index name such as "%3Clogs-...%3E"), and
+ * encoding it again would corrupt it.
+ */
+static int addUrlValueBuf(es_str_t **const buf, const uchar *const str, const sbool dyn) {
+    if (dyn) return addUrlEncodedBuf(buf, str);
+    if (str == NULL) return 0;
+    return es_addBuf(buf, (const char *)str, ustrlen(str));
+}
+
+
+/* A dynamic path segment that renders to exactly "." or ".." cannot
+ * be made safe by percent-encoding: dots belong to the unreserved set,
+ * and curl normalizes dot segments in the request path (and may treat
+ * "%2e" as a dot), which would silently retarget the request to a
+ * different endpoint. Such a value is rejected instead. The rejection
+ * is a failure of that single message (RS_RET_DATAFAIL): curlPost()
+ * handles it like checkResult() handles a data failure, so it never
+ * latches the action worker into the data-fail state and later
+ * messages are still processed.
+ */
+static sbool isDotSegment(const uchar *const str) {
+    return str != NULL && (!ustrcmp(str, (const uchar *)".") || !ustrcmp(str, (const uchar *)".."));
+}
+
+
 static rsRetVal ATTR_NONNULL(1) setPostURL(wrkrInstanceData_t *const pWrkrData, uchar **const tpls) {
     uchar *searchIndex = NULL;
     uchar *searchType = NULL;
@@ -1209,17 +1272,37 @@ static rsRetVal ATTR_NONNULL(1) setPostURL(wrkrInstanceData_t *const pWrkrData, 
     } else {
         getIndexTypeAndParent(pData, tpls, &searchIndex, &searchType, &parent, &bulkId, &pipelineName);
         if (searchIndex != NULL) {
-            r = es_addBuf(&url, (char *)searchIndex, ustrlen(searchIndex));
+            if (pData->dynSrchIdx && isDotSegment(searchIndex)) {
+                LogError(0, RS_RET_DATAFAIL,
+                         "omelasticsearch: dynamic search index renders to '.' or '..' - "
+                         "refusing to build the request URL");
+                /* The rejected message has no URL of its own: clear the
+                 * last-used URL, so its error record does not carry the
+                 * previous message's URL.
+                 */
+                free(pWrkrData->restURL);
+                pWrkrData->restURL = NULL;
+                ABORT_FINALIZE(RS_RET_DATAFAIL);
+            }
+            r = addUrlValueBuf(&url, searchIndex, pData->dynSrchIdx);
             if (searchType != NULL && searchType[0] != '\0') {
                 actualSearchType = searchType;
+                if (pData->dynSrchType && isDotSegment(searchType)) {
+                    LogError(0, RS_RET_DATAFAIL,
+                             "omelasticsearch: dynamic search type renders to '.' or '..' - "
+                             "refusing to build the request URL");
+                    free(pWrkrData->restURL);
+                    pWrkrData->restURL = NULL;
+                    ABORT_FINALIZE(RS_RET_DATAFAIL);
+                }
             }
             if (r == 0) r = es_addChar(&url, '/');
-            if (r == 0) r = es_addBuf(&url, (char *)actualSearchType, ustrlen(actualSearchType));
+            if (r == 0) r = addUrlValueBuf(&url, actualSearchType, pData->dynSrchType);
         }
         if (pipelineName != NULL && (!pData->skipPipelineIfEmpty || pipelineName[0] != '\0')) {
             if (r == 0) r = es_addChar(&url, separator);
             if (r == 0) r = es_addBuf(&url, "pipeline=", sizeof("pipeline=") - 1);
-            if (r == 0) r = es_addBuf(&url, (char *)pipelineName, ustrlen(pipelineName));
+            if (r == 0) r = addUrlValueBuf(&url, pipelineName, pData->dynPipelineName);
             separator = '&';
         }
     }
@@ -1234,7 +1317,12 @@ static rsRetVal ATTR_NONNULL(1) setPostURL(wrkrInstanceData_t *const pWrkrData, 
     if (parent != NULL) {
         if (r == 0) r = es_addChar(&url, separator);
         if (r == 0) r = es_addBuf(&url, "parent=", sizeof("parent=") - 1);
-        if (r == 0) es_addBuf(&url, (char *)parent, ustrlen(parent));
+        if (r == 0) r = addUrlValueBuf(&url, parent, pData->dynParent);
+    }
+
+    if (r != 0) {
+        LogError(0, RS_RET_OUT_OF_MEMORY, "omelasticsearch: error building POST url.");
+        ABORT_FINALIZE(RS_RET_SUSPENDED);
     }
 
     if (pWrkrData->restURL != NULL) free(pWrkrData->restURL);
@@ -1354,6 +1442,15 @@ finalize_it:
     RETiRet;
 }
 
+/* The URL of the request an error record reports on. A message can be
+ * rejected before any request was built (and before the worker's first
+ * submission), in which case no URL stands yet and the record carries
+ * an empty one; fjson_object_new_string() must never see the NULL.
+ */
+static const char *errorRecordUrl(const wrkrInstanceData_t *const pWrkrData) {
+    return pWrkrData->restURL == NULL ? "" : (const char *)pWrkrData->restURL;
+}
+
 /*
  * Dumps entire bulk request and response in error log
  */
@@ -1367,7 +1464,7 @@ static rsRetVal getDataErrorDefault(wrkrInstanceData_t *pWrkrData,
     fjson_object *replyRoot = *pReplyRoot;
 
     if ((req = fjson_object_new_object()) == NULL) ABORT_FINALIZE(RS_RET_ERR);
-    fjson_object_object_add(req, "url", fjson_object_new_string((char *)pWrkrData->restURL));
+    fjson_object_object_add(req, "url", fjson_object_new_string(errorRecordUrl(pWrkrData)));
     fjson_object_object_add(req, "postdata", fjson_object_new_string((char *)reqmsg));
 
     if ((errRoot = fjson_object_new_object()) == NULL) ABORT_FINALIZE(RS_RET_ERR);
@@ -1977,7 +2074,7 @@ static rsRetVal initializeErrorOnlyConext(wrkrInstanceData_t *pWrkrData, context
         ABORT_FINALIZE(RS_RET_ERR);
     }
 
-    fjson_object_object_add(errRoot, "url", fjson_object_new_string((char *)pWrkrData->restURL));
+    fjson_object_object_add(errRoot, "url", fjson_object_new_string(errorRecordUrl(pWrkrData)));
     fjson_object_object_add(errRoot, "request", onlyErrorRequests);
     fjson_object_object_add(errRoot, "reply", onlyErrorResponses);
     ctx->errRoot = errRoot;
@@ -2001,7 +2098,7 @@ static rsRetVal initializeInterleavedConext(wrkrInstanceData_t *pWrkrData, conte
     }
 
 
-    fjson_object_object_add(errRoot, "url", fjson_object_new_string((char *)pWrkrData->restURL));
+    fjson_object_object_add(errRoot, "url", fjson_object_new_string(errorRecordUrl(pWrkrData)));
     fjson_object_object_add(errRoot, "response", interleaved);
     ctx->errRoot = errRoot;
     ctx->prepareErrorFileContent = &getDataInterleaved;
@@ -2022,7 +2119,7 @@ static rsRetVal initializeErrorInterleavedConext(wrkrInstanceData_t *pWrkrData, 
     }
 
 
-    fjson_object_object_add(errRoot, "url", fjson_object_new_string((char *)pWrkrData->restURL));
+    fjson_object_object_add(errRoot, "url", fjson_object_new_string(errorRecordUrl(pWrkrData)));
     fjson_object_object_add(errRoot, "response", interleaved);
     ctx->errRoot = errRoot;
     ctx->prepareErrorFileContent = &getDataErrorOnlyInterleaved;
@@ -2038,7 +2135,7 @@ static rsRetVal initializeRetryFailuresContext(wrkrInstanceData_t *pWrkrData, co
     if ((errRoot = fjson_object_new_object()) == NULL) ABORT_FINALIZE(RS_RET_ERR);
 
 
-    fjson_object_object_add(errRoot, "url", fjson_object_new_string((char *)pWrkrData->restURL));
+    fjson_object_object_add(errRoot, "url", fjson_object_new_string(errorRecordUrl(pWrkrData)));
     ctx->errRoot = errRoot;
     ctx->prepareErrorFileContent = &getDataRetryFailures;
     ctx->pWrkrData = pWrkrData;
@@ -2410,7 +2507,28 @@ static rsRetVal ATTR_NONNULL(1, 2)
         CHKiRet(checkConn(pWrkrData));
     }
     pWrkrData->replyLen = 0;
-    CHKiRet(setPostURL(pWrkrData, tpls));
+    iRet = setPostURL(pWrkrData, tpls);
+    if (iRet == RS_RET_DATAFAIL) {
+        /* setPostURL() rejected the message itself before any request was
+         * built (a dynamic search index or type rendering to "." or "..").
+         * Handle it exactly like checkResult() handles a data failure:
+         * count it as failed, write it to the error file if one is
+         * configured, and report success to the action engine, so the
+         * worker stays ready and later messages are still processed.
+         * Note: we ignore errors writing the error file, as we cannot
+         * handle these in any case.
+         */
+        fjson_object *replyRoot = fjson_object_new_object();
+        if (replyRoot != NULL) {
+            fjson_object_object_add(replyRoot, "error", fjson_object_new_string("message rejected before submission"));
+        }
+        STATSCOUNTER_INC(indexESFail, mutIndexESFail);
+        writeDataError(pWrkrData, pWrkrData->pData, &replyRoot, message);
+        if (replyRoot != NULL) fjson_object_put(replyRoot);
+        iRet = RS_RET_OK; /* we have handled the problem! */
+        FINALIZE;
+    }
+    CHKiRet(iRet);
 
     curl_easy_setopt(curl, CURLOPT_POSTFIELDS, (char *)message);
     curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, (long)msglen);
