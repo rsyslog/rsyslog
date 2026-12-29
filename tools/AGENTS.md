@@ -100,3 +100,7 @@ without changing the existing compiled separator behavior.
 - `tests/omfwd-udp-source-socket-failure.sh` and its YAML companion check the
   valid-source control and suspended fallback when socket creation fails.
   The `-vg` wrapper checks target-resolution cleanup across failed retries.
+- `tests/omfile-dyna-flush.sh` and its YAML companion: a dynafile that cannot be
+  opened does not cost a message for the next file of the batch.
+- `tests/omfile-dynafile-unopenable-existing.sh` and its YAML companion: the
+  same if the name exists and is a directory.

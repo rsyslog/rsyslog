@@ -669,6 +669,8 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	action-multi-error.sh \
 	omfile-normalized-parent.sh \
 	yaml-omfile-normalized-parent.sh \
+	omfile-dyna-flush.sh \
+	yaml-omfile-dyna-flush.sh \
 	omfile-dynafile-template-type-list-default.sh \
 	omfile-dynafile-template-type-override.sh \
 	omfile-dynafilecachesize-invalid.sh \
@@ -878,6 +880,8 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	dynfile_invld_async.sh \
 	dynfile_invld_sync.sh \
 	dynfile_invalid2.sh \
+	omfile-dynafile-unopenable-existing.sh \
+	yaml-omfile-dynafile-unopenable-existing.sh \
 	complex1.sh \
 	queue-persist.sh \
 	pipeaction.sh \

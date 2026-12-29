@@ -973,7 +973,13 @@ static rsRetVal ATTR_NONNULL()
      */
     if (((runModConf->pConf->globals.glblDevOptions & DEV_OPTION_8_1905_HANG_TEST) == 0) && pData->bFlushOnTXEnd &&
         pData->pStrm != NULL) {
-        CHKiRet(strm.Flush(pData->pStrm));
+        localRet = strm.Flush(pData->pStrm);
+        /* This flush belongs to the previous destination. Apply the same
+         * per-file open error policy as the transaction-end flush. */
+        if (!runModConf->bDynafileDoNotSuspend ||
+            (localRet != RS_RET_FILE_OPEN_ERROR && localRet != RS_RET_FILE_NOT_FOUND)) {
+            CHKiRet(localRet);
+        }
     }
 
     /* Now let's search the table if we find a matching spot.

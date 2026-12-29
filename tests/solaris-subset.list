@@ -330,3 +330,21 @@ skip yaml-pm-rewrite-length-cisconames.sh
 # non-core module, covered on Linux
 skip imhiredis-malformed-replies.sh
 skip yaml-imhiredis-malformed-replies.sh
+# omfile: no Solaris-specific code, covered on Linux.
+skip omfile-dyna-flush.sh
+skip yaml-omfile-dyna-flush.sh
+skip omfile-dynafile-unopenable-existing.sh
+skip yaml-omfile-dynafile-unopenable-existing.sh
+
+# ompipe with a high descriptor number: needs an LD_PRELOAD helper for Linux.
+skip ompipe-high-fd.sh
+skip yaml-ompipe-high-fd.sh
+
+# YAML companion: same oracle as the base test
+skip yaml-diskqueue-write-error-rollback.sh
+
+# YAML companion: same oracle as the base test
+skip yaml-segmented-diskqueue-append-failure.sh
+
+# YAML companion: same oracle as the base test
+skip yaml-segmented-diskqueue-torn-tail.sh
