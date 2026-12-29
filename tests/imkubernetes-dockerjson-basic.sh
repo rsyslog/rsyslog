@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # Verify Docker json-file parsing from a Kubernetes /var/log/containers-style
 # path with API enrichment disabled. Parsed output metadata and normalized
-# symbolic local0 facility (ordinal 16) are the oracle.
+# symbolic local0 facility (ordinal 16) are the oracle. A stream name inside
+# the log text must preserve both the full text and the outer stream. Wait for
+# all three records to account for the polling interval.
 . ${srcdir:=.}/diag.sh init
 require_plugin imkubernetes ../contrib/imkubernetes
 
@@ -37,23 +39,26 @@ startup
 
 cat > "$logfile" <<'EOF'
 {"log":"docker stdout line\n","stream":"stdout","time":"2026-04-20T10:01:00.123456789Z"}
+{"log":"service stdout F ready\n","stream":"stderr","time":"2026-04-20T10:01:00.500Z"}
 {"log":"docker stderr line\n","stream":"stderr","time":"2026-04-20T10:01:01.123456789Z"}
 EOF
 
-wait_file_lines "$RSYSLOG_OUT_LOG" 2
+wait_file_lines "$RSYSLOG_OUT_LOG" 3
 wait_queueempty
 shutdown_when_empty
 wait_shutdown
 
-$PYTHON - "$RSYSLOG_OUT_LOG" <<'PY'
+$PYTHON - "$RSYSLOG_OUT_LOG" <<'PY' || error_exit 1
 import json
 import sys
 
 path = sys.argv[1]
 records = [json.loads(line) for line in open(path)]
 records = [item for item in records if item.get("format") == "docker_json"]
-assert len(records) == 2, records
+assert len(records) == 3, records
 by_msg = {item["msg"]: item for item in records}
+
+assert by_msg["service stdout F ready"]["stream"] == "stderr"
 
 stdout = by_msg["docker stdout line"]
 assert stdout["namespace"] == "namespace-name2"

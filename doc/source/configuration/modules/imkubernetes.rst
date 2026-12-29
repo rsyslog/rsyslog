@@ -46,6 +46,7 @@ The module supports two common file layouts:
 * pod log files such as ``/var/log/pods/<namespace>_<pod>_<uid>/<container>/<restart>.log``
 * container symlink paths such as ``/var/log/containers/<pod>_<namespace>_<container>-<containerid>.log``
 
+A line is taken as a CRI record only if it begins with an RFC 3339 timestamp.
 For CRI logs, ``imkubernetes`` merges partial records before submission. For
 Docker ``json-file`` logs, it extracts the embedded timestamp, message payload,
 and stream.

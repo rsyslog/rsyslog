@@ -1174,12 +1174,17 @@ static sbool parseCriLine(const char *line, size_t len, parsed_record_t *record)
     if (memcmp(sp1 + 1, "stdout", 6) && memcmp(sp1 + 1, "stderr", 6)) {
         return 0;
     }
+    /* Stream names can also occur in ordinary Docker log text. */
+    if (parseTimestamp3339(line, (size_t)(sp1 - line), &record->st, &record->ttGenTime, &record->hasTime) !=
+            RS_RET_OK ||
+        !record->hasTime) {
+        return 0;
+    }
     record->stream_type = !memcmp(sp1 + 1, "stderr", 6) ? dst_stderr : dst_stdout;
     record->is_partial = (*(sp2 + 1) == 'P');
     record->msg = (const uchar *)(sp3 + 1);
     record->len = len - (size_t)(sp3 + 1 - line);
     record->format_name = "cri";
-    parseTimestamp3339(line, (size_t)(sp1 - line), &record->st, &record->ttGenTime, &record->hasTime);
     return 1;
 }
 
