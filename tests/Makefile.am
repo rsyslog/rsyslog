@@ -74,10 +74,9 @@ TESTS_MINITCP_ABORT_RESERVE = minitcpsrv-abort-reserve.sh
 EXTRA_DIST += $(TESTS_MINITCP_ABORT_RESERVE)
 TESTS_IMFILE_FSTAT_RELEVANCE = imfile-fstat-relevance.sh
 EXTRA_DIST += $(TESTS_IMFILE_FSTAT_RELEVANCE)
-TESTS_IMUXSOCK_FIXPID = imuxsock-use-pid-from-system.sh
-TESTS_IMUXSOCK_FIXPID_YAML = yaml-imuxsock-use-pid-from-system.sh
-EXTRA_DIST += $(TESTS_IMUXSOCK_FIXPID) $(TESTS_IMUXSOCK_FIXPID_YAML) \
-	testsuites/yaml-imuxsock-use-pid-from-system.yaml
+TESTS_IMUXSOCK_FIXPID = imuxsock-use-pid-from-system.sh imuxsock-plain-z.sh imuxsock-annotate-z.sh
+TESTS_IMUXSOCK_FIXPID_YAML = yaml-imuxsock-use-pid-from-system.sh yaml-imuxsock-annotate-z.sh
+EXTRA_DIST += $(TESTS_IMUXSOCK_FIXPID) $(TESTS_IMUXSOCK_FIXPID_YAML)
 
 TESTS_IMKLOG_LOGPATH = \
 	imklog-logpath-eof.sh \

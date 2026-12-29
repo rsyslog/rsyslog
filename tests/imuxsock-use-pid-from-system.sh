@@ -4,8 +4,12 @@
 # Regression coverage for imuxsock UsePIDFromSystem TAG rewriting. Empty TAGs
 # must append the credential PID without writing before the TAG buffer; normal,
 # colon-terminated, and existing-PID TAGs must retain their established shape.
+# Multiple bracket groups must yield exactly one credential PID.
 # Near-capacity TAGs must accept a suffix when it fits, while a 511-byte TAG
-# must remain unchanged. Exact output after synchronized shutdown is the oracle.
+# must remain unchanged. A near-capacity TAG that carries its own "[pid]:"
+# where the credential PID does not fit must lose the sender's PID part
+# (ANT-2026-7LDI5KTS over-long variant): before, the sender's "[1]:" survived
+# and became %procid%. Exact output after synchronized shutdown is the oracle.
 # Each sender is waited for before starting the next: $! supplies its actual
 # credential PID and preserves datagram order. cmp_exact rejects any wrong PID,
 # TAG, missing/extra line, or reordered output.
@@ -16,7 +20,7 @@ if ! grep -q '^#define HAVE_SCM_CREDENTIALS 1' ../config.h; then
 	exit 77
 fi
 
-export NUMMESSAGES=6
+export NUMMESSAGES=8
 export QUEUE_EMPTY_CHECK_FUNC=wait_file_lines
 
 generate_conf
@@ -26,7 +30,7 @@ input(type="imuxsock"
       Socket="'"$RSYSLOG_DYNNAME"'-testbench_socket"
       UsePIDFromSystem="on")
 
-template(name="outfmt" type="string" string="%syslogtag%|%msg%\n")
+template(name="outfmt" type="string" string="%syslogtag%|%procid%|%msg%\n")
 if $inputname == "imuxsock" then action(type="omfile" file="'"$RSYSLOG_OUT_LOG"'" template="outfmt")
 '
 startup
@@ -53,14 +57,23 @@ full_tag="${near_tag}AAAAAAAAAAA"
 pid_6=$!
 wait "$pid_6" || error_exit 1
 
+./syslog_caller -m1 -u "$socket" -R '<13>tag[1][2]: multiple' &
+pid_7=$!
+wait "$pid_7" || error_exit 1
+long_tag="$(printf 'A%.0s' {1..507})"
+./syslog_caller -m1 -u "$socket" -R "<13>${long_tag}[1]: forged-pid" &
+pid_8=$!
+wait "$pid_8" || error_exit 1
 shutdown_when_empty
 wait_shutdown
 
-export EXPECTED="[${pid_1}]:| empty
-tag[${pid_2}]:| colon
-tag[${pid_3}]:| no-colon
-tag[${pid_4}]:| existing-pid
-${near_tag}[${pid_5}]:| near-capacity
-${full_tag}| full-capacity"
+export EXPECTED="[${pid_1}]:|${pid_1}| empty
+tag[${pid_2}]:|${pid_2}| colon
+tag[${pid_3}]:|${pid_3}| no-colon
+tag[${pid_4}]:|${pid_4}| existing-pid
+${near_tag}[${pid_5}]:|${pid_5}| near-capacity
+${full_tag}|-| full-capacity
+tag[$pid_7]:|${pid_7}| multiple
+${long_tag}|-| forged-pid"
 cmp_exact
 exit_test

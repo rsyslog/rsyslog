@@ -32,6 +32,11 @@ itself. If so, the TAG part of the message is rewritten. It is recommended
 to turn this option on, but the default is "off" to keep compatible
 with earlier versions of rsyslog.
 
+.. versionchanged:: 8.2702.0
+   The PID replaces everything from the first ``[`` of the TAG, no longer only
+   the last bracket group. If it does not fit, a PID part sent by the
+   application is removed instead of being kept.
+
 Module usage
 ------------
 .. _param-imuxsock-module-syssock-usepidfromsystem:

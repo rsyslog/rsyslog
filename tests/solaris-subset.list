@@ -381,3 +381,7 @@ skip imfile-foreign-links.sh
 skip yaml-imfile-foreign-links.sh
 skip imfile-container-links.sh
 skip yaml-imfile-container-links.sh
+# imuxsock: no Solaris-specific code, covered on Linux.
+skip imuxsock-annotate-z.sh
+skip imuxsock-plain-z.sh
+skip yaml-imuxsock-annotate-z.sh
