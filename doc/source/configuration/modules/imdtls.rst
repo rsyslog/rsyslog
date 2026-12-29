@@ -123,6 +123,31 @@ Input Parameters
    ../../reference/parameters/imdtls-tls-permittedpeer
 
 
+Sharing the port
+================
+
+imdtls opens one more socket on the listener port for each client, so the
+port has to be shared. Only sockets of the same user can share it
+(``SO_REUSEPORT``). If a program of another user already has the port,
+imdtls does not open the listener and reports an error. Stop that program or
+use another port. Before 8.2702.0, programs of any local user could
+use the port at the same time and receive a part of the messages.
+
+rsyslogd opens the listener before it changes to the user of
+``$PrivDropToUser`` or ``$PrivDropToUserID`` and gives the socket to that
+user. This needs the capability ``CAP_CHOWN``, which rsyslogd has when it is
+started as root, unless, for example, ``CapabilityBoundingSet=`` in the
+systemd unit removes it.
+
+.. warning::
+
+   If the socket cannot be given to that user, rsyslogd logs an error that
+   begins with ``imdtls: cannot give the listener socket``. Messages are
+   still received, but programs of other local users can then use the same
+   port and receive a part of them. Start rsyslogd with ``CAP_CHOWN`` to
+   prevent this.
+
+
 .. _statistics-counter_imdtls_label:
 
 Statistic Counter

@@ -222,7 +222,7 @@ TESTS_OMFWD_UDP_SOURCE_FAMILY_VG = omfwd-udp-source-socket-failure-vg.sh
 EXTRA_DIST += $(TESTS_OMFWD_UDP_SOURCE_FAMILY) $(TESTS_OMFWD_UDP_SOURCE_FAMILY_LIBYAML) $(TESTS_OMFWD_UDP_SOURCE_FAMILY_VG)
 
 TESTS_IMUDP_BUFFER_SIZING = imudp-batchsize-range.sh imudp-batchsize-runtime.sh imudp-maxmessagesize.sh
-TESTS_IMUDP_BUFFER_SIZING_LIBYAML = yaml-imudp-batchsize-range.sh yaml-imudp-ipfreebind.sh yaml-imudp-maxmessagesize.sh
+TESTS_IMUDP_BUFFER_SIZING_LIBYAML = yaml-imudp-address-exclusive.sh yaml-imudp-batchsize-range.sh yaml-imudp-ipfreebind.sh yaml-imudp-maxmessagesize.sh
 EXTRA_DIST += $(TESTS_IMUDP_BUFFER_SIZING) $(TESTS_IMUDP_BUFFER_SIZING_LIBYAML)
 
 TESTS_IMUDP_HOSTNAME_ACL = \
@@ -857,6 +857,7 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	imudp-ipfreebind.sh \
 	imudp-listenportfilename-secure.sh \
 	imudp-bind-failure.sh \
+	imudp-address-exclusive.sh \
 	imudp-timerequery-negative.sh \
 	imudp-ratelimit-programname.sh \
 	imudp_ratelimit_name.sh \
@@ -3049,7 +3050,8 @@ TESTS_IMDTLS = \
 	imdtls-permittedpeer-late-handshake.sh \
 	imdtls-sessionbreak.sh \
 	imdtls-close-notify-trailing.sh \
-	imdtls-errqueue-isolation.sh
+	imdtls-errqueue-isolation.sh \
+	imdtls-port-exclusive.sh
 
 TESTS_IMDTLS_YAML = \
 	yaml-imdtls-errqueue-isolation.sh \

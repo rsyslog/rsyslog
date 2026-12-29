@@ -50,6 +50,10 @@ skip omudpspoof-invalid-source.sh
 skip omudpspoof-mtu-range.sh
 skip yaml-omudpspoof-*
 
+# imudp, imdtls: no Solaris-specific code, covered on Linux.
+skip imudp-address-exclusive.sh
+skip yaml-imudp-address-exclusive.sh
+
 # non-core module, covered on Linux
 skip omusrmsg-c1-controls_root.sh
 skip yaml-omusrmsg-c1-controls_root.sh

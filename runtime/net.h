@@ -154,6 +154,9 @@ BEGINinterface(net) /* name must also be changed in ENDinterface macro! */
     void (*PrintAllowedSenders)(int iListToPrint);
     void (*clearAllowedSenders)(uchar *);
     void (*debugListenInfo)(int fd, char *type);
+    /* bIsServer: 0 = client, NET_UDP_SERVER = listener (SO_REUSEADDR set,
+     * address may be shared), NET_UDP_SERVER_EXCLUSIVE = listener without
+     * SO_REUSEADDR (opt-in, imudp address.exclusive) */
     int *(*create_udp_socket)(uchar *hostname, uchar *LogPort, int bIsServer, int rcvbuf, int sndbuf, int ipfreebind,
                               char *device);
     void (*closeUDPListenSockets)(int *finet);
@@ -241,5 +244,8 @@ PROTOTYPEObj(net);
 
 /* the name of our library binary */
 #define LM_NET_FILENAME "lmnet"
+
+#define NET_UDP_SERVER 1
+#define NET_UDP_SERVER_EXCLUSIVE 2
 
 #endif /* #ifndef INCLUDED_NET_H */

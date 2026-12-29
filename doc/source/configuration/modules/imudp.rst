@@ -109,6 +109,10 @@ Input Parameters
      - .. include:: ../../reference/parameters/imudp-ipfreebind.rst
         :start-after: .. summary-start
         :end-before: .. summary-end
+   * - :ref:`param-imudp-address-exclusive`
+     - .. include:: ../../reference/parameters/imudp-address-exclusive.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
    * - :ref:`param-imudp-device`
      - .. include:: ../../reference/parameters/imudp-device.rst
         :start-after: .. summary-start
@@ -391,6 +395,7 @@ Additional Resources
    ../../reference/parameters/imudp-port
    ../../reference/parameters/imudp-listenportfilename
    ../../reference/parameters/imudp-ipfreebind
+   ../../reference/parameters/imudp-address-exclusive
    ../../reference/parameters/imudp-device
    ../../reference/parameters/imudp-ruleset
    ../../reference/parameters/imudp-ratelimit-interval

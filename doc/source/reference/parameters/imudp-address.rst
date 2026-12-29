@@ -30,6 +30,10 @@ Description
 Local IP address (or name) the UDP server should bind to. Use ``*`` to bind to
 all of the machine's addresses.
 
+By default imudp listener sockets may share their address and port with
+other sockets (``SO_REUSEADDR``). Set :ref:`param-imudp-address-exclusive`
+to bind them exclusively.
+
 Input usage
 -----------
 .. _param-imudp-input-address:

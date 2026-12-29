@@ -132,6 +132,7 @@ struct instanceConf_s {
     /* one of the IPFREEBIND_* modes from net.h; values above 1 behave like
      * IPFREEBIND_ENABLED_WITH_LOG */
     int freebind_mode;
+    sbool bAddressExclusive;
     struct AllowedSenders *pAllowedSendersRoot;
     struct AllowedSenders *pAllowedSendersLast;
     sbool bAllowedSendersSet;
@@ -215,6 +216,7 @@ static struct cnfparamdescr inppdescr[] = {{"port", eCmdHdlrArray, CNFPARAM_REQU
                                            {"oversizemsg.report", eCmdHdlrBinary, 0},
                                            {"oversizemsg.input.mode", eCmdHdlrGetWord, 0},
                                            {"ipfreebind", eCmdHdlrInt, 0},
+                                           {"address.exclusive", eCmdHdlrBinary, 0},
                                            {"ruleset", eCmdHdlrString, 0},
                                            {"allowedsender", eCmdHdlrArray, 0}};
 static struct cnfparamblk inppblk = {CNFPARAMBLK_VERSION, sizeof(inppdescr) / sizeof(struct cnfparamdescr), inppdescr};
@@ -234,6 +236,7 @@ static rsRetVal ATTR_NONNULL() createInstance(instanceConf_t **const pinst) {
     oversizeOptsInit(&inst->oversize);
     inst->ratelimitInterval = -1;
     inst->freebind_mode = IPFREEBIND_ENABLED_WITH_LOG;
+    inst->bAddressExclusive = 0;
 
     if (loadModConf->tail == NULL) {
         loadModConf->tail = loadModConf->root = inst;
@@ -423,7 +426,9 @@ static rsRetVal addListner(instanceConf_t *inst) {
                "imudp: input maxMessageSize %d exceeds global maxMessageSize %d - the global limit is used",
                inst->max_msg_size, glbl.GetMaxLine(runModConf->pConf));
     }
-    newSocks = net.create_udp_socket(bindAddr, port, 1, inst->rcvbuf, 0, inst->freebind_mode, inst->pszBindDevice);
+    newSocks =
+        net.create_udp_socket(bindAddr, port, inst->bAddressExclusive ? NET_UDP_SERVER_EXCLUSIVE : NET_UDP_SERVER,
+                              inst->rcvbuf, 0, inst->freebind_mode, inst->pszBindDevice);
     if (newSocks != NULL) {
         if (inst->pszLstnPortFileName != NULL && newSocks[0] != 1) {
             LogError(0, RS_RET_INVALID_PARAMS,
@@ -1312,6 +1317,8 @@ static rsRetVal createListner(es_str_t *port, struct cnfparamvals *pvals) {
             CHKiRet(iRet);
         } else if (!strcmp(inppblk.descr[i].name, "ipfreebind")) {
             inst->freebind_mode = (int)pvals[i].val.d.n;
+        } else if (!strcmp(inppblk.descr[i].name, "address.exclusive")) {
+            inst->bAddressExclusive = (sbool)pvals[i].val.d.n;
         } else if (!strcmp(inppblk.descr[i].name, "allowedsender")) {
             if (pvals[i].val.d.ar == NULL || pvals[i].val.d.ar->nmemb == 0) {
                 LogError(0, RS_RET_INVALID_PARAMS, "imudp: allowedSender array must not be empty");

@@ -153,6 +153,7 @@ struct instanceConf_s {
     net_ossl_t *pNetOssl; /* OSSL shared Config and object vars are here */
     int nClients; /* */
     dtlsClient_t **dtlsClients; /* Array of DTSL (SSL) Clients */
+    sbool bShareAnyUser; /* sockets of other users may share the port (owner change failed) */
     int sockfd; /* UDP Socket used to bind to */
     struct sockaddr_in server_addr; /* Server Sockaddr */
     int port; /* Server Port as integer */
@@ -329,9 +330,41 @@ finalize_it:
     RETiRet;
 }
 
+/* Let the listener and its per-client sockets share one address.
+ * SO_REUSEPORT alone is enough: on Linux it lets only sockets of the same user
+ * share the port, while UDP SO_REUSEADDR would let a socket of ANY local user
+ * bind the same address and receive (take over) DTLS traffic.
+ */
+static void DTLSShareAddress(const instanceConf_t *const inst, const int fd) {
+    const int optval = 1;
+    setsockopt(fd, SOL_SOCKET, SO_REUSEPORT, &optval, sizeof(optval));
+    if (inst->bShareAnyUser) {
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &optval, sizeof(optval));
+    }
+}
+
+/* The listener is opened before privileges are dropped, the per-client sockets
+ * afterwards. The kernel compares the owners of the sockets for SO_REUSEPORT,
+ * so the listener must belong to the user rsyslogd is going to run as. If the
+ * owner cannot be changed, clients could not be served at all; then sockets of
+ * other users have to be let in, too.
+ */
+static void DTLSSetSocketOwner(instanceConf_t *const inst) {
+    const int uid = runConf->globals.uidDropPriv;
+
+    inst->bShareAnyUser = 0;
+    if (uid != 0 && fchown(inst->sockfd, (uid_t)uid, (gid_t)-1) != 0) {
+        LogError(errno, RS_RET_ERR,
+                 "imdtls: cannot give the listener socket for port %d bind-address %s to user id %d, which rsyslogd "
+                 "changes to. The listener works, but programs of other local users can bind the same port and "
+                 "receive a part of the messages. To prevent this, start rsyslogd with the capability CAP_CHOWN",
+                 inst->port, inst->pszBindAddr, uid);
+        inst->bShareAnyUser = 1;
+    }
+}
+
 static rsRetVal DTLSCreateSocket(instanceConf_t *inst) {
     DEFiRet;
-    int optval = 1;
     int flags;
 
     struct in_addr ip_struct;
@@ -347,15 +380,15 @@ static rsRetVal DTLSCreateSocket(instanceConf_t *inst) {
                  inst->port, inst->pszBindAddr);
         ABORT_FINALIZE(RS_RET_ERR);
     }
+    DTLSSetSocketOwner(inst);
     /* Per-client sockets later bind to the listener port, so the listener
-     * needs SO_REUSEADDR/SO_REUSEPORT. With port 0, setting them before bind()
-     * lets the kernel pick an ephemeral port that another reuse socket of the
-     * same user already holds, and both listeners then share the traffic.
-     * In that case bind first to get an exclusive port, then set the options.
+     * must share it. With port 0, allowing this before bind() lets the kernel
+     * pick an ephemeral port that another reuse socket of the same user
+     * already holds, and both listeners then share the traffic. In that case
+     * bind first to get an exclusive port, then set the option.
      */
     if (inst->port != 0) {
-        setsockopt(inst->sockfd, SOL_SOCKET, SO_REUSEADDR, &optval, sizeof(optval));
-        setsockopt(inst->sockfd, SOL_SOCKET, SO_REUSEPORT, &optval, sizeof(optval));
+        DTLSShareAddress(inst, inst->sockfd);
     }
 
     // Set NON Blcoking Flags
@@ -398,8 +431,7 @@ static rsRetVal DTLSCreateSocket(instanceConf_t *inst) {
         ABORT_FINALIZE(RS_RET_ERR);
     }
     if (inst->port == 0) {
-        setsockopt(inst->sockfd, SOL_SOCKET, SO_REUSEADDR, &optval, sizeof(optval));
-        setsockopt(inst->sockfd, SOL_SOCKET, SO_REUSEPORT, &optval, sizeof(optval));
+        DTLSShareAddress(inst, inst->sockfd);
     }
     CHKiRet(writeListenPortFile(inst));
 finalize_it:
@@ -769,7 +801,6 @@ static void DTLSReadClient(instanceConf_t *inst, int idx, short revents) {
 static void DTLSHandleSessions(instanceConf_t *inst) {
     int clientIdxByPollSlot[MAX_DTLS_CLIENTS + 1];
     struct pollfd fds[MAX_DTLS_CLIENTS + 1];
-    int optval = 1;
     int fdcount = 0;
     int ret, err;
     int pollTimeout = -1;
@@ -926,8 +957,7 @@ static void DTLSHandleSessions(instanceConf_t *inst) {
                     SSL_free(ssl);
                     break;
                 }
-                setsockopt(clientfd, SOL_SOCKET, SO_REUSEADDR, &optval, sizeof(optval));
-                setsockopt(clientfd, SOL_SOCKET, SO_REUSEPORT, &optval, sizeof(optval));
+                DTLSShareAddress(inst, clientfd);
                 // Bind and Connect Client Socket
                 if (bind(clientfd, (struct sockaddr *)&inst->server_addr, sizeof(struct sockaddr_in)) < 0) {
                     LogError(0, NO_ERRCODE,

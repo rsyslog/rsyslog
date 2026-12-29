@@ -1346,12 +1346,16 @@ static rsRetVal ATTR_NONNULL(1, 2) create_single_udp_socket(int *const s, /* soc
         }
     }
 
-    /* SO_REUSEADDR lets a restarted instance rebind its fixed port. For an
-     * ephemeral port (port 0) it is not needed, and it would let the kernel
-     * hand out a port another reuse socket of the same user already holds, so
-     * two listeners could silently share traffic.
+    /* SO_REUSEADDR lets a restarted instance rebind its fixed port and lets
+     * overlapping listeners share a port. A listener can opt out (imudp
+     * address.exclusive="on"): then no other socket, also of another local
+     * user, can bind the same address and port and receive part of the
+     * traffic. For an ephemeral port (port 0) it is not needed, and it would
+     * let the kernel hand out a port another reuse socket of the same user
+     * already holds, so two listeners could silently share traffic.
      */
-    if (!udpAddrIsEphemeral(r) && setsockopt(*s, SOL_SOCKET, SO_REUSEADDR, (char *)&on, sizeof(on)) < 0) {
+    if (bIsServer != NET_UDP_SERVER_EXCLUSIVE && !udpAddrIsEphemeral(r) &&
+        setsockopt(*s, SOL_SOCKET, SO_REUSEADDR, (char *)&on, sizeof(on)) < 0) {
         LogError(errno, RS_RET_ERR, "create UDP socket failed to set REUSEADDR");
         ABORT_FINALIZE(RS_RET_ERR);
     }
