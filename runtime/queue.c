@@ -3632,15 +3632,22 @@ static rsRetVal ATTR_NONNULL() DequeueConsumableElements(qqueue_t *const pThis,
             FINALIZE;
         }
         CHKiRet(localRet);
+        /* qqueueChkDiscardMsg() destructs a message it discards, so such a
+         * message must leave the batch: the consumer and batch disposal use
+         * every element up to nElem. Its record stays counted in nElemDeq and
+         * is retired by qCompleteBatch, like a salvaged corrupt record. */
         for (int i = 0; i < pWti->batch.nElem; ++i) {
-            localRet = qqueueChkDiscardMsg(pThis, pThis->iQueueSize, pWti->batch.pElem[i].pMsg);
-            if (localRet == RS_RET_QUEUE_FULL) {
-                pWti->batch.eltState[i] = BATCH_STATE_DISC;
+            pMsg = pWti->batch.pElem[i].pMsg;
+            pWti->batch.pElem[i].pMsg = NULL;
+            if (qqueueChkDiscardMsg(pThis, pThis->iQueueSize, pMsg) == RS_RET_QUEUE_FULL) {
                 ++nDiscarded;
-            } else {
-                CHKiRet(localRet);
+                continue;
             }
+            pWti->batch.pElem[nDequeued].pMsg = pMsg;
+            pWti->batch.eltState[nDequeued] = BATCH_STATE_RDY;
+            ++nDequeued;
         }
+        pWti->batch.nElem = nDequeued;
         qqueueAddLogDeq(pThis, pWti->batch.nElemDeq);
         pWti->batch.deqID = getNextDeqID(pThis);
         *piRemainingQueueSize = getLogicalQueueSize(pThis);
@@ -4097,6 +4104,11 @@ static rsRetVal DequeueForConsumer(qqueue_t *pThis, wti_t *pWti, int *const pSki
 
 retry_dequeue:
     CHKiRet(DequeueConsumable(pThis, pWti, pSkippedMsgs));
+
+    /* A store batch whose messages were all discarded at dequeue still leases
+     * its records. Retire them and dequeue again: returning IDLE would park
+     * the worker with messages queued. */
+    if (pWti->batch.nElem == 0 && pWti->batch.storeData != NULL) goto retry_dequeue;
 
     if (pWti->batch.nElem == 0) ABORT_FINALIZE(RS_RET_IDLE);
 

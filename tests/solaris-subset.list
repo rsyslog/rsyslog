@@ -387,6 +387,10 @@ skip yaml-segmented-diskqueue-append-failure.sh
 
 # YAML companion: same oracle as the base test
 skip yaml-segmented-diskqueue-torn-tail.sh
+
+# YAML companion: same oracle as the base test
+skip yaml-segmented-diskqueue-discard-dequeue.sh
+
 # non-core module, covered on Linux
 skip imtcp-input-validation.sh
 

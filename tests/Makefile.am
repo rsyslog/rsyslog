@@ -303,6 +303,7 @@ TESTS_SEGMENTED_DISK_QUEUE = \
 	segmented-diskqueue-config.sh \
 	segmented-diskqueue.sh \
 	segmented-diskqueue-restart.sh \
+	segmented-diskqueue-discard-dequeue.sh \
 	segmented-diskqueue-ruleset-fallback.sh \
 	segmented-diskqueue-event-properties.sh \
 	segmented-diskqueue-corruption.sh \
@@ -371,7 +372,7 @@ TESTS_SEGMENTED_DISK_QUEUE = \
 	segmented-da-idle-crash-state-unlink.sh \
 	segmented-da-idle-crash-directory.sh
 TESTS_SEGMENTED_DISK_QUEUE_LIBYAML = yaml-segmented-diskqueue.sh yaml-segmented-da-config.sh \
-	yaml-segmented-da-config-errors.sh
+	yaml-segmented-da-config-errors.sh yaml-segmented-diskqueue-discard-dequeue.sh
 TESTS_SEGMENTED_DISK_QUEUE_IMPSTATS = segmented-diskqueue-startup-bounded.sh \
 	segmented-da-idle-dematerialize.sh \
 	segmented-da-idle-timeout-values.sh \
