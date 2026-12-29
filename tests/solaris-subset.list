@@ -385,3 +385,7 @@ skip yaml-imfile-container-links.sh
 skip imuxsock-annotate-z.sh
 skip imuxsock-plain-z.sh
 skip yaml-imuxsock-annotate-z.sh
+
+# imbatchreport: no Solaris-specific code, covered on Linux.
+skip imbatchreport-*
+skip yaml-imbatchreport-*

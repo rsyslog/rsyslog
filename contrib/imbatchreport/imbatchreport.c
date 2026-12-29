@@ -39,6 +39,7 @@
  */
 #include "config.h"
 #include <stdio.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <assert.h>
 #include <string.h>
@@ -85,7 +86,6 @@ DEF_IMOD_STATIC_DATA /* must be present, starts static data */
 #define SRUCTDATA_BUFFER_LEN 150
 #define READ_BUFFER_LEN 512
 #define FILE_TOO_LARGE "File too large : "
-#define FILE_TOO_LARGE_LEN sizeof(FILE_TOO_LARGE) - 1
 
 #define DFLT_PollInterval 10
 
@@ -96,6 +96,9 @@ DEF_IMOD_STATIC_DATA /* must be present, starts static data */
             action_rename,
             action_delete
         } action_batchreport_t;
+
+/* reports that were sent, but could not be renamed or removed, per input */
+#define MAX_PENDING_REPORTS 1000
 
 struct instanceConf_s {
     uchar *pszFollow_glob;
@@ -108,6 +111,7 @@ struct instanceConf_s {
     uchar *pszProgk;
     int lenProgk;
     int must_stop;
+    int reportedNoMatch; /* regex mismatch of a report already logged */
     uchar *pszBindRuleset;
     int bDedupSpace;
     int iFacility;
@@ -133,8 +137,21 @@ struct instanceConf_s {
 
     action_batchreport_t action;
 
+    struct pendingRename {
+        struct pendingRename *next;
+        dev_t device;
+        ino_t inode;
+        struct timespec modified;
+        char *destination; /* rename target; NULL: remove (or skip) */
+        int skip; /* never retried: the report cannot be renamed in place */
+        char source[];
+    } *pending;
+    unsigned num_pending; /* entries in pending, at most MAX_PENDING_REPORTS */
+    time_t pending_full_log_at; /* 0: list is not full, else when to log that it is (monotonic) */
     char *pszNewFName;
     int fd;
+    int dirfd;
+    int dirErrLogged; /* open error of the report directory already reported */
 
     sbool goon;
 };
@@ -213,7 +230,8 @@ finalize_it:
  */
 static void pollFileCancelCleanup(void *pArg) {
     instanceConf_t *ppInst = (instanceConf_t *)pArg;
-    if (ppInst->fd > 0) close(ppInst->fd);
+    if (ppInst->fd >= 0) close(ppInst->fd);
+    if (ppInst->dirfd >= 0) close(ppInst->dirfd);
     if (ppInst->pszNewFName) free(ppInst->pszNewFName);
 }
 
@@ -222,8 +240,33 @@ static void pollFileCancelCleanup(void *pArg) {
  * @param filename the file name
  * @param fstate the file stat
  */
+/* Report names are chosen by the producer. Escape control characters (as
+ * "#ooo", like the parser's control character escaping) before a name is
+ * put into a message or its metadata, so a name cannot start a new line or
+ * carry terminal escapes. Returns a new string or NULL on OOM.
+ */
+static char *escapeReportName(const char *const name) {
+    const size_t len = strlen(name);
+    char *const out = malloc(len * 4 + 1);
+    char *d = out;
+    if (out == NULL) return NULL;
+    for (const unsigned char *c = (const unsigned char *)name; *c; ++c) {
+        if (*c < 0x20 || *c == 0x7f) {
+            *d++ = '#';
+            *d++ = '0' + ((*c >> 6) & 7);
+            *d++ = '0' + ((*c >> 3) & 7);
+            *d++ = '0' + (*c & 7);
+        } else {
+            *d++ = (char)*c;
+        }
+    }
+    *d = '\0';
+    return out;
+}
+
 static rsRetVal readAndSendFile(instanceConf_t *pInst, char *filename, char *fpath, struct stat *fstat) {
     smsg_t *pMsg = NULL;
+    char *escapedName = NULL;
     size_t file_len, read_len = 0, sd_buf_l, msg_len = 0, idx = 0;
     int last_is_space = 0;
     struct timeval tvm;
@@ -234,13 +277,21 @@ static rsRetVal readAndSendFile(instanceConf_t *pInst, char *filename, char *fpa
 
     CHKiRet(msgConstruct(&pMsg));
 
-    msgAddMetadata(pMsg, (uchar *)"filename", (uchar *)filename);
+    CHKmalloc(escapedName = escapeReportName(filename));
+    msgAddMetadata(pMsg, (uchar *)"filename", (uchar *)escapedName);
+    free(escapedName);
+    escapedName = NULL;
 
     /* get the file modification time : end of the batch*/
     tvm.tv_sec = fstat->st_mtime;
     tvm.tv_usec = 0;
 
-    file_len = lseek(pInst->fd, 0, SEEK_END);
+    const off_t end = lseek(pInst->fd, 0, SEEK_END);
+    if (end < 0 || (uintmax_t)end > SIZE_MAX) {
+        LogError(errno, RS_RET_READ_ERR, "imbatchreport: cannot determine report length");
+        ABORT_FINALIZE(RS_RET_READ_ERR);
+    }
+    file_len = (size_t)end;
 
     MsgSetStructuredData(pMsg, "-");
 
@@ -249,15 +300,17 @@ static rsRetVal readAndSendFile(instanceConf_t *pInst, char *filename, char *fpa
      */
     sd_buf_l = (file_len < SRUCTDATA_BUFFER_LEN) ? file_len : SRUCTDATA_BUFFER_LEN;
 
-    if (lseek(pInst->fd, file_len - sd_buf_l, SEEK_SET) >= 0) {
+    if (sd_buf_l > 0) {
+        if (lseek(pInst->fd, file_len - sd_buf_l, SEEK_SET) < 0) ABORT_FINALIZE(RS_RET_READ_ERR);
         uchar *sdp = sd_buffer + sd_buf_l - 1;
         int nb_rm = 0; /* number of space chars removed */
-        size_t stdata_len = 0, t;
+        size_t stdata_len = 0;
+        ssize_t t;
         char *tmp;
 
-        if ((t = read(pInst->fd, sd_buffer, sd_buf_l)) != sd_buf_l) {
-            LogError(0, RS_RET_READ_ERR, "read end of file for structured data failed (%zu / %zu)", t, sd_buf_l);
-            return RS_RET_READ_ERR;
+        if ((t = read(pInst->fd, sd_buffer, sd_buf_l)) != (ssize_t)sd_buf_l) {
+            LogError(0, RS_RET_READ_ERR, "read end of file for structured data failed (%zd / %zu)", t, sd_buf_l);
+            ABORT_FINALIZE(RS_RET_READ_ERR);
         }
         /* The structured-data scan below uses strstr()/strchr() and a digit loop
          * that walk forward until a NUL. The file tail carries no terminator, so
@@ -288,7 +341,9 @@ static rsRetVal readAndSendFile(instanceConf_t *pInst, char *filename, char *fpa
                 /* extracting timestamp from structured data overwrite the file creation time */
                 if (pInst->pszTSk) {
                     uchar *field = (uchar *)strstr((char *)sdp, (char *)pInst->pszTSk), v;
-                    if (field != NULL) {
+                    /* Only "key=" carries a value. Without the separator, skipping it
+                     * could step over the terminating NUL (keys ending in ']'). */
+                    if (field != NULL && field[pInst->lenTSk - 1] == '=') {
                         tvm.tv_sec = 0;
                         tvm.tv_usec = 0;
                         for (field += pInst->lenTSk; (v = *field ^ 0x30) <= 9; field++)
@@ -299,7 +354,7 @@ static rsRetVal readAndSendFile(instanceConf_t *pInst, char *filename, char *fpa
                 /* extracting program from structured data */
                 if (pInst->pszProgk) {
                     char *field = strstr((char *)sdp, (char *)pInst->pszProgk);
-                    if (field != NULL) {
+                    if (field != NULL && strncmp(field + pInst->lenProgk - 2, "=\"", 2) == 0) {
                         tmp = field + pInst->lenProgk;
                         if ((field = strchr(tmp, '\"')) != NULL) {
                             *field = '\0';
@@ -322,13 +377,19 @@ static rsRetVal readAndSendFile(instanceConf_t *pInst, char *filename, char *fpa
     /* go back to beginning */
     if (lseek(pInst->fd, 0, SEEK_SET) < 0) {
         LogError(0, RS_RET_READ_ERR, "readAndSendFile : error while seeking to beginning.");
-        return RS_RET_READ_ERR;
+        ABORT_FINALIZE(RS_RET_READ_ERR);
     }
 
     /* Now read the file */
     msg_len = 0;
-    while (msg_len < fixedModConf.max_msg_size &&
-           (read_len = read(pInst->fd, read_buffer, (file_len > READ_BUFFER_LEN) ? READ_BUFFER_LEN : file_len)) > 0) {
+    while (msg_len < fixedModConf.max_msg_size && file_len > 0) {
+        const ssize_t count = read(pInst->fd, read_buffer, file_len > READ_BUFFER_LEN ? READ_BUFFER_LEN : file_len);
+        if (count < 0 && errno == EINTR) continue;
+        if (count <= 0) {
+            LogError(count < 0 ? errno : 0, RS_RET_READ_ERR, "imbatchreport: incomplete report read");
+            ABORT_FINALIZE(RS_RET_READ_ERR);
+        }
+        read_len = (size_t)count;
         file_len -= read_len;
         idx = 0;
         while (read_len > 0 && msg_len < fixedModConf.max_msg_size) {
@@ -358,15 +419,11 @@ static rsRetVal readAndSendFile(instanceConf_t *pInst, char *filename, char *fpa
         }
     }
 
-    close(pInst->fd);
-    pInst->fd = 0;
-
     if (file_len > 0 || read_len > 0) {
         /* file is too large to be stored in one message */
-        memcpy(fixedModConf.msg_buffer, FILE_TOO_LARGE, FILE_TOO_LARGE_LEN);
-        msg_len = strlen(fpath);
-        memcpy(fixedModConf.msg_buffer + FILE_TOO_LARGE_LEN, fpath, msg_len);
-        msg_len += FILE_TOO_LARGE_LEN;
+        CHKmalloc(escapedName = escapeReportName(fpath));
+        msg_len = snprintf(fixedModConf.msg_buffer, fixedModConf.max_msg_size + 1, "%s%s", FILE_TOO_LARGE, escapedName);
+        if (msg_len > fixedModConf.max_msg_size) msg_len = fixedModConf.max_msg_size;
     }
 
     /* file is stored in the message */
@@ -374,25 +431,277 @@ static rsRetVal readAndSendFile(instanceConf_t *pInst, char *filename, char *fpa
 
     MsgSetMSGoffs(pMsg, 0);
     if ((iRet = enqMsg(pInst, pMsg)) == RS_RET_OK && (file_len > 0 || read_len > 0)) iRet = RS_RET_FILE_TOO_LARGE;
+    pMsg = NULL;
 
 finalize_it:
+    free(escapedName);
+    close(pInst->fd);
+    pInst->fd = -1;
+    if (pMsg != NULL) msgDestruct(&pMsg);
     RETiRet;
+}
+
+/* Finish a report without replacing another account's file.
+ * A report directory may be shared by several producers (often sticky, like
+ * /tmp). rsyslogd usually runs as root, so a plain rename() would let one
+ * producer replace a finished report of another producer. A destination that
+ * is a regular file owned by the owner of the report is still replaced, as
+ * before, so producers that reuse a report name keep working. Any other
+ * existing destination makes the call fail; the caller retries later.
+ * The no-replace rename (or link/unlink) also covers a destination that
+ * appears after the check. The replacing rename needs no such guard: in a
+ * sticky directory only the owner of the existing file can remove it, and the
+ * renames of rsyslogd itself all run in the one polling thread. Both names are relative to the report directory
+ * descriptor dirfd and must not contain a slash.
+ */
+static int finishReport(const int dirfd, const char *source, const char *target, const struct stat *report) {
+    struct stat existing;
+    if (fstatat(dirfd, target, &existing, AT_SYMLINK_NOFOLLOW) == 0) {
+        if (!S_ISREG(existing.st_mode) || existing.st_uid != report->st_uid) {
+            errno = EEXIST;
+            return -1;
+        }
+        return renameat(dirfd, source, dirfd, target);
+    }
+    if (errno != ENOENT) return -1;
+#ifdef RENAME_NOREPLACE
+    if (renameat2(dirfd, source, dirfd, target, RENAME_NOREPLACE) == 0) return 0;
+    if (errno != ENOSYS && errno != EINVAL && errno != EOPNOTSUPP) return -1;
+#endif
+    if (linkat(dirfd, source, dirfd, target, 0) < 0) return -1;
+    return unlinkat(dirfd, source, 0);
+}
+
+static void releaseRename(struct pendingRename *entry) {
+    free(entry->destination);
+    free(entry);
+}
+
+/* Remove a finished report (delete mode). A report that is already gone
+ * counts as removed. The name is relative to dirfd.
+ */
+static int removeReport(const int dirfd, const char *source) {
+    if (unlinkat(dirfd, source, 0) == 0 || errno == ENOENT) return 0;
+    return -1;
+}
+
+/* Remember a submitted report whose rename (destination != NULL) or removal
+ * (destination == NULL) failed. It is not read again; only the filesystem
+ * operation is retried on later polls, so one producer's report cannot stop
+ * the input for all others. With skip set, nothing is retried: the report is
+ * only remembered until it disappears or changes. name and destination are
+ * relative to the report directory. Takes over destination.
+ */
+static void deferReport(instanceConf_t *const inst,
+                        const char *const name,
+                        const struct stat *const st,
+                        char *const destination,
+                        const int skip) {
+    const size_t size = strlen(name) + 1;
+    struct pendingRename *entry = malloc(sizeof(*entry) + size);
+    if (entry == NULL) {
+        LogError(0, RS_RET_OUT_OF_MEMORY, "imbatchreport: module stopped: cannot remember report %s", name);
+        free(destination);
+        inst->must_stop = 1;
+        return;
+    }
+    memcpy(entry->source, name, size);
+    entry->device = st->st_dev;
+    entry->inode = st->st_ino;
+    entry->modified = st->st_mtim;
+    entry->destination = destination;
+    entry->skip = skip;
+    entry->next = inst->pending;
+    inst->pending = entry;
+    ++inst->num_pending;
+}
+
+/* Once a report has been submitted, retry only its filesystem operation.
+ * Forget entries that disappeared or have since been replaced. Entry names
+ * are relative to the report directory, which must be open in inst->dirfd. */
+static void retryRenames(instanceConf_t *inst) {
+    struct pendingRename **slot = &inst->pending;
+    while (*slot) {
+        struct pendingRename *entry = *slot;
+        struct stat st;
+        const int ret = fstatat(inst->dirfd, entry->source, &st, AT_SYMLINK_NOFOLLOW);
+        if ((ret != 0 && errno != ENOENT) ||
+            (ret == 0 && entry->device == st.st_dev && entry->inode == st.st_ino &&
+             entry->modified.tv_sec == st.st_mtim.tv_sec && entry->modified.tv_nsec == st.st_mtim.tv_nsec &&
+             (entry->skip ||
+              (entry->destination != NULL ? finishReport(inst->dirfd, entry->source, entry->destination, &st)
+                                          : removeReport(inst->dirfd, entry->source)) != 0))) {
+            slot = &entry->next;
+        } else {
+            *slot = entry->next;
+            releaseRename(entry);
+            --inst->num_pending;
+        }
+    }
+}
+
+/* Open the report directory one path component at a time.
+ * A report directory usually belongs to the producer account, which then
+ * often owns its parent as well. If rsyslogd followed every link, such an
+ * account could replace the report directory (or another component it owns)
+ * by a link to a directory of another account, and rsyslogd, usually running
+ * as root, would read, rename and delete files there. A link is therefore
+ * only followed when it is owned by root or by the user rsyslogd runs as, so
+ * administrator-made links such as /var/run -> /run keep working.
+ * The owner and the target are always taken from the same link, so it cannot
+ * be swapped between the owner check and the follow; the target is walked with
+ * the same rule (at most REPORT_DIR_MAX_LINKS links). Where O_PATH exists
+ * (Linux), only search (x) permission is needed on the directories, as before.
+ * Returns a directory descriptor or -1 with errno set.
+ */
+#define REPORT_DIR_MAX_LINKS 16
+#ifdef O_PATH
+    #define REPORT_DIR_OPEN_FLAGS (O_PATH | O_DIRECTORY | O_CLOEXEC)
+#else
+    #define REPORT_DIR_OPEN_FLAGS (O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+#endif
+#ifdef O_PATH
+    #define REPORT_LINK_DIR_RULE ""
+#else
+    #define REPORT_LINK_DIR_RULE ", and when other users cannot replace it in its directory"
+#endif
+static int walkReportDir(int dirfd, const char *path, int *links);
+
+/* Get the owner and the target of the link comp below dirfd. Both belong to the
+ * same link, even if somebody replaces it meanwhile. Returns the length of the
+ * target or -1 with errno set, also if comp is not a link. */
+static ssize_t readReportLink(const int dirfd, const char *const comp, struct stat *link, char *target, size_t size) {
+#ifdef O_PATH
+    const int lfd = openat(dirfd, comp, O_PATH | O_NOFOLLOW | O_CLOEXEC);
+    if (lfd < 0) return -1;
+    ssize_t len = fstat(lfd, link) == 0 ? readlinkat(lfd, "", target, size) : -1;
+    const int err = errno;
+    close(lfd);
+    errno = err;
+    return len;
+#else
+    /* The two calls below may see different links if somebody replaces the link in
+     * between. So accept it only from a directory in which nobody but root and
+     * rsyslogd's user can do that. */
+    struct stat dir;
+    if (fstat(dirfd, &dir) != 0) return -1;
+    if ((dir.st_uid != 0 && dir.st_uid != geteuid()) ||
+        ((dir.st_mode & (S_IWGRP | S_IWOTH)) != 0 && (dir.st_mode & S_ISVTX) == 0)) {
+        errno = ELOOP;
+        return -1;
+    }
+    if (fstatat(dirfd, comp, link, AT_SYMLINK_NOFOLLOW) != 0) return -1;
+    return readlinkat(dirfd, comp, target, size);
+#endif
+}
+
+/* follow the link comp below dirfd if it is trusted; returns a directory
+ * descriptor or -1 with errno set. dirfd stays open. */
+static int followReportLink(const int dirfd, const char *const comp, int *links) {
+    struct stat link;
+    char target[PATH_MAX];
+    const ssize_t len = readReportLink(dirfd, comp, &link, target, sizeof(target));
+    if (len < 0) return -1;
+    if ((link.st_uid != 0 && link.st_uid != geteuid()) || ++*links > REPORT_DIR_MAX_LINKS) {
+        errno = ELOOP;
+        return -1;
+    }
+    if (len == 0 || (size_t)len >= sizeof(target)) {
+        errno = ENAMETOOLONG;
+        return -1;
+    }
+    target[len] = '\0';
+    const int base = target[0] == '/' ? open("/", REPORT_DIR_OPEN_FLAGS) : openat(dirfd, ".", REPORT_DIR_OPEN_FLAGS);
+    return base < 0 ? -1 : walkReportDir(base, target, links);
+}
+
+/* walk path below dirfd; takes over dirfd */
+static int walkReportDir(int dirfd, const char *path, int *links) {
+    char *copy = strdup(path);
+    if (copy == NULL) {
+        close(dirfd);
+        errno = ENOMEM;
+        return -1;
+    }
+    char *save = NULL;
+    for (char *comp = strtok_r(copy, "/", &save); comp != NULL; comp = strtok_r(NULL, "/", &save)) {
+        int next = openat(dirfd, comp, REPORT_DIR_OPEN_FLAGS | O_NOFOLLOW);
+        if (next < 0 && (errno == ELOOP || errno == ENOTDIR)) next = followReportLink(dirfd, comp, links);
+        const int err = errno;
+        close(dirfd);
+        if (next < 0) {
+            free(copy);
+            errno = err;
+            return -1;
+        }
+        dirfd = next;
+    }
+    free(copy);
+    return dirfd;
+}
+
+static int openReportDir(const char *path) {
+    int links = 0;
+    const int dirfd = open(*path == '/' ? "/" : ".", REPORT_DIR_OPEN_FLAGS);
+    if (dirfd < 0) return -1;
+    return walkReportDir(dirfd, path, &links);
+}
+
+/* The list of pending reports is full: log it after a minute and then every
+ * hour. The errors about the single reports use up the rate limit for internal
+ * messages (100 in 60 seconds by default), so an error that is logged at once
+ * would often be lost. */
+static void logPendingFull(instanceConf_t *const inst) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    if (inst->pending_full_log_at == 0) {
+        inst->pending_full_log_at = now.tv_sec + 60;
+    } else if (now.tv_sec >= inst->pending_full_log_at) {
+        LogError(0, RS_RET_ERR,
+                 "imbatchreport: %d reports of '%s' were sent but could not be renamed or removed; "
+                 "no further report is read until one of them is. Remove whatever blocks the "
+                 "new names, or the reports themselves",
+                 MAX_PENDING_REPORTS, inst->pszFollow_glob);
+        inst->pending_full_log_at = now.tv_sec + 3600;
+    }
 }
 
 /* poll a glob */
 static void pollFile(instanceConf_t *pInst) {
-    pInst->fd = 0;
-    glob_t glob_res;
+    pInst->fd = -1;
+    glob_t glob_res = {0};
+    const char *directory = (char *)pInst->pszDirName;
+    if (*directory == '\0') directory = pInst->pszFollow_glob[0] == '/' ? "/" : ".";
+    pInst->dirfd = openReportDir(directory);
+    if (pInst->dirfd < 0) {
+        if (!pInst->dirErrLogged) {
+            LogError(errno, RS_RET_READ_ERR,
+                     "imbatchreport: cannot open report directory '%s' (a symbolic link in the path "
+                     "is only followed when owned by root or by rsyslogd's user" REPORT_LINK_DIR_RULE ")",
+                     directory);
+            pInst->dirErrLogged = 1;
+        }
+        return;
+    }
+    pInst->dirErrLogged = 0;
 
     pthread_cleanup_push(pollFileCancelCleanup, pInst);
 
     DBGPRINTF("polling files : %s\n", pInst->pszFollow_glob);
 
+    retryRenames(pInst);
+    /* Each report in the list costs memory and time at every poll, and a
+     * producer could add to it without end. */
+    if (pInst->num_pending >= MAX_PENDING_REPORTS) {
+        logPendingFull(pInst);
+        FINALIZE;
+    }
+    pInst->pending_full_log_at = 0;
     /* We "glob" to find candidate regular file (or other) */
     if (glob((char *)pInst->pszFollow_glob, GLOB_NOSORT, 0, &glob_res) != 0) FINALIZE;
 
     for (size_t i = 0; i < glob_res.gl_pathc && glbl.GetGlobalInputTermState() == 0; i++) {
-        struct stat fstat;
+        struct stat current, opened;
         rsRetVal ret;
         char *filename = strrchr(glob_res.gl_pathv[i], '/');
         if (filename)
@@ -401,8 +710,14 @@ static void pollFile(instanceConf_t *pInst) {
             filename = glob_res.gl_pathv[i];
         char *fpath = glob_res.gl_pathv[i];
 
+        struct pendingRename *pending = pInst->pending;
+        while (pending && strcmp(pending->source, filename)) pending = pending->next;
+        if (pending) continue;
+
+        if (pInst->num_pending >= MAX_PENDING_REPORTS) FINALIZE; /* a later poll logs it */
+
         /*  let's verify that the file is a regular one */
-        if (!stat(fpath, &fstat) && S_ISREG(fstat.st_mode)) {
+        if (!fstatat(pInst->dirfd, filename, &current, AT_SYMLINK_NOFOLLOW) && S_ISREG(current.st_mode)) {
             regmatch_t matches[1];
             int toolargeOrFailure = 0;
 
@@ -412,13 +727,21 @@ static void pollFile(instanceConf_t *pInst) {
              * file from glob scope. If the regular expression not apply we
              * can not rename it */
             if (regexec(&pInst->ff_preg, fpath, 1, matches, 0)) {
-                pInst->must_stop = 1;
-                FINALIZE;
+                /* a per-file condition: skip this file, do not stop the
+                 * input for every other report
+                 */
+                if (!pInst->reportedNoMatch)
+                    LogError(0, RS_RET_ERR,
+                             "imbatchreport: regex does not match report %s; "
+                             "skipping it (reported once)",
+                             fpath);
+                pInst->reportedNoMatch = 1;
+                continue;
             }
 
-            pInst->fd = open(fpath, O_NOCTTY | O_RDONLY | O_NONBLOCK | O_LARGEFILE, 0);
+            pInst->fd = openat(pInst->dirfd, filename, O_NOFOLLOW | O_NOCTTY | O_RDONLY | O_NONBLOCK | O_LARGEFILE, 0);
 
-            if (pInst->fd <= 0) {
+            if (pInst->fd < 0) {
                 /* file could be open unfortunately we will try each polling */
                 char errStr[512];
                 int eno = errno;
@@ -428,7 +751,16 @@ static void pollFile(instanceConf_t *pInst) {
             }
 
             /* let's read the file and send it to output */
-            ret = readAndSendFile(pInst, filename, fpath, &fstat);
+            if (fstat(pInst->fd, &opened) != 0 || !S_ISREG(opened.st_mode) || opened.st_dev != current.st_dev ||
+                opened.st_ino != current.st_ino) {
+                close(pInst->fd);
+                pInst->fd = -1;
+                continue;
+            }
+            ret = readAndSendFile(pInst, filename, fpath, &opened);
+            if (fstatat(pInst->dirfd, filename, &current, AT_SYMLINK_NOFOLLOW) != 0 ||
+                opened.st_dev != current.st_dev || opened.st_ino != current.st_ino)
+                continue;
             /* is the file to large to be sent */
             toolargeOrFailure = ret == RS_RET_FILE_TOO_LARGE;
 
@@ -438,32 +770,47 @@ static void pollFile(instanceConf_t *pInst) {
             }
 
             if (pInst->action == action_rename || toolargeOrFailure) {
-                pInst->pszNewFName = (char *)malloc(strlen(fpath) + pInst->filename_oversize);
+                pInst->pszNewFName = (char *)malloc(strlen(fpath) + pInst->filename_oversize + 1);
+                if (pInst->pszNewFName == NULL) {
+                    LogError(0, RS_RET_OUT_OF_MEMORY, "imbatchreport: cannot allocate destination name");
+                    pInst->must_stop = 1;
+                    FINALIZE;
+                }
                 memcpy(pInst->pszNewFName, fpath, matches[0].rm_so);
                 memcpy((char *)pInst->pszNewFName + matches[0].rm_so,
                        (toolargeOrFailure) ? pInst->ff_reject : pInst->ff_rename,
                        strlen((toolargeOrFailure) ? pInst->ff_reject : pInst->ff_rename) + 1);
 
-                if (rename(fpath, pInst->pszNewFName)) {
-                    /* if the module can not rename the file, it must stop to avoid flooding
-                     * but it keep chance to manage max files as possible
+                const char *dest = pInst->pszNewFName + (filename - fpath);
+                if (matches[0].rm_so < filename - fpath || strchr(dest, '/')) {
+                    /* the regex matched in the directory part: the report can
+                     * never be renamed inside its directory. Skip it (it was
+                     * submitted, so remember it to avoid resending) instead
+                     * of stopping the input for every other report.
                      */
-                    LogError(0, RS_RET_STREAM_DISABLED,
-                             "module stopped : was unable"
-                             " to rename form %s to %s.",
-                             fpath, pInst->pszNewFName);
-                    pInst->must_stop = 1;
+                    if (!pInst->reportedNoMatch)
+                        LogError(0, RS_RET_ERR,
+                                 "imbatchreport: cannot rename %s to %s inside its directory; "
+                                 "report left in place (reported once)",
+                                 fpath, pInst->pszNewFName);
+                    pInst->reportedNoMatch = 1;
+                    deferReport(pInst, filename, &opened, NULL, 1);
+                } else if (finishReport(pInst->dirfd, filename, dest, &opened)) {
+                    LogError(errno, RS_RET_ERR, "imbatchreport: deferring rename of %s", fpath);
+                    memmove(pInst->pszNewFName, dest, strlen(dest) + 1);
+                    deferReport(pInst, filename, &opened, pInst->pszNewFName, 0);
+                    pInst->pszNewFName = NULL;
                 } else
                     DBGPRINTF("file %s sent and renamed to %s.\n", fpath, pInst->pszNewFName);
                 free(pInst->pszNewFName);
                 pInst->pszNewFName = NULL;
             } else {
-                if (unlink(fpath)) {
-                    /* if the module can not remove the file, it must stop to avoid flooding
-                     * but it keep chance to manage max files as possible
+                if (removeReport(pInst->dirfd, filename)) {
+                    /* like a failed rename: the report is not read again,
+                     * its removal is retried on later polls
                      */
-                    LogError(0, RS_RET_STREAM_DISABLED, "module stopped : unable to delete %s.", fpath);
-                    pInst->must_stop = 1;
+                    LogError(errno, RS_RET_ERR, "imbatchreport: deferring removal of %s", fpath);
+                    deferReport(pInst, filename, &opened, NULL, 0);
                 } else
                     DBGPRINTF("file %s sent and deleted\n", fpath);
             }
@@ -472,6 +819,8 @@ static void pollFile(instanceConf_t *pInst) {
 
 finalize_it:
     globfree(&glob_res);
+    close(pInst->dirfd);
+    pInst->dirfd = -1;
 
     pthread_cleanup_pop(0);
 }
@@ -496,6 +845,12 @@ static rsRetVal createInstance(instanceConf_t **pinst) {
     CHKmalloc(inst = (instanceConf_t *)malloc(sizeof(instanceConf_t)));
 
     inst->next = NULL;
+    inst->pending = NULL;
+    inst->num_pending = 0;
+    inst->pending_full_log_at = 0;
+    inst->dirfd = -1;
+    inst->fd = -1;
+    inst->dirErrLogged = 0;
     inst->pBindRuleset = NULL;
 
     inst->pszBindRuleset = NULL;
@@ -520,6 +875,7 @@ static rsRetVal createInstance(instanceConf_t **pinst) {
     inst->action = action_nothing;
 
     inst->must_stop = 0;
+    inst->reportedNoMatch = 0;
 
     *pinst = inst;
 finalize_it:
@@ -543,7 +899,7 @@ static int getBasename(uchar *const __restrict__ basen, uchar *const __restrict_
         }
     }
     if (i == -1) {
-        memcpy(basen, path, lenName);
+        memcpy(basen, path, lenName + 1);
         i = 0;
     }
     return i;
@@ -564,6 +920,10 @@ static rsRetVal checkInstance(instanceConf_t *inst) {
     regmatch_t matches[1];
     DEFiRet;
 
+    if (strlen((char *)inst->pszFollow_glob) >= sizeof(dirn)) {
+        LogError(0, RS_RET_CONFIG_ERROR, "imbatchreport: reports path too long");
+        ABORT_FINALIZE(RS_RET_CONFIG_ERROR);
+    }
     i = getBasename(basen, inst->pszFollow_glob);
     memcpy(dirn, inst->pszFollow_glob, i);
     dirn[i] = '\0';
@@ -598,6 +958,11 @@ static rsRetVal checkInstance(instanceConf_t *inst) {
         LogError(0, RS_RET_CONFIG_ERROR, "Regex does not match globed filenames: Instance ignored to avoid loops.");
         ABORT_FINALIZE(RS_RET_CONFIG_ERROR);
     }
+    if ((size_t)matches[0].rm_so + strlen(inst->ff_reject) >= sizeof(dirn) ||
+        (inst->action == action_rename && (size_t)matches[0].rm_so + strlen(inst->ff_rename) >= sizeof(dirn))) {
+        LogError(0, RS_RET_CONFIG_ERROR, "imbatchreport: renamed report path too long");
+        ABORT_FINALIZE(RS_RET_CONFIG_ERROR);
+    }
     if (inst->action == action_rename) {
         memcpy(dirn + matches[0].rm_so, inst->ff_rename, strlen(inst->ff_rename) + 1);
         if (fnmatch((char *)inst->pszFollow_glob, dirn, FNM_PATHNAME) == 0) {
@@ -620,6 +985,11 @@ finalize_it:
 
 static void freeInstance(instanceConf_t *inst) {
     if (inst == NULL) return;
+    while (inst->pending) {
+        struct pendingRename *entry = inst->pending;
+        inst->pending = entry->next;
+        releaseRename(entry);
+    }
 
     if (inst->pszBindRuleset) free(inst->pszBindRuleset);
     if (inst->pszFollow_glob) free(inst->pszFollow_glob);

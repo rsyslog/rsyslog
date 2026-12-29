@@ -9,6 +9,7 @@
 # the end of the stack buffer (detected by ASan as stack-buffer-overflow, and
 # undefined behavior in normal builds).
 #
+# A final bare program key must also leave the fallback tag unchanged.
 # Setup: a report whose last 150+ bytes contain no NUL and end with a
 # structured-data block that has neither START= nor KSH=. Its mtime is set to
 # a fixed time so the fallback timestamp is deterministic.
@@ -36,13 +37,13 @@ ruleset(name="ruleset") {
 {
  echo 'line one of the batch report body, long enough to fill the tail window aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
  echo 'line two of the batch report body bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
- echo '[OTHER=1234567890 NAME="nokeys" DURATION=120]'
+ echo '[OTHER=1234567890 NAME="nokeys" DURATION=120 KSH]'
 } > $RSYSLOG_DYNNAME.nk.done
 touch -d @1552143924 $RSYSLOG_DYNNAME.nk.done
 startup
 shutdown_when_empty
 wait_shutdown
-export EXPECTED='<134>1 2019-03-09T15:05:24.000000+00:00 server batch - - [OTHER=1234567890 NAME="nokeys" DURATION=120] line one of the batch report body, long enough to fill the tail window aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nline two of the batch report body bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+export EXPECTED='<134>1 2019-03-09T15:05:24.000000+00:00 server batch - - [OTHER=1234567890 NAME="nokeys" DURATION=120 KSH] line one of the batch report body, long enough to fill the tail window aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nline two of the batch report body bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
 cmp_exact
 if [ -e $RSYSLOG_DYNNAME.nk.done ]; then
   echo "The batch report was not consumed"

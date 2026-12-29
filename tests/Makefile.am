@@ -3318,6 +3318,7 @@ TESTS_IMFILE_MMNORMALIZE_VALGRIND = \
 
 TESTS_IMBATCHREPORT = \
 	imbatchreport-newline-state.sh \
+	imbatchreport-empty.sh \
 	imbatchreport-multiple-inputs.sh \
 	imbatchreport_errmsg_no_params.sh \
 	imbatchreport_errmsg_glob_not_regular.sh \
@@ -3334,11 +3335,22 @@ TESTS_IMBATCHREPORT = \
 	imbatchreport_delete_success.sh \
 	imbatchreport_delete_structdata.sh \
 	imbatchreport_structdata_nokeys.sh \
+	imbatchreport-bare-key.sh \
 	imbatchreport_rename_success.sh \
+	imbatchreport-keep-existing.sh \
+	imbatchreport-short-read-fd.sh \
+	imbatchreport-read-error.sh \
+	imbatchreport-dir-link.sh \
 	imbatchreport_delete_toolarge.sh \
-	imbatchreport_rename_toolarge.sh
+	imbatchreport_rename_toolarge.sh \
+	imbatchreport-delete-failure.sh \
+	imbatchreport-toolarge-longname.sh \
+	imbatchreport-link-report.sh
 
-TESTS_IMBATCHREPORT_LIBYAML = yaml-imbatchreport-newline-state-yamlonly.sh
+TESTS_IMBATCHREPORT_LIBYAML = \
+	yaml-imbatchreport-newline-state-yamlonly.sh \
+	yaml-imbatchreport-bare-key.sh \
+	yaml-imbatchreport-keep-existing.sh
 TESTS_IMBATCHREPORT_MULTI_LIBYAML = yaml-imbatchreport-multiple-inputs-yamlonly.sh
 
 TESTS_IMBATCHREPORT_VALGRIND = \
