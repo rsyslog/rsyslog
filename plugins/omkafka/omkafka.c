@@ -78,6 +78,7 @@
     } while (0)
 
 #include "rsyslog.h"
+#include "dirty.h"
 #include "syslogd-types.h"
 #include "srUtils.h"
 #include "template.h"
@@ -1764,6 +1765,10 @@ finalize_it:
                      "from file %s error %d - failed messages will not be resend.",
                      (char *)pData->failedMsgFile, iRet);
         }
+    } else if (iConfigVerify) {
+        /* A configuration check (-N) reports invalid records, but it must
+         * leave the file to the next start: see also freeInstance. */
+        DBGPRINTF("omkafka: loadFailedMsgs keeps '%s' (configuration check)\n", (char *)pData->failedMsgFile);
     } else {
         DBGPRINTF("omkafka: loadFailedMsgs unlinking '%s'\n", (char *)pData->failedMsgFile);
         /* Delete file if still exists! */
@@ -1865,8 +1870,9 @@ BEGINfreeInstance
         free(pData->dynCache);
         pData->dynCache = NULL;
     }
-    /* Persist failed messages */
-    if (pData->bResubmitOnFailure && pData->bKeepFailedMessages && pData->failedMsgFile != NULL) {
+    /* Persist failed messages. A configuration check did not remove the file,
+     * so writing would duplicate its records. */
+    if (!iConfigVerify && pData->bResubmitOnFailure && pData->bKeepFailedMessages && pData->failedMsgFile != NULL) {
         persistFailedMsgs(pData);
     }
     pthread_rwlock_unlock(&pData->rkLock);

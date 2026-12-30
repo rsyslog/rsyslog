@@ -15,3 +15,8 @@ AI agents working on `omkafka` MUST follow the standardized skills in `.agent/sk
 - **Dependencies**: Ships events via `librdkafka`.
 - **Diagnostics**: `impstats` exposes counters (submitted, failed, retry).
 - **Review**: Changes to shared Kafka helpers in `runtime/` must be coordinated with `imkafka`.
+
+## Tests without a broker
+
+- `tests/omkafka-failedmsg-configcheck.sh` and its YAML companion: a configuration
+  check leaves `failedMsgFile` alone.

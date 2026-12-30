@@ -1905,6 +1905,8 @@ TESTS_KAFKA_SELFTEST = \
 
 TESTS_OMKAFKA_NO_SERVICE = \
 	omkafka-failedmsg-malformed.sh \
+	omkafka-failedmsg-configcheck.sh \
+	yaml-omkafka-failedmsg-configcheck.sh \
 	omkafka-unreachable-shutdown.sh
 
 TESTS_KAFKA = \
