@@ -100,6 +100,24 @@ BEGINendTransaction
     }
 ENDendTransaction
 
+/* Used only with RSYSLOG_TEST_BATCH_IF, see queryEtryPt. A batch with
+ * message 2 in it has a permanent data error and nothing of it is written.
+ */
+BEGINcommitTransaction
+    CODESTARTcommitTransaction;
+    for (unsigned i = 0; i < nParams; ++i) {
+        if (strstr((char *)actParam(pParams, 2, i, 0).param, "msgnum:00000002:")) return RS_RET_DATAFAIL;
+    }
+    FILE *file = fopen(getenv("RSYSLOG_OUT_LOG"), "a");
+    if (file == NULL) return RS_RET_ERR;
+    for (unsigned i = 0; i < nParams; ++i) {
+        const char *number = strstr((char *)actParam(pParams, 2, i, 0).param, "msgnum:") + 7;
+        fprintf(file, "%.8s\n", number);
+    }
+    fputs("committed\n", file);
+    fclose(file);
+ENDcommitTransaction
+
 BEGINnewActInst
     CODESTARTnewActInst;
     (void)lst;
@@ -120,6 +138,11 @@ BEGINqueryEtryPt
     CODEqueryEtryPt_STD_CONF2_CNFNAME_QUERIES;
     CODEqueryEtryPt_STD_CONF2_OMOD_QUERIES;
     CODEqueryEtryPt_TXIF_OMOD_QUERIES;
+    if (getenv("RSYSLOG_TEST_BATCH_IF")) {
+        /* offer the whole-batch interface instead of doAction() */
+        if (!strcmp((char *)name, "commitTransaction")) *pEtryPoint = commitTransaction;
+        if (!strcmp((char *)name, "doAction")) *pEtryPoint = NULL;
+    }
 ENDqueryEtryPt
 BEGINmodInit()
     CODESTARTmodInit;

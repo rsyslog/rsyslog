@@ -2290,9 +2290,14 @@ static rsRetVal ATTR_NONNULL() processBatchMain(void *__restrict__ const pVoid,
      * queue so disk queues can persist and retry them after restart. */
     if (iRet == RS_RET_FORCE_TERM && pAction->isTransactional) {
         markBatchReadyFrom(pBatch, 0);
-    } else if (iRet == RS_RET_OK && getActionState(pWti, pAction) == ACT_STATE_RDY) {
-        /* The commit has sent the elements which could not be submitted at
-         * once, so they must not be processed a second time. */
+    } else if (iRet == RS_RET_OK && (getActionState(pWti, pAction) == ACT_STATE_RDY ||
+                                     (getActionState(pWti, pAction) == ACT_STATE_DATAFAIL &&
+                                      pAction->pMod->mod.om.commitTransaction != NULL))) {
+        /* The commit has handled the elements which could not be submitted at
+         * once, so they must not be processed a second time. A data error in
+         * the last message leaves the state at DATAFAIL although all messages
+         * were offered to commitTransaction(). That is not so with doAction():
+         * after a data error it is not called for the messages which follow. */
         markBatchSubmittedCommitted(pBatch);
     }
 
