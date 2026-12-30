@@ -989,6 +989,9 @@ static rsRetVal DataRcvdCompressedZlib(tcps_sess_t *const pThis,
             ABORT_FINALIZE(RS_RET_ZLIB_ERR);
         }
         if (zret == Z_BUF_ERROR && have == 0 && pThis->zstrm.avail_in == oldAvailIn) {
+            /* A full output buffer causes one extra drain call. With no
+             * input or pending output, wait for the next receive. */
+            if (oldAvailIn == 0) break;
             logCompressedStreamFailure(pThis, "received invalid compressed stream", "zlib inflate made no progress");
             ABORT_FINALIZE(RS_RET_ZLIB_ERR);
         }

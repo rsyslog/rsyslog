@@ -92,6 +92,10 @@ skip imuxsock-empty-msg*
 skip yaml-imtcp-msgreduc-zlib-empty.sh
 skip yaml-imuxsock-empty-msg.sh
 
+# imtcp zlib stream at the buffer boundary, YAML frontend: the RainerScript test
+# stays enabled.
+skip yaml-imtcp-zlib-buffer-boundary.sh
+
 # mmcount counter tests (collision counters, cardinality limit):
 # platform-independent contrib-module behavior. Both frontends stay covered on
 # Linux; none adds a Solaris portability oracle.

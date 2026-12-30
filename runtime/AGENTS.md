@@ -178,6 +178,8 @@ collection, and process orchestration).
   (`tests/segmented-diskqueue-deep-json.sh`).
 - `segdisk_codec.c` keeps a record whose variables cannot be parsed:
   `tests/segmented-diskqueue-unparsable-vars.sh`.
+- `tcps_sess.c` decompression of a stream whose output fills the buffer
+  exactly: `tests/imtcp-zlib-buffer-boundary.sh` and its YAML companion.
 - Segmented-disk codec rejection and replay boundaries are covered by
   `tests/runtime_unit_segdisk_codec`: invalid severity, facility and offsets;
   the valid no-MSG boundary, legacy shifted facility and stale after-PRI offset.

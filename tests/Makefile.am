@@ -1382,6 +1382,8 @@ TESTS_IMTCP_EPOLL = imtcp-shutdown-pending-accepts.sh
 TESTS_IMTCP_POLL = imtcp-poll-shutdown-workset.sh
 
 TESTS_IMTCP_STREAM_ALWAYS_ZLIB = \
+	imtcp-zlib-buffer-boundary.sh \
+	yaml-imtcp-zlib-buffer-boundary.sh \
 	imtcp-stream-always-zlib-basic.sh \
 	imtcp-stream-always-zlib-completion-release.sh \
 	imtcp-stream-always-zlib-flushoff.sh \
