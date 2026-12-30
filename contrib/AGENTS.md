@@ -83,3 +83,7 @@ exact message bytes against ordinary-space and dedup-off controls.
   cleanly. With `abortOnUncleanConfig="on"`, a missing qpid-proton link
   causes startup to fail. No AMQP broker is needed because the test configures
   no omamqp1 action.
+- `tests/rscript_unflatten_shared.sh` and its `-vg` wrapper verify that
+  `unflatten()` (fmunflatten) shares the leaf values of its argument: leaves
+  of every type, an argument also read by the selector cache, and results
+  assigned with `set` and `reset`.

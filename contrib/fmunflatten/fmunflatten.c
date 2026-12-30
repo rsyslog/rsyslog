@@ -125,8 +125,8 @@ void unflatten_add(struct unflatten_ctx *ctx, struct json_object *dst, const cha
                         key, depth);
                     json_object_object_del(dst, ctx->kbuf);
                 }
-                o = jsonDeepCopy(value);
-                json_object_object_add(dst, ctx->kbuf, o);
+                /* values are reference counted, no need to copy them */
+                json_object_object_add(dst, ctx->kbuf, json_object_get(value));
             }
             break;
         }
