@@ -24,6 +24,7 @@ $PYTHON - "$RSYSLOG_DYNNAME.port" > "$RSYSLOG_DYNNAME.server.log" 2>&1 <<'PYEOF'
 import http.server
 import json
 import os
+import socketserver
 import sys
 
 
@@ -48,7 +49,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
 
-server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+# http.server.ThreadingHTTPServer needs Python 3.7; CentOS 8 has 3.6
+class ThreadingServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+
+
+server = ThreadingServer(("127.0.0.1", 0), Handler)
 with open(sys.argv[1] + ".tmp", "w") as f:
     f.write(str(server.server_port))
 os.rename(sys.argv[1] + ".tmp", sys.argv[1])
