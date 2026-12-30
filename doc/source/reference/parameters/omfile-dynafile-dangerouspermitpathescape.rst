@@ -39,6 +39,9 @@ against the fixed path prefix configured in the dynafile template. For
 example, a dynafile template that starts with ``/var/log/`` must render
 paths below that configured base. Message-derived fields such as
 ``%HOSTNAME%`` must not use ``..`` components to escape that location.
+This check is a safety net and does not cover every special case, see
+:ref:`param-omfile-dynafile`. Escape message-derived fields even when this
+option is off.
 
 Set this parameter to ``on`` only as a temporary compatibility fallback
 for a trusted legacy configuration. At the module scope, it sets the default

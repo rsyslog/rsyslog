@@ -274,6 +274,12 @@ static int pathNamesDirectory(const uchar *const path) {
     return last[0] == '\0' || !ustrcmp(last, (uchar *)".") || !ustrcmp(last, (uchar *)"..");
 }
 
+/* This check is a safety net on the text of the path. It is not meant to catch
+ * every special case (symbolic links, bind mounts, races) and is intentionally
+ * not extended further. The protection for untrusted fields is secpath-replace
+ * or compatibility.defaults.secure="strict".
+ * See doc/security/intended-behavior.md before you report or change this.
+ */
 rsRetVal dynafilePathCheck(const uchar *const fileName,
                            const uchar *const base,
                            dynafilePathVerdict_t *const pVerdict,

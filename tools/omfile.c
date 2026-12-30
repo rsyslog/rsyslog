@@ -250,6 +250,9 @@ typedef struct wrkrInstanceData {
  * that intentionally rely on those legacy forms can opt in with
  * dangerousPermitPathEscape.
  *
+ * The check is a safety net by design and not extended further, see
+ * dynafilePathCheck() and doc/security/intended-behavior.md.
+ *
  * @param pData omfile action instance data.
  * @param newFileName Rendered dynafile path.
  * @param ppChecked Receives the normalized path, which is the one to open.
@@ -799,6 +802,9 @@ static rsRetVal prepareFile(instanceData *__restrict__ const pData,
     DEFiRet;
 
     pData->pStrm = NULL;
+    /* Except for the final component (O_NOFOLLOW), links and races in the path
+     * are not checked by design, see doc/security/intended-behavior.md.
+     */
     if (access((char *)newFileName, F_OK) != 0) {
         /* file does not exist, create it (and eventually parent directories */
         if (pData->bCreateDirs) {

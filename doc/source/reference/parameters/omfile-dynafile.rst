@@ -45,6 +45,29 @@ the message or sender, such as ``HOSTNAME``, ``programname``,
 ``APP-NAME``, or parsed variables. Keep fixed directory separators in
 constant text.
 
+.. warning::
+
+   Using message fields in a file name without escaping is a risk. The sender
+   of a message then decides part of the path. This mode exists because
+   existing installations depend on it. If you use it, you accept that risk.
+   In the default mode, ``global(compatibility.defaults.secure="warn")``,
+   rsyslogd logs a warning at startup, so that everybody who uses it is
+   informed.
+
+The path check described below is only an additional safety net. It is not
+meant to catch every special case, and it is not extended further. It compares
+the text of the path, but the filesystem decides where a path leads. Such
+checks can never be complete: PHP's ``open_basedir`` is a known example of a
+similar restriction that was bypassed many times. Expect that there are tricks
+to get around it. We make no larger corrections to it, because they would add
+complexity to a mode that we do not recommend. Do not rely on the check for
+untrusted fields. Use ``secpath-replace``, ``securePath="replace"`` or
+``global(compatibility.defaults.secure="strict")`` instead.
+
+Ways around the check are a known limit of this mode. We do not handle them as
+security issues. If an attack works in spite of escaping or ``strict``, please
+report it.
+
 By default, omfile also performs lexical containment checks for dynafile
 paths. The rendered path must remain below the fixed leading directory
 prefix that was configured in the dynafile template. This blocks remote

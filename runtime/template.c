@@ -151,6 +151,9 @@ void tplNoteUse(struct template *const pTpl, const int bDynafile) {
         }
     } else if (loadConf->globals.compatDefaultsSecure == COMPAT_DEFAULTS_SECURE_WARN &&
                !pTpl->bWarnedDynafileSecureDefault) {
+        /* Unescaped fields are permitted by design, with this warning; see
+         * doc/security/intended-behavior.md.
+         */
         parser_warnmsg(
             "backward-compatible insecure default in use: omfile dynafile template '%s' has "
             "fields without securepath handling; use global(compatibility.defaults.secure=\"strict\") "
