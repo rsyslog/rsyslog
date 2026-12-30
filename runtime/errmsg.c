@@ -220,7 +220,9 @@ static void doLogMsg(const int iErrno, const int iErrCode, const int severity, c
 
     /* while a detached config is loaded on this thread, its own limit
      * applies, as it does for the config of the first load */
-    rsconf_t *const limitConf = rsconfLoadIsDetached() ? loadConf : ourConf;
+    /* threads that modules start while the config is loaded can log at any
+     * time; pairs with the store in rsconf.c:load() */
+    rsconf_t *const limitConf = rsconfLoadIsDetached() ? loadConf : PREFER_LOAD_PTR(&ourConf);
     const int msglen = (int)strlen(buf);
     if (msglen > glblGetMaxLine(limitConf)) {
         /* in extreme cases, our error messages may be longer than the configured

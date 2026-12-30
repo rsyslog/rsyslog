@@ -33,6 +33,12 @@
  * Each action instance spawns a dedicated protocol thread that manages the
  * AMQP connection. Worker threads batch log messages and send them to this
  * thread through a small command queue for asynchronous transmission.
+ *
+ * Concurrency & Locking:
+ * - Only the protocol thread uses the Proton connection, session, link and
+ *   delivery (protocolState_t). dispatcher() runs on it.
+ * - threadIPC_t.lock guards the command, its message and its result, which the
+ *   workers and the protocol thread share. The condition reports a change.
  */
 
 #include "config.h"
@@ -569,6 +575,21 @@ static void dispatcher(pn_handler_t *handler, pn_event_t *event, pn_event_type_t
 
     // DBGPRINTF("omamqp1: Event received: %s\n", pn_event_type_name(type));
 
+    /* This output owns one outgoing link on a single session. Its deliveries
+     * carry ps as context, also when they are already settled. */
+    if ((type == PN_SESSION_REMOTE_OPEN && (!ps->sender || pn_event_session(event) != pn_link_session(ps->sender))) ||
+        (type == PN_LINK_REMOTE_OPEN && pn_event_link(event) != ps->sender) ||
+        (type == PN_DELIVERY && pn_delivery_get_context(pn_event_delivery(event)) != ps)) {
+        LogError(0, RS_RET_ERR, "omamqp1: unexpected session, link or delivery on sender connection");
+        _close_connection(ps);
+        pn_transport_t *transport = pn_event_transport(event);
+        if (transport != NULL) {
+            pn_transport_close_tail(transport);
+            pn_transport_close_head(transport);
+        }
+        return;
+    }
+
     switch (type) {
         case PN_LINK_REMOTE_OPEN:
             DBGPRINTF("omamqp1: Message bus opened link.\n");
@@ -760,6 +781,7 @@ static void _poll_command(protocolState_t *ps) {
             // send the message
             ++ps->tag;
             ps->delivery = pn_delivery(ps->sender, pn_dtag((const char *)&ps->tag, sizeof(ps->tag)));
+            pn_delivery_set_context(ps->delivery, ps); /* tells it from one the peer started */
             pn_message_t *message = ipc->message;
             assert(message);
 
