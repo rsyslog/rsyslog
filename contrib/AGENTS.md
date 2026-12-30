@@ -83,3 +83,9 @@ exact message bytes against ordinary-space and dedup-off controls.
   cleanly. With `abortOnUncleanConfig="on"`, a missing qpid-proton link
   causes startup to fail. No AMQP broker is needed because the test configures
   no omamqp1 action.
+
+## imhttp startup
+
+Run `tests/imhttp-first-request.sh` with imhttp, imdiag and Python 3.
+It posts once as soon as the port file appears and checks the response
+and exact delivered payload after shutdown.

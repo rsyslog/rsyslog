@@ -2013,6 +2013,7 @@ TESTS_IMCZMQ = \
 	imczmq-topic-too-long.sh
 
 TESTS_IMHTTP = \
+	imhttp-first-request.sh \
 	imhttp-post-payload.sh \
 	imhttp-post-payload-basic-auth.sh \
 	imhttp-post-payload-api-key-auth.sh \
