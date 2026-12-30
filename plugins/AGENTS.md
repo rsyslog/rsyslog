@@ -324,6 +324,8 @@ that frontend. Neither regression starts a negative-period input thread.
 - `tests/imfile-maxlines-maxbytes-per-minute.sh` and its YAML companion: the
   line and byte budgets restart together. The helper itself is checked in
   `tests/unit/imfile_path_test.c`.
+- `tests/imfile-inotify-overflow-drain.sh` and its YAML companion: followed
+  files are read after an overflow of the inotify queue.
 
 ## imdtls session end
 

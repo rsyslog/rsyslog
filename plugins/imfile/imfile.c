@@ -2743,10 +2743,20 @@ static void flag_in_move(fs_edge_t *const edge, const char *name_moved) {
     }
 }
 
+/* Rescanning discovers new names. Also drain already watched files whose
+ * change notifications may have been lost. */
+static void in_recover_active(fs_edge_t *edge) {
+    if (!edge->is_file) return;
+    for (act_obj_t *act = edge->active; act && !glbl.GetGlobalInputTermState(); act = act->next) {
+        if (!act->is_symlink) pollFile(act);
+    }
+}
+
 static void ATTR_NONNULL(1) in_processEvent(struct inotify_event *ev) {
     if (ev->mask & IN_Q_OVERFLOW) {
         LogMsg(0, RS_RET_ERR, LOG_WARNING, "imfile: inotify queue overflow, scanning configured files");
         fs_node_walk(runModConf->conf_tree, poll_tree);
+        fs_node_walk(runModConf->conf_tree, in_recover_active);
         goto done;
     }
 
