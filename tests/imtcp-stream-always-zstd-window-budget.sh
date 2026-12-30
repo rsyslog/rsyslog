@@ -9,7 +9,9 @@
 # concurrent second window. An explicit-zero listener holds three simultaneous
 # windows and later completes them. Non-final blocks confirm each reservation
 # before the next phase. Match rejections by peer port and require all seven
-# deliveries, including a replacement on a still-open connection.
+# deliveries, including a replacement on a still-open connection. The reservation
+# is returned shortly after the visible event, so a replacement that was rejected
+# is sent again until TB_TEST_TIMEOUT; a leaked reservation still fails.
 . ${srcdir:=.}/diag.sh init
 require_plugin imtcp
 require_plugin lmzstdw ../runtime
@@ -154,6 +156,59 @@ def hold(sock, header, label):
         raise SystemExit(f"missing reservation marker: {marker}")
 
 
+def rejected(peer, offset):
+    try:
+        with open(diagnostic_path, "rb") as stream:
+            stream.seek(offset)
+            return any(peer in line and b"zstd decoder window budget exhausted" in line for line in stream)
+    except FileNotFoundError:
+        return False
+
+
+def send_when_released(port, frame, path, marker, failure, split=False):
+    # rsyslogd reports the end of a frame or session shortly before it returns
+    # the reservation, so an early attempt may be rejected correctly. Start a
+    # new attempt only after the diagnostic for this very connection: a rejected
+    # frame is never delivered, so no message can show up twice. If the
+    # reservation leaks, every attempt is rejected until the deadline.
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            offset = os.path.getsize(diagnostic_path)
+        except FileNotFoundError:
+            offset = 0
+        sock = connect(port)
+        peer = b"(127.0.0.1:%d), driver=zstd" % sock.getsockname()[1]
+        try:
+            if split:
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                sock.sendall(frame[:2])
+                time.sleep(0.05)
+                sock.sendall(frame[2:])
+            else:
+                sock.sendall(frame)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # closed by a rejection, which the diagnostic confirms
+        while time.monotonic() < deadline:
+            if wait_for(path, marker, time.monotonic() + 0.1):
+                return sock
+            if rejected(peer, offset):
+                break
+        sock.close()
+    raise SystemExit(failure)
+
+
+def complete_when_released(suffix, failure, split=False):
+    return send_when_released(
+        limited_port, complete_frame(control + suffix), output_path, b"window-budget-control" + suffix, failure, split)
+
+
+def hold_when_released(port, header, label, failure):
+    marker = b"window-budget-ready-" + label
+    message = control.replace(b"window-budget-control", marker)
+    return send_when_released(port, header + raw_tail(message, final=False), ready_path, marker, failure)
+
+
 held_one = connect(limited_port)
 hold(held_one, header_1m, b"one")
 held_two = connect(limited_port)
@@ -174,43 +229,30 @@ with connect(default_port) as default_boundary:
 if not wait_for(output_path, b"window-budget-control-default-boundary", time.monotonic() + timeout):
     raise SystemExit("default budget rejected a 64 MiB advertised window")
 
-default_held = connect(default_port)
-hold(default_held, header_64m, b"default")
+default_held = hold_when_released(
+    default_port, header_64m, b"default", "completed boundary frame did not release its reservation")
 with connect(default_port) as default_denied:
     check_rejection(default_denied, header_64m, b"zstd decoder window budget exhausted")
 default_held.close()
 
 # Closing one held session must make exactly one 1 MiB slot reusable. Split the
 # replacement header across writes to exercise fragmented-header retention.
-# Observe EOF processing before opening one replacement. Never replay a
-# probe because a previously accepted message can be delayed in the queue.
+# EOF processing is reported before the session returns its reservation.
 check_rejection(held_one, None, b"zstd stream ended before trailer")
 held_one.close()
-first_completed = connect(limited_port)
-first_completed.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-frame = complete_frame(control + b"-close-release")
-first_completed.sendall(frame[:2])
-time.sleep(0.05)
-first_completed.sendall(frame[2:])
-if not wait_for(output_path, b"window-budget-control-close-release", time.monotonic() + timeout):
-    raise SystemExit("closing an incomplete frame did not release its reservation")
+first_completed = complete_when_released(
+    b"-close-release", "closing an incomplete frame did not release its reservation", split=True)
 
 # Keep the completed TCP connection open. A new frame filling the remaining slot succeeds only
 # if frame completion released the decoder context and reservation.
-with connect(limited_port) as completed_again:
-    completed_again.sendall(complete_frame(control + b"-completion-release"))
-if not wait_for(output_path, b"window-budget-control-completion-release", time.monotonic() + timeout):
-    raise SystemExit("completed frame retained its decoder-window reservation")
+complete_when_released(b"-completion-release", "completed frame retained its decoder-window reservation").close()
 first_completed.close()
 
 # Keep one slot occupied so a leaked reservation blocks the next frame.
-with connect(limited_port) as corrupt:
-    hold(corrupt, header_1m, b"corrupt")
+with hold_when_released(
+        limited_port, header_1m, b"corrupt", "completed frame did not release its reservation after close") as corrupt:
     check_rejection(corrupt, bytes.fromhex("060000"), b"received invalid compressed stream")
-with connect(limited_port) as error_release:
-    error_release.sendall(complete_frame(control + b"-error-release"))
-if not wait_for(output_path, b"window-budget-control-error-release", time.monotonic() + timeout):
-    raise SystemExit("decode failure did not release its decoder-window reservation")
+complete_when_released(b"-error-release", "decode failure did not release its decoder-window reservation").close()
 held_two.close()
 
 # Explicit zero must leave aggregate accounting disabled. Hold three 1 MiB
