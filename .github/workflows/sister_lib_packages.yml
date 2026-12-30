@@ -51,7 +51,8 @@ run-name: >-
           - ubuntu-26.04
           # Run the release check now instead of waiting for the hourly
           # schedule; the library repositories dispatch this when a
-          # release is out.  The other inputs are ignored.
+          # release is out.  The other inputs are ignored.  It runs only
+          # from main, since the check job holds an Actions write token.
           - release-check
       libraries:
         description: >-
@@ -140,6 +141,7 @@ jobs:
     name: check for new library releases
     if: >-
       github.repository == 'rsyslog/rsyslog' &&
+      github.ref == 'refs/heads/main' &&
       (github.event_name == 'schedule' ||
        (github.event_name == 'workflow_dispatch' && inputs.target == 'release-check'))
     runs-on: ubuntu-24.04

@@ -105,9 +105,10 @@ below
   current.  The repository variable `SISTER_LIB_PACKAGES_ENABLED`
   defaults to `true`; `false` pauses the check.
 - Release trigger from the library repositories: a dispatch with
-  `target=release-check` runs the same release check at once.  librelp,
+  `target=release-check` runs the same release check at once (only on
+  `main`; dispatched on another branch, it runs nothing).  librelp,
   libfastjson and liblognorm send it when a release is published (their
-  workflow `package-archive.yml` waits up to an hour for the `.sha256`
+  workflow `package_archive.yml` waits up to an hour for the `.sha256`
   asset first); libestr and liblogging, released as tags only, send it
   when a `v*` tag is pushed.  Without the token the library workflow
   only logs a notice and the hourly check picks the release up.
