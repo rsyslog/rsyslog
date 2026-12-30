@@ -321,6 +321,9 @@ that frontend. Neither regression starts a negative-period input thread.
   noticed while other deleted files wait for their release.
 - `tests/imfile-deleted-files-reappear.sh` and its YAML companion: files and
   links that reappear are read while the deleted ones wait for their release.
+- `tests/imfile-maxlines-maxbytes-per-minute.sh` and its YAML companion: the
+  line and byte budgets restart together. The helper itself is checked in
+  `tests/unit/imfile_path_test.c`.
 
 ## imdtls session end
 

@@ -133,15 +133,7 @@ static sbool bRemovalScan = 0;
     #define GLOB_BRACE 0
 #endif
 
-typedef struct per_minute_rate_limit_s per_minute_rate_limit_t;
-
-struct per_minute_rate_limit_s {
-    uint64_t maxBytesPerMinute;
-    uint32_t maxLinesPerMinute;
-    uint64_t bytesThisMinute; /* bytes sent so far this minute */
-    uint32_t linesThisMinute; /* lines sent to far this minute */
-    time_t rateLimitingMinute; /* minute we are currently rate limiting for */
-};
+#include "imfile_minute.h"
 
 static struct configSettings_s {
     uchar *pszFileName;
@@ -1575,30 +1567,15 @@ static uchar *ATTR_NONNULL(1, 2)
 
 static rsRetVal checkPerMinuteRateLimits(per_minute_rate_limit_t *per_minute_rate_limits, const size_t msgLen) {
     DEFiRet;
-    time_t current_minute = time(NULL) / 60;
+    imfile_start_minute(per_minute_rate_limits, time(NULL) / 60);
     if (per_minute_rate_limits->maxBytesPerMinute) {
-        if (per_minute_rate_limits->rateLimitingMinute == current_minute) {
-            per_minute_rate_limits->bytesThisMinute += msgLen;
-            /* if we would breach our rate limit then do not send the message. */
-            if (per_minute_rate_limits->bytesThisMinute > per_minute_rate_limits->maxBytesPerMinute) {
-                ABORT_FINALIZE(RS_RET_RATE_LIMITED);
-            }
-        } else {
-            per_minute_rate_limits->rateLimitingMinute = current_minute;
-            per_minute_rate_limits->bytesThisMinute = msgLen; /* Update count as message will be sent */
-        }
+        per_minute_rate_limits->bytesThisMinute += msgLen;
+        if (per_minute_rate_limits->bytesThisMinute > per_minute_rate_limits->maxBytesPerMinute)
+            ABORT_FINALIZE(RS_RET_RATE_LIMITED);
     }
     if (per_minute_rate_limits->maxLinesPerMinute) {
-        if (per_minute_rate_limits->rateLimitingMinute == current_minute) {
-            per_minute_rate_limits->linesThisMinute++;
-            /* if we would breach our rate limit then do not send the message. */
-            if (per_minute_rate_limits->linesThisMinute > per_minute_rate_limits->maxLinesPerMinute) {
-                ABORT_FINALIZE(RS_RET_RATE_LIMITED);
-            }
-        } else {
-            per_minute_rate_limits->rateLimitingMinute = current_minute;
-            per_minute_rate_limits->linesThisMinute = 1; /* Update count as message will be sent */
-        }
+        if (++per_minute_rate_limits->linesThisMinute > per_minute_rate_limits->maxLinesPerMinute)
+            ABORT_FINALIZE(RS_RET_RATE_LIMITED);
     }
 finalize_it:
     RETiRet;

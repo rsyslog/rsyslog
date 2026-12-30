@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "imfile_path.h"
+#include "imfile_minute.h"
 
 static int expect_parent(const char *const path, const char *const expected_parent) {
     const char *parent_path = NULL;
@@ -37,6 +38,15 @@ static int expect_no_parent(const char *const path) {
 }
 
 int main(void) {
+    /* imfile_minute.h (ANT-2026-NLEGXIUW), kept here with the other imfile
+     * helper checks: both counters survive within a minute and reset
+     * together on rollover; before, the byte check moved the minute first,
+     * so the line count of the previous minute was never reset. */
+    per_minute_rate_limit_t limits = {100, 2, 99, 2, 1};
+    imfile_start_minute(&limits, 1);
+    if (limits.bytesThisMinute != 99 || limits.linesThisMinute != 2) return 1;
+    imfile_start_minute(&limits, 2);
+    if (limits.bytesThisMinute || limits.linesThisMinute || limits.rateLimitingMinute != 2) return 1;
     /* This is the exact boundary that used to produce an empty parent, along
      * with nested, relative, root, and slash-free paths to pin path semantics.
      * The oracle is the returned parent slice; no filesystem state is needed.

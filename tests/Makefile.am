@@ -3066,6 +3066,8 @@ TESTS_IMFILE = \
 	yaml-imfile-deleted-files-reappear.sh \
 	imfile-deleted-files-rotation.sh \
 	yaml-imfile-deleted-files-rotation.sh \
+	imfile-maxlines-maxbytes-per-minute.sh \
+	yaml-imfile-maxlines-maxbytes-per-minute.sh \
 	imfile-symlink-ext-tmp-dir-tree.sh \
 	imfile-logrotate.sh \
 	imfile-logrotate-async.sh \

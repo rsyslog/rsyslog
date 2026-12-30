@@ -262,6 +262,7 @@ skip yaml-imfile-readmode2-empty-replacement.sh
 # imfile, YAML frontends: the imfile-* family is skipped above as well.
 skip yaml-imfile-deleted-files-rotation.sh
 skip yaml-imfile-deleted-files-reappear.sh
+skip yaml-imfile-maxlines-maxbytes-per-minute.sh
 
 # Descriptors of the rotation command: read from Linux /proc.
 skip omfile-sizelimitcmd-closefds.sh
