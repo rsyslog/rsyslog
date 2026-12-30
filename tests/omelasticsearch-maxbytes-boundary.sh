@@ -7,9 +7,12 @@
 # duration stats. The local HTTP endpoint records every bulk body. The oracle
 # proves that fixed bulk metadata is included in the size estimate: two records
 # must be split at the configured boundary. It also proves the impstats request
-# count and min/mean/max invariants: the helper deliberately delays the first
-# response, so the oracle requires distinct extrema without relying on host
-# scheduling. An oversized first record must produce one request, not an empty
+# count and min/mean/max invariants: the helper delays the first response by at
+# least 40 ms and the second one by at least 5 ms. A busy host can only make
+# them longer, so the oracle uses these values as lower limits. It does not
+# compare the two durations. Instead, minimum and maximum of a record with both
+# requests must add up to its total, which fails if one of them is wrong. An
+# oversized first record must produce one request, not an empty
 # flush followed by that record. The helper writes its port only after bind and
 # is terminated during test cleanup.
 . ${srcdir:=.}/diag.sh init
@@ -69,8 +72,7 @@ class Handler(BaseHTTPRequestHandler):
         operation = "index"
         if body:
             operation = next(iter(json.loads(body.splitlines()[0])))
-        # Give the two boundary-split requests distinct, deterministic transfer
-        # durations so the min/max counters must observe different values.
+        # Give the two boundary-split requests different minimum durations.
         time.sleep(0.040 if Handler.post_count == 1 else 0.005)
         self.send_json({
             "errors": False,
@@ -160,8 +162,17 @@ count = sum(record["requests.count"] for record in stats)
 total = sum(record["requests.time_ms"] for record in stats)
 minimum = min(record["requests.time_ms.min"] for record in stats)
 maximum = max(record["requests.time_ms.max"] for record in stats)
-if count != 2 or total < count or not 1 <= minimum < maximum <= total or maximum - minimum < 20:
-    raise SystemExit(f"invalid request-duration stats: {stats}")
+valid = count == 2 and minimum >= 5 and maximum >= 40
+for record in stats:
+    # The requests may be reported in one interval or in two.
+    expected = record["requests.time_ms.max"]
+    if record["requests.count"] == 2:
+        expected += record["requests.time_ms.min"]
+    elif record["requests.time_ms.min"] != record["requests.time_ms.max"]:
+        valid = False
+    valid = valid and record["requests.time_ms"] == expected
+if not valid:
+    raise SystemExit(f"invalid request-duration stats (total {total} ms): {stats}")
 PY
 if [ $? -ne 0 ]; then
 	error_exit 1
