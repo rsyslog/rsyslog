@@ -218,6 +218,10 @@ skip yaml-omczmq-template-teardown.sh
 skip czmq-curveclient-setup.sh
 skip yaml-czmq-curveclient-setup.sh
 
+# omamqp1 peer that starts own links: needs qpid-proton, covered on Linux.
+skip omamqp1-foreign-link.sh
+skip yaml-omamqp1-foreign-link.sh
+
 # impstats report content: not platform-specific, covered on Linux.
 skip stats-prometheus-help-utf8.sh
 skip yaml-stats-prometheus-help-utf8.sh

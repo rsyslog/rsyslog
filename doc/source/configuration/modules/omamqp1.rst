@@ -26,6 +26,24 @@ Notable Features
 - :ref:`omamqp1-interoperability`
 
 
+Notes for operators
+===================
+
+omamqp1 only sends. It uses one session and one link. If the peer opens a session
+or a link of its own on this connection, omamqp1 logs
+"unexpected session, link or delivery on sender connection", disconnects and
+connects again later.
+
+.. versionchanged:: 8.2702.0
+   Before, such links were accepted, and messages sent there stayed in memory.
+
+.. warning::
+
+   As long as a peer does this, no messages are delivered to it. They stay in the
+   queue of the action, which can fill up. Configure the broker so that it does
+   not open own links on this connection.
+
+
 Configuration Parameters
 ========================
 

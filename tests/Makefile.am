@@ -3290,6 +3290,12 @@ TESTS_OMAMQP1 = \
 	omamqp1-basic.sh \
 	omamqp1-load.sh
 
+TESTS_OMAMQP1_FOREIGN_LINK = \
+	omamqp1-foreign-link.sh
+
+TESTS_OMAMQP1_FOREIGN_LINK_YAML = \
+	yaml-omamqp1-foreign-link.sh
+
 TESTS_OMAMQP1_VALGRIND = \
 	omamqp1-basic-vg.sh
 
@@ -3584,6 +3590,8 @@ EXTRA_DIST += $(TESTS_IMKUBERNETES)
 EXTRA_DIST += $(TESTS_IMTUXEDOULOG)
 EXTRA_DIST += $(TESTS_IMTUXEDOULOG_VALGRIND)
 EXTRA_DIST += $(TESTS_OMAMQP1)
+EXTRA_DIST += $(TESTS_OMAMQP1_FOREIGN_LINK) $(TESTS_OMAMQP1_FOREIGN_LINK_YAML)
+EXTRA_DIST += amqp-hostile-peer.py
 EXTRA_DIST += $(TESTS_OMAMQP1_VALGRIND)
 EXTRA_DIST += $(TESTS_SRV_DISCOVERY)
 
@@ -5583,6 +5591,10 @@ endif
 
 if ENABLE_OMAMQP1
 TESTS += $(TESTS_OMAMQP1)
+TESTS += $(TESTS_OMAMQP1_FOREIGN_LINK)
+if HAVE_LIBYAML
+TESTS += $(TESTS_OMAMQP1_FOREIGN_LINK_YAML)
+endif # HAVE_LIBYAML
 if HAVE_VALGRIND
 TESTS += $(TESTS_OMAMQP1_VALGRIND)
 endif
@@ -5914,3 +5926,24 @@ liboverride_ossl_send_retry_la-override_ossl_send_retry.lo: override_ossl_send_r
 	$(AM_V_CC)$(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) --mode=compile \
 		$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(OPENSSL_CFLAGS) \
 		$(filter-out -fsanitize=%,$(CFLAGS)) -c -o $@ $(srcdir)/override_ossl_send_retry.c
+
+if ENABLE_IMPCAP
+check_PROGRAMS += runtime_unit_impcap_payload
+TESTS += runtime_unit_impcap_payload
+runtime_unit_impcap_payload_SOURCES = unit/impcap_payload_test.c \
+    ../contrib/impcap/arp_parser.c \
+    ../contrib/impcap/dns_parser.c \
+    ../contrib/impcap/eth_parser.c \
+    ../contrib/impcap/ftp_parser.c \
+    ../contrib/impcap/http_parser.c \
+    ../contrib/impcap/icmp_parser.c \
+    ../contrib/impcap/ipv4_parser.c \
+    ../contrib/impcap/ipv6_parser.c \
+    ../contrib/impcap/ipx_parser.c \
+    ../contrib/impcap/llc_parser.c \
+    ../contrib/impcap/smb_parser.c \
+    ../contrib/impcap/tcp_parser.c \
+    ../contrib/impcap/udp_parser.c
+runtime_unit_impcap_payload_CPPFLAGS = $(runtime_unit_linkedlist_CPPFLAGS)
+runtime_unit_impcap_payload_LDADD = $(LIBFASTJSON_LIBS) $(PTHREADS_LIBS) $(SOL_LIBS)
+endif # ENABLE_IMPCAP

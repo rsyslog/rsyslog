@@ -74,6 +74,7 @@
 #include "template.h"
 #include "timezones.h"
 #include "ratelimit.h"
+#include "atomic.h"
 #include "translate.h"
 #ifdef HAVE_LIBYAML
     #include "yamlconf.h"
@@ -1953,8 +1954,9 @@ static rsRetVal load(rsconf_t **cnf, uchar *confFile) {
         FINALIZE;
     }
 
-    /* all OK, pass loaded conf to caller */
-    *cnf = loadConf;
+    /* all OK, pass loaded conf to caller. Threads of modules that were started
+     * during the load may already log and read it, see errmsg.c. */
+    PREFER_STORE_PTR(cnf, loadConf);
     /* Keep loadConf valid until activation. If the config system is ever
      * extended beyond a single in-flight load and explicit config context is
      * threaded through all load-time helpers, reconsider clearing it here.

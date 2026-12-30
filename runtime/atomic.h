@@ -123,6 +123,9 @@
      */
     #define PREFER_ATOMIC_INC(data) ((void)__atomic_fetch_add(&(data), 1, __ATOMIC_RELAXED))
     #define PREFER_LOAD_INT(data) ((int)__atomic_load_n((data), __ATOMIC_RELAXED))
+    /* publish a pointer together with the object it points to */
+    #define PREFER_LOAD_PTR(data) (__atomic_load_n((data), __ATOMIC_ACQUIRE))
+    #define PREFER_STORE_PTR(data, val) ((void)__atomic_store_n((data), (val), __ATOMIC_RELEASE))
     #define PREFER_FETCH_32BIT(data) ((unsigned)__atomic_load_n(&(data), __ATOMIC_RELAXED))
     #define PREFER_STORE_INT(data, val) ((void)__atomic_store_n((data), (val), __ATOMIC_RELAXED))
     #define PREFER_STORE_0_TO_INT(data) ((void)__atomic_store_n((data), 0, __ATOMIC_RELAXED))
@@ -327,6 +330,8 @@ static inline int ATOMIC_CAS_PTR(void **data, void *oldVal, void *newVal, pthrea
 
     #define PREFER_ATOMIC_INC(data) ((void)++data)
     #define PREFER_LOAD_INT(data) (*(data))
+    #define PREFER_LOAD_PTR(data) (*(data))
+    #define PREFER_STORE_PTR(data, val) (*(data) = (val))
     /* Caller passes the scalar object, not its address. No-atomic builds deliberately
      * use a plain read for these weak flags/counters where a racy value is acceptable.
      */

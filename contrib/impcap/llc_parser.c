@@ -101,6 +101,7 @@ data_ret_t *llc_parse(const uchar *packet, int pktSize, struct json_object *jpar
         uint16_t ethType = packet[headerLen + 3] << 8 | packet[headerLen + 4];
         json_object_object_add(jparent, "SNAP_oui", json_object_new_int(orgCode));
         json_object_object_add(jparent, "SNAP_ethType", json_object_new_int(ethType));
+        headerLen += 5; /* OUI and protocol identifier precede the payload. */
         return eth_proto_parse(ethType, packet + headerLen, pktSize - headerLen, jparent);
     }
     if (dsap == 0x06 && ssap == 0x06 && ctrl == 0x03) {

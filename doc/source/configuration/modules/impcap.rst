@@ -254,3 +254,22 @@ Supported interface types
 
 Impcap currently supports IEEE 802.3 Ethernet link-layer type interfaces.
 Please contact the maintainer if you need a different interface type !
+
+Payload and padding
+===================
+
+Ethernet fills short frames up with padding. Impcap uses the length fields of the
+packet to separate it from the payload in ``$!data`` and ``net_bytes_data``. If a
+protocol has no usable length field, a remainder that consists only of zeros is
+taken for padding.
+
+.. versionchanged:: 8.2702.0
+   Before, impcap looked only at the first byte. Payload that started with a zero
+   byte was missing, and padding after a short payload was reported as payload.
+   For LLC frames with a SNAP header, the fields of the inner protocol were
+   missing. Check filters that use the size or the content of short packets.
+
+.. warning::
+
+   Packet content and length fields come from the network and can be forged. Do
+   not take them for trusted data.

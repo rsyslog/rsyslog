@@ -291,6 +291,10 @@ data_ret_t *ipv6_parse(const uchar *packet, int pktSize, struct json_object *jpa
 
     packet += sizeof(ipv6_header_t);
     pktSize -= sizeof(ipv6_header_t);
+    /* A payload length of 0 is used by jumbograms and by BIG TCP GSO frames
+     * seen on taps: then the captured length is all there is. */
+    const int declared = ntohs(ipv6_header->dataLength);
+    if (declared > 0 && declared < pktSize) pktSize = declared;
 
     DBGPRINTF("beginning ext headers scan\n");
     uint8_t hasNext = 1;

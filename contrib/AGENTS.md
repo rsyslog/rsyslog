@@ -83,3 +83,8 @@ exact message bytes against ordinary-space and dedup-off controls.
   cleanly. With `abortOnUncleanConfig="on"`, a missing qpid-proton link
   causes startup to fail. No AMQP broker is needed because the test configures
   no omamqp1 action.
+- `runtime_unit_impcap_payload` (`tests/unit/impcap_payload_test.c`) checks the
+  payload boundaries of the impcap parsers with in-memory frames.
+- `tests/omamqp1-foreign-link.sh` and its YAML companion check that omamqp1
+  disconnects a peer that starts own links. `tests/amqp-hostile-peer.py` acts as
+  the peer, no AMQP broker is needed (python3).
