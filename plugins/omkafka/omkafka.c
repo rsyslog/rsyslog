@@ -1861,11 +1861,17 @@ BEGINfreeInstance
     failedmsg_entry *fmsgEntry1;
     failedmsg_entry *fmsgEntry2;
     stopPollCallbackThread(pData);
-    if (pData->fdErrFile != -1) close(pData->fdErrFile);
-    if (pData->fdStatsFile != -1) close(pData->fdStatsFile);
-    /* Closing Kafka first! */
     pthread_rwlock_wrlock(&pData->rkLock);
+    /* Final delivery and statistics callbacks can still write during close. */
     closeKafka(pData);
+    if (pData->fdErrFile != -1) {
+        close(pData->fdErrFile);
+        pData->fdErrFile = -1;
+    }
+    if (pData->fdStatsFile != -1) {
+        close(pData->fdStatsFile);
+        pData->fdStatsFile = -1;
+    }
     if (pData->dynaTopic && pData->dynCache != NULL) {
         free(pData->dynCache);
         pData->dynCache = NULL;

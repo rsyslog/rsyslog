@@ -197,6 +197,8 @@ skip yaml-imkafka-json-split-*
 # platform-independent module logic, covered on Linux.
 skip omkafka-failedmsg-configcheck.sh
 skip yaml-omkafka-failedmsg-configcheck.sh
+skip omkafka-shutdown-reports.sh
+skip yaml-omkafka-shutdown-reports.sh
 
 # mmsnareparse cost for long descriptions: time ratio, covered on Linux.
 skip mmsnareparse-linear-scan.sh
