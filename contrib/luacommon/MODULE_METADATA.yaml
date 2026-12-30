@@ -1,0 +1,13 @@
+support_status: contributor-supported
+maturity_level: fresh
+primary_contact: "GitHub Discussions & Issues <https://github.com/rsyslog/rsyslog/discussions>"
+last_reviewed: 2026-12-18
+build_dependencies:
+  - "Lua 5.3, 5.4 or 5.5 development headers and library, found with pkg-config lua"
+runtime_dependencies: []
+ci_targets: []
+documentation: []
+notes:
+  - "Convenience library for Lua-based modules, not a loadable module: it is linked into each module that uses it (mmlua)."
+  - "It is built and tested through its users: see contrib/mmlua/MODULE_METADATA.yaml for the tests."
+  - "Value conversion between JSON and Lua, Lua state creation (full or reduced library set), search paths, source cache with its own require() searcher, error file shared by the workers."

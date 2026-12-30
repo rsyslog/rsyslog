@@ -47,6 +47,7 @@ RUN	dnf -y install \
 	libzstd-devel \
 	logrotate \
 	lsof \
+	lua-devel \
 	make \
 	mbedtls-devel \
 	mongo-c-driver \
@@ -259,6 +260,7 @@ ENV RSYSLOG_CONFIGURE_OPTIONS \
 	--enable-mmjsonparse \
 	--enable-imkubernetes \
 	--enable-mmkubernetes \
+	--enable-mmlua \
 	--enable-mmnormalize \
 	--enable-mmpstrucdata \
 	--enable-mmrm1stspace \

@@ -40,6 +40,7 @@ RUN 	apt-get update && \
 	libgnutls28-dev \
 	libhiredis-dev \
 	libkrb5-dev \
+	liblua5.4-dev \
 	liblz4-dev \
 	libmaxminddb-dev \
 	libmbedtls-dev \
@@ -360,6 +361,7 @@ ENV RSYSLOG_CONFIGURE_OPTIONS=" \
 	--enable-imkubernetes \
 	--enable-mmkubernetes \
 	--enable-mmleefparse \
+	--enable-mmlua \
 	--enable-mmnormalize \
 	--enable-mmpstrucdata \
 	--enable-mmrm1stspace \
