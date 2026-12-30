@@ -651,6 +651,8 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	omfwd-tcp-sendtimeout.sh \
 	omfwd-tcp-user-timeout.sh \
 	yaml-omfwd-tcp-user-timeout.sh \
+	omfwd-rebind-on-hup.sh \
+	yaml-omfwd-rebind-on-hup.sh \
 	omfwd-subtree-tpl.sh \
 	omfwd-errfile-maxsize.sh \
 	omfwd-errfile-maxsize-filled.sh \

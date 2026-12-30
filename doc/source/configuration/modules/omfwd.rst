@@ -823,6 +823,18 @@ compression context. This can be used as a practical mitigation when long-lived
 compressed streams are acceptable operationally but should not keep one
 compression history indefinitely.
 
+To reconnect on request instead, see ``rebindOnHup``.
+
+
+rebindOnHup
+^^^^^^^^^^^
+
+.. include:: ../../reference/parameters/omfwd-rebindonhup.rst
+   :start-after: .. summary-start
+   :end-before: .. summary-end
+
+See :ref:`param-omfwd-rebindonhup` for full details.
+
 
 KeepAlive
 ^^^^^^^^^

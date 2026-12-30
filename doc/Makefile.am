@@ -1089,6 +1089,7 @@ EXTRA_DIST = \
     source/reference/parameters/omelasticsearch-writeoperation.rst \
     source/reference/parameters/omfwd-compression-driver.rst \
     source/reference/parameters/omfwd-ratelimit-name.rst \
+    source/reference/parameters/omfwd-rebindonhup.rst \
     source/reference/parameters/omfwd-tcp-user-timeout.rst \
     source/reference/parameters/omfile-addlf.rst \
     source/reference/parameters/omfile-asyncwriting.rst \

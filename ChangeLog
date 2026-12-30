@@ -1,6 +1,14 @@
 --------------------------------------------------------------------------------------
 Scheduled Release 8.2702.0 (aka 2027.02) 2027-02-16
 
+- 2026-12-30: omfwd: add rebindOnHup to reconnect on HUP
+  With the new action parameter rebindOnHup="on", a HUP makes omfwd drop
+  its connections (TCP) or sockets (UDP), resolve the target names again
+  and connect anew before the next messages are sent. This permits to
+  follow DNS changes and to redistribute load without a restart. Default
+  is off: a HUP still does not affect omfwd connections.
+  Closes https://github.com/rsyslog/rsyslog/issues/2199
+
 - 2026-12-26: omelasticsearch: add dynErrorFile for template-based error files
   The errorFile name can now be built from a template per message, like
   dynSearchIndex does for the index, e.g. one error file per index or
