@@ -262,6 +262,14 @@ transitions, segment-ID reservations, pre-delete publication, and clean shutdown
 still force state updates. Setting ``queue.syncQueueFiles="on"`` additionally
 synchronizes ordinary segment and checkpoint writes, at a throughput cost.
 
+.. warning::
+
+   If the message variables (``$!`` and ``$.``) of a stored record cannot be
+   parsed, rsyslog logs an error and processes the message without them.
+   Filters that use ``$!`` or ``$.`` then do not match, so the message can take
+   another path through the rules. Watch the error log for this. Before version
+   8.2702.0 the whole record was dropped.
+
 Before committed segments are unlinked, their range and conservative byte/count
 accounting are recorded durably. Interrupted or transiently failed deletion is
 retried idempotently by queue workers after restart; startup itself does not scan

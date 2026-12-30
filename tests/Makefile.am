@@ -302,6 +302,7 @@ TESTS_SEGMENTED_DISK_QUEUE = \
 	segmented-diskqueue-rfc5424.sh \
 	segmented-diskqueue-cee.sh \
 	segmented-diskqueue-deep-json.sh \
+	segmented-diskqueue-unparsable-vars.sh \
 	segmented-diskqueue-fromhost-port.sh \
 	diskqueue-scope-main.sh \
 	diskqueue-scope-ruleset.sh \

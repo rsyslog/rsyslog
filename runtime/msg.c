@@ -77,6 +77,7 @@
 #include <assert.h>
 #include <ctype.h>
 #include <limits.h>
+#include <math.h>
 #include <stdint.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -5309,6 +5310,24 @@ finalize_it:
 #endif
 
 
+/* Create a JSON number from a double for which there is no source text.
+ * libfastjson prints such an object with "%.17g" and appends ".0" when the
+ * value is integral. From 1e17 on "%.17g" uses exponent notation, so the
+ * result (e.g. "1e+17.0") is not valid JSON: receivers reject it, and so does
+ * our own parser when the message is read back from a queue file. For these
+ * values the text is provided here; the longest one, "-1.7976931348623157e+308",
+ * has 24 characters.
+ */
+struct json_object *jsonNewDouble(const double d) {
+    char text[32];
+
+    if (isfinite(d) && fabs(d) >= 1e17) {
+        snprintf(text, sizeof(text), "%.17g", d);
+        return json_object_new_double_s(d, text);
+    }
+    return json_object_new_double(d);
+}
+
 /* Returns NULL for a NULL (JSON null) source and on allocation failure, so
  * a NULL result for a non-NULL source always means out of memory. Every
  * failure libfastjson reports turns the whole copy into NULL; a failed key
@@ -5325,7 +5344,7 @@ struct json_object *jsonDeepCopy(struct json_object *src) {
             dst = json_object_new_boolean(json_object_get_boolean(src));
             break;
         case json_type_double:
-            dst = json_object_new_double(json_object_get_double(src));
+            dst = jsonNewDouble(json_object_get_double(src));
             break;
         case json_type_int:
             dst = json_object_new_int64(json_object_get_int64(src));
