@@ -851,6 +851,7 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	imjournal_ratelimit_name.sh \
 	imklog_ratelimit_name.sh \
 	imuxsock_ratelimit_name.sh \
+	yaml-imuxsock_ratelimit_name.sh \
 	asynwr_simple.sh \
 	asynwr_simple_2.sh \
 	asynwr_timeout.sh \
@@ -1489,7 +1490,8 @@ TESTS_RATELIMIT = \
 	omfwd_ratelimit_name.sh \
 	omelasticsearch_ratelimit_name.sh \
 	imklog_ratelimit_name.sh \
-	imuxsock_ratelimit_name.sh
+	imuxsock_ratelimit_name.sh \
+	yaml-imuxsock_ratelimit_name.sh
 
 TESTS_RATELIMIT_YAML = \
 	imudp-persource-ratelimit-policy.sh \

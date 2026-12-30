@@ -489,8 +489,8 @@ static rsRetVal addListner(instanceConf_t *inst) {
         CHKiRet(ratelimitNew(&listeners[nfd].dflt_ratelimiter, "imuxsock", NULL));
         ratelimitSetLinuxLike(listeners[nfd].dflt_ratelimiter, listeners[nfd].ratelimitInterval,
                               listeners[nfd].ratelimitBurst);
+        ratelimitSetSeverity(listeners[nfd].dflt_ratelimiter, listeners[nfd].ratelimitSev);
     }
-    ratelimitSetSeverity(listeners[nfd].dflt_ratelimiter, listeners[nfd].ratelimitSev);
     nfd++;
 
 finalize_it:
@@ -1340,8 +1340,8 @@ static rsRetVal activateListeners(void) {
             CHKiRet(ratelimitNew(&listeners[0].dflt_ratelimiter, "imuxsock", NULL));
             ratelimitSetLinuxLike(listeners[0].dflt_ratelimiter, listeners[0].ratelimitInterval,
                                   listeners[0].ratelimitBurst);
+            ratelimitSetSeverity(listeners[0].dflt_ratelimiter, listeners[0].ratelimitSev);
         }
-        ratelimitSetSeverity(listeners[0].dflt_ratelimiter, listeners[0].ratelimitSev);
     }
 
 #ifdef HAVE_LIBSYSTEMD
@@ -1418,6 +1418,7 @@ ENDbeginCnfLoad
 BEGINsetModCnf
     struct cnfparamvals *pvals = NULL;
     int i;
+    int bSysSockSevSet = 0;
     CODESTARTsetModCnf;
     pvals = nvlstGetParams(lst, &modpblk, NULL);
     if (pvals == NULL) {
@@ -1464,6 +1465,7 @@ BEGINsetModCnf
             loadModConf->ratelimitBurstSysSock = (int)pvals[i].val.d.n;
         } else if (!strcmp(modpblk.descr[i].name, "syssock.ratelimit.severity")) {
             loadModConf->ratelimitSeveritySysSock = (int)pvals[i].val.d.n;
+            bSysSockSevSet = 1;
         } else if (!strcmp(modpblk.descr[i].name, "syssock.ratelimit.name")) {
             CHKmalloc(loadModConf->pszRatelimitNameSysSock = (uchar *)es_str2cstr(pvals[i].val.d.estr, NULL));
         } else {
@@ -1479,6 +1481,12 @@ BEGINsetModCnf
             LogError(0, RS_RET_INVALID_PARAMS,
                      "imuxsock: syssock.ratelimit.name is mutually exclusive with "
                      "syssock.ratelimit.interval and syssock.ratelimit.burst - using syssock.ratelimit.name");
+        }
+        /* a warning, not an error: up to 8.2612 this combination was accepted */
+        if (bSysSockSevSet) {
+            LogMsg(0, RS_RET_INVALID_PARAMS, LOG_WARNING,
+                   "imuxsock: syssock.ratelimit.severity is ignored, because syssock.ratelimit.name "
+                   "is set - set the severity in the ratelimit() object");
         }
     } else {
         if (loadModConf->ratelimitIntervalSysSock == -1) loadModConf->ratelimitIntervalSysSock = DFLT_ratelimitInterval;
@@ -1499,6 +1507,7 @@ BEGINnewInpInst
     instanceConf_t *inst;
     int haveSocketParam;
     int i;
+    int bSevSet = 0;
     CODESTARTnewInpInst;
     DBGPRINTF("newInpInst (imuxsock)\n");
 
@@ -1566,6 +1575,7 @@ BEGINnewInpInst
             inst->ratelimitBurst = (int)pvals[i].val.d.n;
         } else if (!strcmp(inppblk.descr[i].name, "ratelimit.severity")) {
             inst->ratelimitSeverity = (int)pvals[i].val.d.n;
+            bSevSet = 1;
         } else if (!strcmp(inppblk.descr[i].name, "ratelimit.name")) {
             CHKmalloc(inst->pszRatelimitName = (uchar *)es_str2cstr(pvals[i].val.d.estr, NULL));
         } else {
@@ -1581,6 +1591,12 @@ BEGINnewInpInst
             LogError(0, RS_RET_INVALID_PARAMS,
                      "imuxsock: ratelimit.name is mutually exclusive with "
                      "ratelimit.interval and ratelimit.burst - using ratelimit.name");
+        }
+        /* a warning, not an error: up to 8.2612 this combination was accepted */
+        if (bSevSet) {
+            LogMsg(0, RS_RET_INVALID_PARAMS, LOG_WARNING,
+                   "imuxsock: ratelimit.severity is ignored, because ratelimit.name is set - "
+                   "set the severity in the ratelimit() object");
         }
     } else {
         if (inst->ratelimitInterval == -1) inst->ratelimitInterval = DFLT_ratelimitInterval;

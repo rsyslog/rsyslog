@@ -29,6 +29,10 @@ Description
 -----------
 Specifies the severity of messages that shall be rate-limited.
 
+This parameter is ignored when ``syssock.ratelimit.name`` is set; the named rate
+limit's own ``severity`` setting applies then. If both are set, rsyslog logs a
+warning.
+
 .. seealso::
 
    https://en.wikipedia.org/wiki/Syslog#Severity_level
