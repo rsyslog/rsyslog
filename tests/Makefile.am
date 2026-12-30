@@ -617,6 +617,8 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	mmexternal-set-msg-null-crash.sh \
 	mmexternal-set-syslogtag-null-crash.sh \
 	mmexternal-set-prop-longer.sh \
+	mmexternal-non-object-reply.sh \
+	yaml-mmexternal-non-object-reply.sh \
 	mmexternal-interface-output-none.sh \
 	mmexternal-single-instance.sh \
 	mmexternal-reply-eof.sh \
@@ -997,7 +999,11 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	rscript_is_time.sh \
 	rscript_is_in_subnet.sh \
 	rscript_script_error.sh \
+	rscript_script_error_worker.sh \
+	yaml-rscript_script_error_worker.sh \
+	rscript_script_error-batch.sh \
 	rscript_parse_json.sh \
+	rscript_foreach_cleanup.sh \
 	rscript_parse_json_issue.sh \
 	rscript_previous_action_suspended.sh \
 	rscript_str2num_negative.sh \
@@ -1163,6 +1169,7 @@ TESTS_DEFAULT_VALGRIND = \
 	rscript_get_property-vg.sh \
 	prop-jsonmesg-vg.sh \
 	mmexternal-InvldProg-vg.sh \
+	mmexternal-non-object-reply-vg.sh \
 	internal-errmsg-memleak-vg.sh \
 	glbl-oversizeMsg-log-vg.sh \
 	rscript_set_memleak-vg.sh \
@@ -2572,6 +2579,8 @@ TESTS_MMJSONPARSE_IMFILE = \
 TESTS_MMJSONPARSE_PART2 = \
 	stop_when_array_has_element.sh \
 	json_null_array.sh \
+	json_null_array_last.sh \
+	yaml-json_null_array_last.sh \
 	json_null.sh \
         json_var_cmpr.sh \
         json_var_case.sh
@@ -5639,6 +5648,7 @@ EXTRA_DIST += \
 	testsuites/mmexternal-single-instance-bin.sh \
 	testsuites/mmexternal-null-prop-bin.sh \
 	testsuites/mmexternal-longer-prop-bin.sh \
+	testsuites/mmexternal-non-object-reply-bin.sh \
 	testsuites/mmexternal-too-long-reply-bin.sh \
 	testsuites/mmexternal-trickle-no-lf.sh \
 	testsuites/mmsnareparse/sample-custom-pattern.data \

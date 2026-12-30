@@ -432,7 +432,8 @@ static rsRetVal ATTR_NONNULL() execForeach(struct cnfstmt *const stmt, smsg_t *c
         DBGPRINTF("foreach loop skipped, as object to iterate upon is empty or is not an array\n");
         FINALIZE;
     }
-    CHKiRet(msgDelJSON(pMsg, (uchar *)stmt->d.s_foreach.iter->var));
+    /* The loop body may already have removed the iterator. */
+    (void)msgDelJSON(pMsg, (uchar *)stmt->d.s_foreach.iter->var);
 
 finalize_it:
     if (arr != NULL) json_object_put(arr);
@@ -656,6 +657,8 @@ static rsRetVal processBatch(batch_t *pBatch, wti_t *pWti) {
         pMsg = pBatch->pElem[i].pMsg;
         DBGPRINTF("processBATCH: next msg %d: %.128s\n", i, pMsg->pszRawMsg);
         pRuleset = (pMsg->pRuleset == NULL) ? runConf->rulesets.pDflt : pMsg->pRuleset;
+        /* Script status belongs to this message, even when reusing a worker. */
+        wtiSetScriptErrno(pWti, RS_SCRIPT_EOK);
         localRet = scriptExec(pRuleset->root, pMsg, pWti);
         /* the most important case here is that processing may be aborted
          * due to pbShutdownImmediate, in which case we MUST NOT flag this

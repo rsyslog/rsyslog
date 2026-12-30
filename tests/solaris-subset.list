@@ -231,10 +231,23 @@ skip yaml-imtcp-impstats-senders-queue-full.sh
 # stays enabled.
 skip yaml-propfilt-regex-invalid-once.sh
 
+# script_error() per message, YAML frontend: the RainerScript test stays
+# enabled.
+skip yaml-rscript_script_error_worker.sh
+
+# foreach over an array that ends with null, YAML frontend: the RainerScript
+# test stays enabled.
+skip yaml-json_null_array_last.sh
+
 # mmexternal reply that replaces PROCID and MSGID: memory check whose real
 # oracle is the sanitizer lane on Linux.
 skip mmexternal-set-prop-longer.sh
 skip yaml-mmexternal-set-prop-longer.sh
+
+# mmexternal reply that is no JSON object: memory check whose real oracle is
+# valgrind on Linux.
+skip mmexternal-non-object-reply*
+skip yaml-mmexternal-non-object-reply.sh
 
 # time bound for copies of a very large JSON object: needs imfile, covered on
 # Linux.

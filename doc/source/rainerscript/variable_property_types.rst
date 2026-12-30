@@ -87,6 +87,14 @@ removes the key. Eg:
    unset $.x!val;
    # results in $. = { "x": { } }
 
+A variable that does not exist is ignored. A variable with the JSON value
+``null`` is removed.
+
+.. versionchanged:: 8.2702.0
+   Before, **unset** failed for a variable with the value ``null``, and the
+   rules after it were skipped for this message. The same happened at the end
+   of a ``foreach`` loop whose body had removed its iterator variable.
+
 **reset**
 ---------
 force sets the new value regardless of what the variable

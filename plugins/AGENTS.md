@@ -260,6 +260,9 @@ arithmetic in the receive path.
   that replaces PROCID and MSGID with values one byte longer
   (`rsCStrSetSzStr()` in `runtime/stringbuf.c`, also covered by
   `tests/unit/stringbuf_test.c`).
+- `tests/mmexternal-non-object-reply.sh`, its YAML companion and its valgrind
+  variant check that replies which are no JSON object are rejected and freed
+  (python3).
 
 ## imuxsock timestamp rewrite coverage
 
