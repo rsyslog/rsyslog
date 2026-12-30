@@ -2,7 +2,9 @@
 /* Direct segmentedDisk codec regression tests. Mutate one TLV in an encoded
  * message without changing its framing; rejection must return INVALID_VALUE
  * and no message. Valid sentinels, the no-MSG boundary, legacy facility and
- * stale PRI offsets must replay with the exact expected fields. */
+ * stale PRI offsets must replay with the exact expected fields. Stored $!
+ * text that does not parse must not drop the message: it replays without
+ * its variables (ANT-2026-P4I2ZX7R). */
 #include "config.h"
 #include <limits.h>
 #include <stdint.h>
@@ -211,6 +213,29 @@ int main(void) {
     raw[0] = 'x';
     check_record(rewritten, len, 24, 4, 1, 1, 4, 0);
     free(rewritten);
+
+    /* Unparsable $! text: the record replays, only the variables are lost. */
+    smsg_t *vmsg = NULL;
+    unsigned char *vrecord = NULL;
+    size_t vlen = 0;
+    size_t json_width;
+    smsg_t *vdecoded = NULL;
+    CHECK(msgConstruct(&vmsg) == RS_RET_OK);
+    MsgSetRawMsg(vmsg, "<13>test", 8);
+    MsgSetMSGoffs(vmsg, 4);
+    CHECK(MsgSetAfterPRIOffs(vmsg, 4) == RS_RET_OK);
+    vmsg->json = json_tokener_parse("{\"a\":1}");
+    CHECK(vmsg->json != NULL);
+    CHECK(segdiskCodecEncode(vmsg, &vrecord, &vlen) == RS_RET_OK);
+    unsigned char *jtext = field_value(vrecord, vlen, 16, &json_width);
+    CHECK(json_width > 0);
+    jtext[0] = '!';
+    CHECK(segdiskCodecDecode(vrecord, vlen, &vdecoded) == RS_RET_OK && vdecoded != NULL);
+    CHECK(vdecoded->json == NULL);
+    CHECK(vdecoded->offMSG == 4);
+    msgDestruct(&vdecoded);
+    free(vrecord);
+    msgDestruct(&vmsg);
 
     free(record);
     msgDestruct(&msg);

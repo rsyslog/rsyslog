@@ -10,6 +10,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <json.h>
+#include "rsyslog.h"
+#include "errmsg.h"
 #include "segdisk_codec.h"
 #include "segdisk_crc.h"
 #include "ruleset.h"
@@ -415,12 +417,18 @@ rsRetVal segdiskCodecDecode(const unsigned char *buf, size_t len, smsg_t **out) 
             case F_LOCALVARS: {
                 NEED_TYPE(TLV_BYTES);
                 if ((r = dup_text(p, n, &s)) != RS_RET_OK) goto fail;
-                struct json_object *j = json_tokener_parse(s);
+                struct json_object *j = msgParseSerializedJSON(s, -1);
                 free(s);
                 s = NULL;
                 if (j == NULL) {
-                    r = RS_RET_INVALID_VALUE;
-                    goto fail;
+                    /* The record is intact (its checksum matched), so like
+                     * MsgDeserialize() keep the message. Only its variables
+                     * are lost, and that must not go unnoticed. */
+                    LogError(0, RS_RET_JSON_PARSE_ERR,
+                             "segmentedDisk: could not restore the %s variables of a queued message, "
+                             "it is processed without them",
+                             field == F_JSON ? "$!" : "$.");
+                    break;
                 }
                 if (field == F_JSON)
                     msg->json = j;

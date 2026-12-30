@@ -233,6 +233,17 @@ runtime_msg:
   requires_serialization: true
   notes:
     - MsgGetRcvFromProp returns fromhost, fromhost-ip, or fromhost-port with the stored prop length; it resolves DNS only when NEEDS_DNSRESOL is still set.
+    - >-
+      msgParseSerializedJSON() restores a variable tree that a queue wrote. It
+      returns a new object that the caller owns, or NULL for text that cannot be
+      parsed, JSON null and out of memory; it does not log. jsonNewDouble()
+      returns a new object that the caller owns, or NULL on out of memory. Use it
+      for a double without source text, because libfastjson prints values from
+      1e17 on as invalid JSON. Both work on their arguments only and need no lock.
+    - >-
+      Replay from Disk and segmentedDisk queues keeps an intact record whose
+      variables cannot be parsed. The message is processed without $! or $., and
+      the loss is logged.
     - Turbo snapshots are write-once at attach and immutable afterwards. Attach, overwrite, release and every snapshot getter (msgTurboGetStr, and the expression path in msgGetJSONPropSVar) take the message mutex, including on a sole holder. Materialize is an idempotent one-way projection into pMsg->json under the message mutex and does not clear turbo callbacks; jsonFind and msgGetJSONMESG materialize too, as does a leaf-level msgDelJSON; unset $! releases the snapshot without materializing it.
     - MsgDup locks the source message to publish the lazy turbo_result_refs counter, copy turbo slots against a concurrent overwrite, and jsonDeepCopy the legacy tree. Counter malloc failure fails the duplicate; it does not materialize.
     - Each owner releases only through MsgReleaseTurboResult while holding the message lock or exclusive access.

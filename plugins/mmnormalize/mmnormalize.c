@@ -596,7 +596,7 @@ static struct json_object *fast_result_to_json(const ln_fast_result_t *result) {
                 jval = json_object_new_int64(ival);
                 break;
             case LN_FTYPE_DOUBLE:
-                jval = json_object_new_double(dval);
+                jval = jsonNewDouble(dval);
                 break;
             case LN_FTYPE_BOOL:
                 jval = json_object_new_boolean((json_bool)ival);
