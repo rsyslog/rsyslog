@@ -3677,25 +3677,47 @@ $PYTHON -c 'import socket; s=socket.socket(); s.bind(("", 0)); print(s.getsockna
 # listener of the same test (e.g. imdiag's port="0" listener), and a sender
 # that is meant to hit a dead target then delivers successfully. Here a helper
 # process keeps the port bound WITHOUT listening: no other socket can bind it,
-# and connect() attempts get ECONNREFUSED. The helper exits on its own after
-# TB_TEST_TIMEOUT seconds; call release_closed_tcp_port to stop it earlier.
+# and connect() attempts get ECONNREFUSED. The helper covers the whole allowed
+# runtime of the test (TB_TEST_MAX_RUNTIME). It exits on its own after that time
+# or when the test script is gone; call release_closed_tcp_port to stop it
+# earlier. Use check_closed_tcp_port to verify that it still holds the port.
+# With "shared" as $1, the helper sets SO_REUSEADDR. On Linux, a listener that
+# names this port and sets SO_REUSEADDR as well (imtcp, imptcp) can then use it,
+# but the kernel still does not hand it out for port="0" or for outgoing
+# connections. Use this for a receiver that the test stops and starts again on
+# the same port: otherwise a parallel test can get the port during the outage
+# and receive this test's messages.
 # Sets RESERVED_CLOSED_TCP_PORT and RESERVED_CLOSED_TCP_PORT_PID.
 reserve_closed_tcp_port() {
 	local portfile="${RSYSLOG_DYNNAME}.closed_tcp_port"
+	local shared="${1:-}"
 	rm -f "$portfile" "$portfile.tmp"
 	$PYTHON -c '
 import os, socket, sys, time
+parent = os.getppid()
 s = socket.socket()
+if sys.argv[3] == "shared":
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 s.bind(("127.0.0.1", 0))
 with open(sys.argv[1] + ".tmp", "w") as f:
     f.write(str(s.getsockname()[1]))
 os.rename(sys.argv[1] + ".tmp", sys.argv[1])
-time.sleep(int(sys.argv[2]))
-' "$portfile" "${TB_TEST_TIMEOUT:-600}" </dev/null >/dev/null 2>&1 &
+deadline = time.time() + int(sys.argv[2])
+while time.time() < deadline and os.getppid() == parent:
+    time.sleep(1)
+' "$portfile" "$TB_TEST_MAX_RUNTIME" "$shared" </dev/null >/dev/null 2>&1 &
 	export RESERVED_CLOSED_TCP_PORT_PID=$!
 	wait_file_exists "$portfile"
 	export RESERVED_CLOSED_TCP_PORT="$(cat "$portfile")"
 	echo "reserved closed TCP port: $RESERVED_CLOSED_TCP_PORT (holder pid $RESERVED_CLOSED_TCP_PORT_PID)"
+}
+
+# fail the test if the helper of reserve_closed_tcp_port no longer runs
+check_closed_tcp_port() {
+	if [ -z "$RESERVED_CLOSED_TCP_PORT_PID" ] || ! kill -0 "$RESERVED_CLOSED_TCP_PORT_PID" 2>/dev/null; then
+		echo "FAIL: TCP port $RESERVED_CLOSED_TCP_PORT is no longer reserved"
+		error_exit 1
+	fi
 }
 
 release_closed_tcp_port() {

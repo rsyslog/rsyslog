@@ -5,10 +5,11 @@
 # REDIRECT, so the real qqueueLocalSubmit() call must send its one reference to
 # BE. The initialized-daemon fixture checks either one terminal BE outcome or
 # one classified pre-admission rejection after backend closure, never an FE
-# publication, and the redirect counter before it replies. It first waits until
-# the queue has counted all startup messages, so that they are not mistaken for
-# the test message. Its explicit producer/shutdown handoff replaces scheduling
-# sleeps; normal shutdown remains the daemon termination oracle.
+# publication, and the redirect counter before it replies. Internal messages stay
+# out of the queue: the main loop submits the startup messages only after imdiag
+# is reachable, so they could be counted as the test message. The fixture's
+# explicit producer/shutdown handoff replaces scheduling sleeps; normal shutdown
+# remains the daemon termination oracle.
 . ${srcdir:=.}/diag.sh init
 . "$srcdir/local-queue-common.sh"
 require_plugin imdiag
@@ -16,6 +17,7 @@ require_plugin imdiag
 generate_conf
 localq_make_startup_marker_absolute
 add_conf '
+global(processInternalMessages="off")
 main_queue(queue.scope="local" queue.type="FixedArray" queue.size="16"
 	queue.workerThreads="1" queue.workerThreadMinimumMessages="1" queue.dequeueBatchSize="1"
 	queue.timeoutShutdown="1" queue.timeoutActionCompletion="1"

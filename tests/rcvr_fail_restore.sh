@@ -3,6 +3,8 @@
 # Verify classic DA reactivation across receiver outages. The filesystem oracle
 # compares the classic numeric segment before and after drain, so the sender
 # pins diskQueueType="disk" through the modern main-queue frontend.
+# The receiver port stays reserved during the outages. Otherwise a parallel test
+# could get it and receive the messages that the sender must queue here.
 # Copyright (C) 2011 by Rainer Gerhards
 # This file is part of the rsyslog project, released under ASL 2.0
 . ${srcdir:=.}/diag.sh init
@@ -54,17 +56,18 @@ wait_sender_queues_outage_data() {
 #export RSYSLOG_DEBUG="debug nostdout"
 #export RSYSLOG_DEBUGLOG="log2"
 echo starting receiver
+reserve_closed_tcp_port shared
+export PORT_RCVR="$RESERVED_CLOSED_TCP_PORT"
 generate_conf
 add_conf '
 # then SENDER sends to this port (not tcpflood!)
 module(load="../plugins/imtcp/.libs/imtcp")
-input(type="imtcp" address="127.0.0.1" port="0" listenPortFileName="'$RSYSLOG_DYNNAME'.tcpflood_port" )
+input(type="imtcp" address="127.0.0.1" port="'$PORT_RCVR'")
 
 $template outfmt,"%msg:F,58:2%\n"
 :msg, contains, "msgnum:" ./'$RSYSLOG_OUT_LOG';outfmt
 '
 startup
-export PORT_RCVR="$TCPFLOOD_PORT"
 #export RSYSLOG_DEBUG="debug nostdout"
 #export RSYSLOG_DEBUGLOG="log"
 #valgrind="valgrind"
@@ -101,6 +104,7 @@ wait_queueempty
 #
 echo step 2
 
+check_closed_tcp_port
 shutdown_when_empty
 wait_shutdown
 
@@ -119,7 +123,7 @@ generate_conf
 add_conf '
 # then SENDER sends to this port (not tcpflood!)
 module(load="../plugins/imtcp/.libs/imtcp")
-input(type="imtcp" port="'$PORT_RCVR'")
+input(type="imtcp" address="127.0.0.1" port="'$PORT_RCVR'")
 
 $template outfmt,"%msg:F,58:2%\n"
 :msg, contains, "msgnum:" ./'$RSYSLOG_OUT_LOG';outfmt
@@ -167,6 +171,7 @@ fi
 #
 echo step 5
 echo "*** done primary test *** now checking if DA can be restarted"
+check_closed_tcp_port
 shutdown_when_empty
 wait_shutdown
 
@@ -196,6 +201,7 @@ wait_shutdown 2
 # now it is time to stop the receiver as well
 shutdown_when_empty
 wait_shutdown
+release_closed_tcp_port
 
 # now abort test if we need to (due to filesize predicate)
 if [ $NEWFILESIZE != $OLDFILESIZE ]; then

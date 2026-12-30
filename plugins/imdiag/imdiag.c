@@ -1111,8 +1111,16 @@ static rsRetVal local_queue_redirect_test(tcps_sess_t *pSess) {
         snapshot.attempts != snapshot.terminal + snapshot.preadmission_rejected ||
         snapshot.admitted != snapshot.terminal || snapshot.outstanding != 0 || snapshot.route_fe_messages != 0 ||
         snapshot.route_be_messages != 1 || snapshot.be_shutdown_redirect != 1 ||
-        (snapshot.terminal != 1 && snapshot.preadmission_rejected != 1))
-        ABORT_FINALIZE(RS_RET_INTERNAL_ERROR);
+        (snapshot.terminal != 1 && snapshot.preadmission_rejected != 1)) {
+        CHKiRet(sendResponse(pSess,
+                             "ERROR: local queue redirect fixture failed: submit=%d attempts=%" PRIu64
+                             " admitted=%" PRIu64 " terminal=%" PRIu64 " rejected=%" PRIu64 " outstanding=%" PRIu64
+                             " fe=%" PRIu64 " be=%" PRIu64 " redirect=%" PRIu64 "\n",
+                             submit_result.result, snapshot.attempts, snapshot.admitted, snapshot.terminal,
+                             snapshot.preadmission_rejected, snapshot.outstanding, snapshot.route_fe_messages,
+                             snapshot.route_be_messages, snapshot.be_shutdown_redirect));
+        FINALIZE;
+    }
     outcome = snapshot.terminal == 1 ? "terminal" : "preadmission-rejected";
     CHKiRet(sendResponse(pSess, "OK redirect.messages=1 outcome=%s\n", outcome));
 
