@@ -81,6 +81,14 @@ without changing the existing compiled separator behavior.
   `tests/yaml-omfile-sizelimit-large.sh` check that `rotation.sizeLimit`
   values of 2 GiB and more are used as configured.
 
+## omfile dynafile names
+
+- `tests/omfile-dynafile-traversal-normalized.sh` and
+  `tests/omfile-normalized-parent.sh`, each with a YAML companion, check that
+  omfile opens the normalized name that its containment check accepted.
+- The containment check is a safety net, not a complete protection. Do not
+  extend it for more special cases; `secpath-replace` is the protection.
+
 ## omfwd UDP source-address coverage
 
 - `tests/omfwd-udp-source-family.sh` and its YAML/send-to-all wrappers check

@@ -163,9 +163,7 @@ static int normalizedPathIsBelowBase(const uchar *const normPath, const uchar *c
     if (!ustrcmp(normBase, (uchar *)"/")) {
         return normPath[0] == '/';
     }
-    if (!ustrcmp(normPath, normBase)) {
-        return 1;
-    }
+    /* The base directory itself is never a valid file name. */
     return !strncmp((const char *)normPath, (const char *)normBase, lenBase) && normPath[lenBase] == '/';
 }
 
@@ -269,16 +267,32 @@ int dynafilePathTplIsInspectable(const struct template *const pTpl) {
 }
 
 
+/* Return nonzero if the name ends in "/", "/." or "/..", or is "." or "..". */
+static int pathNamesDirectory(const uchar *const path) {
+    const uchar *const lastSlash = (const uchar *)strrchr((const char *)path, '/');
+    const uchar *const last = lastSlash == NULL ? path : lastSlash + 1;
+    return last[0] == '\0' || !ustrcmp(last, (uchar *)".") || !ustrcmp(last, (uchar *)"..");
+}
+
+/* This check is a safety net on the text of the path. It is not meant to catch
+ * every special case (symbolic links, bind mounts, races) and is intentionally
+ * not extended further. The protection for untrusted fields is secpath-replace
+ * or compatibility.defaults.secure="strict".
+ * See doc/security/intended-behavior.md before you report or change this.
+ */
 rsRetVal dynafilePathCheck(const uchar *const fileName,
                            const uchar *const base,
-                           dynafilePathVerdict_t *const pVerdict) {
+                           dynafilePathVerdict_t *const pVerdict,
+                           uchar **const ppChecked) {
     uchar *normPath = NULL;
     DEFiRet;
 
     assert(fileName != NULL);
     assert(pVerdict != NULL);
+    assert(ppChecked != NULL);
 
     *pVerdict = DYNAFILE_PATH_OK;
+    *ppChecked = NULL;
     CHKiRet(dynafilePathNormalize(fileName, &normPath));
     if (dynafilePathIsMeaningfulBase(base)) {
         if (!normalizedPathIsBelowBase(normPath, base)) {
@@ -289,6 +303,22 @@ rsRetVal dynafilePathCheck(const uchar *const fileName,
     } else if (workDirIsFilesystemRoot()) {
         *pVerdict = DYNAFILE_PATH_RELATIVE_TO_ROOT;
     }
+    if (*pVerdict != DYNAFILE_PATH_OK) {
+        FINALIZE;
+    }
+
+    /* Normalization drops a trailing "/", "/." or "/..". Keep a slash, so
+     * that such a name still names a directory. */
+    const size_t lenNorm = ustrlen(normPath);
+    if (pathNamesDirectory(fileName) && normPath[lenNorm - 1] != '/') {
+        uchar *const withSlash = realloc(normPath, lenNorm + 2);
+        CHKmalloc(withSlash);
+        normPath = withSlash;
+        normPath[lenNorm] = '/';
+        normPath[lenNorm + 1] = '\0';
+    }
+    *ppChecked = normPath;
+    normPath = NULL;
 
 finalize_it:
     free(normPath);

@@ -308,3 +308,9 @@ skip yaml-omfile-sizelimit-large.sh
 # sizes; both frontends stay covered on Linux.
 skip omfwd-tcp-sendtimeout.sh
 skip yaml-omfwd-tcp-sendtimeout.sh
+
+# omfile, omelasticsearch: no Solaris-specific code, covered on Linux.
+skip omfile-dynafile-traversal-normalized.sh
+skip yaml-omfile-dynafile-traversal-normalized.sh
+skip omfile-normalized-parent.sh
+skip yaml-omfile-normalized-parent.sh

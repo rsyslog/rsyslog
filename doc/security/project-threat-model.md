@@ -181,11 +181,15 @@ static base, with an explicit administrator-controlled path-escape opt-in
 final-component symlink policy controls `O_NOFOLLOW`, and configured ownership
 is applied with `fchown` when a file is created (`tools/omfile.c:939-1058`).
 Strict dynafile policy also replaces unsafe message-derived path characters
-(`runtime/template.c:100-158`). Host permissions and directory ownership remain
-deployment controls rather than guarantees established by this repository.
-Optional crypto providers encrypt disk queues and output files (`lmcry_gcry`,
-`lmcry_ossl`), and signature providers protect log file integrity
-(`lmsig_ksi-ls12`); keys and key programs are administrator configuration.
+(`runtime/template.c:100-158`).
+The dynaFile path check is a best-effort safety net. Ways around it with
+unescaped message fields are a known limit, not a finding; see
+`doc/security/intended-behavior.md`.
+Host permissions and directory ownership remain deployment controls rather
+than guarantees established by this repository. Optional crypto providers
+encrypt disk queues and output files (`lmcry_gcry`, `lmcry_ossl`), and
+signature providers protect log file integrity (`lmsig_ksi-ls12`); keys and
+key programs are administrator configuration.
 
 ### TB-OUTBOUND — Message pipeline to remote destinations
 

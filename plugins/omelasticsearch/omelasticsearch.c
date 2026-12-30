@@ -2116,9 +2116,11 @@ static int ATTR_NONNULL() openErrFile(const uchar *const name) {
 
 /* Check a rendered dynErrorFile name. The name is built from message data,
  * so it must stay below the fixed leading directory of its template, using
- * the same lexical rules as omfile dynaFile.
+ * the same lexical rules as omfile dynaFile. *ppChecked receives the
+ * normalized name, which is the one to open.
  */
-static rsRetVal ATTR_NONNULL() checkDynErrFileName(const instanceData *const pData, const uchar *const name) {
+static rsRetVal ATTR_NONNULL()
+    checkDynErrFileName(const instanceData *const pData, const uchar *const name, uchar **const ppChecked) {
     dynafilePathVerdict_t verdict;
     char logName[ERRFILE_LOGNAME_LEN];
     DEFiRet;
@@ -2130,7 +2132,7 @@ static rsRetVal ATTR_NONNULL() checkDynErrFileName(const instanceData *const pDa
                  pData->errorFile);
         ABORT_FINALIZE(RS_RET_DISCARDMSG);
     }
-    CHKiRet(dynafilePathCheck(name, pData->errFileBasePath, &verdict));
+    CHKiRet(dynafilePathCheck(name, pData->errFileBasePath, &verdict, ppChecked));
     if (verdict != DYNAFILE_PATH_OK) {
         LogError(0, RS_RET_ERR,
                  "omelasticsearch: dynErrorFile path traversal blocked: '%s' resolves outside "
@@ -2226,7 +2228,8 @@ static rsRetVal ATTR_NONNULL() writeDataError(wrkrInstanceData_t *const pWrkrDat
     int fdErrFile;
     char logName[ERRFILE_LOGNAME_LEN];
     sbool bMutLocked = 0;
-    const uchar *const errFileName = pData->dynErrorFile ? pWrkrData->currErrFile : pData->errorFile;
+    uchar *checkedName = NULL;
+    const uchar *errFileName = pData->dynErrorFile ? pWrkrData->currErrFile : pData->errorFile;
     context ctx;
     ctx.errRoot = 0;
     ctx.writeOperation = pWrkrData->pData->writeOperation;
@@ -2243,7 +2246,8 @@ static rsRetVal ATTR_NONNULL() writeDataError(wrkrInstanceData_t *const pWrkrDat
         FINALIZE;
     }
     if (pData->dynErrorFile) {
-        CHKiRet(checkDynErrFileName(pData, errFileName));
+        CHKiRet(checkDynErrFileName(pData, errFileName, &checkedName));
+        errFileName = checkedName;
     }
 
     pthread_mutex_lock(&pData->mutErrFile);
@@ -2308,6 +2312,7 @@ static rsRetVal ATTR_NONNULL() writeDataError(wrkrInstanceData_t *const pWrkrDat
 
 finalize_it:
     if (bMutLocked) pthread_mutex_unlock(&pData->mutErrFile);
+    free(checkedName);
     free(rendered);
     fjson_object_put(ctx.errRoot);
     if (ctx.jTokener) json_tokener_free(ctx.jTokener);

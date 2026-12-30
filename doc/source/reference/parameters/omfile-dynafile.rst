@@ -45,6 +45,29 @@ the message or sender, such as ``HOSTNAME``, ``programname``,
 ``APP-NAME``, or parsed variables. Keep fixed directory separators in
 constant text.
 
+.. warning::
+
+   Using message fields in a file name without escaping is a risk. The sender
+   of a message then decides part of the path. This mode exists because
+   existing installations depend on it. If you use it, you accept that risk.
+   In the default mode, ``global(compatibility.defaults.secure="warn")``,
+   rsyslogd logs a warning at startup, so that everybody who uses it is
+   informed.
+
+The path check described below is only an additional safety net. It is not
+meant to catch every special case, and it is not extended further. It compares
+the text of the path, but the filesystem decides where a path leads. Such
+checks can never be complete: PHP's ``open_basedir`` is a known example of a
+similar restriction that was bypassed many times. Expect that there are tricks
+to get around it. We make no larger corrections to it, because they would add
+complexity to a mode that we do not recommend. Do not rely on the check for
+untrusted fields. Use ``secpath-replace``, ``securePath="replace"`` or
+``global(compatibility.defaults.secure="strict")`` instead.
+
+Ways around the check are a known limit of this mode. We do not handle them as
+security issues. If an attack works in spite of escaping or ``strict``, please
+report it.
+
 By default, omfile also performs lexical containment checks for dynafile
 paths. The rendered path must remain below the fixed leading directory
 prefix that was configured in the dynafile template. This blocks remote
@@ -54,6 +77,19 @@ does not protect against symlinks, bind mounts, time-of-check/time-of-use
 races, or malicious local filesystem state. For untrusted inputs,
 ``secpath-replace`` or ``securePath="replace"`` remains the strongest
 recommended pattern.
+
+omfile opens the normalized path, the same one it checked, and creates
+missing parent directories only along that path. A rendered name equal
+to the fixed directory itself is rejected, and a name that ends in ``/``,
+``/.`` or ``/..`` keeps naming a directory, so no regular file is created
+for it.
+
+Up to version 8.2612, omfile opened the rendered name instead. This makes a
+difference for a template with ``..`` in its fixed text after a symbolic link.
+For example, if ``/log/link`` is a symbolic link, a file name that begins with
+``/log/link/../`` was created next to the target of the link. It is now created
+in ``/log``. Escaped fields do not change this. Write the real directory into
+the template instead.
 
 Backward-compatibility change
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

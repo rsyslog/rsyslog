@@ -250,18 +250,24 @@ typedef struct wrkrInstanceData {
  * that intentionally rely on those legacy forms can opt in with
  * dangerousPermitPathEscape.
  *
+ * The check is a safety net by design and not extended further, see
+ * dynafilePathCheck() and doc/security/intended-behavior.md.
+ *
  * @param pData omfile action instance data.
  * @param newFileName Rendered dynafile path.
+ * @param ppChecked Receives the normalized path, which is the one to open.
  * @return RS_RET_OK if the path is acceptable, RS_RET_DISCARDMSG if it is blocked.
  */
-static rsRetVal validateDynaFilePath(instanceData *const pData, const uchar *const newFileName) {
+static rsRetVal validateDynaFilePath(instanceData *const pData,
+                                     const uchar *const newFileName,
+                                     uchar **const ppChecked) {
     dynafilePathVerdict_t verdict;
     DEFiRet;
 
     assert(pData != NULL);
     assert(newFileName != NULL);
 
-    CHKiRet(dynafilePathCheck(newFileName, pData->dynaFileBasePath, &verdict));
+    CHKiRet(dynafilePathCheck(newFileName, pData->dynaFileBasePath, &verdict, ppChecked));
     switch (verdict) {
         case DYNAFILE_PATH_OK:
             break;
@@ -796,6 +802,9 @@ static rsRetVal prepareFile(instanceData *__restrict__ const pData,
     DEFiRet;
 
     pData->pStrm = NULL;
+    /* Except for the final component (O_NOFOLLOW), links and races in the path
+     * are not checked by design, see doc/security/intended-behavior.md.
+     */
     if (access((char *)newFileName, F_OK) != 0) {
         /* file does not exist, create it (and eventually parent directories */
         if (pData->bCreateDirs) {
@@ -926,6 +935,7 @@ static rsRetVal ATTR_NONNULL()
     int bNewCacheSlot;
     rsRetVal localRet;
     dynaFileCacheEntry **pCache;
+    uchar *checkedName = NULL;
     DEFiRet;
 
     assert(pData != NULL);
@@ -952,7 +962,7 @@ static rsRetVal ATTR_NONNULL()
     /* Cached names were checked before insertion. Validate only paths that
      * may need a cache lookup or a new file, preserving the level-0 fast path. */
     if (!pData->bPermitDynaFilePathEscape) {
-        CHKiRet(validateDynaFilePath(pData, newFileName));
+        CHKiRet(validateDynaFilePath(pData, newFileName, &checkedName));
     }
 
     /* ok, no luck - current file cannot be re-used */
@@ -1025,7 +1035,9 @@ static rsRetVal ATTR_NONNULL()
     }
 
     /* Ok, we finally can open the file */
-    localRet = prepareFile(pData, newFileName, 1);
+    /* Open the path that was checked. The rendered name stays the cache key
+     * and is used in messages. */
+    localRet = prepareFile(pData, checkedName != NULL ? checkedName : newFileName, 1);
 
     /* check if we had an error */
     if (localRet != RS_RET_OK) {
@@ -1062,7 +1074,8 @@ static rsRetVal ATTR_NONNULL()
     DBGPRINTF("Added new entry %d for file cache, file '%s'.\n", iFirstFree, newFileName);
 
 finalize_it:
-    if (iRet == RS_RET_OK) pCache[pData->iCurrElt]->nInactive = 0;
+    free(checkedName);
+    if (iRet == RS_RET_OK) pData->dynCache[pData->iCurrElt]->nInactive = 0;
     RETiRet;
 }
 

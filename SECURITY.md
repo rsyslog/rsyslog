@@ -121,6 +121,9 @@ rsyslog, or helps a person do so:
 8. If you supply a fix, meet every requirement in
    [Supplying a Fix](#supplying-a-fix) before you send it. Do not open a
    public pull request for an unpublished issue.
+9. Before you report, compare the finding with [Known and intended
+   behavior](doc/security/intended-behavior.md). Report a listed behavior
+   only if it occurs in spite of the protection named there.
 
 ## Scope
 
@@ -137,6 +140,10 @@ Out of scope:
   librelp, liblognorm, and libestr have their own repositories and
   security policies.
 - versions that are not supported (see [Supported Versions](#supported-versions))
+- behavior listed in [Known and intended
+  behavior](doc/security/intended-behavior.md), for example ways around the
+  omfile path check when message fields are used in file names without
+  escaping
 - the project's websites, mail servers, CI, and other infrastructure. Do not
   test them (see [Safe Harbor](#safe-harbor)).
 

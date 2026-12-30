@@ -667,6 +667,8 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	omfile-dynafile-relative-root.sh \
 	action-pending-replay.sh \
 	action-multi-error.sh \
+	omfile-normalized-parent.sh \
+	yaml-omfile-normalized-parent.sh \
 	omfile-dynafile-template-type-list-default.sh \
 	omfile-dynafile-template-type-override.sh \
 	omfile-dynafilecachesize-invalid.sh \
@@ -1378,6 +1380,8 @@ TESTS_IMTCP = \
 	sndrcv_udp_nonstdpt_v6.sh \
 	omfile-dynafile-traversal-default-template.sh \
 	omfile-dynafile-traversal-list-template.sh \
+	omfile-dynafile-traversal-normalized.sh \
+	yaml-omfile-dynafile-traversal-normalized.sh \
 	omfile-dynafile-traversal-permit-escape.sh \
 	omfile-dynafile-traversal-repro.sh \
 	omfile-dynafile-traversal-root-base.sh \

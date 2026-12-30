@@ -71,6 +71,9 @@ These follow from the assumptions and exclusions in the project threat model:
   artifact).
 - Defects inside third-party libraries (report upstream); rsyslog's use of
   their APIs stays in scope.
+- The dynaFile path check is a best-effort safety net. Ways around it with
+  unescaped message fields are a known limit, not a finding; see
+  `doc/security/intended-behavior.md`.
 - Best-effort statistics counters (impstats) being racy or inexact.
 - One-time leaks at shutdown or on configuration load.
 - UBSan reports of unsigned integer wrap-around without a resulting memory or

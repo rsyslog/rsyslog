@@ -721,6 +721,20 @@ The following parameters can be set:
   The ``oversizemsg.*`` settings can be overridden per input for
   imtcp, imptcp, imudp and imbeats. See the module documentation for details.
 
+- **compatibility.defaults.secure** [string] available 8.2606.0+
+
+  Selects how rsyslog treats old defaults that are less secure. The default is
+  ``warn``.
+
+  - ``warn``: the old defaults stay active, and rsyslogd logs a warning where
+    they reduce security. Everybody who uses such a default is informed.
+  - ``strict``: secure defaults are used. For example, dynaFile templates apply
+    ``secpath-replace`` to fields without explicit secure path handling. This
+    mode also turns on *abortOnUncleanConfig*.
+  - ``backward-compatible``: the old defaults stay active without a warning.
+
+  Fix the reported settings while ``warn`` is active, then move to ``strict``.
+
 - **abortOnUncleanConfig** [boolean (on/off)] available 8.37.0+
 
   This parameter permits to prevent rsyslog from running when the
