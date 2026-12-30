@@ -90,10 +90,10 @@ while [ "$#" -ge 2 ]; do
 	chosen=
 	if [ "$first" = true ]; then
 		awk -v ver="$version" '$3 == "rsyslog" && index($2, ver "-r") == 1 { print $2 }' \
-			"$work/entries" | sort -u >"$work/versions"
-		[ "$(wc -l <"$work/versions")" -eq 1 ] ||
-			die "expected exactly one rsyslog $version build in $url, found: $(tr '\n' ' ' <"$work/versions")"
-		rsyslog_version="$(cat "$work/versions")"
+			"$work/entries" | sort -u -V >"$work/versions"
+		[ -s "$work/versions" ] || die "no rsyslog $version build in $url"
+		# Same-version rebuilds: promote the newest, which the daily serves.
+		rsyslog_version="$(tail -n 1 "$work/versions")"
 		awk -v ver="$rsyslog_version" '$3 == "rsyslog" && $2 == ver' "$work/entries" \
 			>>"$work/selected.new"
 		chosen="rsyslog=$rsyslog_version"
