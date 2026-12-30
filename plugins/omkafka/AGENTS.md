@@ -30,3 +30,12 @@ AI agents working on `omkafka` MUST follow the standardized skills in `.agent/sk
   messages never show the value of a `confParam` entry.
 - `tests/omkafka-message-too-large.sh` and its YAML companion: a message larger
   than `message.max.bytes` goes to `errorFile` and does not block the action.
+
+## Tests with a broker
+
+- `tests/omkafka-batch-too-large-load.sh` and its YAML companion: no message is
+  lost if messages arrive faster than those of refused batches can be sent again.
+- `tests/omkafka-batch-too-large.sh`, `tests/omkafka-batch-too-large-shutdown.sh`
+  and their YAML companions: the messages of a batch that the broker refuses as
+  too large are sent again one by one, also during the shutdown. Only a message
+  that is refused alone goes to `errorFile`.

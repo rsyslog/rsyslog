@@ -203,6 +203,9 @@ skip omkafka-idle-hup.sh
 skip yaml-omkafka-idle-hup.sh
 skip omkafka-message-too-large.sh
 skip yaml-omkafka-message-too-large.sh
+# need a Kafka broker
+skip omkafka-batch-too-large*
+skip yaml-omkafka-batch-too-large*
 skip kafka-confparam-redact.sh
 skip yaml-kafka-confparam-redact.sh
 

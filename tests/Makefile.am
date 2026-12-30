@@ -1924,6 +1924,8 @@ TESTS_KAFKA = \
 	omkafka.sh \
 	omkafkadynakey.sh \
 	omkafka-headers.sh \
+	omkafka-batch-too-large-load.sh \
+	omkafka-batch-too-large-shutdown.sh \
 	imkafka.sh \
 	imkafka-backgrounded.sh \
 	imkafka-config-err-ruleset.sh \
@@ -1942,7 +1944,15 @@ TESTS_KAFKA = \
 	sndrcv_kafka_multi_topics.sh
 
 TESTS_KAFKA_YAML = \
-	yaml-imkafka-json-split-valid.sh
+	yaml-imkafka-json-split-valid.sh \
+	yaml-omkafka-batch-too-large-load.sh \
+	yaml-omkafka-batch-too-large-shutdown.sh
+
+TESTS_KAFKA_IMPSTATS = \
+	omkafka-batch-too-large.sh
+
+TESTS_KAFKA_IMPSTATS_YAML = \
+	yaml-omkafka-batch-too-large.sh
 
 TESTS_KAFKA_VALGRIND = \
 	omkafka-vg.sh \
@@ -3450,6 +3460,8 @@ EXTRA_DIST += $(TESTS_OMKAFKA_NO_SERVICE)
 EXTRA_DIST += $(TESTS_OMKAFKA_IMKAFKA_NO_SERVICE)
 EXTRA_DIST += $(TESTS_KAFKA)
 EXTRA_DIST += $(TESTS_KAFKA_YAML)
+EXTRA_DIST += $(TESTS_KAFKA_IMPSTATS)
+EXTRA_DIST += $(TESTS_KAFKA_IMPSTATS_YAML)
 EXTRA_DIST += $(TESTS_KAFKA_VALGRIND)
 EXTRA_DIST += $(TESTS_OMAZUREEVENTHUBS)
 EXTRA_DIST += $(TESTS_OMAZUREEVENTHUBS_VALGRIND)
@@ -4954,8 +4966,14 @@ if HAVE_VALGRIND
 TESTS += $(TESTS_KAFKA_VALGRIND)
 endif
 TESTS += $(TESTS_KAFKA)
+if ENABLE_IMPSTATS
+TESTS += $(TESTS_KAFKA_IMPSTATS)
+endif # ENABLE_IMPSTATS
 if HAVE_LIBYAML
 TESTS += $(TESTS_KAFKA_YAML)
+if ENABLE_IMPSTATS
+TESTS += $(TESTS_KAFKA_IMPSTATS_YAML)
+endif # ENABLE_IMPSTATS
 endif
 
 if HAVE_VALGRIND
@@ -4983,7 +5001,17 @@ imkafka-json-split-empty.log: imkafka-json-split-valid.log
 imkafka-json-split-invalid.log: imkafka-json-split-empty.log
 imkafka-json-split-nonarray.log: imkafka-json-split-invalid.log
 imkafka-json-split-timestamp.log: imkafka-json-split-nonarray.log
-yaml-imkafka-json-split-valid.log: imkafka-json-split-timestamp.log
+omkafka-batch-too-large-load.log: imkafka-json-split-timestamp.log
+omkafka-batch-too-large-shutdown.log: omkafka-batch-too-large-load.log
+yaml-omkafka-batch-too-large-load.log: yaml-imkafka-json-split-valid.log
+yaml-omkafka-batch-too-large-shutdown.log: yaml-omkafka-batch-too-large-load.log
+if ENABLE_IMPSTATS
+omkafka-batch-too-large.log: omkafka-batch-too-large-shutdown.log
+yaml-imkafka-json-split-valid.log: omkafka-batch-too-large.log
+yaml-omkafka-batch-too-large.log: yaml-omkafka-batch-too-large-shutdown.log
+else
+yaml-imkafka-json-split-valid.log: omkafka-batch-too-large-shutdown.log
+endif # ENABLE_IMPSTATS
 
 endif
 endif

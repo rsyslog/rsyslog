@@ -173,6 +173,8 @@ accumulate all action instances. The statistic origin is named "omafka" with fol
 - **failures_msg_too_large** - count of messages dropped by librdkafka when it failed to
   deliver to the broker because broker considers message to be too large. Note that
   omkafka may still resubmit to librdkafka depending on resubmitOnFailure option.
+  With this option, every message of a refused batch is counted here, also if it is
+  delivered later on its own.
 
 - **failures_unknown_topic** - count of messages dropped by librdkafka when it failed to
   deliver to the broker because broker does not recognize the topic.
