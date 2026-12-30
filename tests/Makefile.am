@@ -722,6 +722,8 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	template-jsonf-nested.sh \
 	template-jsonf-nested-fallback-flat.sh \
 	template-jsonf-trailing-backslash.sh \
+	template-jsonr-incomplete-unicode-escape.sh \
+	yaml-template-jsonr-incomplete-unicode-escape.sh \
 	template-missing-jsonvars-queue.sh \
 	template-pos-from-to.sh \
 	template-pos-from-to-lowercase.sh \
@@ -1545,6 +1547,9 @@ TESTS_MAIL_MMJSONPARSE = \
 	ommail-subject-template-header-sendmail.sh \
 	ommail-subject-template-header-smtp.sh
 
+TESTS_MMANON_IMTCP = mmanon-linear-scan.sh yaml-mmanon-linear-scan.sh
+EXTRA_DIST += $(TESTS_MMANON_IMTCP)
+
 TESTS_MMANON = \
 	mmanon_with_debug.sh \
 	mmanon_excludesubnets.sh \
@@ -1801,7 +1806,9 @@ TESTS_IMPROG_VALGRIND = \
 
 TESTS_MMDARWIN = \
 	mmdarwin_errmsg_no_params.sh \
-	mmdarwin_errmsg_no_sock.sh
+	mmdarwin_errmsg_no_sock.sh \
+	mmdarwin-failed-connect-fd.sh \
+	yaml-mmdarwin-failed-connect-fd.sh
 
 TESTS_MMDARWIN_VALGRIND = \
 	mmdarwin_errmsg_no_sock-vg.sh
@@ -2140,6 +2147,10 @@ TESTS_OMRABBITMQ = \
 
 TESTS_OMRABBITMQ_VALGRIND = \
 	omrabbitmq_data_1server-vg.sh
+# needs no Redis server (fake RESP server in Python)
+TESTS_IMHIREDIS_FAKESERVER = \
+	imhiredis-malformed-replies.sh \
+	yaml-imhiredis-malformed-replies.sh
 
 TESTS_IMHIREDIS = \
 	imhiredis-stream-readfrom-too-long.sh \
@@ -3404,6 +3415,8 @@ EXTRA_DIST += $(TESTS_MAIL)
 EXTRA_DIST += $(TESTS_MAIL_YAML)
 EXTRA_DIST += $(TESTS_MAIL_MMJSONPARSE)
 EXTRA_DIST += $(TESTS_MMANON)
+EXTRA_DIST += pm-rewrite-length-cisconames.sh yaml-pm-rewrite-length-cisconames.sh \
+	pm-rewrite-length-aixforwardedfrom.sh yaml-pm-rewrite-length-aixforwardedfrom.sh
 EXTRA_DIST += $(TESTS_CLICKHOUSE_LIBYAML)
 EXTRA_DIST += $(TESTS_CLICKHOUSE)
 EXTRA_DIST += $(TESTS_CLICKHOUSE_VALGRIND)
@@ -3479,6 +3492,7 @@ EXTRA_DIST += $(TESTS_IMBEATS_ELASTICSEARCH)
 EXTRA_DIST += $(TESTS_OMRABBITMQ)
 EXTRA_DIST += $(TESTS_OMRABBITMQ_VALGRIND)
 EXTRA_DIST += $(TESTS_IMHIREDIS)
+EXTRA_DIST += $(TESTS_IMHIREDIS_FAKESERVER)
 EXTRA_DIST += $(TESTS_IMHIREDIS_VALGRIND)
 EXTRA_DIST += $(TESTS_OMHIREDIS)
 EXTRA_DIST += $(TESTS_OMHIREDIS_VALGRIND)
@@ -4680,6 +4694,9 @@ endif # if ENABLE_MAIL
 
 if ENABLE_MMANON
 TESTS += $(TESTS_MMANON)
+if ENABLE_IMTCP_TESTS
+TESTS += $(TESTS_MMANON_IMTCP)
+endif # ENABLE_IMTCP_TESTS
 endif # if ENABLE_MMANON
 
 
@@ -5112,6 +5129,9 @@ endif # ENABLE_OMRABBITMQ
 
 
 
+if ENABLE_IMHIREDIS
+TESTS += $(TESTS_IMHIREDIS_FAKESERVER)
+endif # ENABLE_IMHIREDIS
 if ENABLE_REDIS_TESTS
 if ENABLE_IMHIREDIS
 TESTS += $(TESTS_IMHIREDIS)
@@ -5546,6 +5566,17 @@ TESTS += $(TESTS_PMDB2DIAG_MMANON)
 endif
 endif
 
+
+if ENABLE_IMTCP_TESTS
+if ENABLE_PMCISCONAMES
+TESTS += pm-rewrite-length-cisconames.sh
+TESTS += yaml-pm-rewrite-length-cisconames.sh
+endif
+if ENABLE_PMAIXFORWARDEDFROM
+TESTS += pm-rewrite-length-aixforwardedfrom.sh
+TESTS += yaml-pm-rewrite-length-aixforwardedfrom.sh
+endif
+endif # ENABLE_IMTCP_TESTS
 
 if ENABLE_PMCISCOIOS
 TESTS += $(TESTS_PMCISCOIOS)

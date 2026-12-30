@@ -1,5 +1,9 @@
 .. SPDX-License-Identifier: Apache-2.0
 
+.. meta::
+   :description: Receive local syslog messages over Unix sockets and configure sender annotations.
+   :keywords: rsyslog, imuxsock, Unix sockets, trusted properties
+
 **********************************
 imuxsock: Unix Socket Input Module
 **********************************
@@ -13,10 +17,14 @@ imuxsock: Unix Socket Input Module
 Purpose
 =======
 
+.. summary-start
+
 This module provides the ability to accept syslog messages from applications
 running on the local system via Unix sockets. Most importantly, this is the
 mechanism by which the :manpage:`syslog(3)` call delivers syslog messages
 to rsyslogd.
+
+.. summary-end
 
 .. seealso::
 
@@ -234,13 +242,20 @@ accordingly. To turn off rate limiting, set the interval to zero.
 Trusted (syslog) properties
 ===========================
 
-rsyslog can annotate messages from system log sockets (via imuxsock) with
-so-called `Trusted syslog
-properties <http://www.rsyslog.com/what-are-trusted-properties/>`_, (or just
-"Trusted Properties" for short). These are message properties not provided by
-the logging client application itself, but rather obtained from the system.
-As such, they can not be faked by the user application and are trusted in
-this sense. This feature is based on a similar idea introduced in systemd.
+"Trusted properties" (see `Trusted syslog
+properties <http://www.rsyslog.com/what-are-trusted-properties/>`_) are
+message properties that are not taken from the message the application
+sent, but obtained from the operating system. With annotation enabled,
+imuxsock adds them to messages received on a Unix socket. On Linux, the
+kernel supplies the sender's PID, UID and GID with the message.
+
+imuxsock reads ``_COMM``, ``_EXE`` and ``_CMDLINE`` from ``/proc`` when it
+processes the message. With ``ParseTrusted`` enabled, the same values are
+stored in the JSON properties ``$!appname``, ``$!exe`` and ``$!cmd``. These
+values describe the process at lookup time. For example, the process can
+start another program under the same PID before imuxsock reads the
+information. Use these fields for diagnostics only. They cannot establish
+which executable sent the message.
 
 This feature requires a recent enough Linux Kernel and access to
 the ``/proc`` file system. In other words, this may not work on all

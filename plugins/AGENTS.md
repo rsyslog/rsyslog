@@ -396,3 +396,8 @@ not they were used in between.
 
 `tests/mmanon_ipv6_port.sh` (imtcp required) compares the complete output for
 ports, trailing colons and runs of colons next to abbreviated addresses.
+
+## Regression tests from the hardening work
+
+- `tests/mmanon-linear-scan.sh`: the CPU time of mmanon grows linearly with the
+  length of a message. Its YAML companion is yaml-mmanon-linear-scan.sh.

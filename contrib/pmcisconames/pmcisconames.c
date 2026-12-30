@@ -136,8 +136,7 @@ BEGINparse
     /* bump the message portion up by two characters to overwrite the extra : */
     lenMsg -= 2;
     memmove(p2parse, p2parse + 2, lenMsg);
-    *(p2parse + lenMsg) = '\n';
-    *(p2parse + lenMsg + 1) = '\0';
+    p2parse[lenMsg] = '\0';
     pMsg->iLenRawMsg -= 2;
     pMsg->iLenMSG -= 2;
     /* now, claim to abort so that something else can parse the now modified message */

@@ -219,6 +219,8 @@ collection, and process orchestration).
   (`tests/json_null_array_last.sh` and its YAML companion, mmjsonparse) or whose
   iterator was unset (`tests/rscript_foreach_cleanup.sh`).
 
+- `tests/template-jsonr-incomplete-unicode-escape.sh` and its YAML companion: jsonr and jsonfr
+  escape an incomplete `\u` sequence (python3).
 ## Coding expectations
 - Follow `COMMENTING_STYLE.md` and add/update "Concurrency & Locking" blocks in
   files that manage shared state (queues, network sessions, statistics).

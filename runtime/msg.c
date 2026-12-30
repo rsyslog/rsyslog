@@ -3512,12 +3512,16 @@ finalize_it:
 }
 
 
-/* Character that may follow a backslash in a JSON escape sequence. The
- * "jsonr"/"jsonfr" formats use this to pass such sequences through
- * unchanged instead of escaping the backslash again.
+/* Check whether pSrc[pos] (the character after a backslash) starts a
+ * complete JSON escape sequence. The "jsonr"/"jsonfr" formats use this to
+ * pass such sequences through unchanged instead of escaping the backslash
+ * again. "\u" counts only if four hex digits follow inside the value;
+ * otherwise (e.g. "C:\users" or a value ending in "\u12") the output
+ * would not be valid JSON, so the backslash must be escaped.
  */
-static inline int jsonIsEscapeChar(const uchar c) {
-    switch (c) {
+static int jsonIsEscapeSeq(const uchar *const pSrc, const size_t pos, const size_t buflen) {
+    if (pos >= buflen) return 0;
+    switch (pSrc[pos]) {
         case '"':
         case '/':
         case '\\':
@@ -3526,8 +3530,10 @@ static inline int jsonIsEscapeChar(const uchar c) {
         case 'n':
         case 'r':
         case 't':
-        case 'u':
             return 1;
+        case 'u':
+            return buflen - pos > 4 && isxdigit(pSrc[pos + 1]) && isxdigit(pSrc[pos + 2]) && isxdigit(pSrc[pos + 3]) &&
+                   isxdigit(pSrc[pos + 4]);
         default:
             return 0;
     }
@@ -3620,7 +3626,7 @@ static rsRetVal ATTR_NONNULL(1, 4) jsonAddVal_escaped(uchar *const pSrc,
                     break;
                 case '\\':
                     *dst_w++ = '\\';
-                    if (!escapeAll && i + 1 < buflen && jsonIsEscapeChar(pSrc[i + 1])) {
+                    if (!escapeAll && jsonIsEscapeSeq(pSrc, i + 1, buflen)) {
                         /* already a JSON escape sequence: keep it as it is */
                         *dst_w++ = pSrc[++i];
                     } else {
