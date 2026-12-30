@@ -5,6 +5,10 @@
       "reason": "Ubuntu 26.04 carries the 2 GiB imfile timeout increase that current upstream already includes with later test updates."
     },
     {
+      "patch": "Skip-tests-based-on-omfwd-lb-1target-retry-test_skeleton..patch",
+      "reason": "Debian skips the omfwd load-balancer retry tests as flaky (issue 6308); PR 8427 reworked both test skeletons to remove the timing dependence, so the tests run and the skip no longer applies."
+    },
+    {
       "patch": "Skip-imfile-logrotate-async.sh.patch",
       "reason": "Ubuntu's skip predates current main's deterministic inotify logrotate regression test, which replaced the flaky timing assumptions."
     },
