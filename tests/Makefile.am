@@ -3071,6 +3071,14 @@ TESTS_IMFILE = \
 	imfile-symlink-sibling-file.sh \
 	imfile-symlink-to-dir.sh \
 	imfile-inotify-fd-release-on-delete.sh \
+	imfile-deleted-files-reappear.sh \
+	yaml-imfile-deleted-files-reappear.sh \
+	imfile-deleted-files-rotation.sh \
+	yaml-imfile-deleted-files-rotation.sh \
+	imfile-maxlines-maxbytes-per-minute.sh \
+	yaml-imfile-maxlines-maxbytes-per-minute.sh \
+	imfile-inotify-overflow-drain.sh \
+	yaml-imfile-inotify-overflow-drain.sh \
 	imfile-symlink-ext-tmp-dir-tree.sh \
 	imfile-logrotate.sh \
 	imfile-logrotate-async.sh \
