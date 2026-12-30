@@ -997,6 +997,9 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	rscript_is_time.sh \
 	rscript_is_in_subnet.sh \
 	rscript_script_error.sh \
+	rscript_script_error_worker.sh \
+	yaml-rscript_script_error_worker.sh \
+	rscript_script_error-batch.sh \
 	rscript_parse_json.sh \
 	rscript_parse_json_issue.sh \
 	rscript_previous_action_suspended.sh \

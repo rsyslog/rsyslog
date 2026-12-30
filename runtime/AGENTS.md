@@ -204,6 +204,10 @@ collection, and process orchestration).
   replaced by the optimizer is covered by
   `tests/rscript_ruleset_call-optimized-root.sh`: the call statement must
   follow the callee's current root, not a statement freed by optimization.
+- `ruleset.c` `script_error()` starts clear for each message:
+  `tests/rscript_script_error_worker.sh` and its YAML companion check successive
+  messages of one worker, `tests/rscript_script_error-batch.sh` those of one
+  batch.
 
 ## Coding expectations
 - Follow `COMMENTING_STYLE.md` and add/update "Concurrency & Locking" blocks in

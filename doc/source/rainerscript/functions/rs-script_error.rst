@@ -19,6 +19,18 @@ value that it failed. In the future, we may have more fine-grain error codes.
 Function descriptions mention if a function supports error state information. If not,
 the function call will always set ``script_error()`` to 0.
 
+At the start of each message the error state is 0. It is kept when the script
+calls another ruleset.
+
+.. versionchanged:: 8.2702.0
+   Before, ``script_error()`` could return the error of the previous message if
+   it was called before any other function.
+
+.. warning::
+
+   Call ``script_error()`` directly after the function that you want to check. If
+   another function runs in between, an error stays unnoticed.
+
 
 Example
 =======
