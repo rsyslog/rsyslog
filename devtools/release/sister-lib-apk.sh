@@ -329,7 +329,11 @@ if upstream == alpine_version:
 else:
     kept = []
     for patch in patches:
-        (dest / patch).unlink(missing_ok=True)
+        # Not unlink(missing_ok=True): that needs Python 3.8.
+        try:
+            (dest / patch).unlink()
+        except FileNotFoundError:
+            pass
 replace("source", "\n\t".join([tarball] + kept) + "\n\t")
 
 # Our tarball unpacks to <library>-<upstream>, not <pkgname>-<pkgver>.
