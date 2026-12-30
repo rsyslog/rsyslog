@@ -263,6 +263,8 @@ rsRetVal osslRecordRecv(nsd_ossl_t *pThis, unsigned *const nextIODirection) {
     ISOBJ_TYPE_assert(pThis, nsd_ossl);
     DBGPRINTF("osslRecordRecv: start\n");
 
+    /* SSL_get_error uses the calling thread's error queue. */
+    ERR_clear_error();
     lenRcvd = SSL_read(pThis->pNetOssl->ssl, pThis->pszRcvBuf, NSD_OSSL_MAX_RCVBUF);
     if (lenRcvd > 0) {
         DBGPRINTF("osslRecordRecv: SSL_read received %zd bytes\n", lenRcvd);
@@ -279,6 +281,7 @@ rsRetVal osslRecordRecv(nsd_ossl_t *pThis, unsigned *const nextIODirection) {
             pThis->pszRcvBuf = newbuf;
 
             /* 2nd read will read missing bytes from the current SSL Packet */
+            ERR_clear_error();
             lenRcvd = SSL_read(pThis->pNetOssl->ssl, pThis->pszRcvBuf + NSD_OSSL_MAX_RCVBUF, iBytesLeft);
             if (lenRcvd > 0) {
                 DBGPRINTF("osslRecordRecv: 2nd SSL_read received %zd bytes\n", (NSD_OSSL_MAX_RCVBUF + lenRcvd));
@@ -505,6 +508,7 @@ static rsRetVal osslEndSess(nsd_ossl_t *pThis) {
     /* try closing SSL Connection */
     if (pThis->bHaveSess) {
         DBGPRINTF("osslEndSess: closing SSL Session ...\n");
+        ERR_clear_error();
         ret = SSL_shutdown(pThis->pNetOssl->ssl);
         nsd_ptcp.GetRemoteHName((nsd_t *)pThis->pTcp, &fromHostIP);
         if (ret <= 0) {
@@ -522,6 +526,7 @@ static rsRetVal osslEndSess(nsd_ossl_t *pThis) {
              *	https://www.openssl.org/docs/man1.1.1/man3/SSL_shutdown.html
              */
             char rcvBuf[NSD_OSSL_MAX_RCVBUF];
+            ERR_clear_error();
             int iBytesRet = SSL_read(pThis->pNetOssl->ssl, rcvBuf, NSD_OSSL_MAX_RCVBUF);
             DBGPRINTF("osslEndSess: Forcing ssl shutdown SSL_read (%d) to do a bidirectional shutdown\n", iBytesRet);
             if (ret < 0) {
@@ -563,6 +568,11 @@ static rsRetVal osslEndSess(nsd_ossl_t *pThis) {
  *   pointer to a half-freed object that a later destructor would free again.
  * - The previous cancel state is restored right after the free;
  *   pthread_setcancelstate() is not a cancellation point.
+ *
+ * OpenSSL error queue: it belongs to the thread, not to a session, and one
+ * worker thread serves many sessions. SSL_get_error() also looks at the queue.
+ * Call ERR_clear_error() before each SSL operation whose result is checked, and
+ * SSL_get_error() directly after it.
  */
 static void osslAbortSess(nsd_ossl_t *pThis) {
     int state;
@@ -1017,11 +1027,12 @@ rsRetVal osslHandshakeCheck(nsd_ossl_t *pNsd) {
 
     if (pNsd->pNetOssl->sslState == osslServer) {
         /* Handle Server SSL Object */
+        ERR_clear_error();
         if ((res = SSL_accept(pNsd->pNetOssl->ssl)) <= 0) {
+            resErr = SSL_get_error(pNsd->pNetOssl->ssl, res);
             /* Obtain SSL Error code */
             nsd_ptcp.GetRemoteHName(pNsd->pTcp, &fromHostIP);
             nsd_ptcp.GetRemotePort(pNsd->pTcp, &remotePort);
-            resErr = SSL_get_error(pNsd->pNetOssl->ssl, res);
             if (resErr == SSL_ERROR_WANT_READ || resErr == SSL_ERROR_WANT_WRITE) {
                 pNsd->rtryCall = osslRtry_handshake;
                 pNsd->rtryOsslErr = resErr; /* Store SSL ErrorCode into*/
@@ -1057,10 +1068,11 @@ rsRetVal osslHandshakeCheck(nsd_ossl_t *pNsd) {
         }
     } else {
         /* Handle Client SSL Object */
+        ERR_clear_error();
         if ((res = SSL_do_handshake(pNsd->pNetOssl->ssl)) <= 0) {
+            resErr = SSL_get_error(pNsd->pNetOssl->ssl, res);
             /* Obtain SSL Error code */
             nsd_ptcp.GetRemoteHName(pNsd->pTcp, &fromHostIP);
-            resErr = SSL_get_error(pNsd->pNetOssl->ssl, res);
             if (resErr == SSL_ERROR_WANT_READ || resErr == SSL_ERROR_WANT_WRITE) {
                 pNsd->rtryCall = osslRtry_handshake;
                 pNsd->rtryOsslErr = resErr; /* Store SSL ErrorCode into*/
@@ -1316,6 +1328,7 @@ static rsRetVal Send(nsd_t *pNsd, uchar *pBuf, ssize_t *pLenBuf) {
     }
 
     while (1) {
+        ERR_clear_error();
         iSent = SSL_write(pThis->pNetOssl->ssl, pBuf, *pLenBuf);
         if (iSent > 0) {
             *pLenBuf = iSent;
