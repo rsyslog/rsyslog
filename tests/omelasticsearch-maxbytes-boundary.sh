@@ -7,9 +7,11 @@
 # duration stats. The local HTTP endpoint records every bulk body. The oracle
 # proves that fixed bulk metadata is included in the size estimate: two records
 # must be split at the configured boundary. It also proves the impstats request
-# count and min/mean/max invariants: the helper deliberately delays the first
-# response, so the oracle requires distinct extrema without relying on host
-# scheduling. An oversized first record must produce one request, not an empty
+# count, sum and extrema. Hold the second response longer than an upper
+# bound on the first transfer, even when the first request was descheduled.
+# Park impstats while both transfers update the resettable counters, then
+# require a complete report before shutdown. An oversized first record
+# must produce one request, not an empty
 # flush followed by that record. The helper writes its port only after bind and
 # is terminated during test cleanup.
 . ${srcdir:=.}/diag.sh init
@@ -24,17 +26,19 @@ STATS_FILE="$RSYSLOG_DYNNAME.esfake.stats"
 test_error_exit_handler() {
 	if [ -n "${SERVER_PID:-}" ]; then
 		kill "$SERVER_PID" 2>/dev/null || true
+		wait "$SERVER_PID" 2>/dev/null || true
 	fi
 }
 
-python3 - "$PORT_FILE" "$REQUESTS_FILE" <<'PY' &
+python3 - "$PORT_FILE" "$REQUESTS_FILE" "$REQUESTS_FILE.start" <<'PY' &
 import base64
+import os
 import json
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-port_file, requests_file = sys.argv[1:3]
+port_file, requests_file, start_file = sys.argv[1:4]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -69,9 +73,16 @@ class Handler(BaseHTTPRequestHandler):
         operation = "index"
         if body:
             operation = next(iter(json.loads(body.splitlines()[0])))
-        # Give the two boundary-split requests distinct, deterministic transfer
-        # durations so the min/max counters must observe different values.
-        time.sleep(0.040 if Handler.post_count == 1 else 0.005)
+        # Both requests use one synchronous worker. The time from before
+        # injection to receipt of request two bounds the full first transfer.
+        # Delaying the second by this interval plus 40 ms preserves the
+        # 20 ms separation oracle even on heavily scheduled builders.
+        if Handler.post_count == 2:
+            with open(start_file, encoding="ascii") as fh:
+                first_bound = time.monotonic() - float(fh.read())
+            time.sleep(first_bound + 0.040)
+        else:
+            time.sleep(0.005)
         self.send_json({
             "errors": False,
             "items": [{operation: {"status": 201}} for _ in range(operations)],
@@ -79,13 +90,14 @@ class Handler(BaseHTTPRequestHandler):
 
 
 server = HTTPServer(("127.0.0.1", 0), Handler)
-with open(port_file, "w", encoding="ascii") as fh:
+with open(port_file + ".tmp", "w", encoding="ascii") as fh:
     fh.write(f"{server.server_port}\n")
+os.replace(port_file + ".tmp", port_file)
 server.serve_forever()
 PY
 SERVER_PID=$!
 
-wait_file_exists "$PORT_FILE" "fake Elasticsearch helper did not publish a port"
+wait_file_exists_for_process "$PORT_FILE" "$SERVER_PID" "$TB_TIMEOUT_STARTSTOP" "fake Elasticsearch helper" ""
 ES_PORT=$(cat "$PORT_FILE")
 
 generate_conf
@@ -115,10 +127,16 @@ action(type="omelasticsearch"
 '
 
 startup
-wait_for_stats_flush "$STATS_FILE"
+# BEGIN precedes the counter reads. Wait for the collector itself to park
+# so even a scrape already in progress cannot split a duration update.
+. "$srcdir/diag.sh" block-stats-flush
+echo awaitStatsReportingBlocked | "$TESTTOOL_DIR/diagtalker" -p"$IMDIAG_PORT" |
+    grep -q "stats reporting is blocked" || error_exit 1
+python3 -c 'import time; print(time.monotonic())' >"$REQUESTS_FILE.start" || error_exit 1
 injectmsg 0 2
 wait_queueempty
-wait_for_stats_flush "$STATS_FILE"
+. "$srcdir/diag.sh" allow-single-stats-flush-after-block-and-wait-for-it "$STATS_FILE"
+. "$srcdir/diag.sh" await-stats-flush-after-block
 shutdown_when_empty
 wait_shutdown
 
@@ -160,7 +178,7 @@ count = sum(record["requests.count"] for record in stats)
 total = sum(record["requests.time_ms"] for record in stats)
 minimum = min(record["requests.time_ms.min"] for record in stats)
 maximum = max(record["requests.time_ms.max"] for record in stats)
-if count != 2 or total < count or not 1 <= minimum < maximum <= total or maximum - minimum < 20:
+if count != 2 or total < count or not 1 <= minimum < maximum <= total or maximum - minimum < 20 or total != minimum + maximum:
     raise SystemExit(f"invalid request-duration stats: {stats}")
 PY
 if [ $? -ne 0 ]; then
