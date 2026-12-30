@@ -315,6 +315,13 @@ rejection through modern and legacy syntax. The YAML companion
 `tests/yaml-immark-interval-validation.sh` checks the module parameter through
 that frontend. Neither regression starts a negative-period input thread.
 
+## imfile deletion, link and overflow coverage
+
+- `tests/imfile-deleted-files-rotation.sh` and its YAML companion: a rotation is
+  noticed while other deleted files wait for their release.
+- `tests/imfile-deleted-files-reappear.sh` and its YAML companion: files and
+  links that reappear are read while the deleted ones wait for their release.
+
 ## imdtls session end
 
 `tests/imdtls-close-notify-trailing.sh` and its YAML companion

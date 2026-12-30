@@ -111,6 +111,13 @@ DEF_IMOD_STATIC_DATA /* must be present, starts static data */
 
 static int bLegacyCnfModGlobalsPermitted; /* are legacy module-global config parameters permitted? */
 static sbool havePendingDeletes = 0; /* set when files await deferred deletion after FILE_DELETE_DELAY */
+/* Set while a scan is caused only by the removal of a file. Each
+ * removed file causes such a scan. When many files vanish at once, checking all
+ * files that already wait for deletion in each scan is expensive, so these are
+ * then checked at most once per second. A file that reappears has its own event.
+ * Only used by the input thread.
+ */
+static sbool bRemovalScan = 0;
 
 #define NUM_MULTISUB 1024 /* default max number of submits */
 #define DFLT_PollInterval 10
@@ -229,6 +236,7 @@ struct act_obj_s {
     multi_submit_t multiSub;
     int is_symlink;
     time_t time_to_delete; /* Helper variable to DELAY the actual file delete in act_obj_unlink */
+    time_t last_pending_check; /* last check while waiting for deletion, see detect_updates() */
     /* per-file statistics */
     statsobj_t *stats; /* stats object for this file */
     STATSCOUNTER_DEF(bytesProcessed, mutBytesProcessed); /* total bytes processed from this file */
@@ -257,7 +265,7 @@ static rsRetVal resetConfigVariables(uchar __attribute__((unused)) * pp, void __
 static rsRetVal ATTR_NONNULL(1) pollFile(act_obj_t *act);
 static int ATTR_NONNULL() getBasename(uchar *const __restrict__ basen, uchar *const __restrict__ path);
 static void act_obj_destroy(act_obj_t *const act, const int is_deleted);
-static void ATTR_NONNULL() act_obj_unlink_nodestroy(act_obj_t *act);
+static void ATTR_NONNULL() act_obj_unlink_nodestroy(fs_edge_t *const edge, act_obj_t *act);
 static fs_edge_t *ATTR_NONNULL(1) find_symlink_parent_update(act_obj_t *const act);
 static void ATTR_NONNULL(1, 2) fs_node_walk(fs_node_t *const node, void (*f_usr)(fs_edge_t *const));
 static uchar *ATTR_NONNULL(1, 2) getStateFileName(const act_obj_t *, uchar *, const size_t);
@@ -861,6 +869,7 @@ static rsRetVal ATTR_NONNULL(1, 2) act_obj_add(fs_edge_t *const edge,
     act->is_symlink = is_symlink;
     act->ratelimiter = NULL;
     act->time_to_delete = 0;
+    act->last_pending_check = 0;
     if (source) { /* we are target of symlink */
         CHKmalloc(act->source_name = strdup(source));
     } else {
@@ -919,105 +928,104 @@ finalize_it:
  */
 static void detect_updates(fs_edge_t *const edge) {
     act_obj_t *act;
+    act_obj_t *next;
     act_obj_t *pending_destroy = NULL;
+    const time_t scanTime = time(NULL);
     struct stat fileInfo;
-    int restart;
 
-    do {
-        restart = 0;
-        for (act = edge->active; act != NULL; act = act->next) {
-            /* Snapshot act->name before list modifications. act->name remains valid
-             * until act_obj_destroy() frees it (after the do-while loop), but a
-             * local alias keeps the log calls below simple and avoids relying on
-             * that lifetime guarantee.
+    /* Unlinking only takes the current object out of the list, and destruction
+     * is deferred, so the walk can go on with the saved successor. Starting
+     * over after each removal would check all other files again.
+     */
+    for (act = edge->active; act != NULL; act = next) {
+        next = act->next;
+        if (bRemovalScan && act->time_to_delete != 0 && act->last_pending_check == scanTime) continue;
+        /* Snapshot act->name before list modifications. act->name remains valid
+         * until act_obj_destroy() frees it (after this loop), but a
+         * local alias keeps the log calls below simple and avoids relying on
+         * that lifetime guarantee.
+         */
+        const char *const act_name = act->name;
+        DBGPRINTF("detect_updates checking active obj '%s'\n", act_name);
+        // lstat() has the disadvantage, that we get "deleted" when the name has changed
+        // but inode is still the same (like with logrotate)
+        int r = lstat(act_name, &fileInfo);
+        if (r == -1) { /* object gone away? */
+            /* now let's see if the file itself already exist (e.g. rotated away) */
+            /* NOTE: this will NOT stall the file. The reason is that when a new file
+             * with the same name is detected, we will not run into this code.
+             TODO: check the full implications, there are for sure some!
+                   e.g. file has been closed, so we will never have old inode (but
+                        why was it closed then? --> check)
              */
-            const char *const act_name = act->name;
-            DBGPRINTF("detect_updates checking active obj '%s'\n", act_name);
-            // lstat() has the disadvantage, that we get "deleted" when the name has changed
-            // but inode is still the same (like with logrotate)
-            int r = lstat(act_name, &fileInfo);
-            if (r == -1) { /* object gone away? */
-                /* now let's see if the file itself already exist (e.g. rotated away) */
-                /* NOTE: this will NOT stall the file. The reason is that when a new file
-                 * with the same name is detected, we will not run into this code.
-                 TODO: check the full implications, there are for sure some!
-                       e.g. file has been closed, so we will never have old inode (but
-                            why was it closed then? --> check)
-                 */
-                time_t ttNow;
-                time(&ttNow);
-                if (act->time_to_delete == 0) {
-                    act->time_to_delete = ttNow;
-                }
-                /* First time we run into this code, we need to give imfile a little time to process
-                 *  the old file in case a process is still writing into it until the FILE_DELETE_DELAY
-                 *  is reached OR the inode has changed (see elseif below). In most cases, the
-                 *  delay will never be reached and the file will be closed when the inode has changed.
-                 *  Directories are deleted without delay.
-                 */
-                sbool is_file = act->edge->is_file;
-                if (!is_file || act->time_to_delete + FILE_DELETE_DELAY < ttNow) {
-                    DBGPRINTF(
-                        "detect_updates obj gone away, unlinking: "
-                        "'%s', ttDelete: %" PRId64 "s, ttNow:%" PRId64 " isFile: %d\n",
-                        act_name, (int64_t)ttNow - (act->time_to_delete + FILE_DELETE_DELAY), (int64_t)ttNow, is_file);
-                    /*
-                     * Deleted symlinks need one extra notification step: we must revisit
-                     * the target's parent tree so that helper watches created by
-                     * process_symlink() are retired in the same cleanup cycle. Record
-                     * that rescan target before unlinking so deferred destruction can stay
-                     * iterator-safe without losing the original cleanup semantics.
-                     */
-                    act->deferred_parent_update = act->is_symlink ? find_symlink_parent_update(act) : NULL;
-                    act_obj_unlink_nodestroy(act);
-                    act->next = pending_destroy;
-                    pending_destroy = act;
-                    restart = 1;
-                } else {
-                    DBGPRINTF(
-                        "detect_updates obj gone away, keep '%s' "
-                        "open: %" PRId64 "/%" PRId64 "/%" PRId64 "s!\n",
-                        act_name, (int64_t)act->time_to_delete, (int64_t)ttNow, (int64_t)ttNow - act->time_to_delete);
-                    havePendingDeletes = 1;
-                    pollFile(act);
-                }
-                break;
-            } else if (fileInfo.st_ino != act->ino) {
+            time_t ttNow;
+            time(&ttNow);
+            if (act->time_to_delete == 0) {
+                act->time_to_delete = ttNow;
+            }
+            /* First time we run into this code, we need to give imfile a little time to process
+             *  the old file in case a process is still writing into it until the FILE_DELETE_DELAY
+             *  is reached OR the inode has changed (see elseif below). In most cases, the
+             *  delay will never be reached and the file will be closed when the inode has changed.
+             *  Directories are deleted without delay.
+             */
+            sbool is_file = act->edge->is_file;
+            if (!is_file || act->time_to_delete + FILE_DELETE_DELAY < ttNow) {
                 DBGPRINTF(
-                    "file '%s' inode changed from %llu to %llu, unlinking from "
-                    "internal lists\n",
-                    act_name, (long long unsigned)act->ino, (long long unsigned)fileInfo.st_ino);
+                    "detect_updates obj gone away, unlinking: "
+                    "'%s', ttDelete: %" PRId64 "s, ttNow:%" PRId64 " isFile: %d\n",
+                    act_name, (int64_t)ttNow - (act->time_to_delete + FILE_DELETE_DELAY), (int64_t)ttNow, is_file);
+                /*
+                 * Deleted symlinks need one extra notification step: we must revisit
+                 * the target's parent tree so that helper watches created by
+                 * process_symlink() are retired in the same cleanup cycle. Record
+                 * that rescan target before unlinking so deferred destruction can stay
+                 * iterator-safe without losing the original cleanup semantics.
+                 */
                 act->deferred_parent_update = act->is_symlink ? find_symlink_parent_update(act) : NULL;
-                act_obj_unlink_nodestroy(act);
+                act_obj_unlink_nodestroy(edge, act);
                 act->next = pending_destroy;
                 pending_destroy = act;
-                restart = 1;
-                break;
             } else {
-#ifdef FS_IOC_GETVERSION
-                if (fileInfo.st_ctime != act->last_ctime) {
-                    uint32_t current_gen;
-                    int fd_tmp = open(act_name, O_RDONLY | O_CLOEXEC);
-                    if (fd_tmp >= 0) {
-                        get_inode_gen(fd_tmp, &current_gen);
-                        close(fd_tmp);
-                        if (current_gen != act->inode_gen) {
-                            DBGPRINTF("file '%s' inode generation changed from %u to %u (inode same), unlinking\n",
-                                      act_name, act->inode_gen, current_gen);
-                            act->deferred_parent_update = act->is_symlink ? find_symlink_parent_update(act) : NULL;
-                            act_obj_unlink_nodestroy(act);
-                            act->next = pending_destroy;
-                            pending_destroy = act;
-                            restart = 1;
-                            break;
-                        }
-                    }
-                    act->last_ctime = fileInfo.st_ctime;
-                }
-#endif
+                DBGPRINTF(
+                    "detect_updates obj gone away, keep '%s' "
+                    "open: %" PRId64 "/%" PRId64 "/%" PRId64 "s!\n",
+                    act_name, (int64_t)act->time_to_delete, (int64_t)ttNow, (int64_t)ttNow - act->time_to_delete);
+                havePendingDeletes = 1;
+                act->last_pending_check = ttNow;
+                pollFile(act);
             }
+        } else if (fileInfo.st_ino != act->ino) {
+            DBGPRINTF(
+                "file '%s' inode changed from %llu to %llu, unlinking from "
+                "internal lists\n",
+                act_name, (long long unsigned)act->ino, (long long unsigned)fileInfo.st_ino);
+            act->deferred_parent_update = act->is_symlink ? find_symlink_parent_update(act) : NULL;
+            act_obj_unlink_nodestroy(edge, act);
+            act->next = pending_destroy;
+            pending_destroy = act;
+        } else {
+#ifdef FS_IOC_GETVERSION
+            if (fileInfo.st_ctime != act->last_ctime) {
+                uint32_t current_gen;
+                int fd_tmp = open(act_name, O_RDONLY | O_CLOEXEC);
+                if (fd_tmp >= 0) {
+                    get_inode_gen(fd_tmp, &current_gen);
+                    close(fd_tmp);
+                    if (current_gen != act->inode_gen) {
+                        DBGPRINTF("file '%s' inode generation changed from %u to %u (inode same), unlinking\n",
+                                  act_name, act->inode_gen, current_gen);
+                        act->deferred_parent_update = act->is_symlink ? find_symlink_parent_update(act) : NULL;
+                        act_obj_unlink_nodestroy(edge, act);
+                        act->next = pending_destroy;
+                        pending_destroy = act;
+                    }
+                }
+                act->last_ctime = fileInfo.st_ctime;
+            }
+#endif
         }
-    } while (restart);
+    }
 
     while (pending_destroy != NULL) {
         act_obj_t *const to_destroy = pending_destroy;
@@ -1348,9 +1356,9 @@ chk_active(const act_obj_t *act, const act_obj_t *const deleted)
 /* unlink act object from linked list and then
  * destruct it.
  */
-static void ATTR_NONNULL() act_obj_unlink_nodestroy(act_obj_t *act) {
-    if (act->prev == NULL) {
-        act->edge->active = act->next;
+static void ATTR_NONNULL() act_obj_unlink_nodestroy(fs_edge_t *const edge, act_obj_t *act) {
+    if (edge->active == act) {
+        edge->active = act->next;
     } else {
         act->prev->next = act->next;
     }
@@ -2807,12 +2815,16 @@ static void ATTR_NONNULL(1) in_processEvent(struct inotify_event *ev) {
         if (etry->act->edge->is_file && !(etry->act->is_symlink)) {
             pollFile(etry->act);
         }
+        bRemovalScan = (ev->mask & (IN_MOVED_FROM | IN_MOVED_TO | IN_MOVE_SELF)) == 0;
         fs_node_walk(node, poll_tree);
+        bRemovalScan = 0;
         fs_node_walk(node, in_retryMissingWatches);
     } else if (etry->act->edge->is_file && !(etry->act->is_symlink)) {
         in_handleFileEvent(ev, etry);  // esentially poll_file()!
     } else {
+        bRemovalScan = (ev->mask & IN_DELETE) != 0;
         fs_node_walk(node, poll_tree);
+        bRemovalScan = 0;
     }
 done:
     return;
