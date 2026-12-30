@@ -6,6 +6,9 @@
 # fixture intentionally pairs an invalid private key file with a certificate
 # path so startup fails before any listener becomes functional. No traffic is
 # sent; the configured rsyslog diagnostics are the pass/fail oracle.
+# The diagnostics are written asynchronously after startup, so the test
+# waits, bounded by the testbench timeout, until both expected messages
+# are in the output file, and checks them again after shutdown.
 . ${srcdir:=.}/diag.sh init
 generate_conf
 
@@ -24,7 +27,8 @@ action(type="omfile" file="'$RSYSLOG_OUT_LOG'")
 # note: we do not need to generate any messages, config error occurs on startup
 startup
 
-sleep 5 # TODO: FIXME - just checking if we terminate too early
+wait_content "Error: Key could not be accessed"
+wait_content "OpenSSL Error Stack:"
 shutdown_when_empty
 wait_shutdown
 content_check "Error: Key could not be accessed"
