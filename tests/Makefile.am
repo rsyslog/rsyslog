@@ -1913,6 +1913,11 @@ TESTS_OMKAFKA_NO_SERVICE = \
 	yaml-omkafka-idle-hup.sh \
 	omkafka-unreachable-shutdown.sh
 
+# needs omkafka and imkafka, but no broker
+TESTS_OMKAFKA_IMKAFKA_NO_SERVICE = \
+	kafka-confparam-redact.sh \
+	yaml-kafka-confparam-redact.sh
+
 TESTS_KAFKA = \
 	omkafka.sh \
 	omkafkadynakey.sh \
@@ -3440,6 +3445,7 @@ EXTRA_DIST += $(TESTS_OMHTTP_VICTORIALOGS)
 EXTRA_DIST += $(TESTS_OMOTEL)
 EXTRA_DIST += $(TESTS_KAFKA_SELFTEST)
 EXTRA_DIST += $(TESTS_OMKAFKA_NO_SERVICE)
+EXTRA_DIST += $(TESTS_OMKAFKA_IMKAFKA_NO_SERVICE)
 EXTRA_DIST += $(TESTS_KAFKA)
 EXTRA_DIST += $(TESTS_KAFKA_YAML)
 EXTRA_DIST += $(TESTS_KAFKA_VALGRIND)
@@ -4929,6 +4935,12 @@ TESTS += $(TESTS_OMOTEL)
 endif
 
 
+
+if ENABLE_OMKAFKA
+if ENABLE_IMKAFKA
+TESTS += $(TESTS_OMKAFKA_IMKAFKA_NO_SERVICE)
+endif # if ENABLE_IMKAFKA
+endif # if ENABLE_OMKAFKA
 
 if ENABLE_OMKAFKA
 TESTS += $(TESTS_OMKAFKA_NO_SERVICE)

@@ -201,6 +201,8 @@ skip omkafka-shutdown-reports.sh
 skip yaml-omkafka-shutdown-reports.sh
 skip omkafka-idle-hup.sh
 skip yaml-omkafka-idle-hup.sh
+skip kafka-confparam-redact.sh
+skip yaml-kafka-confparam-redact.sh
 
 # mmsnareparse cost for long descriptions: time ratio, covered on Linux.
 skip mmsnareparse-linear-scan.sh

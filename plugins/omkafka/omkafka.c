@@ -22,6 +22,7 @@
  * limitations under the License.
  */
 #include "config.h"
+#include <ctype.h>
 #include <stdio.h>
 #include <stdarg.h>
 #include <stdlib.h>
@@ -519,6 +520,45 @@ static void dynaTopicFreeCacheEntries(instanceData *__restrict__ const pData) {
     pthread_mutex_unlock(&pData->mutDynCache);
 }
 
+/* A malformed entry such as "sasl.password:c2VjcmV0==" puts (part of) the
+ * secret into the name. Only show names that look like property names. */
+static const char *safeKafkaConfName(const char *const name) {
+    if (name == NULL) return "(none)";
+    for (const char *p = name; *p; ++p) {
+        if (!(isalnum((unsigned char)*p) || *p == '.' || *p == '_' || *p == '-')) return "(name not shown)";
+    }
+    return name;
+}
+
+/* librdkafka error texts may quote a rejected value, and confParam values
+ * can be secrets (sasl.password, ssl.key.password, ...). If the reason
+ * contains the value, or any 8-byte piece of it (the library may quote only
+ * part of a value or one list element), replace the whole reason. This
+ * covers the error and debug messages about a rejected parameter; it does
+ * not cover the generic configuration dump of the rsyslog debug log. */
+static void redactKafkaConfValue(char *const errstr,
+                                 const size_t errlen,
+                                 const char *const name,
+                                 const char *const val) {
+    if (errlen == 0) return;
+    if (safeKafkaConfName(name) != name) {
+        /* the reason quotes the malformed name */
+        snprintf(errstr, errlen, "%s", "the library rejected the parameter (reason not shown, it quotes the name)");
+        return;
+    }
+    if (val == NULL || val[0] == '\0') return;
+    const size_t vlen = strlen(val);
+    const size_t win = (vlen < 8) ? vlen : 8;
+    int found = 0;
+    for (size_t off = 0; !found && off + win <= vlen; ++off) {
+        if (memmem(errstr, strlen(errstr), val + off, win) != NULL) found = 1;
+    }
+    if (found) {
+        snprintf(errstr, errlen, "%s", "the library rejected the value (reason not shown, it quotes the value)");
+    }
+}
+
+
 /* create the topic object */
 /* must be called with _atleast_ read(rkLock) */
 static rsRetVal createTopic(instanceData *__restrict__ const pData,
@@ -538,18 +578,19 @@ static rsRetVal createTopic(instanceData *__restrict__ const pData,
         ABORT_FINALIZE(RS_RET_KAFKA_ERROR);
     }
     for (int i = 0; i < pData->nTopicConfParams; ++i) {
-        DBGPRINTF("omkafka: setting custom topic configuration parameter: %s:%s\n", pData->topicConfParams[i].name,
-                  pData->topicConfParams[i].val);
+        DBGPRINTF("omkafka: setting custom topic configuration parameter: %s\n",
+                  safeKafkaConfName(pData->topicConfParams[i].name));
         if (rd_kafka_topic_conf_set(topicconf, pData->topicConfParams[i].name, pData->topicConfParams[i].val, errstr,
                                     sizeof(errstr)) != RD_KAFKA_CONF_OK) {
+            redactKafkaConfValue(errstr, sizeof(errstr), pData->topicConfParams[i].name, pData->topicConfParams[i].val);
             if (pData->bReportErrs) {
                 LogError(0, RS_RET_PARAM_ERROR,
                          "error in kafka "
-                         "topic conf parameter '%s=%s': %s",
-                         pData->topicConfParams[i].name, pData->topicConfParams[i].val, errstr);
+                         "topic conf parameter '%s' (value not shown): %s",
+                         safeKafkaConfName(pData->topicConfParams[i].name), errstr);
             } else {
-                DBGPRINTF("omkafka: setting custom topic configuration parameter '%s=%s': %s",
-                          pData->topicConfParams[i].name, pData->topicConfParams[i].val, errstr);
+                DBGPRINTF("omkafka: setting custom topic configuration parameter '%s' (value not shown): %s",
+                          safeKafkaConfName(pData->topicConfParams[i].name), errstr);
             }
             ABORT_FINALIZE(RS_RET_PARAM_ERROR);
         }
@@ -1502,18 +1543,19 @@ static rsRetVal openKafka(instanceData *const __restrict__ pData) {
 #endif
 
     for (int i = 0; i < pData->nConfParams; ++i) {
-        DBGPRINTF("omkafka: setting custom configuration parameter: %s:%s\n", pData->confParams[i].name,
-                  pData->confParams[i].val);
+        DBGPRINTF("omkafka: setting custom configuration parameter: %s\n",
+                  safeKafkaConfName(pData->confParams[i].name));
         if (rd_kafka_conf_set(conf, pData->confParams[i].name, pData->confParams[i].val, errstr, sizeof(errstr)) !=
             RD_KAFKA_CONF_OK) {
+            redactKafkaConfValue(errstr, sizeof(errstr), pData->confParams[i].name, pData->confParams[i].val);
             if (pData->bReportErrs) {
                 LogError(0, RS_RET_PARAM_ERROR,
                          "error setting custom configuration "
-                         "parameter '%s=%s': %s",
-                         pData->confParams[i].name, pData->confParams[i].val, errstr);
+                         "parameter '%s' (value not shown): %s",
+                         safeKafkaConfName(pData->confParams[i].name), errstr);
             } else {
-                DBGPRINTF("omkafka: error setting custom configuration parameter '%s=%s': %s",
-                          pData->confParams[i].name, pData->confParams[i].val, errstr);
+                DBGPRINTF("omkafka: error setting custom configuration parameter '%s' (value not shown): %s",
+                          safeKafkaConfName(pData->confParams[i].name), errstr);
             }
             ABORT_FINALIZE(RS_RET_PARAM_ERROR);
         }
@@ -2093,10 +2135,10 @@ static rsRetVal processKafkaParam(char *const param, const char **const name, co
     DEFiRet;
     char *val = strstr(param, "=");
     if (val == NULL) {
+        /* The entry is not shown: a mistyped "name:secret" would leak. */
         LogError(0, RS_RET_PARAM_ERROR,
-                 "missing equal sign in "
-                 "parameter '%s'",
-                 param);
+                 "omkafka: missing equal sign in a confParam, topicConfParam or kafkaHeader "
+                 "entry (entry not shown, it may hold a secret)");
         ABORT_FINALIZE(RS_RET_PARAM_ERROR);
     }
     *val = '\0'; /* terminates name */
@@ -2148,29 +2190,34 @@ BEGINnewActInst
             pData->brokers = es_str2cstr(es, NULL);
             es_deleteStr(es);
         } else if (!strcmp(actpblk.descr[i].name, "confparam")) {
+            CHKmalloc(pData->confParams = calloc(pvals[i].val.d.ar->nmemb, sizeof(struct kafka_params)));
             pData->nConfParams = pvals[i].val.d.ar->nmemb;
-            CHKmalloc(pData->confParams = malloc(sizeof(struct kafka_params) * pvals[i].val.d.ar->nmemb));
             for (int j = 0; j < pvals[i].val.d.ar->nmemb; ++j) {
                 char *cstr = es_str2cstr(pvals[i].val.d.ar->arr[j], NULL);
-                CHKiRet(processKafkaParam(cstr, &pData->confParams[j].name, &pData->confParams[j].val));
+                const rsRetVal localRet =
+                    processKafkaParam(cstr, &pData->confParams[j].name, &pData->confParams[j].val);
                 free(cstr);
+                CHKiRet(localRet);
             }
         } else if (!strcmp(actpblk.descr[i].name, "topicconfparam")) {
+            CHKmalloc(pData->topicConfParams = calloc(pvals[i].val.d.ar->nmemb, sizeof(struct kafka_params)));
             pData->nTopicConfParams = pvals[i].val.d.ar->nmemb;
-            CHKmalloc(pData->topicConfParams = malloc(sizeof(struct kafka_params) * pvals[i].val.d.ar->nmemb));
             for (int j = 0; j < pvals[i].val.d.ar->nmemb; ++j) {
                 char *cstr = es_str2cstr(pvals[i].val.d.ar->arr[j], NULL);
-                CHKiRet(processKafkaParam(cstr, &pData->topicConfParams[j].name, &pData->topicConfParams[j].val));
+                const rsRetVal localRet =
+                    processKafkaParam(cstr, &pData->topicConfParams[j].name, &pData->topicConfParams[j].val);
                 free(cstr);
+                CHKiRet(localRet);
             }
         } else if (!strcmp(actpblk.descr[i].name, "kafkaheader")) {
 #if OMKAFKA_HAS_HEADERS
+            CHKmalloc(pData->headers = calloc(pvals[i].val.d.ar->nmemb, sizeof(struct kafka_params)));
             pData->nHeaders = pvals[i].val.d.ar->nmemb;
-            CHKmalloc(pData->headers = malloc(sizeof(struct kafka_params) * pvals[i].val.d.ar->nmemb));
             for (int j = 0; j < pvals[i].val.d.ar->nmemb; ++j) {
                 char *cstr = es_str2cstr(pvals[i].val.d.ar->arr[j], NULL);
-                CHKiRet(processKafkaParam(cstr, &pData->headers[j].name, &pData->headers[j].val));
+                const rsRetVal localRet = processKafkaParam(cstr, &pData->headers[j].name, &pData->headers[j].val);
                 free(cstr);
+                CHKiRet(localRet);
             }
 #else
             LogError(0, RS_RET_CONFIG_ERROR,

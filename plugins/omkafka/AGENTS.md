@@ -26,3 +26,5 @@ AI agents working on `omkafka` MUST follow the standardized skills in `.agent/sk
   and statistics are written to `statsFile`.
 - `tests/omkafka-idle-hup.sh` and its YAML companion: a HUP before the first
   message, with `reopenOnHup="off"`.
+- `tests/kafka-confparam-redact.sh` and its YAML companion (also need imkafka):
+  messages never show the value of a `confParam` entry.
