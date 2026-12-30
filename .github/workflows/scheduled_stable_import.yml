@@ -737,8 +737,10 @@ jobs:
                   awk -F'|' '$2 ~ /^ *rsyslog *$/ && $5 !~ /src/ { gsub(/ /, "", $4); print $4 }')"
               else
                 dnf -y makecache --refresh
-                available="$(dnf -q --showduplicates --disablerepo='*' \
-                  --enablerepo=rsyslog-scheduled-stable list available rsyslog |
+                # Options after "list": dnf5 rejects --showduplicates
+                # before the command, dnf4 accepts both forms.
+                available="$(dnf -q list --showduplicates --available \
+                  --disablerepo='*' --enablerepo=rsyslog-scheduled-stable rsyslog |
                   awk '$1 ~ /^rsyslog\./ { sub(/^[0-9]+:/, "", $2); print $2 }')"
               fi
               previous="$(printf '%s\n' "$available" "$evr" | sort -uV |
