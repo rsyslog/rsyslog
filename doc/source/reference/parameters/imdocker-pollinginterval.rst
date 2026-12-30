@@ -30,6 +30,10 @@ Description
 Specifies the polling interval in seconds. imdocker polls for new containers by
 calling the ``List containers`` Docker API.
 
+If Docker does not answer a poll within 10 seconds, imdocker logs a warning and
+tries again at the next interval. The first request at startup has no time
+limit.
+
 Module usage
 ------------
 .. _param-imdocker-module-pollinginterval:

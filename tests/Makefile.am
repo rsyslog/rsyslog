@@ -1973,10 +1973,12 @@ TESTS_OMKINESIS_YAML = \
 
 TESTS_IMDOCKER_MOCK = \
 	imdocker-burst.sh \
+	imdocker-list-timeout.sh \
 	imdocker-defaultfacility.sh
 TESTS_IMDOCKER_MOCK_YAML = yaml-imdocker-defaultfacility.sh
 EXTRA_DIST += $(TESTS_IMDOCKER_MOCK) $(TESTS_IMDOCKER_MOCK_YAML) \
 	imdocker-burst-server.py \
+	imdocker-list-timeout-server.py \
 	imdocker-facility-server.py
 
 TESTS_IMDOCKER = \

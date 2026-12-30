@@ -84,6 +84,7 @@ MODULE_CNFNAME("imdocker")
 /* DEFAULT VALUES */
 #define DFLT_pollingInterval 60 /* polling interval in seconds */
 #define DFLT_retrieveNewLogsFromStart 1 /* Process newly found containers logs from start */
+#define CONTAINER_LIST_TIMEOUT 10L /* seconds, for the periodic container list request */
 #define DFLT_containersLimit 25 /* maximum number of containers */
 #define DFLT_trimLineOverBytes 4194304 /* limit log lines to the value - 4MB default */
 #define DFLT_bEscapeLF 1 /* whether line feeds should be escaped */
@@ -205,7 +206,7 @@ static rsRetVal dockerContainerInfoNew(docker_container_info_t **pThis);
 static void dockerContainerInfoDestruct(docker_container_info_t *pThis);
 
 /* utility functions */
-static CURLcode docker_get(imdocker_req_t *req, const char *url);
+static CURLcode docker_get(imdocker_req_t *req, const char *url, long timeout);
 static char *dupDockerContainerName(const char *pname);
 static rsRetVal allocContainerLogsUrl(
     char **out, const uchar *apiAddr, const uchar *apiVersion, const char *containerId, const uchar *options);
@@ -1585,7 +1586,8 @@ finalize_it:
     return realsize;
 }
 
-CURLcode docker_get(imdocker_req_t *req, const char *url) {
+/* timeout: seconds, 0 waits without limit */
+CURLcode docker_get(imdocker_req_t *req, const char *url, long timeout) {
     CURLcode ccode;
 
     if (!runModConf->dockerApiAddr) {
@@ -1616,6 +1618,17 @@ CURLcode docker_get(imdocker_req_t *req, const char *url) {
                  curl_easy_strerror(ccode));
         return ccode;
     }
+    if (timeout > 0) {
+        /* rsyslogd is multi-threaded, so libcurl must not use signals for the timeout */
+        if ((ccode = curl_easy_setopt(req->curl, CURLOPT_NOSIGNAL, 1L)) != CURLE_OK ||
+            (ccode = curl_easy_setopt(req->curl, CURLOPT_TIMEOUT, timeout)) != CURLE_OK) {
+            STATSCOUNTER_INC(ctrCurlError, mutCtrCurlError);
+            LogError(0, RS_RET_ERR, "imdocker: curl_easy_setopt(CURLOPT_TIMEOUT) error - %d:%s\n", ccode,
+                     curl_easy_strerror(ccode));
+            return ccode;
+        }
+    }
+
     CURLcode response = curl_easy_perform(req->curl);
 
     return response;
@@ -1783,8 +1796,16 @@ static rsRetVal getContainerIds(sbool isInit,
 
     CHKiRet(imdockerReqNew(&req));
 
-    CURLcode response = docker_get(req, url);
+    /* The periodic request blocks log collection, so its time is limited. The first one is not:
+     * nothing is collected yet, and an error there ends the input. */
+    CURLcode response = docker_get(req, url, isInit ? 0 : CONTAINER_LIST_TIMEOUT);
     if (response != CURLE_OK) {
+        if (response == CURLE_OPERATION_TIMEDOUT) {
+            LogMsg(0, RS_RET_TIMED_OUT, LOG_WARNING,
+                   "imdocker: Docker did not return the container list within %ld seconds; new containers are not "
+                   "picked up until a later request succeeds",
+                   CONTAINER_LIST_TIMEOUT);
+        }
         DBGPRINTF("%s() - curl response: %d\n", __FUNCTION__, response);
         ABORT_FINALIZE(RS_RET_ERR);
     }
