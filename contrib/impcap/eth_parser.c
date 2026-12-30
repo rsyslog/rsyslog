@@ -156,21 +156,10 @@ data_ret_t *eth_parse(const uchar *packet, int pktSize, struct json_object *jpar
 
     data_ret_t *ret;
 
-    if (ethType < 1500) {
-        /* this is a LLC header */
+    if (ethType <= 1500) {
         json_object_object_add(jparent, "ETH_len", json_object_new_int(ethType));
-        ret = llc_parse(packet + hdrLen, pktSize - hdrLen, jparent);
-        if (ret == NULL) return NULL;
-
-        /* packet has the minimum allowed size, so the remaining data is
-         * most likely padding, this should not appear as data, so remove it
-         * */
-        // TODO this is a quick win, a more elaborate solution would be to check if all data
-        //  is indeed zero, but that would take more processing time
-        if (pktSize <= 60 && ret->pData != NULL) {
-            if (!ret->pData[0]) ret->size = 0;
-        }
-        return ret;
+        const int captured = pktSize - hdrLen;
+        return llc_parse(packet + hdrLen, captured < ethType ? captured : ethType, jparent);
     }
 
     json_object_object_add(jparent, "ETH_type", json_object_new_int(ethType));
@@ -178,10 +167,12 @@ data_ret_t *eth_parse(const uchar *packet, int pktSize, struct json_object *jpar
     ret = eth_proto_parse(ethType, (packet + hdrLen), (pktSize - hdrLen), jparent);
     if (ret == NULL) return NULL;
 
-    /* packet has the minimum allowed size, so the remaining data is
-     * most likely padding, this should not appear as data, so remove it */
-    if (pktSize <= 60 && ret->pData != NULL) {
-        if (!ret->pData[0]) ret->size = 0;
+    /* IP parsers already account for their declared length. For other
+     * protocols suppress only a fully zero-filled short-frame remainder. */
+    if (ethType != ETHERTYPE_IP && ethType != ETHERTYPE_IPV6 && pktSize <= 60 && ret->pData) {
+        size_t i = 0;
+        while (i < ret->size && ret->pData[i] == 0) ++i;
+        if (i == ret->size) ret->size = 0;
     }
     return ret;
 }

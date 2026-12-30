@@ -93,6 +93,8 @@ data_ret_t *ipv4_parse(const uchar *packet, int pktSize, struct json_object *jpa
         RETURN_DATA_AFTER(0)
     }
 
+    const int declared = ntohs(ipv4_header->totLen);
+    if (declared >= hdrLen && declared < pktSize) pktSize = declared;
     inet_ntop(AF_INET, (void *)&ipv4_header->addrSrc, addrSrc, 20);
     inet_ntop(AF_INET, (void *)&ipv4_header->addrDst, addrDst, 20);
 
