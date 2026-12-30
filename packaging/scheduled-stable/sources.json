@@ -51,8 +51,8 @@
       "srpm_url": "https://packages.rsyslog.com/rpm/daily-stable/amazonlinux/2023/SRPMS/",
       "library_sources": [
         "libestr",
-        "libfastjson4",
-        "liblognorm5",
+        "libfastjson",
+        "liblognorm",
         "librelp",
         "liblogging"
       ]
@@ -96,8 +96,8 @@
       "srpm_url": "https://packages.rsyslog.com/rpm/daily-stable/el/10/SRPMS/",
       "library_sources": [
         "libestr",
-        "libfastjson4",
-        "liblognorm5",
+        "libfastjson",
+        "liblognorm",
         "librelp",
         "liblogging"
       ]
@@ -126,8 +126,8 @@
       "srpm_url": "https://packages.rsyslog.com/rpm/daily-stable/el/9/SRPMS/",
       "library_sources": [
         "libestr",
-        "libfastjson4",
-        "liblognorm5",
+        "libfastjson",
+        "liblognorm",
         "librelp",
         "liblogging"
       ]
@@ -141,8 +141,8 @@
       "srpm_url": "https://packages.rsyslog.com/rpm/daily-stable/fedora/44/SRPMS/",
       "library_sources": [
         "libestr",
-        "libfastjson4",
-        "liblognorm5",
+        "libfastjson",
+        "liblognorm",
         "librelp",
         "liblogging"
       ]
@@ -156,8 +156,8 @@
       "srpm_url": "https://packages.rsyslog.com/rpm/daily-stable/fedora/45/SRPMS/",
       "library_sources": [
         "libestr",
-        "libfastjson4",
-        "liblognorm5",
+        "libfastjson",
+        "liblognorm",
         "librelp",
         "liblogging"
       ]
@@ -171,8 +171,8 @@
       "srpm_url": "https://packages.rsyslog.com/rpm/daily-stable/opensuse/leap/16.0/SRPMS/",
       "library_sources": [
         "libestr",
-        "libfastjson4",
-        "liblognorm5",
+        "libfastjson",
+        "liblognorm",
         "librelp",
         "liblogging"
       ]
@@ -184,8 +184,8 @@
       "srpm_url": "https://packages.rsyslog.com/rpm/daily-stable/opensuse/leap/16.1/SRPMS/",
       "library_sources": [
         "libestr",
-        "libfastjson4",
-        "liblognorm5",
+        "libfastjson",
+        "liblognorm",
         "librelp",
         "liblogging"
       ],
