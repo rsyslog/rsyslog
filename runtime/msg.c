@@ -1167,6 +1167,51 @@ static void reinitVar(var_t *pVar) {
     memset(&pVar->val, 0, sizeof(pVar->val));
     pVar->varType = VARTYPE_NONE;
 }
+
+/* Nesting depth accepted when $! and $. are read back from a queue file. It
+ * must exceed the tokener default (32) that applies to parsed input: such input
+ * may be stored below a container or another variable, so the tree of a message
+ * can be deeper than any single text that went into it.
+ */
+#define MSG_JSON_RESTORE_MAX_DEPTH 1024
+
+/* Parse the JSON text that a queue stored for one variable root ($! or $.) of
+ * a message. len is the length of str, or -1 if str is NUL-terminated. Returns
+ * NULL if the text cannot be parsed.
+ */
+struct json_object *msgParseSerializedJSON(const char *const str, const int len) {
+    struct json_tokener *tokener;
+    struct json_object *json;
+    enum fjson_tokener_error err;
+
+    /* The tokener allocates its parse stack for the full depth, so try the
+     * default depth first: deeper trees are rare. */
+    if ((tokener = fjson_tokener_new()) == NULL) return NULL;
+    json = json_tokener_parse_ex(tokener, str, len);
+    err = fjson_tokener_get_error(tokener);
+    json_tokener_free(tokener);
+    if (json != NULL || err != fjson_tokener_error_depth) return json;
+
+    if ((tokener = fjson_tokener_new_ex(MSG_JSON_RESTORE_MAX_DEPTH)) == NULL) return NULL;
+    json = json_tokener_parse_ex(tokener, str, len);
+    json_tokener_free(tokener);
+    return json;
+}
+
+/* Helper for MsgDeserialize: restore one variable root. On failure the message
+ * is kept, but the loss is reported, as rules behind the queue no longer see
+ * what was set in front of it.
+ */
+static void msgDeserializeJSONRoot(struct json_object **const root, cstr_t *const text, const char *const name) {
+    *root = msgParseSerializedJSON((char *)rsCStrGetSzStrNoNULL(text), cstrLen(text));
+    if (*root == NULL) {
+        LogError(0, RS_RET_JSON_PARSE_ERR,
+                 "msg: could not restore the %s variables of a message read from a disk queue, "
+                 "they are lost for this message",
+                 name);
+    }
+}
+
 /* deserialize the message again
  * we deserialize the properties in the same order that we serialized them. Except
  * for some checks to cover downlevel version, we do not need to do all these
@@ -1177,7 +1222,6 @@ rsRetVal MsgDeserialize(smsg_t *const pMsg, strm_t *pStrm) {
     prop_t *myProp;
     prop_t *propRcvFrom = NULL;
     prop_t *propRcvFromIP = NULL;
-    struct json_tokener *tokener;
     var_t *pVar = NULL;
     DEFiRet;
 
@@ -1265,18 +1309,12 @@ rsRetVal MsgDeserialize(smsg_t *const pMsg, strm_t *pStrm) {
         CHKiRet(objDeserializeProperty(pVar, pStrm));
     }
     if (isProp("json")) {
-        tokener = json_tokener_new();
-        pMsg->json =
-            json_tokener_parse_ex(tokener, (char *)rsCStrGetSzStrNoNULL(pVar->val.pStr), cstrLen(pVar->val.pStr));
-        json_tokener_free(tokener);
+        msgDeserializeJSONRoot(&pMsg->json, pVar->val.pStr, "$!");
         reinitVar(pVar);
         CHKiRet(objDeserializeProperty(pVar, pStrm));
     }
     if (isProp("localvars")) {
-        tokener = json_tokener_new();
-        pMsg->localvars =
-            json_tokener_parse_ex(tokener, (char *)rsCStrGetSzStrNoNULL(pVar->val.pStr), cstrLen(pVar->val.pStr));
-        json_tokener_free(tokener);
+        msgDeserializeJSONRoot(&pMsg->localvars, pVar->val.pStr, "$.");
         reinitVar(pVar);
         CHKiRet(objDeserializeProperty(pVar, pStrm));
     }

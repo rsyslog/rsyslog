@@ -301,6 +301,7 @@ TESTS_SEGMENTED_DISK_QUEUE = \
 	segmented-diskqueue-maxdiskspace.sh \
 	segmented-diskqueue-rfc5424.sh \
 	segmented-diskqueue-cee.sh \
+	segmented-diskqueue-deep-json.sh \
 	segmented-diskqueue-fromhost-port.sh \
 	diskqueue-scope-main.sh \
 	diskqueue-scope-ruleset.sh \
@@ -1026,6 +1027,7 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	$(TESTS_RSCRIPT_PRI_RANGE) \
 	cee_simple.sh \
 	cee_diskqueue.sh \
+	diskqueue-deep-json.sh \
 	incltest.sh \
 	incltest_dir.sh \
 	incltest_dir_wildcard.sh \

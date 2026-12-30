@@ -415,7 +415,7 @@ rsRetVal segdiskCodecDecode(const unsigned char *buf, size_t len, smsg_t **out) 
             case F_LOCALVARS: {
                 NEED_TYPE(TLV_BYTES);
                 if ((r = dup_text(p, n, &s)) != RS_RET_OK) goto fail;
-                struct json_object *j = json_tokener_parse(s);
+                struct json_object *j = msgParseSerializedJSON(s, -1);
                 free(s);
                 s = NULL;
                 if (j == NULL) {
