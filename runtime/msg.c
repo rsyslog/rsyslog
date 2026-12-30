@@ -4769,6 +4769,8 @@ rsRetVal MsgSetPropsViaJSON(smsg_t *__restrict__ const pMsg, const uchar *__rest
         }
     }
     if (json == NULL || !json_object_is_type(json, json_type_object)) {
+        /* a parsed value that is not an object (array, string) is still owned by us */
+        json_object_put(json);
         ABORT_FINALIZE(RS_RET_JSON_UNUSABLE);
     }
     MsgSetPropsViaJSON_Object(pMsg, json);
@@ -4781,11 +4783,13 @@ finalize_it:
 
 /* Used by MsgSetPropsViaJSON to set properties.
  * The same as MsgSetPropsViaJSON only that a json object is given and not a string
+ * Note: the caller's reference to json is always consumed, also in the error case.
  */
 rsRetVal MsgSetPropsViaJSON_Object(smsg_t *__restrict__ const pMsg, struct json_object *json) {
     DEFiRet;
     if (json == NULL || !json_object_is_type(json, json_type_object)) {
         DBGPRINTF("MsgSetPropsViaJSON_Object: json NULL or not object type\n");
+        json_object_put(json);
         ABORT_FINALIZE(RS_RET_JSON_UNUSABLE);
     }
     struct json_object_iterator it = json_object_iter_begin(json);

@@ -244,6 +244,11 @@ skip yaml-json_null_array_last.sh
 skip mmexternal-set-prop-longer.sh
 skip yaml-mmexternal-set-prop-longer.sh
 
+# mmexternal reply that is no JSON object: memory check whose real oracle is
+# valgrind on Linux.
+skip mmexternal-non-object-reply*
+skip yaml-mmexternal-non-object-reply.sh
+
 # time bound for copies of a very large JSON object: needs imfile, covered on
 # Linux.
 skip mmjsonparse-deepcopy-many-keys.sh

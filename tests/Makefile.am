@@ -617,6 +617,8 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	mmexternal-set-msg-null-crash.sh \
 	mmexternal-set-syslogtag-null-crash.sh \
 	mmexternal-set-prop-longer.sh \
+	mmexternal-non-object-reply.sh \
+	yaml-mmexternal-non-object-reply.sh \
 	mmexternal-interface-output-none.sh \
 	mmexternal-single-instance.sh \
 	mmexternal-reply-eof.sh \
@@ -1167,6 +1169,7 @@ TESTS_DEFAULT_VALGRIND = \
 	rscript_get_property-vg.sh \
 	prop-jsonmesg-vg.sh \
 	mmexternal-InvldProg-vg.sh \
+	mmexternal-non-object-reply-vg.sh \
 	internal-errmsg-memleak-vg.sh \
 	glbl-oversizeMsg-log-vg.sh \
 	rscript_set_memleak-vg.sh \
@@ -5645,6 +5648,7 @@ EXTRA_DIST += \
 	testsuites/mmexternal-single-instance-bin.sh \
 	testsuites/mmexternal-null-prop-bin.sh \
 	testsuites/mmexternal-longer-prop-bin.sh \
+	testsuites/mmexternal-non-object-reply-bin.sh \
 	testsuites/mmexternal-too-long-reply-bin.sh \
 	testsuites/mmexternal-trickle-no-lf.sh \
 	testsuites/mmsnareparse/sample-custom-pattern.data \
