@@ -208,6 +208,9 @@ collection, and process orchestration).
   `tests/rscript_script_error_worker.sh` and its YAML companion check successive
   messages of one worker, `tests/rscript_script_error-batch.sh` those of one
   batch.
+- `ruleset.c` processing continues after a foreach whose last element is null
+  (`tests/json_null_array_last.sh` and its YAML companion, mmjsonparse) or whose
+  iterator was unset (`tests/rscript_foreach_cleanup.sh`).
 
 ## Coding expectations
 - Follow `COMMENTING_STYLE.md` and add/update "Concurrency & Locking" blocks in

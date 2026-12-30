@@ -5134,8 +5134,7 @@ rsRetVal msgDelJSON(smsg_t *const pM, uchar *name) {
     } else {
         leaf = jsonPathGetLeaf(name, ustrlen(name));
         CHKiRet(jsonPathFindParent(*jroot, name, leaf, &parent, 0));
-        if (jsonVarExtract(parent, (char *)leaf, &leafnode) == FALSE) leafnode = NULL;
-        if (leafnode == NULL) {
+        if (jsonVarExtract(parent, (char *)leaf, &leafnode) == FALSE) {
             DBGPRINTF("unset JSON: could not find '%s'\n", name);
             ABORT_FINALIZE(RS_RET_JNAME_NOTFOUND);
         } else {

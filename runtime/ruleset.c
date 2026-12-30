@@ -432,7 +432,8 @@ static rsRetVal ATTR_NONNULL() execForeach(struct cnfstmt *const stmt, smsg_t *c
         DBGPRINTF("foreach loop skipped, as object to iterate upon is empty or is not an array\n");
         FINALIZE;
     }
-    CHKiRet(msgDelJSON(pMsg, (uchar *)stmt->d.s_foreach.iter->var));
+    /* The loop body may already have removed the iterator. */
+    (void)msgDelJSON(pMsg, (uchar *)stmt->d.s_foreach.iter->var);
 
 finalize_it:
     if (arr != NULL) json_object_put(arr);

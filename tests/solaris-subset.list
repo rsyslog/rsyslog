@@ -235,6 +235,10 @@ skip yaml-propfilt-regex-invalid-once.sh
 # enabled.
 skip yaml-rscript_script_error_worker.sh
 
+# foreach over an array that ends with null, YAML frontend: the RainerScript
+# test stays enabled.
+skip yaml-json_null_array_last.sh
+
 # mmexternal reply that replaces PROCID and MSGID: memory check whose real
 # oracle is the sanitizer lane on Linux.
 skip mmexternal-set-prop-longer.sh

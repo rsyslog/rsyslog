@@ -1001,6 +1001,7 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	yaml-rscript_script_error_worker.sh \
 	rscript_script_error-batch.sh \
 	rscript_parse_json.sh \
+	rscript_foreach_cleanup.sh \
 	rscript_parse_json_issue.sh \
 	rscript_previous_action_suspended.sh \
 	rscript_str2num_negative.sh \
@@ -2575,6 +2576,8 @@ TESTS_MMJSONPARSE_IMFILE = \
 TESTS_MMJSONPARSE_PART2 = \
 	stop_when_array_has_element.sh \
 	json_null_array.sh \
+	json_null_array_last.sh \
+	yaml-json_null_array_last.sh \
 	json_null.sh \
         json_var_cmpr.sh \
         json_var_case.sh
