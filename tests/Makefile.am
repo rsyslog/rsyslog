@@ -1911,6 +1911,8 @@ TESTS_OMKAFKA_NO_SERVICE = \
 	yaml-omkafka-shutdown-reports.sh \
 	omkafka-idle-hup.sh \
 	yaml-omkafka-idle-hup.sh \
+	omkafka-message-too-large.sh \
+	yaml-omkafka-message-too-large.sh \
 	omkafka-unreachable-shutdown.sh
 
 # needs omkafka and imkafka, but no broker

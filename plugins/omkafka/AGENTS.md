@@ -28,3 +28,5 @@ AI agents working on `omkafka` MUST follow the standardized skills in `.agent/sk
   message, with `reopenOnHup="off"`.
 - `tests/kafka-confparam-redact.sh` and its YAML companion (also need imkafka):
   messages never show the value of a `confParam` entry.
+- `tests/omkafka-message-too-large.sh` and its YAML companion: a message larger
+  than `message.max.bytes` goes to `errorFile` and does not block the action.

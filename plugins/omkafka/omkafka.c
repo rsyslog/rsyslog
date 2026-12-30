@@ -1147,6 +1147,12 @@ static rsRetVal ATTR_NONNULL(1, 3) writeKafka(instanceData *const pData,
 #endif
         STATSCOUNTER_INC(ctrKafkaFail, mutCtrKafkaFail);
         INST_STATSCOUNTER_INC(pData, pData->ctrKafkaFail, pData->mutCtrKafkaFail);
+        if (msg_kafka_response == RD_KAFKA_RESP_ERR_MSG_SIZE_TOO_LARGE) {
+            /* larger than message.max.bytes: a retry cannot help, so do not
+             * let this message block the action */
+            writeDataError(pData, (char *)msg, strlen((char *)msg), msg_kafka_response);
+            FINALIZE;
+        }
         ABORT_FINALIZE(RS_RET_KAFKA_PRODUCE_ERR);
         /* ABORT_FINALIZE isn't absolutely necessary as of now,
            because this is the last line anyway, but its useful to ensure
