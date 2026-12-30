@@ -36,6 +36,18 @@ Note that we use librdkafka for the Kafka connection, so the parameters are
 actually those that librdkafka supports. As of our understanding, this is a
 superset of the native Kafka parameters.
 
+Values can be passwords. If librdkafka rejects an entry, the error message
+shows only its name.
+
+.. warning::
+
+   The debug log of rsyslog can contain the whole configuration, including
+   these values. Remove passwords before you share a debug log, and restrict
+   who can read it and the configuration files.
+
+   Versions before 8.2702.0 also wrote the value of a rejected entry to the
+   error log. If this happened with a password, change it.
+
 Input usage
 -----------
 .. _imkafka.parameter.input.confparam-usage:

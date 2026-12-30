@@ -193,6 +193,17 @@ skip yaml-omhttp-hup-during-post.sh
 skip imkafka-json-split-*
 skip yaml-imkafka-json-split-*
 
+# omkafka and imkafka without a broker: need librdkafka and check
+# platform-independent module logic, covered on Linux.
+skip omkafka-failedmsg-configcheck.sh
+skip yaml-omkafka-failedmsg-configcheck.sh
+skip omkafka-shutdown-reports.sh
+skip yaml-omkafka-shutdown-reports.sh
+skip omkafka-idle-hup.sh
+skip yaml-omkafka-idle-hup.sh
+skip kafka-confparam-redact.sh
+skip yaml-kafka-confparam-redact.sh
+
 # mmsnareparse cost for long descriptions: time ratio, covered on Linux.
 skip mmsnareparse-linear-scan.sh
 

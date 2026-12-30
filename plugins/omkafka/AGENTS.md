@@ -15,3 +15,16 @@ AI agents working on `omkafka` MUST follow the standardized skills in `.agent/sk
 - **Dependencies**: Ships events via `librdkafka`.
 - **Diagnostics**: `impstats` exposes counters (submitted, failed, retry).
 - **Review**: Changes to shared Kafka helpers in `runtime/` must be coordinated with `imkafka`.
+
+## Tests without a broker
+
+- `tests/omkafka-failedmsg-configcheck.sh` and its YAML companion: a configuration
+  check leaves `failedMsgFile` alone.
+- `tests/omkafka-shutdown-reports.sh` and its YAML companion: a delivery report
+  that arrives while the Kafka handle is closed still reaches `errorFile`.
+- `tests/omkafka-unreachable-shutdown.sh`: shutdown with an unreachable broker,
+  and statistics are written to `statsFile`.
+- `tests/omkafka-idle-hup.sh` and its YAML companion: a HUP before the first
+  message, with `reopenOnHup="off"`.
+- `tests/kafka-confparam-redact.sh` and its YAML companion (also need imkafka):
+  messages never show the value of a `confParam` entry.

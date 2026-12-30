@@ -31,6 +31,18 @@ Description
 Permits specifying Kafka options using ``name=value`` strings.
 Parameters are passed directly to librdkafka and support all its producer settings.
 
+Values can be passwords. If librdkafka rejects an entry, the error message
+shows only its name.
+
+.. warning::
+
+   The debug log of rsyslog can contain the whole configuration, including
+   these values. Remove passwords before you share a debug log, and restrict
+   who can read it and the configuration files.
+
+   Versions before 8.2702.0 also wrote the value of a rejected entry to the
+   error log. If this happened with a password, change it.
+
 Action usage
 ------------
 

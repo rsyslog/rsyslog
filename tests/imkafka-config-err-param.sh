@@ -53,7 +53,7 @@ injectmsg_kcat
 shutdown_when_empty
 wait_shutdown
 
-content_check "error setting custom configuration parameter 'does.not.exist=none'"
+content_check "error setting custom configuration parameter 'does.not.exist' (value not shown)"
 delete_kafka_topic $RANDTOPIC '.dep_wrk' '22181'
 
 exit_test
