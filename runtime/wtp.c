@@ -544,6 +544,7 @@ static void wtpTestDelayWorkerExit(wtp_t *const pThis) {
 static void wtpWrkrExecCancelCleanup(void *arg) {
     wti_t *pWti = (wti_t *)arg;
     wtp_t *pThis;
+    sigset_t sigSet;
 
     ISOBJ_TYPE_assert(pWti, wti);
     pThis = pWti->pWtp;
@@ -559,6 +560,16 @@ static void wtpWrkrExecCancelCleanup(void *arg) {
     wtpWrkrExecCleanup(pWti);
     pthread_cond_broadcast(&pThis->condThrdTrm);
     if (pThis->monotonicTermination) d_pthread_mutex_unlock(&pThis->mutWtp);
+
+    /* wtiCancelThrd() sends SIGTTIN right after pthread_cancel(), so the signal
+     * can hit this thread while it is already ending. It has no purpose any more
+     * then, and ThreadSanitizer aborts the process when a handler runs in a
+     * thread it has already finished. So do not accept it from here on. This is
+     * the last step, because a thread created above would inherit the mask.
+     */
+    sigemptyset(&sigSet);
+    sigaddset(&sigSet, SIGTTIN);
+    pthread_sigmask(SIG_BLOCK, &sigSet, NULL);
 }
 
 
