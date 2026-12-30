@@ -7,12 +7,18 @@
 # requires all injected messages to reach the external FIFO reader before
 # shutdown; main-queue-empty alone is not enough because the pipe reader is
 # outside rsyslog's queue accounting.
+#
+# ompipe does not block. If the reader is slower than rsyslog and the pipe is
+# full, the action is suspended, and messages are dropped by default. This is
+# not what we test here. So all output together (9 bytes per message) must fit
+# into the pipe, which holds 64 KiB on Linux. Then the test does not depend on
+# how fast the host schedules the reader.
 # added 2009-11-05 by RGerhards
 
 # create the pipe and start a background process that copies data from 
 # it to the "regular" work file
 . ${srcdir:=.}/diag.sh init
-export NUMMESSAGES=20000
+export NUMMESSAGES=5000
 # per-test FIFO name: pipeaction.sh and segmented-diskqueue-pipeaction.sh
 # share this script and may run at the same time under make check -j
 FIFO="$RSYSLOG_DYNNAME.fifo"
