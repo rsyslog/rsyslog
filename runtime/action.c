@@ -2221,6 +2221,14 @@ static void markBatchReadyFrom(batch_t *const pBatch, const int firstElem) {
     }
 }
 
+static void markBatchSubmittedCommitted(batch_t *const pBatch) {
+    for (int i = 0; i < batchNumMsgs(pBatch); ++i) {
+        if (pBatch->eltState[i] == BATCH_STATE_SUB) {
+            batchSetElemState(pBatch, i, BATCH_STATE_COMM);
+        }
+    }
+}
+
 /**
  * @brief Worker callback for action queues.
  *
@@ -2265,6 +2273,10 @@ static rsRetVal ATTR_NONNULL() processBatchMain(void *__restrict__ const pVoid,
                 actionDisableForWorker(pAction, pWti);
                 markBatchCommittedFrom(pBatch, i);
                 FINALIZE;
+            } else if (localRet == RS_RET_SUSPENDED && pAction->isTransactional) {
+                /* Already part of the transaction, outcome not yet known. The
+                 * queue re-enqueues this state like an unprocessed element. */
+                batchSetElemState(pBatch, i, BATCH_STATE_SUB);
             }
         }
     }
@@ -2278,6 +2290,10 @@ static rsRetVal ATTR_NONNULL() processBatchMain(void *__restrict__ const pVoid,
      * queue so disk queues can persist and retry them after restart. */
     if (iRet == RS_RET_FORCE_TERM && pAction->isTransactional) {
         markBatchReadyFrom(pBatch, 0);
+    } else if (iRet == RS_RET_OK && getActionState(pWti, pAction) == ACT_STATE_RDY) {
+        /* The commit has sent the elements which could not be submitted at
+         * once, so they must not be processed a second time. */
+        markBatchSubmittedCommitted(pBatch);
     }
 
 finalize_it:

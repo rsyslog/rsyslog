@@ -161,6 +161,8 @@ collection, and process orchestration).
   transaction repeats all records since the last commit, not only the last.
   `tests/action-multi-error.sh` (python3) checks that each error file record
   of a batch holds the templates of its own message.
+  `tests/action-suspended-begin-no-duplicate.sh` checks that a record whose
+  transaction could not be started is sent once, not once more from the queue.
 - `stream.c` read mode 2 (indented continuation lines) with an empty
   `escapeLF.replacement` is covered by
   `tests/imfile-readmode2-empty-replacement.sh` and

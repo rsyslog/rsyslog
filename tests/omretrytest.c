@@ -27,6 +27,7 @@ typedef struct {
     instanceData *pData;
     int reject;
     int retried;
+    int refused;
 } wrkrInstanceData_t;
 
 BEGINcreateInstance
@@ -57,10 +58,20 @@ ENDtryResume
 BEGINbeginTransaction
     CODESTARTbeginTransaction;
     if (getenv("RSYSLOG_TEST_UNAVAILABLE")) iRet = RS_RET_SUSPENDED;
+    /* refuse only the first transaction, like a server which is not yet up */
+    if (getenv("RSYSLOG_TEST_REFUSE_FIRST_BEGIN") && !pWrkrData->refused++) iRet = RS_RET_SUSPENDED;
     pWrkrData->reject = 0;
 ENDbeginTransaction
 BEGINdoAction
     CODESTARTdoAction;
+    if (getenv("RSYSLOG_TEST_REFUSE_FIRST_BEGIN")) {
+        FILE *file = fopen(getenv("RSYSLOG_OUT_LOG"), "a");
+        if (file == NULL) return RS_RET_ERR;
+        const char *number = strstr((char *)ppString[0], "msgnum:") + 7;
+        fprintf(file, "%.8s\n", number);
+        fclose(file);
+        return RS_RET_DEFER_COMMIT;
+    }
     if (getenv("RSYSLOG_TEST_PARTIAL")) {
         FILE *file = fopen(getenv("RSYSLOG_OUT_LOG"), "a");
         if (file == NULL) return RS_RET_ERR;
