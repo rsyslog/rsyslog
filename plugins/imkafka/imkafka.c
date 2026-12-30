@@ -237,6 +237,7 @@ static void kafkaLogger(const rd_kafka_t __attribute__((unused)) * rk, int level
 
 /* get_object: exact key match (fix for previous prefix match bug) */
 static struct fjson_object *get_object(struct fjson_object *fj_obj, const char *name) {
+    if (fj_obj == NULL || !fjson_object_is_type(fj_obj, fjson_type_object)) return NULL;
     struct fjson_object_iterator it = fjson_object_iter_begin(fj_obj);
     struct fjson_object_iterator itEnd = fjson_object_iter_end(fj_obj);
     while (!fjson_object_iter_equal(&it, &itEnd)) {
@@ -262,7 +263,7 @@ static uint64 jsonExtractWindoStats(struct fjson_object *stats_object,
     int active_brokers = 0;
 
     struct fjson_object *brokers_obj = get_object(stats_object, "brokers");
-    if (brokers_obj == NULL) {
+    if (brokers_obj == NULL || !fjson_object_is_type(brokers_obj, fjson_type_object)) {
         LogMsg(0, NO_ERRCODE, LOG_ERR, "imkafka: statscb: failed to find brokers object");
         return ret_val;
     }
