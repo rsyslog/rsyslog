@@ -692,15 +692,17 @@ jobs:
               apt-get update
               # Upgrade test: when the channel already holds an older
               # release, install it first and upgrade from it.
-              previous="$(
-                apt-cache madison rsyslog | awk -F'|' -v url="$ARCHIVE_PUBLIC_URL" \
-                  'index($3, url) { gsub(/ /, "", $2); print $2 }' |
-                while IFS= read -r candidate; do
-                  if dpkg --compare-versions "$candidate" lt "$PACKAGE_VERSION"; then
-                    echo "$candidate"
-                  fi
-                done | head -n 1
-              )"
+              # The newest channel version below the candidate.  No early
+              # pipe exit: with pipefail a SIGPIPE would fail the step.
+              apt-cache madison rsyslog | awk -F'|' -v url="$ARCHIVE_PUBLIC_URL" \
+                'index($3, url) { gsub(/ /, "", $2); print $2 }' > /tmp/channel-versions
+              previous=
+              while IFS= read -r candidate; do
+                if dpkg --compare-versions "$candidate" lt "$PACKAGE_VERSION" &&
+                  { [ -z "$previous" ] || dpkg --compare-versions "$candidate" gt "$previous"; }; then
+                  previous="$candidate"
+                fi
+              done < /tmp/channel-versions
               if [ -n "$previous" ]; then
                 echo "Upgrade test: installing previous release $previous first"
                 DEBIAN_FRONTEND=noninteractive apt-get install -y "rsyslog=$previous"
@@ -760,7 +762,8 @@ jobs:
               echo "installed rsyslog $installed, expected $PACKAGE_VERSION" >&2
               exit 1
             }
-            rsyslogd -v | head -1 | grep -F " $ARCH_VERSION"
+            rsyslogd -v > /tmp/rsyslogd-version
+            head -n 1 /tmp/rsyslogd-version | grep -F " $ARCH_VERSION"
             echo '*.* /tmp/scheduled-stable-smoke.log' > /tmp/smoke.conf
             rsyslogd -N1 -f /tmp/smoke.conf
           ) 2>&1 | tee ".ci/flake-evidence/logs/scheduled-stable-$TARGET-install.log"
@@ -856,7 +859,8 @@ jobs:
                 echo "installed rsyslog $installed, expected $PACKAGE_VERSION" >&2
                 exit 1
               }
-              rsyslogd -v | head -n 1 | grep -F " $UPSTREAM_VERSION_OF_ARCH"
+              rsyslogd -v > /tmp/rsyslogd-version
+              head -n 1 /tmp/rsyslogd-version | grep -F " $UPSTREAM_VERSION_OF_ARCH"
               echo "*.* /tmp/scheduled-stable-smoke.log" > /tmp/smoke.conf
               rsyslogd -N1 -f /tmp/smoke.conf
             ' 2>&1 | tee ".ci/flake-evidence/logs/scheduled-stable-$TARGET-install.log"
