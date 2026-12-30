@@ -24,3 +24,5 @@ AI agents working on `omkafka` MUST follow the standardized skills in `.agent/sk
   that arrives while the Kafka handle is closed still reaches `errorFile`.
 - `tests/omkafka-unreachable-shutdown.sh`: shutdown with an unreachable broker,
   and statistics are written to `statsFile`.
+- `tests/omkafka-idle-hup.sh` and its YAML companion: a HUP before the first
+  message, with `reopenOnHup="off"`.

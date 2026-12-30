@@ -1909,6 +1909,8 @@ TESTS_OMKAFKA_NO_SERVICE = \
 	yaml-omkafka-failedmsg-configcheck.sh \
 	omkafka-shutdown-reports.sh \
 	yaml-omkafka-shutdown-reports.sh \
+	omkafka-idle-hup.sh \
+	yaml-omkafka-idle-hup.sh \
 	omkafka-unreachable-shutdown.sh
 
 TESTS_KAFKA = \

@@ -199,6 +199,8 @@ skip omkafka-failedmsg-configcheck.sh
 skip yaml-omkafka-failedmsg-configcheck.sh
 skip omkafka-shutdown-reports.sh
 skip yaml-omkafka-shutdown-reports.sh
+skip omkafka-idle-hup.sh
+skip yaml-omkafka-idle-hup.sh
 
 # mmsnareparse cost for long descriptions: time ratio, covered on Linux.
 skip mmsnareparse-linear-scan.sh

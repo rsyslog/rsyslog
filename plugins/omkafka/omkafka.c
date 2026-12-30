@@ -1807,8 +1807,8 @@ BEGINdoHUP
     pthread_mutex_unlock(&pData->mutStatsFile);
     if (pData->bReopenOnHup) {
         CHKiRet(setupKafkaHandle(pData, 1));
-    } else {
-        /* Optional */
+    } else if (pData->bIsOpen && pData->rk != NULL) {
+        /* No callbacks can be pending before the first successful open. */
         const int callbacksCalled = rd_kafka_poll(pData->rk, 0); /* call callbacks */
         LogMsg(0, NO_ERRCODE, LOG_INFO,
                "omkafka: doHUP kafka - '%s' outqueue length: %d,"
