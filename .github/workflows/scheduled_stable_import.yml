@@ -632,8 +632,10 @@ jobs:
           else
             pkgs="ca-certificates git gnupg2 python3 rpm tar"
             command -v curl >/dev/null 2>&1 || pkgs="$pkgs curl"
+            # Minimal images (e.g. Amazon Linux 2023) ship gnupg2-minimal,
+            # which conflicts with gnupg2; let dnf replace it.
             # shellcheck disable=SC2086 # package list is word-split
-            dnf -y install $pkgs
+            dnf -y install --allowerasing $pkgs
           fi
 
       - name: Checkout archive automation
