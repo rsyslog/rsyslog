@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # call this via "python[3] script name"
+import os
+import socket
 import sys
 from pysnmp.entity import engine, config
 from pysnmp.carrier.asyncore.dgram import udp
@@ -45,11 +47,12 @@ with open(szOutputfile, "w+") as outputFile:
 
         # Transport setup
         # UDP over IPv4, add listening interface/port
-        config.addTransport(
-            snmpEngine,
-            udp.domainName + (1,),
-            udp.UdpTransport().openServerMode((snmpip, snmpport))
-        )
+        # asyncore enables address reuse. Tests require exclusive ownership.
+        transport = udp.UdpTransport()
+        transport.socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 0)
+        transport.openServerMode((snmpip, snmpport))
+        config.addTransport(snmpEngine, udp.domainName + (1,), transport)
+        snmpport = transport.socket.getsockname()[1]
 
         # SNMPv1/2c setup
         # SecurityName <-> CommunityName mapping
@@ -58,11 +61,6 @@ with open(szOutputfile, "w+") as outputFile:
         print("Started SNMP Trap Receiver: %s, %s, Output: %s" % (snmpport, snmpip, szOutputfile))
         logFile.write("Started SNMP Trap Receiver: %s, %s, Output: %s" % (snmpport, snmpip, szOutputfile))
         logFile.flush()
-
-        # Add PID file creation after startup message
-        import os
-        with open(szSnmpLogfile + ".started", "w") as f:
-            f.write(str(os.getpid()))
 
         # Callback function for receiving notifications
         # noinspection PyUnusedLocal,PyUnusedLocal,PyUnusedLocal
@@ -103,6 +101,13 @@ with open(szOutputfile, "w+") as outputFile:
 
         # this job would never finish
         snmpEngine.transportDispatcher.jobStarted(1)
+
+        # asyncore binds synchronously. Publish only after installing the callback.
+        with open(szSnmpLogfile + ".started", "w") as marker:
+            marker.write(str(os.getpid()))
+        with open(szSnmpLogfile + ".port.tmp", "w") as port_file:
+            port_file.write(str(snmpport))
+        os.rename(szSnmpLogfile + ".port.tmp", szSnmpLogfile + ".port")
 
         def cleanup_started_file():
             try:

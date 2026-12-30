@@ -5519,177 +5519,71 @@ first_column_sum_check() {
 #
 # Helper functions to start/stop python snmp trap receiver
 #
+# The helper owns its UDP socket from bind through the final output flush.
+# $1 is the requested port (zero selects an ephemeral port), $2 the output.
 snmp_start_trapreceiver() {
-	SNMP_PYTHON=${SNMP_PYTHON:-$PYTHON}
-    # Args: 1=port 2=outputfilename
-    # Args 2 and up are passed along as is to snmptrapreceiver.py
-    echo "Checking Python version..."
-    if $SNMP_PYTHON -c 'import sys; print("Python version:", sys.version_info); exit(0 if sys.version_info >= (3,11) else 1)' 2>/dev/null; then
-        echo "Python version > 3.10, using snmptrapreceiverv2.py"
-        snmptrapreceiver=$srcdir/snmptrapreceiverv2.py
+    local python=${SNMP_PYTHON:-$PYTHON} receiver dir portfile
+    if "$python" -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
+        receiver=$srcdir/snmptrapreceiverv2.py
     else
-        echo "Python version < 3.10, using snmptrapreceiver.py"
-        snmptrapreceiver=$srcdir/snmptrapreceiver.py
-    fi
-    if [ ! -f ${snmptrapreceiver} ]; then
-        echo "Cannot find ${snmptrapreceiver} for omsnmp test"
-        error_exit 1
+        receiver=$srcdir/snmptrapreceiver.py
     fi
 
-    # Test if the script can be executed at all
-    echo "Testing Python script execution..."
-    if ! $SNMP_PYTHON ${snmptrapreceiver} --help >/dev/null 2>&1; then
-        echo "Warning: Python script does not support --help, testing basic execution..."
-        if ! $SNMP_PYTHON -c "import sys; print('Python executable test passed')" >/dev/null 2>&1; then
-            echo "ERROR: Python executable test failed"
-            error_exit 1
-        fi
-    fi
-
-    # Test if required Python packages are available
-    echo "Testing required Python packages..."
-    if ! $SNMP_PYTHON -c "import pysnmp; print('pysnmp available')" >/dev/null 2>&1; then
-        echo "ERROR: pysnmp package not available"
-        error_exit 1
-    fi
-    if ! $SNMP_PYTHON -c "import pyasn1; print('pyasn1 available')" >/dev/null 2>&1; then
-        echo "ERROR: pyasn1 package not available"
-        error_exit 1
-    fi
-
-    if [ -z "$1" ]; then
-        snmp_server_port="10162"
-    else
-        snmp_server_port="$1"
-    fi
-
-    if [ -z "$2" ]; then
-        output_file="${RSYSLOG_DYNNAME}.snmp.out"
-    else
-        output_file="$2"
-    fi
-
-    # Check if port is already in use
-    echo "Checking if port ${snmp_server_port} is available..."
-    if netstat -tuln 2>/dev/null | grep -q ":${snmp_server_port} "; then
-        echo "WARNING: Port ${snmp_server_port} appears to be in use"
-        echo "Active connections on port ${snmp_server_port}:"
-        netstat -tuln 2>/dev/null | grep ":${snmp_server_port} " || true
-    fi
-
-    # per-test work directory, so tests can run in parallel
-    snmp_work_dir=${RSYSLOG_DYNNAME}/snmptrapreceiver
-
-    snmp_server_pidfile="${snmp_work_dir}/snmp_server.pid"
-    snmp_server_logfile="${snmp_work_dir}/snmp_server.log"
-    mkdir -p ${snmp_work_dir}
-
-    server_args="${snmp_server_port} 127.0.0.1 ${output_file}"
-    echo "RUN SNMP SERVER WITH: $SNMP_PYTHON ${snmptrapreceiver} ${server_args} ${snmp_server_logfile} >> ${snmp_server_logfile} 2>&1"
-    $SNMP_PYTHON ${snmptrapreceiver} ${server_args} ${snmp_server_logfile} >> ${snmp_server_logfile} 2>&1 &
+    dir=$RSYSLOG_DYNNAME/snmptrapreceiver
+    mkdir -p "$dir" || error_exit 1
+    snmp_server_logfile=$dir/snmp_server.log
+    portfile=$snmp_server_logfile.port
+    rm -f "$portfile" "$snmp_server_logfile.started" || error_exit 1
+    "$python" "$receiver" "${1:-0}" 127.0.0.1 "${2:-$RSYSLOG_DYNNAME.snmp.out}" "$snmp_server_logfile" \
+        >> "$snmp_server_logfile" 2>&1 &
     snmp_server_pid=$!
-    if ! ps -p $snmp_server_pid > /dev/null 2>&1; then
-        echo "Failed to start snmptrapreceiver with $SNMP_PYTHON."
-        echo "Debug: Checking if Python script exists and is executable..."
-        ls -la ${snmptrapreceiver}
-        echo "Debug: Testing Python script execution..."
-        $SNMP_PYTHON ${snmptrapreceiver} --help 2>&1 || echo "Script execution test failed"
-        if [ "$SNMP_PYTHON" = "/usr/bin/python" ]; then
-            SNMP_PYTHON="/usr/bin/python3"
-			rm -rf ${snmp_work_dir}
-		    mkdir -p ${snmp_work_dir}
-            echo "Retrying with python3..."
-		    echo "RUN SNMP SERVER WITH: $SNMP_PYTHON ${snmptrapreceiver} ${server_args} ${snmp_server_logfile} >> ${snmp_server_logfile} 2>&1"
-            $SNMP_PYTHON ${snmptrapreceiver} ${server_args} ${snmp_server_logfile} >> ${snmp_server_logfile} 2>&1 &
-			snmp_server_pid=$!
-			if ! ps -p $snmp_server_pid > /dev/null 2>&1; then
-                echo "Failed to start snmptrapreceiver with $SNMP_PYTHON."
-                echo "Debug: Checking log file for errors..."
-                if [ -f "${snmp_server_logfile}" ]; then
-                    echo "SNMP server log content:"
-                    cat "${snmp_server_logfile}"
-                fi
-				rm -rf ${snmp_work_dir}
-                error_exit 1
-            fi
-        fi
+    trap '_snmp_reap_receiver || :' EXIT
+    wait_file_exists_for_process "$portfile" "$snmp_server_pid" "$((TB_STARTUP_MAX_RUNTIME * 10))" \
+        "SNMP trap receiver" "$snmp_server_logfile"
+    PORT_SNMP=$(cat "$portfile") || error_exit 1
+    if ! [[ "$PORT_SNMP" =~ ^[1-9][0-9]{0,4}$ ]] || (( PORT_SNMP > 65535 )) ||
+        [ "$(<"$snmp_server_logfile.started")" != "$snmp_server_pid" ] ||
+        ! kill -0 "$snmp_server_pid" 2>/dev/null; then
+        cat "$snmp_server_logfile"
+        error_exit 1
     fi
-    echo ${snmp_server_pid} > ${snmp_server_pidfile}
+    echo "SNMP receiver $snmp_server_pid bound UDP port $PORT_SNMP"
+}
 
-    # Wait for .started file with 30 second timeout
-    echo "Waiting for SNMP server to create .started file..."
-    timeout_start=$(date +%s)
-    timeout_duration=30
-    while test ! -f ${snmp_server_logfile}.started; do
-		$TESTTOOL_DIR/msleep 100 # wait 100 milliseconds
-		printf "."
-		current_time=$(date +%s)
-		if [ $((current_time - timeout_start)) -gt $timeout_duration ]; then
-		    echo ""
-		    echo "TIMEOUT: SNMP server failed to create .started file within ${timeout_duration} seconds"
-		    echo "Debug: Checking if process is still running..."
-		    if ps -p $snmp_server_pid > /dev/null 2>&1; then
-		        echo "Process is still running, checking log file..."
-		        if [ -f "${snmp_server_logfile}" ]; then
-		            echo "SNMP server log content:"
-		            cat "${snmp_server_logfile}"
-		        fi
-		    else
-		        echo "Process is no longer running"
-		        if [ -f "${snmp_server_logfile}" ]; then
-		            echo "SNMP server log content:"
-		            cat "${snmp_server_logfile}"
-		        fi
-		    fi
-		    snmp_stop_trapreceiver
-		    error_exit 1
-		fi
-	done
-    echo ""
+_snmp_receiver_is_child() {
+    jobs -pr | grep -Fxq "$1" || jobs -ps | grep -Fxq "$1"
+}
 
-    # Wait for log file to have content with 30 second timeout
-    echo "Waiting for SNMP server log file to have content..."
-    timeout_start=$(date +%s)
-    timeout_duration=30
-    while test ! -s "${snmp_server_logfile}"; do
-		$TESTTOOL_DIR/msleep 100 # wait 100 milliseconds
-		current_time=$(date +%s)
-		if [ $((current_time - timeout_start)) -gt $timeout_duration ]; then
-		    echo "TIMEOUT: SNMP server log file remained empty for ${timeout_duration} seconds"
-		    echo "Debug: Checking if process is still running..."
-		    if ps -p $snmp_server_pid > /dev/null 2>&1; then
-		        echo "Process is still running, checking log file..."
-		        if [ -f "${snmp_server_logfile}" ]; then
-		            echo "SNMP server log content:"
-		            cat "${snmp_server_logfile}"
-		        fi
-		    else
-		        echo "Process is no longer running"
-		        if [ -f "${snmp_server_logfile}" ]; then
-		            echo "SNMP server log content:"
-		            cat "${snmp_server_logfile}"
-		        fi
-		    fi
-		    snmp_stop_trapreceiver
-		    error_exit 1
-		fi
-    done
-
-    echo "Started snmptrapreceiver with ${SNMP_PYTHON} args ${server_args} with pid ${snmp_server_pid}"
+_snmp_reap_receiver() {
+    local pid=${snmp_server_pid:-} status=0 polls=0
+    [ -n "$pid" ] || return 0
+    snmp_server_pid=
+    if _snmp_receiver_is_child "$pid"; then
+        kill -TERM "$pid" 2>/dev/null || :
+        while kill -0 "$pid" 2>/dev/null; do
+            if (( polls++ >= TB_TIMEOUT_STARTSTOP )); then
+                echo "FAIL: SNMP receiver $pid failed to stop"
+                if _snmp_receiver_is_child "$pid"; then
+                    kill -KILL "$pid" 2>/dev/null || :
+                fi
+                wait "$pid" 2>/dev/null || :
+                return 1
+            fi
+            "$TESTTOOL_DIR/msleep" 100
+        done
+    fi
+    wait "$pid" 2>/dev/null || status=$?
+    [ "$status" -eq 143 ]
 }
 
 snmp_stop_trapreceiver() {
-    # Args: None
-    snmp_work_dir=${RSYSLOG_DYNNAME}/snmptrapreceiver
-    if [ ! -d ${snmp_work_dir} ]; then
-        echo "snmptrapreceiver server ${snmp_work_dir} does not exist, no action needed"
-    else
-        echo "Stopping snmptrapreceiver server"
-        kill -9 $(cat ${snmp_work_dir}/snmp_server.pid) > /dev/null 2>&1
-        # Done at testexit already!: rm -rf ${snmp_work_dir}
-	echo "SNMP Trap Receiver log:"
-	cat ${snmp_work_dir}//snmp_server.log
+    if ! _snmp_reap_receiver; then
+        echo "FAIL: SNMP receiver did not survive until shutdown"
+        cat "$snmp_server_logfile"
+        error_exit 1
     fi
+    trap - EXIT
+    cat "$snmp_server_logfile"
 }
 
 wait_for_stats_flush() {
