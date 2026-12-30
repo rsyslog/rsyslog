@@ -1967,7 +1967,10 @@ static void ATTR_NONNULL() doFunc_parse_json(struct cnffunc *__restrict__ const 
         retVal = RS_SCRIPT_EINVAL;
     } else {
         /* Check for trailing garbage */
-        int i = tokener->char_offset;
+        /* an unterminated comment consumes the terminator too: never
+         * start behind it */
+        size_t i = (size_t)tokener->char_offset;
+        if (i > jsontextlen) i = jsontextlen;
         while (jsontext[i] != '\0' && isspace((uchar)jsontext[i])) {
             i++;
         }
@@ -2843,6 +2846,7 @@ static void ATTR_NONNULL() doFunct_FormatTime(struct cnffunc *__restrict__ const
     int bMustFree;
     char *str;
     int retval;
+    int bMustFreeFmt;
     long long unixtime;
     enum { resMax = 64 };
     char result[resMax];
@@ -2868,7 +2872,8 @@ static void ATTR_NONNULL() doFunct_FormatTime(struct cnffunc *__restrict__ const
     // We want the string form too so we can return it as the
     // default if we run into problems parsing the number.
     str = (char *)var2CString(&srcVal[0], &bMustFree);
-    formatstr = (char *)es_str2cstr(srcVal[1].d.estr, NULL);
+    /* the format may be any expression; only a string has an estr */
+    formatstr = (char *)var2CString(&srcVal[1], &bMustFreeFmt);
 
     ret->datatype = 'S';
 
@@ -2887,7 +2892,9 @@ static void ATTR_NONNULL() doFunct_FormatTime(struct cnffunc *__restrict__ const
     if (bMustFree) {
         free(str);
     }
-    free(formatstr);
+    if (bMustFreeFmt) {
+        free(formatstr);
+    }
 
     varFreeMembers(&srcVal[0]);
     varFreeMembers(&srcVal[1]);

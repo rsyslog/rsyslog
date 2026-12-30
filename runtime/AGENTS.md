@@ -221,6 +221,24 @@ collection, and process orchestration).
 
 - `tests/template-jsonr-incomplete-unicode-escape.sh` and its YAML companion: jsonr and jsonfr
   escape an incomplete `\u` sequence (python3).
+- `tests/diskqueue-write-error-rollback-cry.sh`: `stream.c`/`queue.c`: the same
+  for an encrypted queue file, which continues in a new file (gcry).
+- `tests/diskqueue-write-error-rollback.sh` and its YAML companion:
+  `stream.c`/`queue.c`: a record whose write failed part-way is taken back
+  (prlimit).
+- `tests/segmented-diskqueue-append-failure.sh` and its YAML companion:
+  `segdisk_store.c`: a failed append leaves no partial record (prlimit).
+- `tests/segmented-diskqueue-torn-tail.sh` and its YAML companion:
+  `segdisk_store.c`: the payload of a torn record is not searched for records.
+- `tests/rscript-function-input-bounds.sh`: `grammar/rainerscript.c`:
+  `format_time()` with an unknown format and `parse_json()` with an
+  unterminated comment.
+- `tests/stats-json-es-dupname.sh` and its YAML companion: `statsobj.c`:
+  json-elasticsearch reports equal names once.
+- `tests/stats-json-many-counters.sh` and its YAML companion: `statsobj.c`:
+  JSON reports with 50000 counters finish in time (python3).
+- `tests/stats-prometheus-ctr-destruct.sh` and its YAML companion:
+  `statsobj.c`: the Prometheus renderer uses no counter destructed meanwhile.
 ## Coding expectations
 - Follow `COMMENTING_STYLE.md` and add/update "Concurrency & Locking" blocks in
   files that manage shared state (queues, network sessions, statistics).

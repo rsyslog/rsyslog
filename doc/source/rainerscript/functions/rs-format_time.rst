@@ -24,7 +24,8 @@ conversion is provided).
 
    If the input to the function is NOT a proper UNIX timestamp, a string
    containing the original value of the parameter will be returned instead of a
-   formatted date/time string.
+   formatted date/time string. The same happens when the second parameter
+   is not one of the formats listed above.
 
 
 Example

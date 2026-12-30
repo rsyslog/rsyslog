@@ -273,6 +273,9 @@ TESTS_OMPIPE_MODULE_TEMPLATE = ompipe-module-template.sh ompipe-default-template
 EXTRA_DIST += $(TESTS_OMPIPE_MODULE_TEMPLATE)
 
 TESTS_OMPIPE_LEGACY_PATH = ompipe-legacy-path-length.sh
+TESTS_OMPIPE_HIGH_FD = ompipe-high-fd.sh
+TESTS_OMPIPE_HIGH_FD_YAML = yaml-ompipe-high-fd.sh
+EXTRA_DIST += $(TESTS_OMPIPE_HIGH_FD) $(TESTS_OMPIPE_HIGH_FD_YAML)
 TESTS_OMPIPE_LEGACY_PATH_VALGRIND = ompipe-legacy-path-length-vg.sh
 EXTRA_DIST += $(TESTS_OMPIPE_LEGACY_PATH) $(TESTS_OMPIPE_LEGACY_PATH_VALGRIND)
 
@@ -288,6 +291,10 @@ TESTS_SEGMENTED_DISK_QUEUE = \
 	segmented-diskqueue-corruption.sh \
 	segmented-diskqueue-corruption-framing.sh \
 	segmented-diskqueue-corruption-codec.sh \
+	segmented-diskqueue-torn-tail.sh \
+	yaml-segmented-diskqueue-torn-tail.sh \
+	segmented-diskqueue-append-failure.sh \
+	yaml-segmented-diskqueue-append-failure.sh \
 	segmented-diskqueue-state-slots.sh \
 	segmented-diskqueue-missing-checkpoint.sh \
 	segmented-diskqueue-missing-state.sh \
@@ -449,7 +456,7 @@ TESTS_LOCAL_QUEUE_PRODUCER_LIFECYCLE = local-queue-imtcp-producer-exit.sh
 EXTRA_DIST += $(TESTS_LOCAL_QUEUE_FAILURES) $(TESTS_LOCAL_QUEUE_STARTUP_FAILURE) \
 	$(TESTS_LOCAL_QUEUE_PRODUCER_LIFECYCLE)
 
-TESTS_IMFIFO = imfifo.sh imfifo-vg.sh yaml-imfifo.sh imfifo-startup-failure.sh
+TESTS_IMFIFO = imfifo.sh imfifo-vg.sh yaml-imfifo.sh imfifo-startup-failure.sh imfifo-nonblocking.sh yaml-imfifo-nonblocking.sh
 EXTRA_DIST += $(TESTS_IMFIFO)
 
 TESTS_GSSAPI = \
@@ -669,6 +676,8 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	action-multi-error.sh \
 	omfile-normalized-parent.sh \
 	yaml-omfile-normalized-parent.sh \
+	omfile-dyna-flush.sh \
+	yaml-omfile-dyna-flush.sh \
 	omfile-dynafile-template-type-list-default.sh \
 	omfile-dynafile-template-type-override.sh \
 	omfile-dynafilecachesize-invalid.sh \
@@ -804,6 +813,8 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	diskqueue-fsync.sh \
 	diskqueue-full.sh \
 	diskqueue-fail.sh \
+	diskqueue-write-error-rollback.sh \
+	yaml-diskqueue-write-error-rollback.sh \
 	queue-invalid-spooldirectory-empty.sh \
 	queue-invalid-workerthreads-zero.sh \
 	diskqueue-oncorruption-missing-segment.sh \
@@ -878,6 +889,8 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	dynfile_invld_async.sh \
 	dynfile_invld_sync.sh \
 	dynfile_invalid2.sh \
+	omfile-dynafile-unopenable-existing.sh \
+	yaml-omfile-dynafile-unopenable-existing.sh \
 	complex1.sh \
 	queue-persist.sh \
 	pipeaction.sh \
@@ -1001,6 +1014,7 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	rscript_substring.sh \
 	rscript_toupper.sh \
 	rscript_format_time.sh \
+	rscript-function-input-bounds.sh \
 	rscript_parse_time.sh \
 	rscript_is_time.sh \
 	rscript_is_in_subnet.sh \
@@ -1142,7 +1156,8 @@ TESTS_LIBGCRYPT = \
 	queue-encryption-disk_keyfile.sh \
 	queue-encryption-disk_keyprog-invalid-len.sh \
 	queue-encryption-disk_keyprog.sh \
-	queue-encryption-da.sh
+	queue-encryption-da.sh \
+	diskqueue-write-error-rollback-cry.sh
 
 TESTS_GNUTLS_WRONG_OPT = \
 	tcpflood_wrong_option_output.sh
@@ -2228,12 +2243,16 @@ TESTS_IMPSTATS = \
 	no-dynstats-json.sh \
 	no-dynstats.sh \
 	stats-json.sh \
+	stats-json-many-counters.sh \
+	yaml-stats-json-many-counters.sh \
 	stats-prometheus.sh \
 	stats-prometheus-escaping.sh \
 	stats-prometheus-help-utf8.sh \
 	dynstats-json.sh \
 	stats-cee.sh \
 	stats-json-es.sh \
+	stats-json-es-dupname.sh \
+	yaml-stats-json-es-dupname.sh \
 	dynstats_reset_without_pstats_reset.sh \
 	dynstats_prevent_premature_eviction.sh \
 	dynstats-persist.sh \
@@ -2252,6 +2271,10 @@ TESTS_LIBYAML_PROPFILT_REGEX = \
 
 TESTS_LIBYAML_MMEXTERNAL_SETPROP = \
 	yaml-mmexternal-set-prop-longer.sh
+
+TESTS_IMPSTATS_IMTCP = stats-prometheus-ctr-destruct.sh
+TESTS_IMPSTATS_IMTCP_YAML = yaml-stats-prometheus-ctr-destruct.sh
+EXTRA_DIST += $(TESTS_IMPSTATS_IMTCP) $(TESTS_IMPSTATS_IMTCP_YAML)
 
 TESTS_IMPSTATS_YAML = \
 	yaml-stats-prometheus-help-utf8.sh \
@@ -4088,6 +4111,12 @@ liboverride_omfwd_udp_family_la_CFLAGS =
 liboverride_omfwd_udp_family_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
 liboverride_omfwd_udp_family_la_LIBADD = $(DL_LIBS)
 
+check_LTLIBRARIES += liboverride_open_highfd.la
+liboverride_open_highfd_la_SOURCES = override_open_highfd.c
+liboverride_open_highfd_la_CFLAGS =
+liboverride_open_highfd_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
+liboverride_open_highfd_la_LIBADD = $(DL_LIBS)
+
 check_LTLIBRARIES += liboverride_getnameinfo_ctrl.la
 liboverride_getnameinfo_ctrl_la_SOURCES = override_getnameinfo_ctrl.c
 liboverride_getnameinfo_ctrl_la_CFLAGS =
@@ -4395,6 +4424,10 @@ TESTS += $(TESTS_QUEUE_BENCHMARK_THROUGHPUT_LOCAL)
 endif
 TESTS += $(TESTS_WTP_TARGETED_WAKEUP)
 TESTS += $(TESTS_OMPIPE_LEGACY_PATH)
+TESTS += $(TESTS_OMPIPE_HIGH_FD)
+if HAVE_LIBYAML
+TESTS += $(TESTS_OMPIPE_HIGH_FD_YAML)
+endif # HAVE_LIBYAML
 TESTS += $(TESTS_OMPIPE_MODULE_TEMPLATE)
 TESTS += $(TESTS_JSON_OMITIFZERO)
 TESTS += $(TESTS_SEGMENTED_DISK_QUEUE)
@@ -4528,6 +4561,8 @@ endif
 if ENABLE_IMFIFO
 TESTS += imfifo.sh
 TESTS += imfifo-startup-failure.sh
+TESTS += imfifo-nonblocking.sh
+TESTS += yaml-imfifo-nonblocking.sh
 if HAVE_VALGRIND
 TESTS += imfifo-vg.sh
 endif
@@ -5158,6 +5193,12 @@ TESTS += $(TESTS_IMPSTATS)
 if HAVE_LIBYAML
 TESTS += $(TESTS_IMPSTATS_YAML)
 endif # HAVE_LIBYAML
+if ENABLE_IMTCP_TESTS
+TESTS += $(TESTS_IMPSTATS_IMTCP)
+if HAVE_LIBYAML
+TESTS += $(TESTS_IMPSTATS_IMTCP_YAML)
+endif # HAVE_LIBYAML
+endif # ENABLE_IMTCP_TESTS
 if ENABLE_PMNULL
 TESTS += $(TESTS_MAIN_QUEUE_DISCARD_SEVERITY)
 endif

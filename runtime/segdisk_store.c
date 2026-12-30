@@ -54,6 +54,7 @@ typedef struct segdisk_segment_s {
     uint32_t rolling_crc;
     sbool sealed;
     sbool recovery;
+    sbool dirty_tail;
     char *path;
 } segdisk_segment_t;
 
@@ -667,6 +668,18 @@ static rsRetVal materialize_empty(segdisk_store_t *s) {
     return r;
 }
 
+/* The active file is opened with O_APPEND and the store tracks its end in
+ * data_end. Bytes that a failed append left behind data_end must be removed
+ * before anything else is written: the next write would land behind them, and
+ * the reader would then no longer find record boundaries by record length.
+ * The request stays pending until the truncation has worked. */
+static rsRetVal trim_active(segdisk_store_t *s) {
+    if (!s->active->dirty_tail) return RS_RET_OK;
+    if (ftruncate(s->active_fd, s->active->data_end) != 0) return RS_RET_IO_ERROR;
+    s->active->dirty_tail = 0;
+    return RS_RET_OK;
+}
+
 static void restore_active_after_seal_failure(segdisk_store_t *s) {
     const int fd = open(s->active->path, O_RDWR | O_APPEND | O_CLOEXEC | O_NOFOLLOW);
     if (fd < 0) return;
@@ -679,6 +692,7 @@ static void restore_active_after_seal_failure(segdisk_store_t *s) {
 
 static rsRetVal seal_active(segdisk_store_t *s) {
     if (s->active == NULL || s->active->sealed || s->active->record_count == 0) return RS_RET_OK;
+    if (trim_active(s) != RS_RET_OK) return RS_RET_IO_ERROR;
     char *sealed = segment_path(s, s->active->id, "seg");
     if (sealed == NULL) return RS_RET_OUT_OF_MEMORY;
     char *read_path = NULL;
@@ -784,6 +798,7 @@ static rsRetVal append_record(segdisk_store_t *s, smsg_t *msg, sbool internal, i
         rsRetVal r = create_active(s);
         if (r != RS_RET_OK) return r;
     }
+    if (trim_active(s) != RS_RET_OK) return RS_RET_IO_ERROR;
     unsigned char *record = NULL;
     size_t len = 0;
     uint32_t rolling_crc;
@@ -814,6 +829,14 @@ static rsRetVal append_record(segdisk_store_t *s, smsg_t *msg, sbool internal, i
         ++s->known_queue_size;
         s->stats.bytes += len;
         if (written != NULL) *written = len;
+    } else if (s->active_fd >= 0) {
+        /* active_fd is -1 only after a failed seal; nothing was written then */
+        s->active->dirty_tail = 1;
+        if (trim_active(s) != RS_RET_OK)
+            LogError(errno, RS_RET_IO_ERROR,
+                     "%s: segmentedDisk could not remove a partially written record from '%s'; "
+                     "the segment accepts no data until this succeeds",
+                     s->queue_name, s->active->path);
     }
     free(record);
     if (r == RS_RET_OK && s->active->record_count == 1 && s->cfg.max_file_size > 0 &&
@@ -845,8 +868,20 @@ static rsRetVal record_at(segdisk_store_t *s,
             close(fd);
             return r;
         }
-        if (memcmp(h, REC_MAGIC, 8) || get16(h + 8) != STORE_VERSION || get32(h + 24) != segdiskCrc32c(h, 24) ||
-            get32(h + 12) > MAX_RECORD_SIZE || *off + REC_HDR_LEN + get32(h + 12) > seg->data_end) {
+        const sbool header_ok = !memcmp(h, REC_MAGIC, 8) && get16(h + 8) == STORE_VERSION &&
+                                get32(h + 24) == segdiskCrc32c(h, 24) && get32(h + 12) <= MAX_RECORD_SIZE;
+        if (header_ok && *off + REC_HDR_LEN + get32(h + 12) > seg->data_end) {
+            /* Torn tail: the writer stopped inside this record. Everything up
+             * to data_end is its partial payload, that is message content,
+             * and must not be searched for record headers. */
+            const size_t tail = (size_t)(seg->data_end - *off);
+            ++s->stats.corruption_events;
+            s->stats.corruption_bytes += tail;
+            s->stats.recovery_bytes += tail;
+            *off = seg->data_end;
+            break;
+        }
+        if (!header_ok) {
             ++s->stats.corruption_events;
             ++s->stats.corruption_bytes;
             ++s->stats.recovery_bytes;

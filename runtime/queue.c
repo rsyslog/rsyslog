@@ -2217,14 +2217,37 @@ static rsRetVal ATTR_NONNULL(1, 2) qAddDisk(qqueue_t *const pThis, smsg_t *pMsg)
     }
     number_t nWriteCount;
     const int oldfile = strmGetCurrFileNum(pThis->tVars.disk.pWrite);
+    /* the stream is flushed after each record, so this is where the record begins */
+    const int64 oldoffs = pThis->tVars.disk.pWrite->iCurrOffs;
 
     CHKiRet(strm.SetWCntr(pThis->tVars.disk.pWrite, &nWriteCount));
     /* The object table has a variadic storage type. Restore the concrete
      * serializer prototype before calling it: Darwin ARM64 passes variadic
      * arguments on the stack, while MsgSerialize expects two fixed arguments. */
     rsRetVal (*const serialize)(smsg_t *, strm_t *) = (rsRetVal(*)(smsg_t *, strm_t *))objSerialize(pMsg);
-    CHKiRet(serialize(pMsg, pThis->tVars.disk.pWrite));
-    CHKiRet(strm.Flush(pThis->tVars.disk.pWrite));
+    iRet = serialize(pMsg, pThis->tVars.disk.pWrite);
+    if (iRet == RS_RET_OK) {
+        iRet = strm.Flush(pThis->tVars.disk.pWrite);
+    }
+    if (iRet != RS_RET_OK) {
+        /* The record may be on disk in part, e.g. when the file system ran
+         * full. It must not stay there: the next record would be appended to
+         * the fragment and dequeue could no longer tell where a record begins.
+         */
+        strm.SetWCntr(pThis->tVars.disk.pWrite, NULL);
+        const rsRetVal rollbackRet = strmRollbackRecord(pThis->tVars.disk.pWrite, oldfile, oldoffs);
+        if (rollbackRet != RS_RET_OK) {
+            LogError(0, rollbackRet,
+                     "%s: could not remove a partially written record from disk queue file %d at offset %lld; "
+                     "the queue may report corruption when it reads this file",
+                     obj.GetName((obj_t *)pThis), oldfile, (long long)oldoffs);
+        }
+        if ((int)strmGetCurrFileNum(pThis->tVars.disk.pWrite) != oldfile) {
+            /* the rollback moved on to a new file: same .qi write as below */
+            pThis->tVars.disk.nForcePersist = 2;
+        }
+        FINALIZE;
+    }
     CHKiRet(strm.SetWCntr(pThis->tVars.disk.pWrite, NULL)); /* no more counting for now... */
 
     pThis->tVars.disk.sizeOnDisk += nWriteCount;

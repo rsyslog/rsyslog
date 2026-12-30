@@ -1415,6 +1415,9 @@ static int formatUnixTimeFromTime_t(time_t unixtime,
         // YYYY-MM-DDTHH:mm:ss+00:00
         snprintf(pBuf, pBufMax, "%d-%.2d-%.2dT%.2d:%.2d:%.2dZ", lt.tm_year + 1900, lt.tm_mon + 1, lt.tm_mday,
                  lt.tm_hour, lt.tm_min, lt.tm_sec);
+    } else {
+        /* unknown format: pBuf was not written */
+        return -1;
     }
 
     return strlen(pBuf);
