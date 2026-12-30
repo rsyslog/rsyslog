@@ -20,7 +20,8 @@ name: sister library packages
 # already have a run in flight.
 run-name: >-
   sister library packages${{ inputs.target && format(' {0}', inputs.target) || '' }}${{
-  inputs.target && !inputs.publish_to_archive && ' build-only' || '' }}
+  inputs.target && inputs.target != 'release-check' && !inputs.publish_to_archive &&
+  ' build-only' || '' }}
 
 'on':
   workflow_dispatch:
@@ -48,6 +49,10 @@ run-name: >-
           - ubuntu-22.04
           - ubuntu-24.04
           - ubuntu-26.04
+          # Run the release check now instead of waiting for the hourly
+          # schedule; the library repositories dispatch this when a
+          # release is out.  The other inputs are ignored.
+          - release-check
       libraries:
         description: >-
           Libraries to build, space separated, each optionally with
@@ -133,7 +138,10 @@ permissions:
 jobs:
   check:
     name: check for new library releases
-    if: github.repository == 'rsyslog/rsyslog' && github.event_name == 'schedule'
+    if: >-
+      github.repository == 'rsyslog/rsyslog' &&
+      (github.event_name == 'schedule' ||
+       (github.event_name == 'workflow_dispatch' && inputs.target == 'release-check'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -227,6 +235,7 @@ jobs:
     if: >-
       github.repository == 'rsyslog/rsyslog' &&
       github.event_name != 'schedule' &&
+      inputs.target != 'release-check' &&
       !startsWith(inputs.target || '', 'alpine-') &&
       !startsWith(inputs.target || '', 'debian-') &&
       !startsWith(inputs.target || '', 'ubuntu-')
@@ -1023,7 +1032,8 @@ jobs:
     if: >-
       always() &&
       (github.event_name == 'schedule' ||
-       (github.event_name == 'workflow_dispatch' && inputs.report_failure)) &&
+       (github.event_name == 'workflow_dispatch' &&
+        (inputs.report_failure || inputs.target == 'release-check'))) &&
       (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
     runs-on: ubuntu-24.04
     permissions:
