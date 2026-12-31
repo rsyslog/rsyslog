@@ -236,6 +236,33 @@ static int prepare_exchange(amqp_connection_state_t connection, const instanceDa
     return 0;
 }
 
+#if AMQP_VERSION_MAJOR > 0 || AMQP_VERSION_MINOR >= 14
+    #define HAVE_SYSTEM_CA_STORE 1 /* older rabbitmq-c cannot use the CA store of the system */
+#endif
+
+/* Select the CA certificates that the broker certificate is checked against.
+ * Returns 0 if that fails; the reason has been reported then. */
+static int set_trusted_ca(amqp_socket_t *socket, const instanceData *config) {
+    if (config->text[C_CA] != NULL) {
+        const int status = amqp_ssl_socket_set_cacert(socket, config->text[C_CA]);
+        if (status == AMQP_STATUS_OK) return 1;
+        LogMsg(0, RS_RET_SUSPENDED, LOG_WARNING, "omrabbitmq: cannot use ca_cert '%s': %s", config->text[C_CA],
+               amqp_error_string2(status));
+        return 0;
+    }
+#ifdef HAVE_SYSTEM_CA_STORE
+    if (config->verify_peer) {
+        const int status = amqp_ssl_socket_enable_default_verify_paths(socket);
+        if (status != AMQP_STATUS_OK) {
+            LogMsg(0, RS_RET_SUSPENDED, LOG_WARNING, "omrabbitmq: cannot use the CA certificates of the system: %s",
+                   amqp_error_string2(status));
+            return 0;
+        }
+    }
+#endif
+    return 1;
+}
+
 static amqp_connection_state_t connect_broker(const instanceData *config, int index) {
     const broker_address *const broker = &config->brokers[index];
     LogMsg(0, RS_RET_OK, LOG_INFO, "omrabbitmq: server %s port %d", broker->host, broker->port);
@@ -247,13 +274,14 @@ static amqp_connection_state_t connect_broker(const instanceData *config, int in
         socket = amqp_ssl_socket_new(connection);
         if (socket != NULL) {
 #if AMQP_VERSION_MAJOR == 0 && AMQP_VERSION_MINOR < 8
-            amqp_ssl_socket_set_verify(socket, config->verify_peer);
+            /* These versions have one switch for both checks. Keep it on if one of them is wanted: with
+             * some TLS libraries, turning it off also turns off the check of the certificate. */
+            amqp_ssl_socket_set_verify(socket, config->verify_peer || config->verify_host);
 #else
             amqp_ssl_socket_set_verify_peer(socket, config->verify_peer);
             amqp_ssl_socket_set_verify_hostname(socket, config->verify_host);
 #endif
-            if (config->text[C_CA] != NULL && amqp_ssl_socket_set_cacert(socket, config->text[C_CA]) != AMQP_STATUS_OK)
-                goto failed;
+            if (!set_trusted_ca(socket, config)) goto failed;
         }
     } else {
         socket = amqp_tcp_socket_new(connection);
@@ -267,7 +295,12 @@ static amqp_connection_state_t connect_broker(const instanceData *config, int in
     struct timeval connect_limit = {.tv_sec = 1};
     const int opened = amqp_socket_open_noblock(socket, broker->host, broker->port, &connect_limit);
 #endif
-    if (opened != AMQP_STATUS_OK) goto failed;
+    if (opened != AMQP_STATUS_OK) {
+        /* With ssl="on", this is also where a refused broker certificate shows up. */
+        LogMsg(0, RS_RET_SUSPENDED, LOG_WARNING, "omrabbitmq: cannot connect to server %s port %d: %s", broker->host,
+               broker->port, amqp_error_string2(opened));
+        goto failed;
+    }
 #if AMQP_VERSION_MAJOR > 0 || AMQP_VERSION_MINOR >= 9
     struct timeval handshake_limit = {.tv_sec = 2};
     struct timeval rpc_limit = {.tv_sec = 2};
@@ -702,8 +735,21 @@ BEGINnewActInst
     read_retry_policy(pData);
     pData->heartbeat = (int)heartbeat;
     pData->ssl = argument_number(parsed, C_TLS, 0) != 0;
-    pData->verify_peer = argument_number(parsed, C_VERIFY_PEER, 0) != 0;
-    pData->verify_host = argument_number(parsed, C_VERIFY_HOST, 0) != 0;
+    /* Check the broker certificate unless the administrator asked for the old
+     * default. The name in a certificate means nothing if the certificate is not
+     * checked, so verify_hostname follows verify_peer. With the old default, only
+     * an explicit setting turns it on. */
+    const int verify_default = loadConf->globals.compatDefaultsSecure != COMPAT_DEFAULTS_SECURE_BACKWARD_COMPATIBLE;
+    pData->verify_peer = argument_number(parsed, C_VERIFY_PEER, verify_default) != 0;
+    pData->verify_host = argument_number(parsed, C_VERIFY_HOST, verify_default && pData->verify_peer) != 0;
+#ifndef HAVE_SYSTEM_CA_STORE
+    if (pData->ssl && pData->verify_peer && pData->text[C_CA] == NULL) {
+        LogMsg(0, RS_RET_CONFIG_ERROR, LOG_WARNING,
+               "omrabbitmq: ca_cert is not set, and the installed version of rabbitmq-c cannot use the CA "
+               "certificates of the system. The broker certificate cannot be checked, so connections will fail. "
+               "Set ca_cert, or verify_peer=\"off\" to accept any certificate");
+    }
+#endif
     pData->add_properties = argument_number(parsed, C_PROPERTIES, 0) != 0;
     pData->durable = argument_number(parsed, C_DURABLE, 0) != 0;
     pData->auto_delete = argument_number(parsed, C_AUTO_DELETE, 1) != 0;

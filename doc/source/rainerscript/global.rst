@@ -753,6 +753,9 @@ The following parameters can be set:
 
   - ``warn``: the old defaults stay active, and rsyslogd logs a warning where
     they reduce security. Everybody who uses such a default is informed.
+    Exception: since 8.2702.0, some defaults are secure in this mode, too. The
+    documentation of these parameters says so. For them, only
+    ``backward-compatible`` restores the old default.
   - ``strict``: secure defaults are used. For example, dynaFile templates apply
     ``secpath-replace`` to fields without explicit secure path handling. This
     mode also turns on *abortOnUncleanConfig*.

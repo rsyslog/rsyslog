@@ -2217,7 +2217,11 @@ TESTS_OMRABBITMQ = \
 	omrabbitmq_error_server2.sh \
 	omrabbitmq_error_server3.sh \
 	omrabbitmq_json.sh \
-	omrabbitmq_raw.sh
+	omrabbitmq_raw.sh \
+	omrabbitmq-tls-verify.sh
+
+TESTS_OMRABBITMQ_LIBYAML = \
+	yaml-omrabbitmq-tls-verify.sh
 
 TESTS_OMRABBITMQ_VALGRIND = \
 	omrabbitmq_data_1server-vg.sh
@@ -3602,6 +3606,7 @@ EXTRA_DIST += $(TESTS_IMBEATS_IMPSTATS)
 EXTRA_DIST += $(TESTS_IMBEATS_YAML)
 EXTRA_DIST += $(TESTS_IMBEATS_ELASTICSEARCH)
 EXTRA_DIST += $(TESTS_OMRABBITMQ)
+EXTRA_DIST += $(TESTS_OMRABBITMQ_LIBYAML) omrabbitmq-tls-stub.py
 EXTRA_DIST += $(TESTS_OMRABBITMQ_VALGRIND)
 EXTRA_DIST += $(TESTS_IMHIREDIS)
 EXTRA_DIST += $(TESTS_IMHIREDIS_FAKESERVER)
@@ -5347,6 +5352,9 @@ miniamqpsrvr_CPPFLAGS = $(PTHREADS_CFLAGS) $(RABBITMQ_CFLAGS) $(RSRT_CFLAGS)
 miniamqpsrvr_LDADD = $(SOL_LIBS) $(PTHREADS_LIBS)
 
 TESTS += $(TESTS_OMRABBITMQ)
+if HAVE_LIBYAML
+TESTS += $(TESTS_OMRABBITMQ_LIBYAML)
+endif # HAVE_LIBYAML
 if HAVE_VALGRIND
 TESTS += $(TESTS_OMRABBITMQ_VALGRIND)
 endif # HAVE_VALGRIND

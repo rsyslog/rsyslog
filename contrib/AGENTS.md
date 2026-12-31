@@ -122,3 +122,5 @@ count, with 1, 16 and 17 questions.
   transport peer as `fromhost` (omczmq required).
 - `tests/imczmq-frame-limit.sh` and its YAML companion: imczmq refuses frames
   above the message size limit (omczmq required).
+- `tests/omrabbitmq-tls-verify.sh` and its YAML companion: omrabbitmq checks
+  the broker certificate and its name by default (openssl, python3, no broker).
