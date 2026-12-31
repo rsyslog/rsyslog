@@ -35,6 +35,9 @@ core but are compiled directly into the rsyslog binary:
   `tests/unit/iminternal_contention_test.c` also exercises the real message-list
   callers, checking ownership transfer, timeout destruction, and cancellation
   cleanup through the existing macOS path on every platform.
+- `tests/internal-msg-mainloop-wakeup.sh` (Linux): an internal message that
+  arrives just before the main loop goes to sleep is processed at once. The
+  `tests/override_pselect_delay.c` preload makes this moment longer.
 
 ## Compiled file formatting
 
