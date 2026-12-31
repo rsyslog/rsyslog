@@ -180,6 +180,12 @@ jobs:
         run: |
           set -euo pipefail
           source_sha="$(git -C rsyslog-source rev-parse HEAD)"
+          # Lets the patch policy confirm that reviewed native backports
+          # are in the packaged history before dropping them.
+          git -C rsyslog-source log --format='%H %s' HEAD \
+            > "$RUNNER_TEMP/upstream-commits.txt"
+          echo "RSYSLOG_UPSTREAM_COMMIT_INDEX=$RUNNER_TEMP/upstream-commits.txt" \
+            >> "$GITHUB_ENV"
           {
             echo "source_sha=$source_sha"
             echo "SOURCE_GIT_SHA=$source_sha"

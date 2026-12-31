@@ -50,7 +50,9 @@
 #   the omotel plugin line and option (Alpine 3.23) still gets omotel and
 #   the add-on modules through fallback anchors, its rsyslog-tls package is
 #   renamed to rsyslog-gnutls (providing the old name), and a native backport
-#   the source already contains with shifted context is dropped.
+#   the source already contains with shifted context is dropped.  A reviewed
+#   backport listed under integrated_baseline_patches is dropped only when
+#   its pinned upstream commit is in the packaged history and not reverted.
 set -eu
 
 test_dir=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
@@ -642,6 +644,65 @@ PATCH
 	if [ "$have_patch_tools" = true ]; then
 		refute grep -F shifted-backport.patch "$old_prepared"
 		grep -Fx $'\tstill-needed.patch' "$old_prepared" >/dev/null
+	fi
+	# A reviewed backport that later upstream work reshaped applies neither
+	# forward nor in reverse, so the patch checks would keep it and abuild
+	# would fail.  Listed under integrated_baseline_patches with its pinned
+	# content and upstream commit, it is dropped when the commit index of
+	# the packaged history holds that commit; prepare-sources stops when the
+	# commit is missing or reverted, and a patch whose content no longer
+	# matches the pin falls back to the patch checks and stays.  The oracle
+	# is the prepared source= list and the exit status.
+	if [ "$have_patch_tools" = true ]; then
+		reviewed_fixture="$work_dir/alpine-reviewed"
+		mkdir -p "$reviewed_fixture"
+		cp -a "$old_fixture/baseline" "$reviewed_fixture/baseline"
+		cat >"$reviewed_fixture/baseline/reshaped-backport.patch" <<'PATCH'
+--- a/README
++++ b/README
+@@ -1,3 +1,3 @@
+ alpha
+-beta
++gamma
+ delta
+PATCH
+		sed -i 's/^\tstill-needed.patch$/&\n\treshaped-backport.patch/' \
+			"$reviewed_fixture/baseline/APKBUILD"
+		reviewed_sha=0123456789abcdef0123456789abcdef01234567
+		python3 - "$repo_dir/.github/alpine323-daily-stable-policy.yml" \
+			"$reviewed_fixture/policy.yml" "$reviewed_sha" \
+			"$(sha256sum "$reviewed_fixture/baseline/reshaped-backport.patch" | cut -d' ' -f1)" <<'PY'
+import json
+import sys
+
+policy = json.load(open(sys.argv[1], encoding="utf-8"))
+policy["integrated_baseline_patches"] = [{
+    "name": "reshaped-backport.patch",
+    "sha256": sys.argv[4],
+    "upstream_commit": sys.argv[3],
+    "reason": "fixture backport of an upstream commit",
+}]
+json.dump(policy, open(sys.argv[2], "w", encoding="utf-8"))
+PY
+		printf '%s %s\n' "$reviewed_sha" "fixture upstream fix" >"$reviewed_fixture/index-with"
+		printf '%s %s\n' 1111111111111111111111111111111111111111 "unrelated" \
+			>"$reviewed_fixture/index-without"
+		run_reviewed() {
+			RSYSLOG_UPSTREAM_COMMIT_INDEX="$1" bash "$alpine_helper" prepare-sources \
+				"$reviewed_fixture/baseline" "$old_fixture/dist.tar.gz" \
+				"$reviewed_fixture/prepared" "$reviewed_fixture/policy.yml" \
+				"$repo_dir/.github/daily-stable-package-features.yml" 8.2612.8 1001
+		}
+		run_reviewed "$reviewed_fixture/index-with"
+		refute grep -F reshaped-backport.patch "$reviewed_fixture/prepared/APKBUILD"
+		grep -Fx $'\tstill-needed.patch' "$reviewed_fixture/prepared/APKBUILD" >/dev/null
+		refute run_reviewed "$reviewed_fixture/index-without"
+		printf '%s %s\n' "$(cut -d' ' -f1 "$reviewed_fixture/index-without")" \
+			'Revert "fixture upstream fix"' >>"$reviewed_fixture/index-with"
+		refute run_reviewed "$reviewed_fixture/index-with"
+		printf '%s\n' ' epsilon' >>"$reviewed_fixture/baseline/reshaped-backport.patch"
+		run_reviewed "$reviewed_fixture/index-without"
+		grep -Fx $'\treshaped-backport.patch' "$reviewed_fixture/prepared/APKBUILD" >/dev/null
 	fi
 else
 	echo "Skipping Alpine source preparation checks: need the helper, policy and Python 3.9+"

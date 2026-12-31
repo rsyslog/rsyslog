@@ -8,6 +8,21 @@ subpackage split, OpenRC integration, and default configuration.
 The only current policy addition is `autoconf-archive`, required by AX macros
 used by current upstream but not by Alpine's released 8.2604 source package.
 
+Alpine's native patches are dropped when the packaged source already
+contains them: either the reverse of the patch applies (exactly, or with
+patch(1) fuzz when it no longer applies forward), or the patch is listed
+under `integrated_baseline_patches` in the target's policy.  That list is for
+backports that later upstream work reshaped so that neither check works any
+more.  Each entry pins the patch's sha256 and names the upstream commits that
+make up the fix (`upstream_commit`, optional `required_upstream_commits`).
+Add an entry only after checking that `main` contains every commit.  The
+build drops a listed patch only while its content matches the pin and every
+commit is in the packaged history (the workflow writes it to
+`RSYSLOG_UPSTREAM_COMMIT_INDEX`) and not reverted; a missing or reverted
+commit stops the build, and a patch with changed content falls back to the
+patch checks.  Patches the source does not contain stay and are applied by
+`abuild`.
+
 Alpine 3.25 uses the same procedure through `alpine325_daily_stable.yml`
 and `alpine325-daily-stable-policy.yml`, starting from Alpine's `3.25-stable`
 APKBUILD. It publishes to `apk/daily-stable/alpine/3.25` as the artifact
