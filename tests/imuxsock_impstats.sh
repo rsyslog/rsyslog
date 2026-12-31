@@ -1,6 +1,17 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# This test tests impstats omfwd counters in TCP mode
+# Check the impstats counters of imuxsock under rate limiting.
+# An imuxsock input with RateLimit.Burst="750" and RateLimit.Interval="10"
+# gets 1000 messages from one logger process over its datagram socket;
+# they must arrive within one 10-second interval. impstats writes its
+# counters to a file every second.
+# Oracle: the statistics file has an imuxsock line with submitted=750,
+# ratelimit.discarded=250 and ratelimit.numratelimiters=1.
+# Synchronization: an empty queue does not show that imuxsock has read all
+# datagrams or that impstats has reported them, so before shutdown the test
+# waits until a statistics line with submitted=750 and
+# ratelimit.discarded=250 exists (wait_content). If it never appears, the
+# test fails after TB_TEST_TIMEOUT; that bound is hang protection only.
 # added 2025-03-17 by Croppi. Released under ASL 2.0
 . ${srcdir:=.}/diag.sh init
 generate_conf
@@ -27,6 +38,8 @@ startup
 # 1000 messages should be enough
 seq 1 1000 | sed 's/^/Test message /' | logger -d -u $RSYSLOG_DYNNAME-testbench_socket
 
+# wait until imuxsock has read all messages and impstats has reported it
+wait_content "submitted=750 ratelimit.discarded=250" "$STATSFILE"
 shutdown_when_empty
 wait_shutdown
 

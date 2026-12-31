@@ -6,6 +6,11 @@
 # file is populated. Note that in contrast to the original test the
 # initial set of lines from the input file is missing - this is
 # exactly what shall happen.
+# Oracle: the output has exactly 2 messages and contains msgnum 2 to 4.
+# Synchronization: an empty queue does not show that imfile has read the
+# file, so before shutdown the test waits until these 2 lines are in the
+# output (wait_file_lines); if they never appear, the test fails after the
+# harness timeout.
 # This is part of the rsyslog testbench, licensed under ASL 2.0
 # added 2018-03-29 by rgerhards
 . ${srcdir:=.}/diag.sh init
@@ -56,6 +61,8 @@ echo 'msgnum:3
  msgnum:4' >> $RSYSLOG_DYNNAME.input
 echo 'msgnum:5' >> $RSYSLOG_DYNNAME.input
 
+# an empty queue does not show that the input has read everything
+wait_file_lines "$RSYSLOG_OUT_LOG" 2
 shutdown_when_empty # shut down rsyslogd when done processing messages
 wait_shutdown    # we need to wait until rsyslogd is finished!
 

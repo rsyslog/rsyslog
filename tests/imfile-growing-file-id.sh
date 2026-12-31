@@ -6,6 +6,10 @@
 # Grow one watched file across four daemon runs, from an inode-only state
 # ID to a hashed ID. Each state check requires one state file. After the
 # last shutdown, the output must contain sequence 0 through 1999.
+# Synchronization: an empty queue does not show that imfile has read the
+# file, so before each shutdown the test waits until the expected number of
+# lines is in the output (wait_file_lines); if they never appear, the test
+# fails after the harness timeout.
 . ${srcdir:=.}/diag.sh init
 . $srcdir/diag.sh check-inotify-only
 generate_conf
@@ -31,6 +35,8 @@ ls -li $RSYSLOG_DYNNAME.input
 
 echo "STEP 1 - small input"
 startup
+# an empty queue does not show that the input has read everything
+wait_file_lines "$RSYSLOG_OUT_LOG" 1
 shutdown_when_empty # shut down rsyslogd when done processing messages
 wait_shutdown	# we need to wait until rsyslogd is finished!
 
@@ -45,6 +51,8 @@ if [ $(ls ${RSYSLOG_DYNNAME}.spool/* | wc -l) -ne 1 ]; then
 fi
 
 startup
+# an empty queue does not show that the input has read everything
+wait_file_lines "$RSYSLOG_OUT_LOG" 2
 shutdown_when_empty # shut down rsyslogd when done processing messages
 wait_shutdown	# we need to wait until rsyslogd is finished!
 
@@ -55,6 +63,8 @@ echo ls ${RSYSLOG_DYNNAME}.spool:
 ls -l ${RSYSLOG_DYNNAME}.spool
 
 startup
+# an empty queue does not show that the input has read everything
+wait_file_lines "$RSYSLOG_OUT_LOG" 1000
 shutdown_when_empty # shut down rsyslogd when done processing messages
 wait_shutdown	# we need to wait until rsyslogd is finished!
 
@@ -72,6 +82,8 @@ echo ls ${RSYSLOG_DYNNAME}.spool:
 ls -l ${RSYSLOG_DYNNAME}.spool
 
 startup
+# an empty queue does not show that the input has read everything
+wait_file_lines "$RSYSLOG_OUT_LOG" 2000
 shutdown_when_empty # shut down rsyslogd when done processing messages
 wait_shutdown	# we need to wait until rsyslogd is finished!
 

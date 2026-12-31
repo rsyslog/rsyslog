@@ -2,6 +2,12 @@
 # SPDX-License-Identifier: Apache-2.0
 # added 2019-04-25 by rgerhards
 # check that the "statfile.directory" module parameter is accepted
+# Oracle: the one message of the input file is in the output and the state
+# file, named after the inode, is in the configured directory.
+# Synchronization: an empty queue does not show that imfile has read the
+# file, so before shutdown the test waits until that line is in the output
+# (wait_file_lines); if it never appears, the test fails after the harness
+# timeout.
 # This is part of the rsyslog testbench, licensed under ASL 2.0
 . ${srcdir:=.}/diag.sh init
 mkdir $RSYSLOG_DYNNAME.statefiles
@@ -18,6 +24,8 @@ if $msg contains "msgnum:" then
 # generate a very small file so that imfile cannot generate file_id (simple case)
 ./inputfilegen -m1 > $RSYSLOG_DYNNAME.input
 startup
+# an empty queue does not show that the input has read everything
+wait_file_lines "$RSYSLOG_OUT_LOG" 1
 shutdown_when_empty
 wait_shutdown
 seq_check 0 0 # check we got the messages correctly

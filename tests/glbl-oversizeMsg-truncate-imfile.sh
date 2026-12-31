@@ -1,5 +1,16 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
+# Check oversizemsg.input.mode="truncate" for imfile: with
+# maxMessageSize="230" a longer line read from the monitored file must be
+# cut at the size limit, not dropped or split, and rsyslog must report it.
+# The input file with one oversize line exists before startup.
+# Oracle: after shutdown the output holds the line cut at exactly the
+# expected position (grep anchored at line start and end), and rsyslog's
+# "message too long ... begin of message is:" error message.
+# Synchronization: an empty queue does not show that imfile has read the
+# file, so before shutdown the test waits for the message and for the error
+# message in the output (wait_content). If they never appear, the test
+# fails after TB_TEST_TIMEOUT; that bound is hang protection only.
 # add 2018-05-02 by PascalWithopf, released under ASL 2.0
 . ${srcdir:=.}/diag.sh init
 . $srcdir/diag.sh check-inotify
@@ -23,6 +34,9 @@ action(type="omfile" template="outfmt"
 '
 echo '<167>Mar  1 01:00:00 172.20.245.8 tag msgnum:00000000:240:XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX' > $RSYSLOG_DYNNAME.input
 startup
+# an empty queue does not show that the input has read everything
+wait_content 'msgnum:00000000:240:'
+wait_content 'message too long.*begin of message is:'
 shutdown_when_empty # shut down rsyslogd when done processing messages
 wait_shutdown
 
