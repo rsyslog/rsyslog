@@ -2,6 +2,10 @@
 
 .. _ref-ommongodb:
 
+.. meta::
+   :description: ommongodb writes rsyslog messages to MongoDB, configured by connection string, with optional TLS client certificates and custom templates.
+   :keywords: rsyslog, ommongodb, MongoDB, output module, database, BSON, UriStr, TLS
+
 ********************************
 ommongodb: MongoDB Output Module
 ********************************
@@ -15,7 +19,12 @@ ommongodb: MongoDB Output Module
 Purpose
 =======
 
-This module provides native support for logging to MongoDB.
+.. summary-start
+
+This module provides native support for logging to MongoDB. It writes each
+message as a document to a configurable database and collection.
+
+.. summary-end
 
 
 Configuration Parameters
