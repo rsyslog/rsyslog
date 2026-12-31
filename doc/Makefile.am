@@ -1400,6 +1400,7 @@ EXTRA_DIST = \
     source/tutorials/random_sampling.rst \
     source/tutorials/recording_pri.rst \
     source/tutorials/reliable_forwarding.rst \
+    source/tutorials/relp_tls.rst \
     source/tutorials/tls.rst \
     source/tutorials/tls_cert.jpg \
     source/tutorials/tls_cert_100.jpg \

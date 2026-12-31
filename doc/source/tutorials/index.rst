@@ -10,6 +10,7 @@ These tutorials cover specific rsyslog features and use cases.
 
    tls_cert_summary
    tls
+   relp_tls
    post_quantum_tls
    config_format_translation
    database
