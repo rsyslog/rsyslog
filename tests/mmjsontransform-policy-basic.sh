@@ -33,6 +33,9 @@ local4.* {
 
 startup
 tcpflood -m1 -M '"<166>Mar 10 01:00:00 host app: { \"usr\": \"alice\", \"debug\": true, \"ctx\": { \"old\": 1 } }"'
+# the message must be processed under the policy that was active when
+# it was sent, so wait for its output before replacing the policy
+wait_file_lines "$RSYSLOG_OUT_LOG" 1
 
 # Ensure mtime change is visible on filesystems with coarse timestamp granularity.
 sleep 2
@@ -47,6 +50,7 @@ YAML
 
 issue_HUP
 tcpflood -m1 -M '"<166>Mar 10 01:00:00 host app: { \"usr\": \"bob\", \"debug\": true, \"ctx\": { \"old\": 2 } }"'
+wait_file_lines "$RSYSLOG_OUT_LOG" 2
 
 sleep 2
 cat > "$policy_file" <<'YAML'
@@ -67,6 +71,8 @@ tcpflood -m1 -M '"<166>Mar 10 01:00:00 host app: { \"usr\": \"carol\", \"debug\"
 # and logs the hierarchy conflict instead of double-freeing the input child.
 tcpflood -m1 -M '"<166>Mar 10 01:00:00 host app: { \"a.\": \"bad\" }"'
 
+wait_file_lines "$RSYSLOG_OUT_LOG" 3
+wait_content "dotted path 'a.' ends with an empty segment" "$RSYSLOG_DYNNAME.started"
 shutdown_when_empty
 wait_shutdown
 

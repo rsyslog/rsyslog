@@ -71,7 +71,9 @@ map:
   rename:
     "usr": "broken.name"
 YAML
-./msleep 1000
+# the failed reload is reported, so wait for the report instead of a
+# fixed time; the next message then provably runs after the failure
+wait_content "failed to reload policy file '.*' during watch, keeping previous policy" "$RSYSLOG_DYNNAME.started"
 
 tcpflood -Ttcp -m1 -M '"<166>Mar 10 01:00:00 host app: { \"usr\": \"bob\", \"ctx\": { \"old\": 2 }, \"debug\": true }"'
 wait_file_lines "$RSYSLOG_OUT_LOG" 1 100
