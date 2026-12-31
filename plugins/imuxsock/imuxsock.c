@@ -52,6 +52,7 @@
     #include <sys/param.h>
 #endif
 #include "rsyslog.h"
+#include "socket_mode.h"
 #include "dirty.h"
 #include "cfsysline.h"
 #include "unicode-helper.h"
@@ -570,7 +571,7 @@ static rsRetVal createLogSocket(lstn_t *listener) {
         error = errno;
         goto fail;
     }
-    if (chmod(path, 0666) < 0) {
+    if (setSocketMode(path, 0666) < 0) {
         error = errno;
         unlinkSocketPath(listener->sockName);
         goto fail;
