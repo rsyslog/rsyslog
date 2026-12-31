@@ -33,6 +33,7 @@
 #include "config.h"
 #include "parsers.h"
 
+#define HTTP_MAX_HEADER_FIELDS 128
 static const char *keywords[] = {"OPTIONS", "GET", "HEAD", "POST", "PUT", "DELETE", "TRACE", "CONNECT", "HTTP", NULL};
 
 static inline char *string_split(char **initString, const char *delimiterString) {
@@ -94,21 +95,29 @@ static inline void catch_status_and_fields(char *header, struct json_object *jpa
 
     char *fieldValue = string_split(&header, "\r\n");
     char *field, *value;
+    unsigned int count = 0;
+    sbool truncated = 0;
     while (fieldValue) {
         field = string_split(&fieldValue, ":");
         value = fieldValue;
         if (value) {
+            if (count == HTTP_MAX_HEADER_FIELDS) {
+                truncated = 1;
+                break;
+            }
             while (*value == ' ') {
                 value++;
             }
             DBGPRINTF("got header field -> '%s': '%s'\n", field, value);
             json_object_object_add(fields, field, json_object_new_string(value));
+            ++count;
         }
 
         fieldValue = string_split(&header, "\r\n");
     }
 
     json_object_object_add(jparent, "HTTP_header_fields", fields);
+    if (truncated) json_object_object_add(jparent, "HTTP_header_fields_truncated", json_object_new_boolean(1));
 
     return;
 }

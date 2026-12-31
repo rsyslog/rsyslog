@@ -3838,6 +3838,12 @@ runtime_unit_imkmsg_probe_CPPFLAGS = -I$(top_srcdir)/contrib/imkmsg
 endif
 
 if ENABLE_IMPCAP
+check_PROGRAMS += runtime_unit_impcap_metadata
+TESTS += runtime_unit_impcap_metadata
+runtime_unit_impcap_metadata_SOURCES = unit/impcap_metadata_test.c ../contrib/impcap/smb_parser.c \
+    ../contrib/impcap/ipv4_parser.c ../contrib/impcap/ipv6_parser.c ../contrib/impcap/tcp_parser.c ../contrib/impcap/udp_parser.c ../contrib/impcap/icmp_parser.c ../contrib/impcap/ftp_parser.c ../contrib/impcap/http_parser.c ../contrib/impcap/dns_parser.c
+runtime_unit_impcap_metadata_CPPFLAGS = $(runtime_unit_linkedlist_CPPFLAGS)
+runtime_unit_impcap_metadata_LDADD = $(LIBFASTJSON_LIBS) $(PTHREADS_LIBS) $(SOL_LIBS)
 check_PROGRAMS += runtime_unit_impcap_arp_parser
 TESTS += runtime_unit_impcap_arp_parser
 

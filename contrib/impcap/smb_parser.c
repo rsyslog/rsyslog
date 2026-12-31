@@ -91,40 +91,23 @@ data_ret_t *smb_parse(const uchar *packet, int pktSize, struct json_object *jpar
     DBGPRINTF("smb_parse\n");
     DBGPRINTF("packet size %d\n", pktSize);
 
-    int pktSizeCpy = pktSize;
-    const uchar *packetCpy = packet;
-
-    while (pktSizeCpy >= 4) {
-        /* don't check packetCpy[0] to include SMB version byte at the beginning */
-        if (packetCpy[1] == 'S') {
-            if (packetCpy[2] == 'M') {
-                if (packetCpy[3] == 'B') {
-                    break;
-                }
-            }
-        }
-        packetCpy++, pktSizeCpy--;
-    }
-
-    if ((int)pktSizeCpy < 64) {
-        DBGPRINTF("SMB packet too small : %d\n", pktSizeCpy);
+    /* Decode only a direct TCP record that starts at the segment start:
+     * a 4-byte header with a record length of at least one SMB2 header,
+     * then the SMB2 header. The record may continue in later segments or be
+     * followed by further records; only its first header is decoded. An
+     * SMB2 header found elsewhere in the payload is not metadata. */
+    if (pktSize < 68 || packet[0] != 0 || ((packet[1] << 16) | (packet[2] << 8) | packet[3]) < 64 ||
+        memcmp(packet + 4, "\xfeSMB", 4) != 0 || packet[8] != 64 || packet[9] != 0) {
         RETURN_DATA_AFTER(0)
     }
-
-    /* Union to prevent cast from uchar to smb_header_t */
-    union {
-        const uchar *pck;
-        smb_header_t *hdr;
-    } smb_header_to_char;
-
-    smb_header_to_char.pck = packetCpy;
-    smb_header_t *smb_header = smb_header_to_char.hdr;
+    smb_header_t header;
+    memcpy(&header, packet + 4, sizeof(header));
+    const smb_header_t *smb_header = &header;
 
     char flags[5] = {0};
     uint64_t seqNum, userID;
-    uint8_t version;
 
-    version = (smb_header->version == 0xFF) ? 1 : 2;
+
     seqNum = smb_header->comSeqNumber[0] | smb_header->comSeqNumber[1] << 16;
     userID = smb_header->userID[0] | smb_header->userID[1] << 16;
 
@@ -133,7 +116,7 @@ data_ret_t *smb_parse(const uchar *packet, int pktSize, struct json_object *jpar
         if (smb_header->flags & (0x01 << i)) flags[pos++] = flagCodes[i];
     }
 
-    json_object_object_add(jparent, "SMB_version", json_object_new_int(version));
+    json_object_object_add(jparent, "SMB_version", json_object_new_int(2));
     json_object_object_add(jparent, "SMB_NTstatus", json_object_new_int64(smb_header->ntStatus));
     json_object_object_add(jparent, "SMB_operation", json_object_new_int(smb_header->opCode));
     json_object_object_add(jparent, "SMB_flags", json_object_new_string(flags));

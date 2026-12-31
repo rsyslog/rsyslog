@@ -251,6 +251,10 @@ static inline uint8_t frag_header_parse(const uchar **packet, int *pktSize, stru
     *pktSize -= 8;
     *packet += 8;
 
+    if (flags & FRAG_OFFSET_MASK) {
+        json_object_object_add(jparent, "IP_proto", json_object_new_int(frag_header->nextHeader));
+        return IPV6_NHDR_INVALID;
+    }
     return frag_header->nextHeader;
 }
 
