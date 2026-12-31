@@ -114,6 +114,7 @@ static struct configSettings_s {
 #define DFLT_ratelimitBurst 10000
 
 struct instanceConf_s {
+    sbool validated; /* calloc leaves partially parsed instances disabled */
     uchar *pszBindAddr; /* IP to bind socket to */
     char *pszBindDevice; /* Device to bind socket to */
     uchar *pszBindPort; /* Port to bind socket to */
@@ -276,6 +277,7 @@ static rsRetVal addInstance(void __attribute__((unused)) * pVal, uchar *pNewVal)
     inst->pszBindDevice = (char *)device;
     CHKiRet(dup_legacy_setting(cs.pszBindRuleset, &inst->pszBindRuleset));
 
+    inst->validated = 1;
 finalize_it:
     free(pNewVal);
     RETiRet;
@@ -401,6 +403,7 @@ static rsRetVal addListner(instanceConf_t *inst) {
     uchar dispname[64], inpnameBuf[128];
     uchar *inputname;
 
+    if (!inst->validated) return RS_RET_INVALID_PARAMS;
     /* check which address to bind to. We could do this more compact, but have not
      * done so in order to make the code more readable. -- rgerhards, 2007-12-27
      */
@@ -1347,6 +1350,7 @@ static rsRetVal createListner(es_str_t *port, struct cnfparamvals *pvals) {
         if (inst->ratelimitInterval == -1) inst->ratelimitInterval = DFLT_ratelimitInterval;
         if (inst->ratelimitBurst == -1) inst->ratelimitBurst = DFLT_ratelimitBurst;
     }
+    inst->validated = 1;
 finalize_it:
     RETiRet;
 }

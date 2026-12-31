@@ -17,3 +17,6 @@ race:libmysqlclient
 # of objects allocated during omczmq sends are reported as races. Suppress only
 # reports with a libzmq frame; the czmq tests keep running under TSan.
 race:libzmq.so
+# libzmq is C++: some of its reports show only a libstdc++ frame. rsyslog
+# itself does not use libstdc++.
+race:libstdc++.so

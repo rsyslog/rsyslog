@@ -345,6 +345,7 @@ TESTS_SEGMENTED_DISK_QUEUE = \
 	classic-da-persist.sh \
 	segmented-da-retry-restart.sh \
 	classic-da-retry-restart.sh \
+	segmented-da-oversize-record.sh \
 	segmented-da-multiworker-frontier.sh \
 	segmented-da-recovery-budget.sh \
 	segmented-da-idle-retry.sh \
@@ -851,6 +852,7 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	imjournal_ratelimit_name.sh \
 	imklog_ratelimit_name.sh \
 	imuxsock_ratelimit_name.sh \
+	yaml-imuxsock_ratelimit_name.sh \
 	asynwr_simple.sh \
 	asynwr_simple_2.sh \
 	asynwr_timeout.sh \
@@ -1334,6 +1336,8 @@ TESTS_LIBYAML_IMPTCP_MMJSONPARSE = \
 	yaml-statements-foreach.sh \
 	yaml-statements-complex.sh
 
+TESTS_IMTCP_IMPTCP = imtcp-input-validation.sh
+
 TESTS_IMTCP = \
 	senders-gone-away.sh \
 	smtradfile-final-lf.sh \
@@ -1488,7 +1492,8 @@ TESTS_RATELIMIT = \
 	omfwd_ratelimit_name.sh \
 	omelasticsearch_ratelimit_name.sh \
 	imklog_ratelimit_name.sh \
-	imuxsock_ratelimit_name.sh
+	imuxsock_ratelimit_name.sh \
+	yaml-imuxsock_ratelimit_name.sh
 
 TESTS_RATELIMIT_YAML = \
 	imudp-persource-ratelimit-policy.sh \
@@ -2054,9 +2059,13 @@ TESTS_OMCZMQ_YAML = \
 	yaml-omczmq-template-teardown.sh
 
 TESTS_CZMQ_BOTH = \
+	imczmq-frame-limit.sh \
+	imczmq-peer-address.sh \
 	czmq-curveclient-setup.sh
 
 TESTS_CZMQ_BOTH_YAML = \
+	yaml-imczmq-frame-limit.sh \
+	yaml-imczmq-peer-address.sh \
 	yaml-czmq-curveclient-setup.sh
 
 TESTS_IMCZMQ = \
@@ -2476,6 +2485,7 @@ TESTS_LIBYAML_IMTCP_OSSL = \
 	yaml-imtcp-tls-ossl-prioritize-san-reject-cn.sh
 
 TESTS_LIBYAML_IMTCP_GNUTLS = \
+	yaml-sndrcv_tls_gtls_certless_verifydepth.sh \
 	yaml-imtcp-tls-gtls-cn-attribute.sh \
 	yaml-imtcp-tls-gtls-permitexpired-unknown-ca.sh \
 	yaml-imtcp-tls-gtls-prioritize-san-types.sh
@@ -2727,6 +2737,7 @@ TESTS_GNUTLS = \
 	imtcp-multi-drvr-basic-parallel.sh
 
 TESTS_GNUTLS_IMTCP = \
+	sndrcv_tls_gtls_certless_verifydepth.sh \
 	imtcp-tls-gtls-certinfo-long-names.sh \
 	imtcp-tls-gtls-permitexpired-unknown-ca.sh \
 	imtcp-tls-gtls-prioritize-san-types.sh
@@ -3409,6 +3420,7 @@ EXTRA_DIST += $(TESTS_LIBYAML_IMHIREDIS)
 EXTRA_DIST += $(TESTS_LIBYAML_IMHTTP)
 EXTRA_DIST += $(TESTS_LIBYAML_OMSTDOUT)
 EXTRA_DIST += $(TESTS_IMTCP)
+EXTRA_DIST += $(TESTS_IMTCP_IMPTCP)
 EXTRA_DIST += $(TESTS_IMTCP_EPOLL)
 EXTRA_DIST += $(TESTS_IMTCP_POLL)
 EXTRA_DIST += $(TESTS_IMTCP_STREAM_ALWAYS_ZLIB)
@@ -4635,6 +4647,9 @@ endif # ENABLE_IMFILE_TESTS
 
 if ENABLE_IMTCP_TESTS
 TESTS += $(TESTS_IMTCP)
+if ENABLE_IMPTCP
+TESTS += $(TESTS_IMTCP_IMPTCP)
+endif # ENABLE_IMPTCP
 TESTS += $(TESTS_RSCRIPT_REPLACE_LIMIT)
 if ENABLE_IMTCP_EPOLL
 TESTS += $(TESTS_IMTCP_EPOLL)

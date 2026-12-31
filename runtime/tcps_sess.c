@@ -153,7 +153,8 @@ static sbool reserve_zstd_window(tcps_sess_t *const pThis, const uint64 window_s
 
     assert(listener != NULL);
     assert(pThis->zstd_window_reservation == 0);
-    if (window_size > limit) return RSFALSE;
+    /* Leave room for another session even with a single active decoder. */
+    if (window_size > limit / 2) return RSFALSE;
 
     in_use = ATOMIC_LOAD_uint64(&listener->compressionZstdWindowBytesInUse, &listener->mutCompressionZstdWindow);
     for (;;) {

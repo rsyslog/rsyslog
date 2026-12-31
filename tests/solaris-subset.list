@@ -352,3 +352,18 @@ skip yaml-segmented-diskqueue-append-failure.sh
 
 # YAML companion: same oracle as the base test
 skip yaml-segmented-diskqueue-torn-tail.sh
+# non-core module, covered on Linux
+skip imtcp-input-validation.sh
+
+# non-core module, covered on Linux
+skip imczmq-peer-address.sh
+skip yaml-imczmq-peer-address.sh
+
+# non-core module, covered on Linux
+skip imczmq-frame-limit.sh
+skip yaml-imczmq-frame-limit.sh
+# imuxsock rate limits: no Solaris-specific code, covered by the base test.
+skip yaml-imuxsock_ratelimit_name.sh
+# GnuTLS driver, no Solaris-specific code.
+skip sndrcv_tls_gtls_certless_verifydepth.sh
+skip yaml-sndrcv_tls_gtls_certless_verifydepth.sh

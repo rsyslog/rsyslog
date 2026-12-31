@@ -155,6 +155,7 @@ typedef struct configSettings_s {
 static configSettings_t cs;
 
 struct instanceConf_s {
+    sbool validated; /* calloc leaves partially parsed instances disabled */
     int bKeepAlive; /* support keep-alive packets */
     int iKeepAliveIntvl;
     int iKeepAliveProbes;
@@ -2180,6 +2181,7 @@ static rsRetVal addInstance(void __attribute__((unused)) * pVal, uchar *const pN
     inst->maxFrameSize = cs.maxFrameSize;
     inst->iTCPSessMax = cs.iTCPSessMax;
 
+    inst->validated = 1;
 finalize_it:
     free(pNewVal);
     RETiRet;
@@ -2190,6 +2192,7 @@ static rsRetVal addListner(modConfData_t __attribute__((unused)) * modConf, inst
     DEFiRet;
     ptcpsrv_t *pSrv = NULL;
 
+    if (!inst->validated) return RS_RET_INVALID_PARAMS;
     CHKmalloc(pSrv = calloc(1, sizeof(ptcpsrv_t)));
     pthread_mutex_init(&pSrv->mutSessLst, NULL);
     pSrv->ratelimiter = NULL;
@@ -2853,6 +2856,7 @@ BEGINnewInpInst
     if (inst->iTCPSessMax == -1) {
         inst->iTCPSessMax = loadModConf->iTCPSessMax;
     }
+    inst->validated = 1;
 finalize_it:
     CODE_STD_FINALIZERnewInpInst cnfparamvalsDestruct(pvals, &inppblk);
 ENDnewInpInst

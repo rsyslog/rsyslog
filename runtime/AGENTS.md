@@ -245,6 +245,10 @@ collection, and process orchestration).
   JSON reports with 50000 counters finish in time (python3).
 - `tests/stats-prometheus-ctr-destruct.sh` and its YAML companion:
   `statsobj.c`: the Prometheus renderer uses no counter destructed meanwhile.
+- `tests/segmented-da-oversize-record.sh`: `queue.c`: a message too large for a
+  segmentedDisk record cannot block the shutdown.
+- `tests/sndrcv_tls_gtls_certless_verifydepth.sh` and its YAML companion:
+  `nsd_gtls.c`: the verify depth also applies without a local certificate.
 ## Coding expectations
 - Follow `COMMENTING_STYLE.md` and add/update "Concurrency & Locking" blocks in
   files that manage shared state (queues, network sessions, statistics).

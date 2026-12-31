@@ -1624,7 +1624,8 @@ assign_tcpflood_port() {
 # Discover the single TCP listener port owned by an rsyslog instance, excluding
 # the imdiag listener used by the testbench. This supports modules that can bind
 # port 0 but do not have native listenPortFileName plumbing yet. Tests should
-# still prefer module-native port files where they exist.
+# still prefer module-native port files where they exist. Waits up to 30 seconds
+# for the listener to appear.
 # $1 - variable name to assign
 # $2 - rsyslog instance number, blank for the first instance
 assign_single_tcp_listener_port() {
@@ -1651,39 +1652,50 @@ assign_single_tcp_listener_port() {
 	port=$($PYTHON - "$pid_file" "$imdiag_port" <<'PY'
 import os
 import sys
+import time
 
 pid_file, imdiag_port = sys.argv[1], int(sys.argv[2])
 with open(pid_file) as pid_fp:
     pid = pid_fp.read().strip()
 
-socket_inodes = set()
-fd_dir = "/proc/{}/fd".format(pid)
-try:
-    fd_names = os.listdir(fd_dir)
-except OSError:
-    fd_names = []
-for fd_name in fd_names:
+
+def find_ports():
+    socket_inodes = set()
+    fd_dir = "/proc/{}/fd".format(pid)
     try:
-        target = os.readlink(os.path.join(fd_dir, fd_name))
+        fd_names = os.listdir(fd_dir)
     except OSError:
-        continue
-    if target.startswith("socket:[") and target.endswith("]"):
-        socket_inodes.add(target[8:-1])
+        fd_names = []
+    for fd_name in fd_names:
+        try:
+            target = os.readlink(os.path.join(fd_dir, fd_name))
+        except OSError:
+            continue
+        if target.startswith("socket:[") and target.endswith("]"):
+            socket_inodes.add(target[8:-1])
 
-ports = set()
-for table in ("/proc/net/tcp", "/proc/net/tcp6"):
-    if not os.path.exists(table):
-        continue
-    with open(table) as table_fp:
-        next(table_fp)
-        for line in table_fp:
-            fields = line.split()
-            if len(fields) < 10 or fields[3] != "0A" or fields[9] not in socket_inodes:
-                continue
-            port = int(fields[1].split(":")[1], 16)
-            if port != imdiag_port:
-                ports.add(port)
+    ports = set()
+    for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+        if not os.path.exists(table):
+            continue
+        with open(table) as table_fp:
+            next(table_fp)
+            for line in table_fp:
+                fields = line.split()
+                if len(fields) < 10 or fields[3] != "0A" or fields[9] not in socket_inodes:
+                    continue
+                port = int(fields[1].split(":")[1], 16)
+                if port != imdiag_port:
+                    ports.add(port)
+    return ports
 
+
+# the module may bind its socket a moment after startup is reported
+deadline = time.time() + 30
+ports = find_ports()
+while not ports and time.time() < deadline:
+    time.sleep(0.1)
+    ports = find_ports()
 if len(ports) != 1:
     sys.stderr.write(
         "expected exactly one non-imdiag TCP listener for pid {}, found {}".format(

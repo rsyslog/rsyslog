@@ -46,6 +46,7 @@
 #include "ruleset.h"
 #include "srUtils.h"
 #include "unicode-helper.h"
+#include <netdb.h>
 #include <czmq.h>
 
 MODULE_TYPE_INPUT;
@@ -198,6 +199,9 @@ static rsRetVal addListener(instanceConf_t *iconf) {
         ABORT_FINALIZE(RS_RET_ERR);
     }
 
+    /* Frames above maxMessageSize would be truncated later anyway; the
+     * headroom keeps frames slightly above it (CURVE framing) working. */
+    zsock_set_maxmsgsize(pData->sock, glbl.GetMaxLine(runConf) + 1024);
     DBGPRINTF("imczmq: created socket of type %d..\n", iconf->sockType);
 
     if (runModConf->authType) {
@@ -316,6 +320,44 @@ finalize_it:
     RETiRet;
 }
 
+/* Only a numeric IP address is used as sender; other transports (ipc)
+ * report text that is not an address. */
+static int isNumericPeer(const char *const address) {
+    struct addrinfo hints;
+    struct addrinfo *res = NULL;
+    if (address == NULL || *address == '\0') return 0;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_flags = AI_NUMERICHOST;
+    hints.ai_family = AF_UNSPEC;
+    if (getaddrinfo(address, NULL, &hints, &res) != 0) return 0;
+    freeaddrinfo(res);
+    return 1;
+}
+
+/* Small table with the properties of recent peers. An address always maps to
+ * the same slot, and a new address replaces the old one there. So the memory
+ * stays bounded, no matter how many peers connect. */
+#define PEER_CACHE_SIZE 256
+
+/* Return the property for address, or NULL if the local host shall be used as
+ * sender. Checking the address and creating a property for each frame costs
+ * noticeable throughput, so the property is kept in the table for the next
+ * frames of this peer. Messages that use a property have their own reference.
+ * Only the input thread uses the table, so no locking is needed. */
+static prop_t *getPeerProp(prop_t **const cache, const char *const address) {
+    if (address == NULL) return NULL;
+    unsigned hash = 5381;
+    for (const uchar *p = (const uchar *)address; *p != '\0'; ++p) hash = (hash * 33 + *p) & 0xffffff;
+    prop_t **const slot = &cache[hash % PEER_CACHE_SIZE];
+    if (*slot != NULL && !strcmp((const char *)propGetSzStr(*slot), address)) return *slot;
+    if (!isNumericPeer(address)) return NULL;
+    if (*slot != NULL) prop.Destruct(slot);
+    if (prop.CreateStringProp(slot, (const uchar *)address, strlen(address)) != RS_RET_OK) {
+        *slot = NULL; /* keep the local fallback, do not stop the input */
+    }
+    return *slot;
+}
+
 /**
  * @brief Receive messages from all configured CZMQ listeners.
  *
@@ -331,6 +373,7 @@ static rsRetVal rcvData(void) {
     DEFiRet;
     zpoller_t *poller = NULL;
     struct listener_t *pData = NULL;
+    prop_t *peerCache[PEER_CACHE_SIZE] = {NULL};
 
     if (!listenerList) {
         listenerList = zlist_new();
@@ -396,7 +439,11 @@ static rsRetVal rcvData(void) {
         zframe_t *frame = zframe_recv(which);
         char *buf = NULL;
 
-        if (frame != NULL) buf = zframe_strdup(frame);
+        prop_t *peer = NULL; /* owned by peerCache */
+        if (frame != NULL) {
+            buf = zframe_strdup(frame);
+            if (buf != NULL) peer = getPeerProp(peerCache, zframe_meta(frame, "Peer-Address"));
+        }
 
         zframe_destroy(&frame);
 
@@ -409,8 +456,8 @@ static rsRetVal rcvData(void) {
             MsgSetRawMsg(pMsg, buf, strlen(buf));
             MsgSetInputName(pMsg, s_namep);
             MsgSetHOSTNAME(pMsg, glbl.GetLocalHostName(), ustrlen(glbl.GetLocalHostName()));
-            MsgSetRcvFrom(pMsg, glbl.GetLocalHostNameProp());
-            MsgSetRcvFromIP(pMsg, glbl.GetLocalHostIP());
+            MsgSetRcvFrom(pMsg, peer != NULL ? peer : glbl.GetLocalHostNameProp());
+            MsgSetRcvFromIP(pMsg, peer != NULL ? peer : glbl.GetLocalHostIP());
             MsgSetMSGoffs(pMsg, 0);
             MsgSetFlowControlType(pMsg, eFLOWCTL_NO_DELAY);
             MsgSetRuleset(pMsg, pData->ruleset);
@@ -422,6 +469,9 @@ static rsRetVal rcvData(void) {
         which = (zsock_t *)zpoller_wait(poller, -1);
     }
 finalize_it:
+    for (int i = 0; i < PEER_CACHE_SIZE; ++i) {
+        if (peerCache[i] != NULL) prop.Destruct(&peerCache[i]);
+    }
     zpoller_destroy(&poller);
     while (listenerList != NULL && (pData = zlist_pop(listenerList)) != NULL) {
         zsock_destroy(&pData->sock);

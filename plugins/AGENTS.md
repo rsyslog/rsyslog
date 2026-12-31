@@ -401,3 +401,5 @@ ports, trailing colons and runs of colons next to abbreviated addresses.
 
 - `tests/mmanon-linear-scan.sh`: the CPU time of mmanon grows linearly with the
   length of a message. Its YAML companion is yaml-mmanon-linear-scan.sh.
+- `tests/imtcp-input-validation.sh`: imtcp, imptcp, imudp and imbeats do not
+  listen for an input with invalid parameters.

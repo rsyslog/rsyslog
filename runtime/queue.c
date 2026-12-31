@@ -4462,6 +4462,7 @@ static rsRetVal ConsumerDA(qqueue_t *pThis, wti_t *pWti) {
     int iCancelStateSave = PTHREAD_CANCEL_DISABLE;
     int bNeedReLock = 0; /**< do we need to lock the mutex again? */
     int skippedMsgs = 0;
+    int tooLargeMsgs = 0;
     DEFiRet;
 
     ISOBJ_TYPE_assert(pThis, qqueue);
@@ -4544,7 +4545,15 @@ static rsRetVal ConsumerDA(qqueue_t *pThis, wti_t *pWti) {
                           "ConsumerDA:qqueueEnqMsg item (%d) returned "
                           "with error state: '%d'\n",
                           i, iRet);
-                if (disk_destination->qType == QUEUETYPE_SEGMENTED_DISK) {
+                if (iRet == RS_RET_FILE_TOO_LARGE) {
+                    /* Permanent for this message: its record exceeds what
+                     * the segmented store accepts. A retry can never succeed
+                     * and would return it as the head of every later batch,
+                     * so the queue could neither spill nor finish a
+                     * saveOnShutdown run. Give it up, as a pure segmentedDisk
+                     * queue does on enqueue, and go on with the batch. */
+                    ++tooLargeMsgs;
+                } else if (disk_destination->qType == QUEUETYPE_SEGMENTED_DISK) {
                     /* The segmented child may fail before the event becomes
                      * durable (for example while publishing its engine marker
                      * or materializing the store). Leave this and the
@@ -4566,6 +4575,13 @@ static rsRetVal ConsumerDA(qqueue_t *pThis, wti_t *pWti) {
 finalize_it:
     /* Early errors must also restore the queue-locked cancellation contract. */
     pthread_setcancelstate(iCancelStateSave, NULL);
+    /* report errors, now that cancellation is disabled again; the queue lock is not held */
+    if (tooLargeMsgs > 0) {
+        LogError(0, RS_RET_FILE_TOO_LARGE,
+                 "%s: discarded %d message(s) that exceed the record size limit "
+                 "of the disk queue and so cannot be spooled to disk",
+                 obj.GetName((obj_t *)pThis), tooLargeMsgs);
+    }
     /*	Check the last return state of qqueueEnqMsg. If an error was returned, we acknowledge it only.
      *	Unless the error code is RS_RET_ERR_QUEUE_EMERGENCY, we reset the return state to RS_RET_OK.
      *	Otherwise the Caller functions would run into an infinite Loop trying to enqueue the
