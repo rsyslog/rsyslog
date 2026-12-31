@@ -867,6 +867,7 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	asynwr_deadlock4.sh \
 	asynwr_dynfile_flushtxend-off.sh \
 	diag-core-classification.sh \
+	diag-vg-child-status.sh \
 	imdiag-modern-module-config.sh \
 	imdiag-proper-termination-core-ignore.sh \
 	imdiag-proper-termination-timeoutguard.sh \

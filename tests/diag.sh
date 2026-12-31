@@ -984,11 +984,17 @@ startup_common() {
 		    instance=$2
 		fi
 	fi
+	# Do not lose a supervised child's status by reusing its instance before wait.
+	local vg_pid_var="RSTB_VG_CHILD_PID$instance"
+	if [ -n "${!vg_pid_var:-}" ]; then
+		printf 'FAIL: Valgrind child %s still needs a wait before restart\n' "${!vg_pid_var}"
+		error_exit 100
+	fi
 	# Remove stale pid and imdiag port files so that wait_startup()'s fast-fail
 	# check does not mistake a left-over pid file from a prior crashed run for the
 	# new rsyslog process.  The port file must also be removed so that a test that
 	# starts rsyslog multiple times does not pick up the old port number.
-	rm -f "$RSYSLOG_PIDBASE$instance.pid"
+	rm -f "$RSYSLOG_PIDBASE$instance.pid" "$RSYSLOG_PIDBASE$instance.pid.save"
 	rm -f $RSYSLOG_DYNNAME.imdiag$instance.port
 	proper_termination_file="$(get_proper_termination_file "$instance")"
 	if [ -n "$proper_termination_file" ]; then
@@ -1948,6 +1954,25 @@ stop_udp_receivers() {
 	UDP_RECEIVER_PIDS=""
 }
 
+# Valgrind and Helgrind run rsyslogd in the foreground (-n). Capture $! in the
+# launching shell before any other background job and verify the daemon identity
+# while the PID file still exists. Do not export this shell's waitable children.
+record_vg_child() {
+	local instance="$1" child_pid="$2" pidfile="$RSYSLOG_PIDBASE$1.pid"
+	printf -v "RSTB_VG_CHILD_PID$instance" '%s' "$child_pid"
+	wait_file_exists_for_process "$pidfile" "$child_pid" "$((TB_STARTUP_MAX_RUNTIME * 10))" "Valgrind child" ""
+	local published_pid
+	published_pid=$(cat "$pidfile") || published_pid=""
+	if [ "$published_pid" != "$child_pid" ]; then
+		printf 'FAIL: Valgrind child %s published unexpected PID "%s"\n' "$child_pid" "$published_pid"
+		# Never signal an unverified PID via the common error cleanup.
+		rm -f "$pidfile"
+		kill "$child_pid" 2>/dev/null || :
+		wait "$child_pid" 2>/dev/null || :
+		error_exit 100
+	fi
+}
+
 # same as startup_vg, BUT we do NOT wait on the startup message!
 startup_vg_waitpid_only() {
 	startup_common "$1" "$2"
@@ -1958,15 +1983,15 @@ startup_vg_waitpid_only() {
 	# because it is only supported by newer versions of valgrind (else CI will fail
 	# on older platforms).
 	LD_PRELOAD=$RSYSLOG_PRELOAD valgrind $RS_TEST_VALGRIND_EXTRA_OPTS $RS_TESTBENCH_VALGRIND_EXTRA_OPTS --suppressions=$srcdir/known_issues.supp ${EXTRA_VALGRIND_SUPPRESSIONS:-} --gen-suppressions=all --log-fd=1 --error-exitcode=10 --malloc-fill=ff --free-fill=fe --leak-check=$RS_TESTBENCH_LEAK_CHECK ../tools/rsyslogd -C -n -i$RSYSLOG_PIDBASE$instance.pid -M"$RSYSLOG_MODDIR" -f$CONF_FILE &
-	wait_rsyslog_startup_pid $1
+	record_vg_child "$instance" "$!"
 }
 
 # start rsyslogd with default params under valgrind control. $1 is the config file name to use
 # returns only after successful startup, $2 is the instance (blank or 2!)
 startup_vg() {
-		startup_vg_waitpid_only $1 $2
-		wait_startup $instance
-		reassign_ports
+	startup_vg_waitpid_only "${1:-${2:-}}" "${2:-}"
+	wait_startup "$instance"
+	reassign_ports
 }
 
 # same as startup-vg, except that --leak-check is set to "none". This
@@ -1982,16 +2007,16 @@ startup_vg_noleak() {
 # same as startup-vgthread, BUT we do NOT wait on the startup message!
 startup_vgthread_waitpid_only() {
 	startup_common "$1" "$2"
-	valgrind --tool=helgrind $RS_TEST_VALGRIND_EXTRA_OPTS $RS_TESTBENCH_VALGRIND_EXTRA_OPTS --log-fd=1 --error-exitcode=10 --suppressions=$srcdir/linux_localtime_r.supp --suppressions=$srcdir/known_issues.supp ${EXTRA_VALGRIND_SUPPRESSIONS:-} --suppressions=$srcdir/CI/gcov.supp --gen-suppressions=all ../tools/rsyslogd -C -n -i$RSYSLOG_PIDBASE$2.pid -M"$RSYSLOG_MODDIR" -f$CONF_FILE &
-	wait_rsyslog_startup_pid $2
+	valgrind --tool=helgrind $RS_TEST_VALGRIND_EXTRA_OPTS $RS_TESTBENCH_VALGRIND_EXTRA_OPTS --log-fd=1 --error-exitcode=10 --suppressions=$srcdir/linux_localtime_r.supp --suppressions=$srcdir/known_issues.supp ${EXTRA_VALGRIND_SUPPRESSIONS:-} --suppressions=$srcdir/CI/gcov.supp --gen-suppressions=all ../tools/rsyslogd -C -n -i$RSYSLOG_PIDBASE$instance.pid -M"$RSYSLOG_MODDIR" -f$CONF_FILE &
+	record_vg_child "$instance" "$!"
 }
 
 # start rsyslogd with default params under valgrind thread debugger control.
 # $1 is the config file name to use, $2 is the instance (blank or 2!)
 # returns only after successful startup
 startup_vgthread() {
-	startup_vgthread_waitpid_only $1 $2
-	wait_startup $2
+	startup_vgthread_waitpid_only "${1:-${2:-}}" "${2:-}"
+	wait_startup "$instance"
 	reassign_ports
 }
 
@@ -2387,7 +2412,8 @@ shutdown_immediate() {
 wait_shutdown() {
 	local shutdown_deadline now timeout_override pid_save observed_shutdown expect_no_marker_var
 	timeout_override="${2:-}"
-	if [ "$USE_VALGRIND" == "YES" ] || [ "$USE_VALGRIND" == "YES-NOLEAK" ]; then
+	local vg_pid_var="RSTB_VG_CHILD_PID${1:-}"
+	if [ -n "${!vg_pid_var:-}" ] || [ "$USE_VALGRIND" == "YES" ] || [ "$USE_VALGRIND" == "YES-NOLEAK" ]; then
 		wait_shutdown_vg "$1"
 		return
 	fi
@@ -2690,24 +2716,47 @@ issue_HUP() {
 }
 
 
-# actually, we wait for rsyslog.pid to be deleted. $1 is the instance
+# Join only this instance's foreground child. rsyslogd can unlink its PID file
+# before writing the termination marker, and Valgrind can still report errors
+# after a clean main return. A saved PID cannot establish shell ownership.
 wait_shutdown_vg() {
-	local out_pid expect_no_marker_var
-	out_pid="$(cat $RSYSLOG_PIDBASE$1.pid)"
-	wait "$out_pid"
-	export RSYSLOGD_EXIT=$?
-	echo rsyslogd run exited with $RSYSLOGD_EXIT
+	local vg_pid_var="RSTB_VG_CHILD_PID${1:-}" expect_no_marker_var="RSTB_EXPECT_NO_PROPER_TERMINATION${1:-}"
+	local out_pid="${!vg_pid_var:-}" status=0
+	if [[ ! "$out_pid" =~ ^[1-9][0-9]*$ ]]; then
+		printf 'FAIL: no Valgrind child to wait for instance %s\n' "${1:-1}"
+		error_exit 100
+	fi
+	unset "$vg_pid_var"
+	wait "$out_pid" || status=$?
+	export RSYSLOGD_EXIT="$status"
+	printf 'Valgrind child %s exited with %s\n' "$out_pid" "$status"
 
-	if [ "$(ls vgcore.* 2>/dev/null)" != "" ]; then
-	   printf 'ABORT! valgrind core file exists:\n'
-	   ls -l vgcore.*
-	   error_exit 1
+	# Parallel runs share this directory. Valgrind names its core after
+	# the child PID and may append a sequence number on a collision.
+	local vgcore
+	for vgcore in "vgcore.$out_pid" "vgcore.$out_pid".*; do
+		[ -f "$vgcore" ] || continue
+		printf 'ABORT! Valgrind child %s left a core file: %s\n' "$out_pid" "$vgcore"
+		error_exit 1
+	done
+	# Direct startup_vg callers need this check even without USE_VALGRIND.
+	check_exit_vg
+	if [ "$status" -eq 127 ]; then
+		printf 'FAIL: could not collect Valgrind child %s (wait status 127)\n' "$out_pid"
+		error_exit 100
 	fi
-	if [ "$USE_VALGRIND" == "YES" ] || [ "$USE_VALGRIND" == "YES-NOLEAK" ]; then
-		check_exit_vg
-	fi
-	expect_no_marker_var="RSTB_EXPECT_NO_PROPER_TERMINATION${1:-}"
-	if [ -n "$(get_proper_termination_file "$1")" ] && [ "${!expect_no_marker_var:-}" != "YES" ]; then
+	if [ "${!expect_no_marker_var:-}" = YES ]; then
+		# A clean exit before kill-immediate reached the child would
+		# invalidate the dirty-shutdown scenario, even with a valid marker.
+		if [ "$status" -ne 137 ]; then
+			printf 'FAIL: expected SIGKILL for Valgrind child %s, got status %s\n' "$out_pid" "$status"
+			error_exit 1
+		fi
+	elif [ "$status" -ne 0 ]; then
+		printf 'FAIL: unexpected Valgrind exit or interrupted wait for %s (status %s)\n' "$out_pid" "$status"
+		print_proper_termination_file "$1"
+		error_exit 1
+	elif [ -n "$(get_proper_termination_file "$1")" ]; then
 		check_proper_termination "$1" "$out_pid"
 	fi
 	unset "$expect_no_marker_var"
@@ -6027,7 +6076,8 @@ make -j$(getconf _NPROCESSORS_ONLN) check TESTS="" || error_exit 100
 		rm -rf test-logdir stat-file1
 		rm -f rsyslog.empty imfile-state:* omkafka-failed.data
 		rm -f tmp.qi nocert
-		rm -f core.* vgcore.* core*
+		# Leave vgcore.<pid> for the shell supervising that Valgrind child.
+		rm -f core.* core*
 		# Also clean up any test-specific core files from previous runs
 		if [ -n "$RSYSLOG_DYNNAME" ]; then
 			rm -f ${RSYSLOG_DYNNAME}.core core.${RSYSLOG_DYNNAME}.*

@@ -30,6 +30,7 @@ do
 done
 wait_queueempty
 shutdown_when_empty
+wait_shutdown
 echo "file name: $RSYSLOG_OUT_LOG"
 content_count_check '[{"foo":"bar","bar":"foo"},{"one":"two","three":"four"}]' $NUMMESSAGES
 exit_test

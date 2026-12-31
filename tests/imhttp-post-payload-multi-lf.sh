@@ -28,6 +28,7 @@ do
   curl -si -H Content-Type:application/json http://localhost:$IMHTTP_PORT/postrequest -d $'{"foo":"bar","bar":"foo"}\n{"one":"two","three":"four"}'
 done
 shutdown_when_empty
+wait_shutdown
 echo "file name: $RSYSLOG_OUT_LOG"
 content_count_check '{"foo":"bar","bar":"foo"}' $NUMMESSAGES
 content_count_check '{"one":"two","three":"four"}' $NUMMESSAGES
