@@ -57,6 +57,7 @@
 #include "parserif.h"
 #include "unicode-helper.h"
 #include "atomic.h"
+#include "relp_authmode.h"
 
 #ifndef RELP_DFLT_PT
     #define RELP_DFLT_PT "514"
@@ -276,7 +277,7 @@ static rsRetVal doCreateRelpClient(instanceData *pData, relpClt_t **pRelpClt) {
             ABORT_FINALIZE(RS_RET_RELP_ERR);
 
 
-        if (relpCltSetAuthMode(*pRelpClt, (char *)pData->authmode) != RELP_RET_OK) {
+        if (relpCltSetAuthMode(*pRelpClt, relpAuthModeForLibrelp(pData->authmode)) != RELP_RET_OK) {
             LogError(0, RS_RET_RELP_ERR, "omrelp: invalid auth mode '%s'\n", pData->authmode);
             ABORT_FINALIZE(RS_RET_RELP_ERR);
         }
@@ -475,17 +476,19 @@ finalize_it:
 ENDsetModCnf
 
 /** Warn in secure warn mode when an omrelp action is configured without TLS. */
-static void warnIfPlainRelpActionConfigured(const instanceData *const pData) {
+static rsRetVal checkRelpActionSecurity(instanceData *const pData) {
+    DEFiRet;
     if (!pData->bEnableTLS) {
         glblWarnIfInsecureDefault(loadModConf->pConf,
                                   "omrelp action uses tls=\"off\" (plain RELP without TLS); "
                                   "see https://docs.rsyslog.com/doc/faq/tls_mode0_disables_tls.html");
-    } else if (pData->authmode != NULL && strcasecmp((const char *)pData->authmode, "anon") == 0) {
-        glblWarnIfInsecureDefault(
-            loadModConf->pConf,
-            "omrelp uses tls.authmode=\"anon\"; peer identity is not authenticated, so MITM is possible "
-            "(see https://docs.rsyslog.com/doc/faq/tls_anon_auth_mitm.html)");
+    } else {
+        char who[384];
+        snprintf(who, sizeof(who), "omrelp action (target \"%.255s\", port \"%.32s\")", pData->target,
+                 getRelpPt(pData));
+        iRet = relpCheckAuthMode(loadModConf->pConf, who, pData->authmode);
     }
+    RETiRet;
 }
 
 BEGINnewActInst
@@ -593,7 +596,7 @@ BEGINnewActInst
                          (uchar *)strdup((pData->tplName == NULL) ? "RSYSLOG_ForwardFormat" : (char *)pData->tplName),
                          OMSR_NO_RQD_TPL_OPTS));
 
-    warnIfPlainRelpActionConfigured(pData);
+    CHKiRet(checkRelpActionSecurity(pData));
 
     iRet = doCreateRelpClient(pData, &pRelpClt);
     if (pRelpClt != NULL) relpEngineCltDestruct(pRelpEngine, &pRelpClt);

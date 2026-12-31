@@ -24,6 +24,10 @@ The warning appears when TLS is enabled but authentication mode is set to anonym
 
 * ``streamdriver.authmode="anon"`` (``imtcp`` / ``omfwd``)
 * ``tls.authmode="anon"`` (``imrelp`` / ``omrelp``)
+* ``tls="on"`` without ``tls.authmode`` (``imrelp`` / ``omrelp``), even if
+  ``tls.cacert`` is set. The mode is then ``none``, and a peer that sends no
+  certificate can be accepted. With ``compatibility.defaults.secure="strict"``,
+  this configuration is refused.
 
 In this mode, you get encryption on the wire, but you do **not** get authenticated peer identity.
 
@@ -41,6 +45,11 @@ Use authenticated TLS mode instead of anonymous mode:
 
 * Configure certificate trust (CA/cert/key as required by module/driver).
 * Use non-anonymous auth modes (for example x509-based modes) and set permitted peer constraints.
+* For ``imrelp`` / ``omrelp``, set ``tls.authmode="name"`` and
+  ``tls.permittedpeer``. Without a PKI, use ``tls.authmode="fingerprint"``.
+
+Anonymous modes are not recommended. Use them only if the peer cannot be
+authenticated and you accept that anybody can take its place.
 
 How to turn this warning off
 ----------------------------
@@ -63,6 +72,7 @@ Primary tutorials
 * :doc:`../tutorials/tls` — TLS setup fundamentals
 * :doc:`../tutorials/tls_cert_summary` — certificate workflow and trust model
 * :doc:`../tutorials/tls_cert_client` and :doc:`../tutorials/tls_cert_server` — practical endpoint configuration
+* :doc:`../tutorials/relp_tls` — RELP over TLS with authentication
 
 See also
 --------

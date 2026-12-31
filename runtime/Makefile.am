@@ -22,6 +22,7 @@ librsyslog_la_SOURCES = \
 	cryprov.h \
 	nsd.h \
 	glbl.h \
+	relp_authmode.h \
 	glbl.c \
 	unlimited_select.h \
 	conf.c \

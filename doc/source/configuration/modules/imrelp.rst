@@ -238,9 +238,11 @@ Receive RELP traffic via TLS
 This receives RELP traffic via TLS using the recommended "openssl" library.
 Except for encryption support the scenario is the same as in Example 1.
 
-Certificate files must exist at configured locations. Note that authmode
-"certvalid" is not very strong - you may want to use a different one for
-actual deployments. For details, see parameter descriptions.
+Certificate files must exist at configured locations. The mode ``name`` checks
+the certificate of the client and its name. Do not omit ``tls.authmode``: without
+it, the client is not authenticated, even if ``tls.cacert`` is set. For details,
+see :ref:`param-imrelp-tls-authmode`. A complete setup with
+certificates is described in :doc:`../../tutorials/relp_tls`.
 
 .. code-block:: none
 
@@ -250,8 +252,8 @@ actual deployments. For details, see parameter descriptions.
                 tls.cacert="/tls-certs/ca.pem"
                 tls.mycert="/tls-certs/cert.pem"
                 tls.myprivkey="/tls-certs/key.pem"
-                tls.authmode="certvalid"
-                tls.permittedpeer="rsyslog")
+                tls.authmode="name"
+                tls.permittedpeer=["client1.example.com", "client2.example.com"])
 
 .. toctree::
    :hidden:

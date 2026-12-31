@@ -192,9 +192,11 @@ Sending msgs with omrelp via TLS
 This is the same as the previous example but uses TLS (via OpenSSL) for
 operations.
 
-Certificate files must exist at configured locations. Note that authmode
-"certvalid" is not very strong - you may want to use a different one for
-actual deployments. For details, see parameter descriptions.
+Certificate files must exist at configured locations. The mode ``name`` checks
+the certificate of the server and its name. Do not omit ``tls.authmode``: without
+it, the server is not authenticated, even if ``tls.cacert`` is set. For details,
+see :ref:`param-omrelp-tls-authmode`. A complete setup with
+certificates is described in :doc:`../../tutorials/relp_tls`.
 
 .. code-block:: none
 
@@ -204,8 +206,8 @@ actual deployments. For details, see parameter descriptions.
 		tls.cacert="tls-certs/ca.pem"
 		tls.mycert="tls-certs/cert.pem"
 		tls.myprivkey="tls-certs/key.pem"
-		tls.authmode="certvalid"
-		tls.permittedpeer="rsyslog")
+		tls.authmode="name"
+		tls.permittedpeer="centralserv")
 
 
 |FmtObsoleteName| directives

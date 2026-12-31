@@ -301,6 +301,7 @@ static void cnfSetDefaults(rsconf_t *pThis) {
     pThis->globals.compatConfigFormatSyslogd = COMPAT_CONFIGFORMAT_ENABLE;
     pThis->globals.compatConfigFormatProperty = COMPAT_CONFIGFORMAT_ENABLE;
     pThis->globals.compatDefaultsSecure = COMPAT_DEFAULTS_SECURE_WARN;
+    pThis->globals.bStrictWouldReject = 0;
     pThis->globals.bReduceRepeatMsgs = 0;
     pThis->globals.bDebugPrintTemplateList = 1;
     pThis->globals.bDebugPrintModuleList = 0;
@@ -1462,7 +1463,10 @@ static rsRetVal resetConfigVariables(uchar __attribute__((unused)) * pp, void __
     free(loadConf->globals.mainQ.pszMainMsgQFName);
     freeActionNames(loadConf);
 
+    /* this is a fact about objects that are already loaded, not a setting */
+    const int bStrictWouldReject = loadConf->globals.bStrictWouldReject;
     cnfSetDefaults(loadConf);
+    loadConf->globals.bStrictWouldReject = bStrictWouldReject;
 
     return RS_RET_OK;
 }
