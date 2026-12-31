@@ -1,6 +1,21 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Validate RainerScript parity for compatibility.* global options.
+# Validate the compatibility.* global options in RainerScript configs, in
+# parity with compat-configformat-yaml.sh: accepted values validate, invalid
+# values are rejected and name the parameter, "warn" modes emit the expected
+# warning, "disable" modes reject the obsolete syntax, and the secure
+# defaults warn about or (in strict mode) reject inactive TLS settings.
+# All but one case only validate a config (rsyslogd -N1) and check the exit
+# status and the diagnostic on stderr, which is the oracle because the
+# messages are emitted while the config is loaded, before any output exists.
+# The last case is a negative path that needs a real start (-n): with
+# compatibility.defaults.secure="strict" a config that has an error (an
+# unknown global parameter) must make rsyslogd abort by itself with exit
+# status 2 and print the 'global(AbortOnUncleanConfig="on") is set'
+# diagnostic. If strict mode did not abort, rsyslogd would keep running, so
+# that run is wrapped in "timeout TB_TEST_TIMEOUT". The limit is hang
+# protection only and no timing requirement: when it fires the status is 124,
+# not 2, and the test fails.
 . ${srcdir:=.}/diag.sh init
 
 modpath="${RSYSLOG_MODDIR}"
@@ -199,7 +214,7 @@ global(compatibility.defaults.secure="strict")
 global(typo.parameter="bad")
 action(type="omfile" file="${RSYSLOG_DYNNAME}.out")
 CONF_EOF
-timeout 10s ../tools/rsyslogd -C -n -i"${RSYSLOG_DYNNAME}:strict.pid" -M"${modpath}" \
+timeout "${TB_TEST_TIMEOUT}s" ../tools/rsyslogd -C -n -i"${RSYSLOG_DYNNAME}:strict.pid" -M"${modpath}" \
     -f"${RSYSLOG_DYNNAME}.strict-dirty.conf" >"${RSYSLOG_DYNNAME}.strict-dirty.log" 2>&1
 rc=$?
 if [ $rc -ne 2 ]; then
