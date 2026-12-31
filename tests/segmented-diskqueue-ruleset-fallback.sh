@@ -57,7 +57,7 @@ wait_file_lines "$ENTER_FILE" 1
 # Internal messages are disabled, so 99 queued entries can only be the
 # remaining test records. Polling is bounded; it is not a timing oracle.
 tcpflood -p"$TCPFLOOD_PORT" -m"$((NUMMESSAGES - 1))" -i1
-for _ in {1..100}; do
+for _ in $(seq 1 $((TB_TEST_TIMEOUT * 10))); do
 	queued=$(get_mainqueuesize | awk '{print $NF}')
 	if ((queued >= NUMMESSAGES - 1)); then
 		break

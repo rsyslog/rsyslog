@@ -45,7 +45,7 @@ activate_pid=$!
 trap 'kill "$activate_pid" 2> /dev/null' EXIT
 
 # systemd-socket-activate creates the socket before it listens; wait for it
-for _ in {1..50}; do
+for _ in $(seq 1 "$TB_TIMEOUT_STARTSTOP"); do
 	[ -S "$sock" ] && break
 	./msleep 100
 done

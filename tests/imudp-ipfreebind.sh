@@ -45,7 +45,7 @@ CONF_EOF
 	-M"$root/plugins/imudp/.libs:$root/plugins/omfile/.libs:$root/runtime/.libs" \
 	> "$RSYSLOG_DYNNAME.off.log" 2>&1 &
 off_pid=$!
-for ((i = 0; i < 100; i++)); do
+for ((i = 0; i < TB_TIMEOUT_STARTSTOP; i++)); do
 	grep -q "Could not create udp listener" "$RSYSLOG_DYNNAME.off.log" && break
 	./msleep 100
 done
