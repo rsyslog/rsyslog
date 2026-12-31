@@ -12,7 +12,7 @@ add_conf '
 $WorkDirectory '$RSYSLOG_DYNNAME'.spool
 
 module(load="../plugins/imudp/.libs/imudp" threads="3")
-input(type="imudp" Address="127.0.0.1" Port="20514")
+input(type="imudp" Address="127.0.0.1" Port="0")
 '
 startup
 ./msleep 1000

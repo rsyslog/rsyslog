@@ -4,8 +4,10 @@
 # Verifies that imtcp releases a completed zlib inflater while its TCP socket
 # remains open. The debug lifecycle marker proves inflateEnd() already ran;
 # the delivered message and the diagnostic caused by a subsequent byte prove
-# that same socket remained open after cleanup. Polling allows ten seconds for
-# a loaded CI runner, while those state markers—not elapsed time—are the oracle.
+# that same socket remained open after cleanup. The polls for the three
+# markers share one deadline of TB_TEST_TIMEOUT seconds, the testbench
+# timeout, so that a loaded CI runner has time; those state markers, not
+# elapsed time, are the oracle.
 . ${srcdir:=.}/diag.sh init
 if [ "$(uname)" = "Darwin" ] &&
 	{ [[ "${CFLAGS:-}" == *"sanitize=thread"* ]] || [ -n "${TSAN_OPTIONS:-}" ]; }; then
@@ -38,7 +40,7 @@ if $msg contains "zlib-completion-release" then
 '
 startup
 
-python3 - "$TCPFLOOD_PORT" "$RSYSLOG_DEBUGLOG" "$RSYSLOG_OUT_LOG" "$RSYSLOG2_OUT_LOG" <<'PY'
+python3 - "$TCPFLOOD_PORT" "$RSYSLOG_DEBUGLOG" "$RSYSLOG_OUT_LOG" "$RSYSLOG2_OUT_LOG" "$TB_TEST_TIMEOUT" <<'PY'
 import socket
 import sys
 import time
@@ -79,7 +81,7 @@ def wait_for(path, marker, deadline):
 payload = b"<129>Mar 10 01:00:00 127.0.0.1 tag: zlib-completion-release\n"
 with socket.create_connection(("127.0.0.1", port)) as connection:
     connection.sendall(zlib.compress(payload))
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + float(sys.argv[5])
     wait_for(debug_path, release_marker, deadline)
     wait_for(output_path, message_marker, deadline)
     connection.sendall(b"x")

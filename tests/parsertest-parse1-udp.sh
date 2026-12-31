@@ -52,6 +52,8 @@ tcpflood -m1 -T "udp" -M "\"<14>Aug 30 23:00:05\""
 tcpflood -m1 -T "udp" -M "\"<14>2010-08-30T23:00:05Z X4711 AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\""
 tcpflood -m1 -T "udp" -M "\"<14>2010-08-30T23:00:05Z X4711 \""
 tcpflood -m1 -T "udp" -M "\"<14>2010-08-30T23:00:05Z X4711\""
+# UDP input: an empty queue does not show that imudp has read everything
+wait_file_lines "$RSYSLOG_OUT_LOG" 29
 shutdown_when_empty
 wait_shutdown
 

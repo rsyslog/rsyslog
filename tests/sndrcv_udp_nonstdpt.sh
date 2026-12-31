@@ -17,7 +17,7 @@ generate_conf
 add_conf '
 $ModLoad ../plugins/imudp/.libs/imudp
 # then SENDER sends to this port (not tcpflood!)
-$UDPServerRun '$TCPFLOOD_PORT'
+input(type="imudp" address="127.0.0.1" port="0" listenPortFileName="'$RSYSLOG_DYNNAME'.imudp_port")
 
 $template outfmt,"%msg:F,58:2%\n"
 $template dynfile,"'$RSYSLOG_OUT_LOG'" # trick to use relative path names!
@@ -25,7 +25,7 @@ $template dynfile,"'$RSYSLOG_OUT_LOG'" # trick to use relative path names!
 '
 startup
 export RSYSLOG_DEBUGLOG="log2"
-export PORT_RCVR="$TCPFLOOD_PORT"
+assign_file_content PORT_RCVR "$RSYSLOG_DYNNAME.imudp_port"
 
 #valgrind="valgrind"
 generate_conf 2
