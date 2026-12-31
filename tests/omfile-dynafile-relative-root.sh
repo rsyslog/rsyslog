@@ -86,14 +86,15 @@ relroot_fail() {
 
 # $1: extra rsyslogd option ("" or "-C"); $2: shell condition that marks
 # completion. Fails the test if rsyslogd exits early, the condition does not
-# become true within 10 seconds, the daemon does not stop within 10 seconds
+# become true within the testbench start/stop timeout (TB_TIMEOUT_STARTSTOP,
+# in tenths of a second), the daemon does not stop within that timeout
 # after SIGTERM, or it exits with a nonzero status.
 run_daemon() {
 	local i done=0 rc
 	rm -f "$CTL_OUT" "$PIDFILE"
 	../tools/rsyslogd $1 -n -M"$RSYSLOG_MODDIR" -f"$CONF" -i"$PIDFILE" &
 	local pid=$!
-	for i in $(seq 1 100); do
+	for i in $(seq 1 "$TB_TIMEOUT_STARTSTOP"); do
 		if eval "$2"; then
 			done=1
 			break
@@ -105,14 +106,14 @@ run_daemon() {
 		$TESTTOOL_DIR/msleep 100
 	done
 	kill "$pid"
-	for i in $(seq 1 100); do
+	for i in $(seq 1 "$TB_TIMEOUT_STARTSTOP"); do
 		kill -0 "$pid" 2>/dev/null || break
 		$TESTTOOL_DIR/msleep 100
 	done
 	if kill -0 "$pid" 2>/dev/null; then
 		kill -9 "$pid"
 		wait "$pid"
-		relroot_fail "rsyslogd $1 did not stop within 10 seconds after SIGTERM"
+		relroot_fail "rsyslogd $1 did not stop within the start/stop timeout after SIGTERM"
 	fi
 	wait "$pid"
 	rc=$?
