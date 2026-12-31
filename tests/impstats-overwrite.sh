@@ -25,7 +25,7 @@ echo "Number of resource-usage entries found: $NUM_EMISSIONS"
 
 if [ "$NUM_EMISSIONS" -ne 1 ]; then
     echo "FAIL: expected 1 emission in log file, but found $NUM_EMISSIONS"
-    exit 1
+    error_exit 1
 fi
 
 echo "SUCCESS: log.file.overwrite worked as expected"

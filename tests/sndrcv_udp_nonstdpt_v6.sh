@@ -6,6 +6,9 @@
 # Verify IPv6 UDP forwarding to a non-standard receiver port. The receiver and
 # sender-side tcpflood listener both publish dynamic ports via port files;
 # success is proved by receiving the full ordered sequence over UDP.
+# The UDP hop gives no delivery signal, so before either instance is stopped
+# the test waits until the receiver's output file has all lines; if they
+# never arrive, that wait fails the test after the harness timeout.
 echo ===============================================================================
 echo \[sndrcv_udp_nonstdpt_v6.sh\]: testing sending and receiving via udp
 
@@ -44,7 +47,8 @@ startup 2
 # now inject the messages into instance 2. It will connect to instance 1,
 # and that instance will record the data.
 tcpflood -m500 -i1
-sleep 5 # make sure all data is received in input buffers
+# UDP hop: wait until the receiver has written everything
+wait_file_lines "$RSYSLOG_OUT_LOG" 500
 # shut down sender when everything is sent, receiver continues to run concurrently
 shutdown_when_empty 2
 wait_shutdown 2
