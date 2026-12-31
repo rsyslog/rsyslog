@@ -2215,6 +2215,10 @@ ENDcreateWrkrInstance
 
 BEGINisCompatibleWithFeature
     CODESTARTisCompatibleWithFeature;
+    /* With resubmitOnFailure, doAction() puts the message into the list of failed
+     * messages. Without it, doAction() can report a suspension although Kafka took
+     * the message. In both cases the core must not pass the message again. */
+    if (eFeat == sFEATUREKeepsSuspendedMsg) iRet = RS_RET_OK;
 ENDisCompatibleWithFeature
 
 

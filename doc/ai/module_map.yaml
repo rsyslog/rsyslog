@@ -238,6 +238,14 @@ runtime_config_lifecycle:
     - lookup_ref_t.rwlock is writer-preferred and non-recursive for readers where HAVE_PTHREAD_RWLOCKATTR_SETKIND_NP is available (glibc), so a pending reload is not starved by a continuous stream of lookups; elsewhere it falls back to the default rwlock. Callers must never take the read lock recursively (a waiting writer would deadlock a nested rdlock); lookupKey and lookupDoStub each take it once and release it before any reload.
     - A worker's actWrkrInfo array is sized at worker creation; every scan must stay below wti->n_act_wrkr_info, not the current global action count.
 
+runtime_action:
+  paths: ["runtime/action.c", "runtime/action.h", "runtime/syslogd-types.h"]
+  requires_serialization: true
+  notes:
+    - A non-transactional action with a direct queue owns the current message until doAction() accepts it. After RS_RET_SUSPENDED the core passes the same message again, in the same worker, after tryResume() succeeded, as often as action.resumeRetryCount permits (-1 without limit, the default 0 never) and not after an immediate shutdown. An action queue keeps the message itself and passes it again later.
+    - So doAction() must return RS_RET_SUSPENDED only if it did not take over the message. A module that keeps it in its own store (omkafka with resubmitOnFailure) must accept sFEATUREKeepsSuspendedMsg in isCompatibleWithFeature(); the core then does not pass the message again. Without this, the message is delivered twice. omkafka without resubmitOnFailure can report a suspension after a successful write, so it is excluded, too; a refused message is lost there.
+    - The flag is read once, when the action is constructed, and is constant afterwards; workers read it without a lock.
+
 runtime_msg:
   paths: ["runtime/msg.c", "runtime/msg.h"]
   requires_serialization: true

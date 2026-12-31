@@ -143,6 +143,29 @@ Note: parameter names are case-insensitive.
    Sets how often an action is retried before it is considered to have
    failed. Failed actions discard messages.
 
+   If the value is not 0, the message at which the action was suspended is
+   passed to the output module again as soon as the action resumes. Up to
+   version 8.2612, this message was lost if the output module does not
+   support transactions (for example ompipe, ommail or omuxsock) and the
+   action has no queue of its own. omkafka is an exception: use its parameter
+   ``resubmitOnFailure`` to keep such messages. One message can still be lost
+   if rsyslogd is stopped while it waits for the action to resume.
+
+   .. warning::
+
+      With -1, a message that the destination never accepts blocks the
+      action. If the action has no queue of its own, it also blocks the queue
+      that calls it, usually the main queue. Use a limited number of retries
+      if this can happen, for example with ommail. Each refused message can
+      then take up to this number of retries before the next one is processed.
+
+      A following action with ``action.execOnlyWhenPreviousIsSuspended="on"``
+      gets a message only after all retries have failed, so with -1 it never
+      gets one. For failover, use 0 or a small number of retries.
+
+      The destination may receive a message twice, if it took the message but
+      reported an error.
+
 -  **action.resumeInterval** integer
 
    Sets the action's resume interval. The interval provided

@@ -54,7 +54,11 @@ typedef enum _syslogFeature {
     /* the module supports more than one config in the process: a config may
      * be loaded while another one runs, and a loaded config may be discarded
      * without ever being activated (config reload). See doc/ai/module_map.yaml. */
-    sFEATURERepeatableConfigLoad = 5
+    sFEATURERepeatableConfigLoad = 5,
+    /* for output modules: when doAction() returns RS_RET_SUSPENDED, the module
+     * takes care of the current message itself (e.g. in its own retry list) or
+     * may have sent it already. The core must not pass the message again. */
+    sFEATUREKeepsSuspendedMsg = 6
 } syslogFeature;
 
 /* we define our own facility and severities */

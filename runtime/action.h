@@ -74,6 +74,7 @@ struct action_s {
     sbool bReportSuspensionCont;
     int bDisabled; /* disable flag; accessed atomically via mutCAS helper */
     sbool isTransactional;
+    sbool bModKeepsSuspMsg; /* module takes care of a message itself when it returns SUSPENDED */
     sbool local_queue_numeric_error; /* raw numeric value cannot be qualified for local S2 */
     sbool bCopyMsg;
     int iSecsExecOnceInterval; /* if non-zero, minimum seconds to wait until action is executed again */

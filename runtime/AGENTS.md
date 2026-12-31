@@ -153,6 +153,11 @@ collection, and process orchestration).
   `tests/rscript_reset_root.sh` and its `-vg` wrapper, and the release of
   the turbo snapshot on a `$!` reset by `tests/mmnormalize-turbo-reset.sh`
   (liblognorm turbo required).
+- `action.c`: a non-transactional action with a direct queue passes a message
+  again after `RS_RET_SUSPENDED` (`action.resumeRetryCount` not 0). Covered by
+  `tests/pipeaction.sh` and `tests/segmented-diskqueue-pipeaction.sh`. A module
+  that keeps such a message itself must say so with
+  `sFEATUREKeepsSuspendedMsg` (omkafka), or the message arrives twice.
 - `action.c` retry handling is covered with the test output module
   `tests/omretrytest.c` (no external services):
   `tests/action-resume-error.sh` checks that an unexpected `tryResume` result
