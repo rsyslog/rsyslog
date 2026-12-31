@@ -222,6 +222,18 @@ static int closeTimeout = 1000;
 static pthread_mutex_t closeTimeoutMut = PTHREAD_MUTEX_INITIALIZER;
 
 #define OMKAFKA_POLL_THREAD_SLEEP_USEC 100000
+/* If more messages than this wait to be sent alone, doAction waits for up to
+ * MAX_SINGLE_WAITS * SINGLE_WAIT_MS before it takes the next message. */
+#define MAX_SINGLE_WAITING 10000
+#define SINGLE_WAIT_MS 10
+#define MAX_SINGLE_WAITS 100
+/* If so many wait and none of them can be delivered, doAction suspends the
+ * action. The default size of the library's queue is the same. */
+#define MAX_SINGLE_STALLED 100000
+/* seconds between two attempts to create the producer for single messages */
+#define SINGLE_CREATE_INTERVAL 10
+/* seconds between two reports of refused batches */
+#define BATCH_REFUSED_REPORT_INTERVAL 60
 
 /* stats callback window metrics */
 static uint64 rtt_avg_usec;
@@ -242,6 +254,8 @@ struct s_failedmsg_entry {
     uchar *key;
     uchar *payload;
     uchar *topicname;
+    int64_t timestamp; /* record time in ms, 0 = use the time of sending */
+    sbool bSingle; /* was in a refused batch: from now on only send it alone */
     SLIST_ENTRY(s_failedmsg_entry) entries; /*	List. */
 };
 typedef struct s_failedmsg_entry failedmsg_entry;
@@ -298,6 +312,23 @@ typedef struct _instanceData {
     rd_kafka_t *rk;
     int closeTimeout;
     SLIST_HEAD(failedmsg_listhead, s_failedmsg_entry) failedmsg_head;
+    /* Messages of batches that the broker refused as too large. They are sent
+     * again by a second producer that puts each message in a batch of its own.
+     * The list, the producer and its topic handle are only used while
+     * mut_doAction is held, or after the callback poller has been stopped. */
+    struct failedmsg_listhead singlemsg_head;
+    /* Those that failed alone for another reason than their size. They go back
+     * to singlemsg_head at most once per second. */
+    struct failedmsg_listhead singleretry_head;
+    time_t tSingleRetry; /* last time that this was done */
+    int nSingle; /* number of messages in singlemsg_head and singleretry_head */
+    rd_kafka_t *rkSingle; /* created when first needed */
+    unsigned nSingleDone; /* messages delivered by rkSingle, or refused for good */
+    unsigned nSingleStalled; /* value of nSingleDone when a wait saw no progress */
+    int bSingleStalled;
+    time_t tSingleCreateFailed; /* last time that this did not work */
+    rd_kafka_topic_t *rktSingle; /* topic handle used last by rkSingle */
+    time_t tBatchRefused; /* last time that a refused batch was reported */
 
     uchar *statsName;
     statsobj_t *stats;
@@ -310,6 +341,26 @@ typedef struct wrkrInstanceData {
     instanceData *pData;
 } wrkrInstanceData_t;
 
+static rsRetVal resendSingleMessages(instanceData *const pData);
+
+static void addSingleMessage(instanceData *const pData, struct s_failedmsg_entry *const etry) {
+    SLIST_INSERT_HEAD(&pData->singlemsg_head, etry, entries);
+    ++pData->nSingle;
+}
+
+static void moveMessages(struct failedmsg_listhead *const from, struct failedmsg_listhead *const to) {
+    while (!SLIST_EMPTY(from)) {
+        struct s_failedmsg_entry *const etry = SLIST_FIRST(from);
+        SLIST_REMOVE_HEAD(from, entries);
+        SLIST_INSERT_HEAD(to, etry, entries);
+    }
+}
+
+/* number of messages that wait to be sent alone, or for the answer of the broker */
+static int singleMessagesWaiting(const instanceData *const pData) {
+    return pData->nSingle + ((pData->rkSingle == NULL) ? 0 : rd_kafka_outq_len(pData->rkSingle));
+}
+
 static void *pollCallbackThread(void *arg) {
     instanceData *const pData = (instanceData *)arg;
 
@@ -320,6 +371,8 @@ static void *pollCallbackThread(void *arg) {
                 const int callbacksCalled = rd_kafka_poll(pData->rk, 0); /* call callbacks */
                 DBGPRINTF("omkafka: callback-poller outqueue length: %d, callbacks called %d\n",
                           rd_kafka_outq_len(pData->rk), callbacksCalled);
+                /* do not let refused messages wait for the next new message */
+                resendSingleMessages(pData);
             }
             pthread_rwlock_unlock(&pData->rkLock);
             pthread_mutex_unlock(&pData->mut_doAction);
@@ -457,6 +510,8 @@ static failedmsg_entry *ATTR_NONNULL(3, 5) failedmsg_entry_construct(const char 
     }
     memcpy(etry->payload, msg, msglen);
     etry->payload[msglen] = '\0';
+    etry->timestamp = 0;
+    etry->bSingle = 0;
     if ((etry->topicname = (uchar *)strdup(topicname)) == NULL) {
         free(etry->key);
         free(etry->payload);
@@ -562,6 +617,7 @@ static void redactKafkaConfValue(char *const errstr,
 /* create the topic object */
 /* must be called with _atleast_ read(rkLock) */
 static rsRetVal createTopic(instanceData *__restrict__ const pData,
+                            rd_kafka_t *const rk,
                             const uchar *__restrict__ const newTopicName,
                             rd_kafka_topic_t **topic) {
     /* Get a new topic conf */
@@ -595,7 +651,7 @@ static rsRetVal createTopic(instanceData *__restrict__ const pData,
             ABORT_FINALIZE(RS_RET_PARAM_ERROR);
         }
     }
-    rkt = rd_kafka_topic_new(pData->rk, (char *)newTopicName, topicconf);
+    rkt = rd_kafka_topic_new(rk, (char *)newTopicName, topicconf);
     if (rkt == NULL) {
         LogError(0, RS_RET_KAFKA_ERROR, "omkafka: error creating kafka topic: %s\n",
                  rd_kafka_err2str(rd_kafka_last_error()));
@@ -610,7 +666,7 @@ finalize_it:
 /* must be called with write(rkLock) */
 static rsRetVal prepareTopic(instanceData *__restrict__ const pData, const uchar *__restrict__ const newTopicName) {
     DEFiRet;
-    iRet = createTopic(pData, newTopicName, &pData->pTopic);
+    iRet = createTopic(pData, pData->rk, newTopicName, &pData->pTopic);
     if (iRet != RS_RET_OK) {
         if (pData->pTopic != NULL) {
             closeTopic(pData);
@@ -706,7 +762,7 @@ static rsRetVal ATTR_NONNULL() prepareDynTopic(instanceData *__restrict__ const 
     }
 
     /* Ok, we finally can open the topic */
-    localRet = createTopic(pData, newTopicName, &tmpTopic);
+    localRet = createTopic(pData, pData->rk, newTopicName, &tmpTopic);
 
     if (localRet != RS_RET_OK) {
         LogError(0, localRet,
@@ -1147,6 +1203,12 @@ static rsRetVal ATTR_NONNULL(1, 3) writeKafka(instanceData *const pData,
 #endif
         STATSCOUNTER_INC(ctrKafkaFail, mutCtrKafkaFail);
         INST_STATSCOUNTER_INC(pData, pData->ctrKafkaFail, pData->mutCtrKafkaFail);
+        if (msg_kafka_response == RD_KAFKA_RESP_ERR_MSG_SIZE_TOO_LARGE) {
+            /* larger than message.max.bytes: a retry cannot help, so do not
+             * let this message block the action */
+            writeDataError(pData, (char *)msg, strlen((char *)msg), msg_kafka_response);
+            FINALIZE;
+        }
         ABORT_FINALIZE(RS_RET_KAFKA_PRODUCE_ERR);
         /* ABORT_FINALIZE isn't absolutely necessary as of now,
            because this is the last line anyway, but its useful to ensure
@@ -1167,9 +1229,25 @@ finalize_it:
     RETiRet;
 }
 
-static void deliveryCallback(rd_kafka_t __attribute__((unused)) * rk,
-                             const rd_kafka_message_t *rkmessage,
-                             void *opaque) {
+/* Tell the user how to avoid refused batches. The callback runs for each
+ * message, so the report is limited to one per action and interval. */
+static void reportRefusedBatch(instanceData *const pData, const char *const topic) {
+    const time_t now = time(NULL);
+
+    if (pData->tBatchRefused != 0 && now >= pData->tBatchRefused &&
+        now - pData->tBatchRefused < BATCH_REFUSED_REPORT_INTERVAL) {
+        return;
+    }
+    pData->tBatchRefused = now;
+    LogError(0, RS_RET_KAFKA_PRODUCE_ERR,
+             "omkafka: the broker refused a batch for topic '%s' as too large. Its messages are sent again one by one, "
+             "which is slow. To avoid this, set message.max.bytes in confParam to no more than the limit of the broker "
+             "(message.max.bytes) or of the topic (max.message.bytes). This error is reported at most once per %d "
+             "seconds.",
+             topic, BATCH_REFUSED_REPORT_INTERVAL);
+}
+
+static void deliveryCallback(rd_kafka_t *rk, const rd_kafka_message_t *rkmessage, void *opaque) {
     instanceData *const pData = (instanceData *)opaque;
     failedmsg_entry *fmsgEntry;
     const char *const topicname = (rkmessage->rkt != NULL) ? rd_kafka_topic_name(rkmessage->rkt) : (char *)pData->topic;
@@ -1187,15 +1265,37 @@ static void deliveryCallback(rd_kafka_t __attribute__((unused)) * rk,
         updateKafkaFailureCounts(rkmessage->err);
 
         /* Put into kafka queue, again if configured! */
-        if (pData->bResubmitOnFailure && rkmessage->payload != NULL) {
+        const int bTooLarge = (rkmessage->err == RD_KAFKA_RESP_ERR_MSG_SIZE_TOO_LARGE);
+        const int bRefusedAlone = bTooLarge && rk == pData->rkSingle;
+        if (pData->bResubmitOnFailure && rkmessage->payload != NULL && !bRefusedAlone) {
             DBGPRINTF(
                 "omkafka: kafka delivery FAIL on Topic '%s', msg '%.*s', key '%.*s' -"
                 " adding to FAILED MSGs for RETRY!\n",
                 logTopic, payloadLogLen, payload, (int)keyLen, key);
             CHKmalloc(fmsgEntry = failedmsg_entry_construct(rkmessage->key, keyLen, payload, payloadLen, logTopic));
-            SLIST_INSERT_HEAD(&pData->failedmsg_head, fmsgEntry, entries);
+            fmsgEntry->bSingle = bTooLarge || rk == pData->rkSingle;
+            if (fmsgEntry->bSingle) {
+#if OMKAFKA_HAS_PRODUCEVA || OMKAFKA_HAS_PRODUCEV
+                rd_kafka_timestamp_type_t tsType;
+                const int64_t ts = rd_kafka_message_timestamp(rkmessage, &tsType);
+                if (tsType != RD_KAFKA_TIMESTAMP_NOT_AVAILABLE && ts > 0) fmsgEntry->timestamp = ts;
+#endif
+            }
+            if (bTooLarge) {
+                /* The broker refuses the whole batch, so this message may be
+                 * small. Only sending it alone tells. */
+                addSingleMessage(pData, fmsgEntry);
+                reportRefusedBatch(pData, logTopic);
+            } else if (fmsgEntry->bSingle) {
+                SLIST_INSERT_HEAD(&pData->singleretry_head, fmsgEntry, entries);
+                ++pData->nSingle;
+            } else {
+                SLIST_INSERT_HEAD(&pData->failedmsg_head, fmsgEntry, entries);
+            }
         } else {
-            LogError(0, RS_RET_ERR, "omkafka: kafka delivery FAIL on Topic '%s', msg '%.*s', key '%.*s'\n", logTopic,
+            if (rk == pData->rkSingle) ++pData->nSingleDone;
+            LogError(0, RS_RET_ERR, "omkafka: kafka delivery FAIL on Topic '%s'%s, msg '%.*s', key '%.*s'\n", logTopic,
+                     bRefusedAlone ? " (message alone is larger than the broker accepts, not sent again)" : "",
                      payloadLogLen, payload, (int)keyLen, key);
             writeDataError(pData, payload, payloadLen, rkmessage->err);
         }
@@ -1203,6 +1303,7 @@ static void deliveryCallback(rd_kafka_t __attribute__((unused)) * rk,
         INST_STATSCOUNTER_INC(pData, pData->ctrKafkaFail, pData->mutCtrKafkaFail);
     } else {
         DBGPRINTF("omkafka: kafka delivery SUCCESS on msg '%.*s'\n", payloadLogLen, payload);
+        if (rk == pData->rkSingle) ++pData->nSingleDone;
         STATSCOUNTER_INC(ctrKafkaAck, mutCtrKafkaAck);
         INST_STATSCOUNTER_INC(pData, pData->ctrKafkaAck, pData->mutCtrKafkaAck);
     }
@@ -1366,6 +1467,52 @@ static void kafkaLogger(const rd_kafka_t __attribute__((unused)) * rk, int level
     }
 }
 
+/* Close the producer for single messages. Messages that could not be sent go
+ * to the list of failed messages. They are sent again after a reopen or saved
+ * to failedMsgFile, if this is configured.
+ * Should be called with write(rkLock), after the main producer is empty.
+ */
+static void closeSingleProducer(instanceData *const __restrict__ pData, struct timespec *const tOut) {
+    long remaining;
+    int nLeft = 0;
+
+    /* A message that fails goes back to a list, so go on until all of them are done. */
+    while (singleMessagesWaiting(pData) > 0 && (remaining = timeoutVal(tOut)) > 0) {
+        resendSingleMessages(pData);
+        if (pData->rkSingle == NULL) break;
+        rd_kafka_poll(pData->rkSingle, remaining < SINGLE_WAIT_MS ? (int)remaining : SINGLE_WAIT_MS);
+    }
+    if (pData->rkSingle != NULL) {
+        if (rd_kafka_outq_len(pData->rkSingle) > 0) {
+#if RD_KAFKA_VERSION >= 0x010001ff
+            /* the delivery callback puts them into singleretry_head */
+            rd_kafka_purge(pData->rkSingle, RD_KAFKA_PURGE_F_QUEUE | RD_KAFKA_PURGE_F_INFLIGHT);
+            rd_kafka_poll(pData->rkSingle, 0);
+#endif
+            nLeft = rd_kafka_outq_len(pData->rkSingle);
+        }
+        if (pData->rktSingle != NULL) {
+            rd_kafka_topic_destroy(pData->rktSingle);
+            pData->rktSingle = NULL;
+        }
+        rd_kafka_destroy(pData->rkSingle);
+        pData->rkSingle = NULL;
+    }
+    nLeft += pData->nSingle;
+    moveMessages(&pData->singlemsg_head, &pData->failedmsg_head);
+    moveMessages(&pData->singleretry_head, &pData->failedmsg_head);
+    pData->nSingle = 0;
+    pData->bSingleStalled = 0;
+    if (nLeft > 0) {
+        LogError(0, RS_RET_KAFKA_ERROR,
+                 "omkafka: %d messages of refused batches could not be sent again before the close timeout; "
+                 "at shutdown, they are %s",
+                 nLeft,
+                 (pData->bKeepFailedMessages && pData->failedMsgFile != NULL) ? "saved to failedMsgFile"
+                                                                              : "lost (see keepFailedMessages)");
+    }
+}
+
 /* should be called with write(rkLock) */
 static void do_rd_kafka_destroy(instanceData *const __restrict__ pData) {
     if (pData->rk == NULL) {
@@ -1426,6 +1573,7 @@ static void do_rd_kafka_destroy(instanceData *const __restrict__ pData) {
                "items left in outqueue: %d -- this may indicate data loss",
                actName, topicName, rd_kafka_outq_len(pData->rk));
     }
+    closeSingleProducer(pData, &tOut);
     if (pData->dynaTopic) {
         dynaTopicFreeCacheEntries(pData);
     } else {
@@ -1517,17 +1665,17 @@ getConfiguredPartitions()
 }
 #endif
 
-/* should be called with write(rkLock) */
-static rsRetVal openKafka(instanceData *const __restrict__ pData) {
+/* Create a producer from the action parameters.
+ * bSingle: the producer puts every message in a batch of its own.
+ */
+static rsRetVal createProducer(instanceData *const __restrict__ pData, const int bSingle, rd_kafka_t **const pRk) {
     char errstr[MAX_ERRMSG];
+    rd_kafka_conf_t *conf = NULL;
+    rd_kafka_t *rk = NULL;
     DEFiRet;
 
-    if (pData->bIsOpen) FINALIZE;
-
-    pData->pTopic = NULL;
-
     /* main conf */
-    rd_kafka_conf_t *const conf = rd_kafka_conf_new();
+    conf = rd_kafka_conf_new();
     if (conf == NULL) {
         LogError(0, RS_RET_KAFKA_ERROR, "omkafka: error creating kafka conf obj: %s\n",
                  rd_kafka_err2str(rd_kafka_last_error()));
@@ -1560,6 +1708,14 @@ static rsRetVal openKafka(instanceData *const __restrict__ pData) {
             ABORT_FINALIZE(RS_RET_PARAM_ERROR);
         }
     }
+    if (bSingle) {
+        /* Set after the user's parameters. Statistics describe the main producer only. */
+        if (rd_kafka_conf_set(conf, "batch.num.messages", "1", errstr, sizeof(errstr)) != RD_KAFKA_CONF_OK ||
+            rd_kafka_conf_set(conf, "statistics.interval.ms", "0", errstr, sizeof(errstr)) != RD_KAFKA_CONF_OK) {
+            LogError(0, RS_RET_KAFKA_ERROR, "omkafka: error setting up the producer for single messages: %s", errstr);
+            ABORT_FINALIZE(RS_RET_KAFKA_ERROR);
+        }
+    }
     rd_kafka_conf_set_opaque(conf, (void *)pData);
     rd_kafka_conf_set_dr_msg_cb(conf, deliveryCallback);
     rd_kafka_conf_set_error_cb(conf, errorCallback);
@@ -1569,20 +1725,129 @@ static rsRetVal openKafka(instanceData *const __restrict__ pData) {
 #endif
 
     char kafkaErrMsg[1024];
-    pData->rk = rd_kafka_new(RD_KAFKA_PRODUCER, conf, kafkaErrMsg, sizeof(kafkaErrMsg));
-    if (pData->rk == NULL) {
+    rk = rd_kafka_new(RD_KAFKA_PRODUCER, conf, kafkaErrMsg, sizeof(kafkaErrMsg));
+    if (rk == NULL) {
         LogError(0, RS_RET_KAFKA_ERROR, "omkafka: error creating kafka handle: %s\n", kafkaErrMsg);
         ABORT_FINALIZE(RS_RET_KAFKA_ERROR);
     }
+    conf = NULL; /* now owned by the producer */
 
 #if RD_KAFKA_VERSION < 0x00090001
-    rd_kafka_conf_set_log_cb(pData->rk, kafkaLogger);
+    rd_kafka_conf_set_log_cb(rk, kafkaLogger);
 #endif
     DBGPRINTF("omkafka setting brokers: '%s'n", pData->brokers);
-    if (rd_kafka_brokers_add(pData->rk, (char *)pData->brokers) == 0) {
+    if (rd_kafka_brokers_add(rk, (char *)pData->brokers) == 0) {
         LogError(0, RS_RET_KAFKA_NO_VALID_BROKERS, "omkafka: no valid brokers specified: %s\n", pData->brokers);
         ABORT_FINALIZE(RS_RET_KAFKA_NO_VALID_BROKERS);
     }
+    *pRk = rk;
+
+finalize_it:
+    if (iRet != RS_RET_OK) {
+        if (conf != NULL) rd_kafka_conf_destroy(conf);
+        if (rk != NULL) rd_kafka_destroy(rk);
+    }
+    RETiRet;
+}
+
+/* Send the messages of refused batches again, each one in a batch of its own.
+ * Must be called with mut_doAction and read(rkLock), or while the action is
+ * being closed. Messages stay in the list if the producer cannot take them
+ * now. In this case RS_RET_SUSPENDED is returned.
+ */
+static rsRetVal resendSingleMessages(instanceData *const pData) {
+    DEFiRet;
+
+    if (pData->rkSingle == NULL) {
+        if (pData->nSingle == 0) FINALIZE;
+        const time_t now = time(NULL);
+        if (now - pData->tSingleCreateFailed < SINGLE_CREATE_INTERVAL && now >= pData->tSingleCreateFailed)
+            ABORT_FINALIZE(RS_RET_SUSPENDED);
+        if (createProducer(pData, 1, &pData->rkSingle) != RS_RET_OK) {
+            pData->tSingleCreateFailed = now;
+            ABORT_FINALIZE(RS_RET_SUSPENDED);
+        }
+    }
+
+    rd_kafka_poll(pData->rkSingle, 0); /* call callbacks */
+    if (!SLIST_EMPTY(&pData->singleretry_head)) {
+        const time_t now = time(NULL);
+        if (now != pData->tSingleRetry) {
+            pData->tSingleRetry = now;
+            moveMessages(&pData->singleretry_head, &pData->singlemsg_head);
+        }
+    }
+    while (!SLIST_EMPTY(&pData->singlemsg_head)) {
+        failedmsg_entry *const etry = SLIST_FIRST(&pData->singlemsg_head);
+        const size_t msgLen = strlen((char *)etry->payload);
+        const size_t keyLen = etry->key ? strlen((char *)etry->key) : 0;
+        rd_kafka_resp_err_t err = RD_KAFKA_RESP_ERR_NO_ERROR;
+
+        if (pData->rktSingle == NULL || strcmp(rd_kafka_topic_name(pData->rktSingle), (char *)etry->topicname)) {
+            if (pData->rktSingle != NULL) rd_kafka_topic_destroy(pData->rktSingle);
+            if (createTopic(pData, pData->rkSingle, etry->topicname, &pData->rktSingle) != RS_RET_OK) {
+                ABORT_FINALIZE(RS_RET_SUSPENDED);
+            }
+        }
+        const int partition = getPartition(pData);
+#if OMKAFKA_HAS_PRODUCEVA || OMKAFKA_HAS_PRODUCEV
+    #if OMKAFKA_HAS_HEADERS
+        if (pData->kafka_headers != NULL) {
+            rd_kafka_headers_t *hdrs;
+            OMKAFKA_COPY_HEADERS_OR_ABORT(hdrs, pData);
+            err = rd_kafka_producev(pData->rkSingle, RD_KAFKA_V_RKT(pData->rktSingle), RD_KAFKA_V_PARTITION(partition),
+                                    RD_KAFKA_V_VALUE(etry->payload, msgLen), RD_KAFKA_V_MSGFLAGS(RD_KAFKA_MSG_F_COPY),
+                                    RD_KAFKA_V_TIMESTAMP(etry->timestamp), RD_KAFKA_V_KEY(etry->key, keyLen),
+                                    RD_KAFKA_V_HEADERS(hdrs), RD_KAFKA_V_END);
+            if (err != RD_KAFKA_RESP_ERR_NO_ERROR) rd_kafka_headers_destroy(hdrs);
+        } else
+    #endif
+        {
+            err = rd_kafka_producev(pData->rkSingle, RD_KAFKA_V_RKT(pData->rktSingle), RD_KAFKA_V_PARTITION(partition),
+                                    RD_KAFKA_V_VALUE(etry->payload, msgLen), RD_KAFKA_V_MSGFLAGS(RD_KAFKA_MSG_F_COPY),
+                                    RD_KAFKA_V_TIMESTAMP(etry->timestamp), RD_KAFKA_V_KEY(etry->key, keyLen),
+                                    RD_KAFKA_V_END);
+        }
+#else
+        if (rd_kafka_produce(pData->rktSingle, partition, RD_KAFKA_MSG_F_COPY, etry->payload, msgLen, etry->key, keyLen,
+                             NULL) == -1) {
+            err = rd_kafka_last_error();
+        }
+#endif
+        if (err == RD_KAFKA_RESP_ERR__QUEUE_FULL) ABORT_FINALIZE(RS_RET_SUSPENDED);
+
+        SLIST_REMOVE_HEAD(&pData->singlemsg_head, entries);
+        if (err == RD_KAFKA_RESP_ERR_NO_ERROR) {
+            --pData->nSingle;
+            failedmsg_entry_destruct(etry);
+        } else if (err == RD_KAFKA_RESP_ERR_MSG_SIZE_TOO_LARGE) {
+            --pData->nSingle;
+            ++pData->nSingleDone;
+            updateKafkaFailureCounts(err);
+            LogError(0, RS_RET_ERR, "omkafka: message for topic '%s' is too large, not sent again: '%s'",
+                     etry->topicname, etry->payload);
+            writeDataError(pData, (char *)etry->payload, msgLen, err);
+            failedmsg_entry_destruct(etry);
+        } else {
+            /* not a matter of size: try again later */
+            updateKafkaFailureCounts(err);
+            etry->bSingle = 1;
+            SLIST_INSERT_HEAD(&pData->singleretry_head, etry, entries);
+        }
+    }
+
+finalize_it:
+    RETiRet;
+}
+
+/* should be called with write(rkLock) */
+static rsRetVal openKafka(instanceData *const __restrict__ pData) {
+    DEFiRet;
+
+    if (pData->bIsOpen) FINALIZE;
+
+    pData->pTopic = NULL;
+    CHKiRet(createProducer(pData, 0, &pData->rk));
 
     pData->bIsOpen = 1;
     /* callback poll thread is best-effort and must not prevent action open */
@@ -1595,9 +1860,6 @@ finalize_it:
         pData->bReportErrs = 1;
     } else {
         pData->bReportErrs = 0;
-        if (pData->rk != NULL) {
-            do_rd_kafka_destroy(pData);
-        }
     }
     RETiRet;
 }
@@ -1630,6 +1892,47 @@ finalize_it:
     RETiRet;
 }
 
+/* Wait if too many messages of refused batches are waiting. After the wait, go on
+ * even if there are still too many: if the action were suspended, the core could
+ * drop the next messages.
+ * If no waiting message was delivered (or refused for good) during a whole wait,
+ * do not wait again before one is: the broker is probably unreachable, and the
+ * wait can hold up the main queue. Then it usually does not refuse batches
+ * either, so the list does not grow.
+ * If it grows nevertheless, there is a limit: with more than MAX_SINGLE_STALLED,
+ * always wait, and return RS_RET_SUSPENDED if this brought no progress. tryResume
+ * does the same, so the action stays suspended and gets no messages. If there was
+ * progress, at least one message has left for the one that the caller adds. So
+ * this limits the memory used, also if a message gets through only now and then.
+ */
+static rsRetVal slowDownForSingleMessages(instanceData *const pData) {
+    const unsigned nBefore = pData->nSingleDone;
+    DEFiRet;
+
+    if (singleMessagesWaiting(pData) <= MAX_SINGLE_WAITING) FINALIZE;
+    if (pData->bSingleStalled) {
+        if (pData->nSingleStalled != nBefore) {
+            pData->bSingleStalled = 0;
+        } else if (singleMessagesWaiting(pData) <= MAX_SINGLE_STALLED) {
+            FINALIZE;
+        }
+    }
+    for (int i = 0; i < MAX_SINGLE_WAITS && !pData->bIsSuspended; ++i) {
+        srSleep(0, SINGLE_WAIT_MS * 1000);
+        resendSingleMessages(pData);
+        if (singleMessagesWaiting(pData) <= MAX_SINGLE_WAITING) FINALIZE;
+    }
+    if (pData->nSingleDone != nBefore) FINALIZE;
+    if (!pData->bIsSuspended) {
+        pData->bSingleStalled = 1;
+        pData->nSingleStalled = nBefore;
+    }
+    if (singleMessagesWaiting(pData) > MAX_SINGLE_STALLED) ABORT_FINALIZE(RS_RET_SUSPENDED);
+
+finalize_it:
+    RETiRet;
+}
+
 static rsRetVal checkFailedMessages(instanceData *const __restrict__ pData) {
     failedmsg_entry *fmsgEntry;
     DEFiRet;
@@ -1638,6 +1941,13 @@ static rsRetVal checkFailedMessages(instanceData *const __restrict__ pData) {
     while (!SLIST_EMPTY(&pData->failedmsg_head)) {
         fmsgEntry = SLIST_FIRST(&pData->failedmsg_head);
         assert(fmsgEntry != NULL);
+        if (fmsgEntry->bSingle) {
+            /* Never put it into a batch again. So the size limit causes at most
+             * two attempts for a message: one in a batch and one alone. */
+            SLIST_REMOVE_HEAD(&pData->failedmsg_head, entries);
+            addSingleMessage(pData, fmsgEntry);
+            continue;
+        }
         /* Put back into kafka! */
         iRet = writeKafka(pData, (uchar *)fmsgEntry->key, (uchar *)fmsgEntry->payload, NULL, fmsgEntry->topicname,
                           NO_RESUBMIT);
@@ -1875,6 +2185,16 @@ BEGINcreateInstance
     pData->bKeepFailedMessages = 0;
     pData->failedMsgFile = NULL;
     SLIST_INIT(&pData->failedmsg_head);
+    SLIST_INIT(&pData->singlemsg_head);
+    SLIST_INIT(&pData->singleretry_head);
+    pData->tSingleRetry = 0;
+    pData->nSingle = 0;
+    pData->tSingleCreateFailed = 0;
+    pData->nSingleDone = pData->nSingleStalled = 0;
+    pData->bSingleStalled = 0;
+    pData->rkSingle = NULL;
+    pData->rktSingle = NULL;
+    pData->tBatchRefused = 0;
     CHKiRet(pthread_mutex_init(&pData->mut_doAction, NULL));
     CHKiRet(pthread_mutex_init(&pData->mutErrFile, NULL));
     CHKiRet(pthread_mutex_init(&pData->mutStatsFile, NULL));
@@ -1986,7 +2306,9 @@ ENDdbgPrintInstInfo
 BEGINtryResume
     int iKafkaRet;
     const struct rd_kafka_metadata *metadata;
+    int cancelState;
     CODESTARTtryResume;
+    pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &cancelState); /* see doAction */
     pthread_mutex_lock(&pWrkrData->pData->mut_doAction); /* see doAction header comment! */
     CHKiRet(setupKafkaHandle(pWrkrData->pData, 0));
 
@@ -1999,10 +2321,17 @@ BEGINtryResume
         pWrkrData->pData->bIsSuspended = 0;
         /* free mem*/
         rd_kafka_metadata_destroy(metadata);
+        /* Stay suspended while too many messages of refused batches wait and none
+         * can be delivered. Otherwise doAction would add one with each resume. */
+        pthread_rwlock_rdlock(&pWrkrData->pData->rkLock);
+        resendSingleMessages(pWrkrData->pData);
+        iRet = slowDownForSingleMessages(pWrkrData->pData);
+        pthread_rwlock_unlock(&pWrkrData->pData->rkLock);
     }
 
 finalize_it:
     pthread_mutex_unlock(&pWrkrData->pData->mut_doAction); /* see doAction header comment! */
+    pthread_setcancelstate(cancelState, NULL);
     DBGPRINTF("omkafka: tryResume returned %d\n", iRet);
 ENDtryResume
 
@@ -2024,6 +2353,7 @@ BEGINdoAction
     failedmsg_entry *fmsgEntry;
     instanceData *const pData = pWrkrData->pData;
     int need_unlock = 0;
+    int cancelState;
     int dynaTopicID = 0;
     int dynaKeyID = 0;
 
@@ -2037,6 +2367,9 @@ BEGINdoAction
             dynaTopicID = 2;
         }
     }
+    /* The worker can be cancelled at shutdown. If this happened while we wait for
+     * single messages, the locks would stay locked, and freeInstance would hang. */
+    pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &cancelState);
     pthread_mutex_lock(&pData->mut_doAction);
     if (!pData->bIsOpen) CHKiRet(setupKafkaHandle(pData, 0));
 
@@ -2049,9 +2382,17 @@ BEGINdoAction
     DBGPRINTF("omkafka: doAction kafka outqueue length: %d, callbacks called %d\n", rd_kafka_outq_len(pData->rk),
               callbacksCalled);
 
-    /* Reprocess failed messages! */
+    /* Send messages of refused batches again. If they come faster than they can be
+     * sent, slow down here. Otherwise the list would grow without limit. */
+    resendSingleMessages(pData);
+    iRet = slowDownForSingleMessages(pData);
+
+    /* Reprocess failed messages! If the action is suspended, keep the current
+     * message as well: without an action queue, the core does not pass it again.
+     * An action queue does, so the message can arrive twice then. This is better
+     * than to lose it. */
     if (pData->bResubmitOnFailure) {
-        iRet = checkFailedMessages(pData);
+        if (iRet == RS_RET_OK) iRet = checkFailedMessages(pData);
         if (iRet != RS_RET_OK) {
             DBGPRINTF("omkafka: doAction failed to submit FAILED messages with status %d\n", iRet);
 
@@ -2102,6 +2443,7 @@ finalize_it:
         iRet = RS_RET_SUSPENDED;
     }
     pthread_mutex_unlock(&pData->mut_doAction); /* must be after last pData access! */
+    pthread_setcancelstate(cancelState, NULL);
 ENDdoAction
 
 

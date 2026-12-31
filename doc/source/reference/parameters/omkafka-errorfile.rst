@@ -31,6 +31,14 @@ Description
 If set, messages that could not be sent are written to the specified file.
 Each entry is JSON and contains the full message plus the Kafka error number and reason.
 
+Messages larger than ``message.max.bytes`` in :ref:`confParam
+<param-omkafka-confparam>` are written to this file as well.
+
+.. versionchanged:: 8.2702.0
+   Before, such messages were only mentioned in the error log. The action was
+   suspended and tried to send them again, depending on
+   ``action.resumeRetryCount``. With unlimited retries it was blocked.
+
 Action usage
 ------------
 
