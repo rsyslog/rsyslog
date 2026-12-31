@@ -21,7 +21,8 @@ echo \[udp-msgreduc-orgmsg-vg.sh\]: testing msg reduction via udp, with org mess
 generate_conf
 add_conf '
 $ModLoad ../plugins/imudp/.libs/imudp
-$UDPServerRun '$TCPFLOOD_PORT'
+input(type="imudp" address="127.0.0.1" port="0"
+      listenPortFileName="'$RSYSLOG_DYNNAME'.tcpflood_port")
 $RepeatedMsgReduction on
 $RepeatedMsgContainsOriginalMsg on
 

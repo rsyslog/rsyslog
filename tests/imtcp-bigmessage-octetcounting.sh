@@ -1,9 +1,23 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # add 2020-05-14 by alorbach, released under ASL 2.0
+#
+# Checks imtcp octet-counted framing with messages as large as the configured
+# maximum. tcpflood sends NUMMESSAGES octet-counted frames (-O), each with
+# TEST_BYTES_SENDSIZE bytes of extra data, which makes a frame about as long
+# as maxMessageSize (4k). discardTruncatedMsg is on.
+# Oracle, checked after synchronized shutdown:
+# - the output holds exactly NUMMESSAGES records from input "imtcp". With
+#   octet counting every frame must become exactly one message; a frame that
+#   is split, merged with its neighbour or lost changes this count.
+# - the output is at least TEST_BYTES_EXPECTED bytes long. This is a coarse
+#   lower bound (15980 bytes, a correct run writes about 41000): it only
+#   shows that the payloads were not cut down to a fraction of their size.
+# There is no timing in this test; the listener port is assigned by the
+# kernel and read from listenPortFileName.
 export NUMMESSAGES=10
 export TEST_BYTES_SENDSIZE=4037
-export TEST_BYTES_EXPECTED=$(((TEST_BYTES_SENDSIZE/2 - 420) * NUMMESSAGES)) # 262152
+export TEST_BYTES_EXPECTED=$(((TEST_BYTES_SENDSIZE/2 - 420) * NUMMESSAGES)) # 15980
 . ${srcdir:=.}/diag.sh init
 
 generate_conf
@@ -19,7 +33,8 @@ module(	load="../plugins/imtcp/.libs/imtcp"
 input(
 	type="imtcp"
 	name="imtcp"
-	port="'$TCPFLOOD_PORT'"
+	port="0"
+	listenPortFileName="'$RSYSLOG_DYNNAME'.tcpflood_port"
 	ruleset="print"
 )
 
