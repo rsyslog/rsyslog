@@ -4,18 +4,25 @@
 # in the work queue for a free worker after the peer has already sent data.
 #
 # Setup: one worker thread, idleTimeout=2s, and a Direct ruleset that writes
-# each event and then passes it to an omprog action with confirmMessages="on".
-# The omprog program is a gate script: it confirms a message only once a
-# release file exists. As the ruleset is Direct, the single imbeats worker is
-# blocked inside the submission of an event for as long as the gate is shut.
-# Stimulus: connection A sends a 4-event window. The gate creates a "held"
-# file when it holds A's first event, so the worker is then known to be
-# blocked. Connection B then connects and sends a complete 1-event window; it
-# waits in the work queue. The client keeps the gate shut until idleTimeout
-# plus 2s have passed on the monotonic clock since B's window was sent. Just
-# before it opens the gate it checks that the output file still holds only
-# A's first event and that B's socket has nothing to read, i.e. the worker was
-# held by A for all that time and B was neither served nor closed. That fixed
+# each event and then passes A's first event, busy-1, to an omtesting
+# file_barrier action. That action writes an "entered" file and then blocks
+# until it can read a release from a FIFO. As the ruleset is Direct, the
+# single imbeats worker is blocked inside the submission of busy-1 until the
+# release is written. The test keeps the FIFO open for reading and writing:
+# the action's open never waits for a peer, a release written before the
+# action gets there is not lost, and when the test ends the action's read
+# ends too. Every failure exit writes a release.
+# Stimulus: connection A sends a 4-event window. Once the "entered" file is
+# there, the worker is known to be blocked. Connection B then connects and
+# sends a complete 1-event window; it waits in the work queue. The client
+# keeps the barrier shut until idleTimeout plus 2s have passed on the
+# monotonic clock since B's window was sent. Just before it writes the
+# release it checks that the output file holds nothing beyond A's first
+# event and that B's socket has nothing to read, i.e. the worker was held by
+# A for all that time and B was neither served nor closed. The output file
+# may still be missing at that point: rsyslog may run the barrier action
+# before omfile writes busy-1. The "entered" file is the proof that the
+# worker is inside busy-1, as only that event goes to the barrier. That fixed
 # wait is the point of the test, not a synchronization aid: B must be older
 # than idleTimeout when the worker picks it up. The 2s on top give the
 # listener time to accept and queue B; the client cannot observe that step.
@@ -23,8 +30,8 @@
 # written in that order. Before the fix the worker evaluated B's idle
 # deadline from the accept time when it finally picked B up, closed B as idle
 # and never ACKed it (the client sees EOF or reset).
-# All other waits (for the held file, for the ACKs, and the gate's own wait
-# for the release file) are bounded by the testbench timeout.
+# All other waits (for the "entered" file and for the ACKs) are bounded by
+# the testbench timeout.
 #
 # The forgiveness only exists on the epoll dispatcher: the portable poll
 # fallback queues sessions without readiness information and charges the wait
@@ -38,52 +45,27 @@ if ! grep -q '^#define HAVE_SYS_EPOLL_H 1' ../config.h ||
 	echo "imbeats charges the work-queue wait without the epoll dispatcher"
 	exit 77
 fi
-require_plugin omprog
+require_plugin omtesting
 
 IDLE_TIMEOUT=2
-GATE="./$RSYSLOG_DYNNAME.gate.sh"
-GATE_RELEASE="$RSYSLOG_DYNNAME.gate.release"
-GATE_HELD="$RSYSLOG_DYNNAME.gate.held"
-
-# The gate confirms every message it reads, but not before the release file
-# exists. It gives up after the testbench timeout so that it cannot outlive a
-# failed test.
-cat > "$GATE" <<'GATE_SCRIPT'
-#!/bin/bash
-release=$1
-held=$2
-limit=$3
-msleep=$4
-echo OK
-while read -r _; do
-	if [ ! -e "$release" ]; then
-		: > "$held"
-		end=$(( $(date +%s) + limit ))
-		while [ ! -e "$release" ]; do
-			if [ "$(date +%s)" -ge "$end" ]; then
-				exit 1
-			fi
-			"$msleep" 50
-		done
-	fi
-	echo OK
-done
-GATE_SCRIPT
-chmod +x "$GATE"
+ENTER_FILE="$PWD/${RSYSLOG_DYNNAME}.entered"
+RELEASE_FIFO="$PWD/${RSYSLOG_DYNNAME}.release"
+mkfifo "$RELEASE_FIFO"
+exec {release_fd}<>"$RELEASE_FIFO"
+test_error_exit_handler() {
+	printf 'release\n' >&"$release_fd" || true
+}
 
 generate_conf
 add_conf '
 module(load="../plugins/imbeats/.libs/imbeats")
-module(load="../plugins/omprog/.libs/omprog")
+module(load="../plugins/omtesting/.libs/omtesting")
 
 template(name="outfmt" type="string" string="%msg%\n")
 
 ruleset(name="main" queue.type="Direct") {
   action(type="omfile" file="'$RSYSLOG_OUT_LOG'" template="outfmt")
-  action(type="omprog" template="outfmt"
-         binary="'$GATE' '$GATE_RELEASE' '$GATE_HELD' '$TB_TEST_TIMEOUT' '$TESTTOOL_DIR'/msleep"
-         confirmMessages="on"
-         confirmTimeout="'$(( (TB_TEST_TIMEOUT + 60) * 1000 ))'")
+  :msg, contains, "busy-1" :omtesting:file_barrier '"$ENTER_FILE"' '"$RELEASE_FIFO"'
 }
 
 input(type="imbeats"
@@ -97,7 +79,7 @@ input(type="imbeats"
 startup
 assign_rs_port "$RSYSLOG_DYNNAME.imbeats.port"
 
-if ! $PYTHON - "$RS_PORT" "$RSYSLOG_OUT_LOG" "$GATE_RELEASE" "$GATE_HELD" \
+if ! $PYTHON - "$RS_PORT" "$RSYSLOG_OUT_LOG" "$RELEASE_FIFO" "$ENTER_FILE" \
 	"$IDLE_TIMEOUT" "$TB_TEST_TIMEOUT" > "$RSYSLOG_DYNNAME.imbeats.ack" <<'PY'
 import json
 import os
@@ -109,8 +91,8 @@ import time
 
 port = int(sys.argv[1])
 out_log = sys.argv[2]
-gate_release = sys.argv[3]
-gate_held = sys.argv[4]
+release_fifo = sys.argv[3]
+enter_file = sys.argv[4]
 idle_timeout = int(sys.argv[5])
 wait_limit = int(sys.argv[6])
 
@@ -141,10 +123,10 @@ sock_a = socket.create_connection(("127.0.0.1", port), timeout=wait_limit)
 sock_a.settimeout(wait_limit)
 sock_a.sendall(window("busy", 4))
 
-# Wait until the gate holds A's first event: the worker is now blocked.
+# Wait until the barrier holds A's first event: the worker is now blocked.
 deadline = time.monotonic() + wait_limit
 while time.monotonic() < deadline:
-    if os.path.exists(gate_held):
+    if os.path.exists(enter_file) and os.path.getsize(enter_file) > 0:
         break
     time.sleep(0.05)
 else:
@@ -163,10 +145,13 @@ while time.monotonic() - b_sent < hold:
 
 # Still inside the hold: the worker must not have got past A's first event,
 # and B must have been neither answered nor closed.
-with open(out_log, encoding="utf-8", errors="replace") as f:
-    written = f.read().splitlines()
-if written != ['{"message":"busy-1"}']:
-    sys.exit("gate did not hold the worker in connection A: %r" % (written,))
+try:
+    with open(out_log, encoding="utf-8", errors="replace") as f:
+        written = f.read().splitlines()
+except FileNotFoundError:
+    written = []
+if written not in ([], ['{"message":"busy-1"}']):
+    sys.exit("barrier did not hold the worker in connection A: %r" % (written,))
 readable, _, _ = select.select([sock_b], [], [], 0)
 if readable:
     sys.exit("connection B was answered or closed while A held the worker")
@@ -174,8 +159,9 @@ sys.stderr.write(
     "B waited %.1fs behind A, idleTimeout is %ds\n" % (time.monotonic() - b_sent, idle_timeout)
 )
 
-with open(gate_release, "w"):
-    pass
+# The shell keeps the FIFO open for reading, so this open does not block.
+with open(release_fifo, "wb", buffering=0) as release:
+    release.write(b"release\n")
 
 recv_ack(sock_a, "A")
 recv_ack(sock_b, "B")
@@ -183,8 +169,7 @@ sock_a.close()
 sock_b.close()
 PY
 then
-	: > "$GATE_RELEASE" # do not leave the worker blocked during cleanup
-	error_exit 1
+	error_exit 1 # releases the barrier, see test_error_exit_handler
 fi
 
 shutdown_when_empty
@@ -204,4 +189,6 @@ EXPECTED='A 324100000004
 B 324100000001'
 cmp_exact "$RSYSLOG_DYNNAME.imbeats.ack"
 
+exec {release_fd}>&-
+rm -f "$ENTER_FILE" "$RELEASE_FIFO"
 exit_test
