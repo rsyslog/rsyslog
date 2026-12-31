@@ -1881,6 +1881,28 @@ start_minitcpsrv_ready() {
 	wait_file_exists "$ready_file"
 }
 
+# Join regular file-backed receivers after all senders have closed their
+# connections. Release any -w, -Q or -K gates first. Use the existing test
+# deadline for EOF and check the child status before inspecting its output.
+wait_minitcpsrvrs() {
+	local pid status
+	if [ -z "${MINITCPSRVR_PIDS:-}" ]; then
+		echo "TESTBENCH ERROR: no minitcpsrv process registered"
+		error_exit 100
+	fi
+	for pid in $MINITCPSRVR_PIDS; do
+		wait_pid_termination "$pid"
+		status=0
+		wait "$pid" || status=$?
+		# Keep only unjoined children registered for error_exit cleanup.
+		MINITCPSRVR_PIDS=${MINITCPSRVR_PIDS#*"$pid"}
+		if [ "$status" -ne 0 ]; then
+			echo "FAIL: minitcpsrv pid $pid exited with status $status"
+			error_exit 1
+		fi
+	done
+}
+
 stop_minitcpsrvrs() {
 	local pid
 	for pid in ${MINITCPSRVR_PIDS:-}; do
