@@ -207,8 +207,8 @@ Server
 Name or address of the MongoDB server.
 
 
-ServerPorted
-^^^^^^^^^^^^
+ServerPort
+^^^^^^^^^^
 
 .. csv-table::
    :header: "type", "default", "mandatory", "|FmtObsoleteName| directive"
@@ -217,10 +217,8 @@ ServerPorted
 
    "word", "27017", "no", "none"
 
-Permits to select a non-standard port for the MongoDB server. The
-default is 0, which means the system default port is used. There is
-no need to specify this parameter unless you know the server is
-running on a non-standard listen port.
+Sets the MongoDB port (default: 27017). If you set ``UriStr``,
+rsyslog ignores ``ServerPort`` and uses the connection string.
 
 
 UID
