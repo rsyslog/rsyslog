@@ -1,6 +1,10 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # add 2020-02-11 by alorbach, released under ASL 2.0
+#
+# Intent: imrelp accepts one message of 256 KiB when maxMessageSize and
+# maxDataSize allow it. Oracle: the logged strlen of the message and the size
+# of the output file.
 TEST_BYTES_EXPECTED=262152
 
 . ${srcdir:=.}/diag.sh init
@@ -10,6 +14,7 @@ if [ $? -eq 1 ]; then
   exit 77
 fi;
 generate_conf
+hold_listener_port TCPFLOOD_PORT
 add_conf '
 global(
 	workDirectory="'$RSYSLOG_DYNNAME.spool'"

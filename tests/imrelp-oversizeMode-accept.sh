@@ -1,6 +1,9 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # add 2018-04-25 by PascalWithopf, released under ASL 2.0
+#
+# Intent: with oversizeMode="accept", a RELP frame longer than maxDataSize is
+# taken completely. Oracle: the 240 byte message is in the output uncut.
 . ${srcdir:=.}/diag.sh init
 ./have_relpSrvSetOversizeMode
 if [ $? -eq 1 ]; then
@@ -8,6 +11,7 @@ if [ $? -eq 1 ]; then
   exit 77
 fi;
 generate_conf
+hold_listener_port TCPFLOOD_PORT
 add_conf '
 module(load="../plugins/imrelp/.libs/imrelp")
 input(type="imrelp" port="'$TCPFLOOD_PORT'" maxdatasize="200" oversizeMode="accept")

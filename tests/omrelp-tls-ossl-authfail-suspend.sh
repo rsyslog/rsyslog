@@ -1,6 +1,11 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # added 2026-05-12 to guard issue #5636, released under ASL 2.0
+#
+# Intent: with tls.permanentFailureDisablesAction="off", a certificate failure
+# suspends the omrelp action and does not disable it. Oracle: the sender logs
+# "suspending action" and never "DISABLING action", and its action queue still
+# takes all messages.
 . ${srcdir:=.}/diag.sh init
 require_plugin imrelp
 require_plugin impstats
@@ -9,8 +14,7 @@ require_relpEngineSetTLSLibByName
 
 export NUMMESSAGES=50
 export TB_TEST_MAX_RUNTIME=60
-PORT_RCVR="$(get_free_port)"
-export PORT_RCVR
+hold_listener_port PORT_RCVR
 export STATSFILE="$RSYSLOG_DYNNAME.stats"
 
 generate_conf

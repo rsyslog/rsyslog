@@ -1,6 +1,9 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # add 2018-04-19 by PascalWithopf, released under ASL 2.0
+#
+# Intent: with oversizeMode="truncate", librelp cuts a RELP frame at maxDataSize.
+# Oracle: the message in the output ends exactly at that length.
 . ${srcdir:=.}/diag.sh init
 ./have_relpSrvSetOversizeMode
 if [ $? -eq 1 ]; then
@@ -8,6 +11,7 @@ if [ $? -eq 1 ]; then
   exit 77
 fi;
 generate_conf
+hold_listener_port TCPFLOOD_PORT
 add_conf '
 module(load="../plugins/imrelp/.libs/imrelp")
 global(maxMessageSize="150" oversizemsg.input.mode="accept")

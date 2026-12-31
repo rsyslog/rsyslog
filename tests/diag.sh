@@ -3847,6 +3847,23 @@ while time.time() < deadline and os.getppid() == parent:
 	echo "reserved closed TCP port: $RESERVED_CLOSED_TCP_PORT (holder pid $RESERVED_CLOSED_TCP_PORT_PID)"
 }
 
+# hold_listener_port: choose the TCP port for a listener that cannot report the
+# port it got (imrelp) and keep the port reserved until the test ends. A plain
+# get_free_port value can be taken by a parallel test before rsyslogd binds it.
+# Call it after generate_conf, which sets TCPFLOOD_PORT itself, and before the
+# port is written to the configuration. The listener must set SO_REUSEADDR.
+# The reservation relies on Linux bind rules; on other platforms this is the
+# same as get_free_port.
+# $1 - variable name to assign and export, e.g. TCPFLOOD_PORT
+hold_listener_port() {
+	if [ "$(uname -s)" = "Linux" ]; then
+		reserve_closed_tcp_port shared
+		export "$1=$RESERVED_CLOSED_TCP_PORT"
+	else
+		export "$1=$(get_free_port)"
+	fi
+}
+
 # fail the test if the helper of reserve_closed_tcp_port no longer runs
 check_closed_tcp_port() {
 	if [ -z "$RESERVED_CLOSED_TCP_PORT_PID" ] || ! kill -0 "$RESERVED_CLOSED_TCP_PORT_PID" 2>/dev/null; then

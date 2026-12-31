@@ -30,6 +30,7 @@ perSource:
 EOF
 
 generate_conf
+hold_listener_port TCPFLOOD_PORT
 add_conf '
 template(name="PerSourceIP" type="string" string="%fromhost-ip%")
 ratelimit(name="per_source" policy="'$POLICY_FILE'")

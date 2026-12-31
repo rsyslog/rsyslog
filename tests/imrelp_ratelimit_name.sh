@@ -9,6 +9,7 @@ export NUMMESSAGES=5 # used by wait_file_lines (QUEUE_EMPTY_CHECK_FUNC); matches
 export QUEUE_EMPTY_CHECK_FUNC=wait_file_lines
 
 generate_conf
+hold_listener_port TCPFLOOD_PORT
 add_conf '
 ratelimit(name="imrelp_test_limit" interval="2" burst="5")
 

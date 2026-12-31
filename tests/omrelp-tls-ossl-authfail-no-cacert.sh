@@ -65,8 +65,7 @@ sample_cpu_activity() {
 
 export NUMMESSAGES=100
 export TB_TEST_MAX_RUNTIME=30
-PORT_RCVR="$(get_free_port)"
-export PORT_RCVR
+hold_listener_port PORT_RCVR
 
 generate_conf
 add_conf '

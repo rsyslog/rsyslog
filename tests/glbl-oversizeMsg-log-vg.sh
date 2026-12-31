@@ -1,6 +1,10 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # add 2018-05-03 by PascalWithopf, released under ASL 2.0
+#
+# Intent: a message longer than maxMessageSize must be written to
+# oversizemsg.errorfile. Oracle: one 240 byte RELP message with a limit of 230
+# appears there as rawmsg with its complete text. Runs under valgrind.
 . ${srcdir:=.}/diag.sh init
 ./have_relpSrvSetOversizeMode
 if [ $? -eq 1 ]; then
@@ -8,6 +12,7 @@ if [ $? -eq 1 ]; then
   exit 77
 fi;
 generate_conf
+hold_listener_port TCPFLOOD_PORT
 add_conf '
 module(load="../plugins/imrelp/.libs/imrelp")
 global(maxMessageSize="230"

@@ -1,8 +1,12 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # adddd 2018-04-16 by PascalWithopf, released under ASL 2.0
+#
+# Intent: imrelp accepts messages of 200 KB when maxMessageSize and maxDataSize
+# allow them. Oracle: both messages arrive, checked by sequence number.
 . ${srcdir:=.}/diag.sh init
 generate_conf
+hold_listener_port TCPFLOOD_PORT
 add_conf '
 global(maxMessageSize="214800")
 module(load="../plugins/imrelp/.libs/imrelp")

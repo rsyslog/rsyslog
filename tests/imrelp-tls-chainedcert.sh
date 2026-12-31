@@ -19,6 +19,7 @@ export NUMMESSAGES=1000
 
 do_skip=0
 generate_conf
+hold_listener_port TCPFLOOD_PORT
 add_conf '
 # uncomment for debugging support:
 # $DebugFile debug.log

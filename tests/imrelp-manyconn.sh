@@ -15,6 +15,7 @@ if ./check_relpEngineVersion 1.15.0 >/dev/null; then
 	num_connections=450
 fi
 generate_conf
+hold_listener_port TCPFLOOD_PORT
 add_conf '
 module(load="../plugins/imrelp/.libs/imrelp")
 input(type="imrelp" port="'$TCPFLOOD_PORT'")

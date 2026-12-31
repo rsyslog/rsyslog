@@ -10,6 +10,7 @@ export NUMMESSAGES=1000
 do_skip=0
 tcpflood_marker="${RSYSLOG_DYNNAME}.tcpflood.direct.proper-termination"
 generate_conf
+hold_listener_port TCPFLOOD_PORT
 add_conf '
 module(load="../plugins/imrelp/.libs/imrelp")
 input(type="imrelp" port="'$TCPFLOOD_PORT'" tls="on"
