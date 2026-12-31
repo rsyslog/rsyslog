@@ -23,6 +23,8 @@ ruleset(name="ruleset1") {
 startup
 tcpflood -m1 -T "udp" -M "\"<38> Mar  7 19:06:53 example tag: testmessage (only date actually tested)\""
 tcpflood -m1 -T "udp" -M "\"<38> Mar 17 19:06:53 example tag: testmessage (only date actually tested)\""
+# UDP input: an empty queue does not show that imudp has read everything
+wait_file_lines "$RSYSLOG_OUT_LOG" 2
 shutdown_when_empty
 wait_shutdown
 
