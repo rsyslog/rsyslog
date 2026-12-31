@@ -5,5 +5,33 @@
       "package": "autoconf-archive",
       "reason": "Current upstream configure.ac uses AX macros while the Alpine 3.25 rsyslog APKBUILD does not declare the archive explicitly."
     }
+  ],
+  "integrated_baseline_patches": [
+    {
+      "name": "CVE-2026-129833.patch",
+      "sha256": "853d7b9f6f2ad61ad83cffc4eb1bf9842c9a7f99afedd59c9a00e7d337dd2576",
+      "upstream_commit": "4d9c2e6130505c2f938188d3f8124f3d5eb65513",
+      "reason": "Alpine backport of the mmanon embedded IPv4 group bound; current main contains the upstream commit."
+    },
+    {
+      "name": "CVE-2026-129837.patch",
+      "sha256": "b4627911d02cd8915151e3f16e128319117ee5846bd2567fd6074a0db3e932fb",
+      "upstream_commit": "59c3657b02ae81426220ec6dd504dff2b395ce6e",
+      "reason": "Alpine backport of the upstream commit, which current main contains."
+    },
+    {
+      "name": "CVE-2026-129836.patch",
+      "sha256": "454ab88b83efbfdc3eb3c3c46edd706c369ec2d7bf3bc06298d4815d759bb2ba",
+      "upstream_commit": "093dc83dea130955ed861304059524fba3c84fae",
+      "required_upstream_commits": [
+        "32c8f195e20459fd2b0f42845e89fc9bd280009f",
+        "477cbe42e2c4106d14570d576dbcd285106dcc02",
+        "c95a0503716c90b24c5fcce32c808c05c732a72e",
+        "4e599526c172695f2fd2f1650ac908fc85ebe43b",
+        "ae36932a6ac6b80c4a3e0f01745a812af411786a",
+        "bee5bc96773d79fcda4bd13e23226f8c19cbe648"
+      ],
+      "reason": "Alpine backport of the seven imdtls session-handling commits it names; current main contains all of them, and later imdtls changes keep the backport from reversing cleanly."
+    }
   ]
 }

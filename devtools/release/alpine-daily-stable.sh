@@ -101,12 +101,18 @@ cmd_prepare_sources() {
 	tar -C "$tmp_dir" -czf "$output_dir/rsyslog-$pkgver.tar.gz" \
 		"rsyslog-$pkgver"
 
-	python3 - "$output_dir/APKBUILD" "$policy_file" "$pkgver" "$tmp_dir/rsyslog-$pkgver" "$pkgrel" <<'PY'
+	python3 - "$output_dir/APKBUILD" "$policy_file" "$pkgver" "$tmp_dir/rsyslog-$pkgver" "$pkgrel" \
+		"$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" <<'PY'
+import hashlib
 import json
+import os
 import pathlib
 import re
 import subprocess
 import sys
+
+sys.path.insert(0, sys.argv[6])
+import upstream_patch_detect  # noqa: E402
 
 path = pathlib.Path(sys.argv[1])
 policy = json.loads(pathlib.Path(sys.argv[2]).read_text(encoding="utf-8"))
@@ -163,14 +169,67 @@ for entry in policy.get("supplemental_makedepends", []):
         raise SystemExit("policy contains an empty supplemental makedepends package")
     text = add_makedepends(text, package)
 
-# Omit only a native patch whose reverse applies cleanly to the exact
-# source tarball being packaged. Keep patches still needed by that source.
+# A native backport that later upstream work reshaped no longer reverses
+# cleanly, so the patch checks below would keep it and abuild would fail.
+# integrated_baseline_patches lists such reviewed backports: name, pinned
+# sha256, the upstream commits that make up the fix, and a reason.  A
+# listed patch is dropped only while its content still matches the pin and
+# every listed commit is in the packaged history (RSYSLOG_UPSTREAM_COMMIT_INDEX,
+# a "git log --format='%H %s'" of the source) and not reverted.  A patch
+# whose content changed falls back to the checks below.
+integrated = {}
+for entry in policy.get("integrated_baseline_patches", []):
+    name = entry.get("name", "").strip() if isinstance(entry, dict) else ""
+    if not re.fullmatch(r"[a-zA-Z0-9._+-]+[.]patch", name):
+        raise SystemExit("integrated Alpine baseline patch has an invalid name")
+    digest = entry.get("sha256", "").lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise SystemExit(f"integrated Alpine baseline patch {name} has an invalid SHA-256")
+    if not entry.get("reason", "").strip():
+        raise SystemExit(f"integrated Alpine baseline patch {name} has no reason")
+    commits = entry.get("required_upstream_commits", [])
+    if not isinstance(commits, list):
+        raise SystemExit(f"integrated Alpine baseline patch {name} has invalid upstream commits")
+    if "upstream_commit" in entry:
+        commits = [entry["upstream_commit"], *commits]
+    if not commits or any(not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha)
+                          for sha in commits):
+        raise SystemExit(f"integrated Alpine baseline patch {name} has invalid upstream commits")
+    if name in integrated:
+        raise SystemExit(f"integrated Alpine baseline patch {name} is listed more than once")
+    integrated[name] = (digest, commits)
+index_path = os.environ.get("RSYSLOG_UPSTREAM_COMMIT_INDEX", "")
+commit_index = upstream_patch_detect.load_commit_index(index_path) if index_path else None
+
+
+def reviewed_integrated(token, patch):
+    if token not in integrated:
+        return False
+    digest, commits = integrated[token]
+    if hashlib.sha256(patch.read_bytes()).hexdigest() != digest:
+        print(f"::warning title=Alpine reviewed patch changed::{token} differs from its "
+              "reviewed content; checking it against the packaged source instead", flush=True)
+        return False
+    if commit_index is None:
+        raise SystemExit(f"reviewed Alpine patch {token} needs RSYSLOG_UPSTREAM_COMMIT_INDEX")
+    for sha in commits:
+        if sha not in commit_index[0]:
+            raise SystemExit(f"reviewed Alpine patch {token} requires upstream commit {sha} "
+                             "in the packaged history")
+        if upstream_patch_detect.is_reverted(commit_index[0][sha], commit_index[1]):
+            raise SystemExit(f"reviewed Alpine patch {token} requires reverted upstream commit {sha}")
+    return True
+
+
+# Otherwise omit only a native patch whose reverse applies cleanly to the
+# exact source tarball being packaged. Keep patches still needed by that source.
 source_dir = pathlib.Path(sys.argv[4])
 source_assignment = re.search(r'(?ms)^source="(?P<body>[^"]*)"', text)
 if not source_assignment:
     raise SystemExit("could not find native Alpine source assignment")
 source_lines = source_assignment["body"].splitlines(keepends=True)
 kept = []
+declared = set()
 for line in source_lines:
     token = line.strip()
     if not re.fullmatch(r"[a-zA-Z0-9._+-]+[.]patch", token):
@@ -179,6 +238,10 @@ for line in source_lines:
     patch = path.parent / token
     if not patch.is_file():
         raise SystemExit(f"missing declared native Alpine patch: {token}")
+    declared.add(token)
+    if reviewed_integrated(token, patch):
+        print(f"Alpine patch integrated upstream (reviewed): {token}")
+        continue
     checked = subprocess.run(
         ["git", "apply", "--reverse", "--check", str(patch.resolve())],
         cwd=source_dir, capture_output=True, check=False,
@@ -201,6 +264,10 @@ for line in source_lines:
     else:
         kept.append(line)
 text = text[:source_assignment.start("body")] + "".join(kept) + text[source_assignment.end("body"):]
+stale = sorted(set(integrated) - declared)
+if stale:
+    print("::warning title=Alpine stale patch policy::reviewed patches absent from the "
+          "baseline can be dropped from the policy: " + ", ".join(stale), flush=True)
 
 text, version_count = re.subn(r"(?m)^pkgver=.*$", f"pkgver={pkgver}", text)
 text, release_count = re.subn(r"(?m)^pkgrel=.*$", f"pkgrel={pkgrel}", text)

@@ -25,5 +25,43 @@
       "package": "snappy-dev",
       "reason": "impstats push needs snappy; the Alpine 3.23 rsyslog APKBUILD predates it and does not declare it."
     }
+  ],
+  "integrated_baseline_patches": [
+    {
+      "name": "tcpsrv-restore-default-stack-size.patch",
+      "sha256": "5f9198ba3fcf720ac37cade25d2dce1b2c41d41a40e9658bd105665ddc813b9c",
+      "upstream_commit": "a2d815178cc7238c932d6b82e40815e4a22ad77e",
+      "reason": "Alpine backport of the tcpsrv stack size fix; current main contains the upstream commit."
+    },
+    {
+      "name": "CVE-2026-129833.patch",
+      "sha256": "677a44b00afec51b5e16b05c0db63b9dfa4babc9c2589bd041ca394bc1a87b22",
+      "upstream_commit": "4d9c2e6130505c2f938188d3f8124f3d5eb65513",
+      "reason": "Alpine backport of the mmanon embedded IPv4 group bound; current main contains the upstream commit."
+    },
+    {
+      "name": "CVE-2026-129837.patch",
+      "sha256": "0617d74845897f5ee09c5eeeab4a15256d0b61c4a719c7e5bb7ca63a19d71ea4",
+      "upstream_commit": "59c3657b02ae81426220ec6dd504dff2b395ce6e",
+      "reason": "Alpine backport of the upstream commit, which current main contains."
+    },
+    {
+      "name": "CVE-2026-19654.patch",
+      "sha256": "84899467006d0403672786e3c3a1d3c92224cc969bc9c5248da4a6c49459db89",
+      "upstream_commit": "07b3c40a5a78c79ed9109251f842ca7e955dd586",
+      "reason": "Alpine backport of the imptcp regex framing fix; current main contains the upstream commit."
+    },
+    {
+      "name": "CVE-2026-61548-93403.patch",
+      "sha256": "f93e98e2fc2d9dde70c69ca895c38b59c2c99d13d32828cfe7d93592c16d2b11",
+      "upstream_commit": "bcda60a3692efdf0c8e44102528f5a0ebe0dec6d",
+      "reason": "Alpine's own targeted mmpstrucdata fix; upstream removed the fixed parameter buffer in the named commit, which current main contains."
+    },
+    {
+      "name": "CVE-2026-78002.patch",
+      "sha256": "ae51fd2b4aebf1e1de10456ab940e366f805ce47aca6f32c377b59942d831bc7",
+      "upstream_commit": "667e3f61aec5ee02c5c2ee6f0f8accf6fe4301a9",
+      "reason": "Alpine backport of the rainerscript replace sizing fix; current main contains the upstream commit."
+    }
   ]
 }
