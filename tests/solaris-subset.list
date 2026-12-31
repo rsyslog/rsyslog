@@ -109,7 +109,9 @@ skip yaml-mmfields-numbered.sh
 
 # omfile directory ownership checks: need an LD_PRELOAD helper; Linux only.
 skip omfile-dirgroup-swap.sh
+skip omfile-dirgroup-swap-noread.sh
 skip yaml-omfile-dirgroup-swap.sh
+skip yaml-omfile-dirgroup-swap-noread.sh
 # omfile links of another user: need root; no portability relevance.
 skip omfile-foreign-links.sh
 skip yaml-omfile-foreign-links.sh
