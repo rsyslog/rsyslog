@@ -630,6 +630,33 @@ static rsRetVal create_active(segdisk_store_t *s) {
         free_segment(&seg);
         return r;
     }
+    /* Record that the file exists before it takes a record. Recovery tells a
+     * reservation whose file was never created from a segment that was lost
+     * by this: only the latter is named as the writer segment. The write is
+     * synced only with sync_files, like the records it covers. */
+    const uint64_t old_writer_segment = s->persisted_writer_segment;
+    const int64_t old_writer_end = s->persisted_writer_end;
+    const uint64_t old_writer_sequence = s->persisted_writer_sequence;
+    const uint64_t old_writer_count = s->persisted_writer_count;
+    s->persisted_writer_segment = seg->id;
+    s->persisted_writer_end = SEG_HDR_LEN;
+    s->persisted_writer_sequence = 0;
+    s->persisted_writer_count = 0;
+    r = write_state(s, 0, 1);
+    if (r != RS_RET_OK) {
+        s->persisted_writer_segment = old_writer_segment;
+        s->persisted_writer_end = old_writer_end;
+        s->persisted_writer_sequence = old_writer_sequence;
+        s->persisted_writer_count = old_writer_count;
+        close(fd);
+        unlink(seg->path);
+        s->active_segment = 0;
+        s->first_live_segment = old_first_live;
+        --s->stats.segments;
+        s->stats.bytes -= SEG_HDR_LEN;
+        free_segment(&seg);
+        return r;
+    }
     test_fault(s, SEGDISK_TEST_FAULT_SEGMENT_CREATED);
     s->active = seg;
     s->active_fd = fd;
@@ -1154,12 +1181,13 @@ static rsRetVal create_placeholder_segment(segdisk_store_t *s, const uint64_t id
     return r;
 }
 
-/* The durable state shows whether a reserved segment ever held data: a
- * checkpoint records the writer position, and the data and commit frontiers
- * name the segments that were written and read. Only an ID that none of them
- * mentions is a reservation that was never used. */
+/* The durable state shows whether the file of a reserved segment ever
+ * existed: create_active() names the segment as the writer segment as soon as
+ * the file is there and before it takes a record, and the data and commit
+ * frontiers name the segments that were written and read. Only an ID that
+ * none of them mentions is a reservation that was never used. */
 static sbool reservation_is_unused(const segdisk_store_t *s, const uint64_t id) {
-    if (s->persisted_writer_segment == id && s->persisted_writer_count != 0) return 0;
+    if (s->persisted_writer_segment == id) return 0;
     if (s->committed_segment == id) return 0;
     return s->last_data_segment < id;
 }
