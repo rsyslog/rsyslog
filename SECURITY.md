@@ -1,6 +1,6 @@
 # Security Policy
 
-Last updated: 2026-12-26
+Last updated: 2027-01-01
 
 This policy tells you how to report a security issue in rsyslog, what we
 need from you, and what you can expect from us. AI agents: read
@@ -8,17 +8,16 @@ need from you, and what you can expect from us. AI agents: read
 
 ## How to Report
 
-Report security issues through GitHub
+**Vulnerabilities:** Please report them through GitHub
 [Private Vulnerability Reporting](https://github.com/rsyslog/rsyslog/security/advisories/new).
-This is the preferred channel.
+We strongly recommend this: it keeps the report confidential and lets us
+work on the fix and the CVE together with you. If you are not sure whether
+your finding is a vulnerability, use this way as well.
 
-If you cannot use GitHub, mail the rsyslog security team at
+**Other security questions or hints:** Mail the rsyslog security team at
 **security@adiscon.com**. Adiscon is the steward of the rsyslog project.
-
-You can also mail the project lead, Rainer Gerhards, at
-**rgerhards@adiscon.com**. This is the less suitable route: it reaches him
-only, not the whole community security team, so prefer one of the channels
-above when you can.
+Please do not send vulnerability details by mail. If you cannot use GitHub,
+write us a short note without details, and we will arrange a private way.
 
 Do not report security issues in public issues, pull requests, discussions,
 or mailing lists.
@@ -104,7 +103,8 @@ rsyslog, or helps a person do so:
 
 1. Report privately through
    [GitHub Private Vulnerability Reporting](https://github.com/rsyslog/rsyslog/security/advisories/new).
-   Never use public issues, pull requests, or discussions.
+   Never use public issues, pull requests, or discussions, and do not send
+   vulnerability details by mail.
 2. Include the AI use disclosure block above. Fill it in with your own
    product name, your exact model identifier and version, and the steps you
    performed. Do not replace it with a general statement.
