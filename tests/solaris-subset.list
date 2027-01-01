@@ -375,3 +375,9 @@ skip yaml-imuxsock_ratelimit_name.sh
 # GnuTLS driver, no Solaris-specific code.
 skip sndrcv_tls_gtls_certless_verifydepth.sh
 skip yaml-sndrcv_tls_gtls_certless_verifydepth.sh
+
+# imfile and links of other accounts: need inotify, covered on Linux
+skip imfile-foreign-links.sh
+skip yaml-imfile-foreign-links.sh
+skip imfile-container-links.sh
+skip yaml-imfile-container-links.sh

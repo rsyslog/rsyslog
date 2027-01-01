@@ -3278,6 +3278,14 @@ imtcp-stream-always-zstd-impstats.log: imtcp-stream-always-zlib-impstats.log
 TESTS_IMFILE_MMNORMALIZE = \
 	imfile-endmsg.regex-with-example.sh
 
+TESTS_IMFILE_LINK_OWNER = \
+	imfile-foreign-links.sh \
+	imfile-container-links.sh
+
+TESTS_IMFILE_LINK_OWNER_YAML = \
+	yaml-imfile-foreign-links.sh \
+	yaml-imfile-container-links.sh
+
 TESTS_IMFILE_YAML = \
 	yaml-imfile-readmode2-empty-replacement.sh \
 	yaml-imfile-multiline.sh
@@ -3663,6 +3671,7 @@ EXTRA_DIST += $(TESTS_IMFILE)
 EXTRA_DIST += $(TESTS_IMFILE_MMNORMALIZE)
 EXTRA_DIST += $(TESTS_IMFILE_IMPSTATS)
 EXTRA_DIST += $(TESTS_IMFILE_YAML)
+EXTRA_DIST += $(TESTS_IMFILE_LINK_OWNER) $(TESTS_IMFILE_LINK_OWNER_YAML)
 EXTRA_DIST += $(TESTS_IMFILE_VALGRIND)
 EXTRA_DIST += $(TESTS_IMFILE_HELGRIND)
 EXTRA_DIST += $(TESTS_IMFILE_MMNORMALIZE_VALGRIND)
@@ -4637,6 +4646,7 @@ endif
 
 if ENABLE_IMFILE_TESTS
 TESTS += $(TESTS_IMFILE)
+TESTS += $(TESTS_IMFILE_LINK_OWNER)
 
 if ENABLE_MMNORMALIZE
 TESTS += $(TESTS_IMFILE_MMNORMALIZE)
@@ -4646,6 +4656,7 @@ TESTS += $(TESTS_IMFILE_IMPSTATS)
 endif
 if HAVE_LIBYAML
 TESTS += $(TESTS_IMFILE_YAML)
+TESTS += $(TESTS_IMFILE_LINK_OWNER_YAML)
 endif # HAVE_LIBYAML
 
 if HAVE_VALGRIND

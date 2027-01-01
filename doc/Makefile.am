@@ -572,6 +572,7 @@ EXTRA_DIST = \
     source/reference/parameters/imfile-escapelf.rst \
     source/reference/parameters/imfile-facility.rst \
     source/reference/parameters/imfile-file.rst \
+    source/reference/parameters/imfile-followforeignsymlinks.rst \
     source/reference/parameters/imfile-freshstarttail.rst \
     source/reference/parameters/imfile-ignoreolderthan.rst \
     source/reference/parameters/imfile-maxbytesperminute.rst \

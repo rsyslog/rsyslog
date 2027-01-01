@@ -403,3 +403,8 @@ ports, trailing colons and runs of colons next to abbreviated addresses.
   length of a message. Its YAML companion is yaml-mmanon-linear-scan.sh.
 - `tests/imtcp-input-validation.sh`: imtcp, imptcp, imudp and imbeats do not
   listen for an input with invalid parameters.
+- `tests/imfile-foreign-links.sh` and its YAML companion: imfile follows
+  links of other accounts to files they do not own with one warning by default,
+  and refuses them in strict mode or with `followForeignSymlinks="off"` (needs root).
+- `tests/imfile-container-links.sh` and its YAML companion: the link layouts of
+  Kubernetes and Docker keep working with rotation and restarts.
