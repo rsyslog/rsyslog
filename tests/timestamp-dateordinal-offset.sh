@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # Calendar ordinals must follow the valid RFC5424 timestamp's local date,
 # independently of its positive/negative UTC offset and the host timezone.
-# Explicit local/UTC expectations cover near-midnight offsets, leap day and
-# year end; echoed timestamps prove parsing retained the supplied offset.
+# Explicit local/UTC expectations cover near-midnight offsets, leap day,
+# year end and leap seconds, which belong to the day that they end (in a leap
+# year, the next day would be behind the end of the day-of-year table).
+# Echoed timestamps prove parsing retained the supplied offset.
 # Both string and list templates must match after synchronized normal shutdown.
 . ${srcdir:=.}/diag.sh init
 
@@ -69,7 +71,8 @@ startup
 for stamp in 2026-01-02T00:30:00+02:00 2026-01-02T00:30:00+05:30 \
              2026-01-02T12:00:00+02:00 2026-01-02T00:30:00Z \
              2026-01-02T00:30:00-02:00 2024-03-01T00:30:00+02:00 \
-             2026-12-31T00:30:00+02:00 2024-12-31T23:59:59+02:00; do
+             2026-12-31T00:30:00+02:00 2024-12-31T23:59:59+02:00 2016-12-31T23:59:60+02:00 \
+             2024-06-30T23:59:60+02:00 2026-12-31T23:59:60+13:00; do
     injectmsg_literal "<34>1 $stamp host.example ordinal - ID47 - probe"
 done
 shutdown_when_empty
@@ -81,7 +84,10 @@ export EXPECTED='2026-01-02T00:30:00+02:00|002|001
 2026-01-02T00:30:00-02:00|002|002
 2024-03-01T00:30:00+02:00|061|060
 2026-12-31T00:30:00+02:00|365|364
-2024-12-31T23:59:59+02:00|366|366'
+2024-12-31T23:59:59+02:00|366|366
+2016-12-31T23:59:60+02:00|366|366
+2024-06-30T23:59:60+02:00|182|182
+2026-12-31T23:59:60+13:00|365|365'
 cmp_exact
 cmp_exact "$RSYSLOG_OUT_LOG.list"
 exit_test
