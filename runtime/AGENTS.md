@@ -180,6 +180,10 @@ collection, and process orchestration).
   `tests/segmented-diskqueue-unparsable-vars.sh`.
 - `tcps_sess.c` decompression of a stream whose output fills the buffer
   exactly: `tests/imtcp-zlib-buffer-boundary.sh` and its YAML companion.
+- Legacy `z` compression warnings in `parser.c` (once per process for legacy
+  use and for delimiter-framed TCP input) are covered by
+  `tests/legacy-zlib-warnings.sh` (imtcp) and
+  `tests/imptcp-legacy-zlib-warnings.sh` (imptcp); both need imdiag.
 - Segmented-disk codec rejection and replay boundaries are covered by
   `tests/runtime_unit_segdisk_codec`: invalid severity, facility and offsets;
   the valid no-MSG boundary, legacy shifted facility and stale after-PRI offset.
