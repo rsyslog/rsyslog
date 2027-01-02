@@ -76,6 +76,34 @@ Supported Authentication Modes
       anon cipher will be used.
 
 
+.. _ns_ossl_crl:
+
+Certificate Revocation Lists
+============================
+
+A CRL file can be set for an input or action (``StreamDriver.CRLFile``) or
+globally (``defaultNetstreamDriverCRLFile``). The driver then checks every
+certificate in the chain of the peer, so a certificate issued by a revoked
+intermediate CA is refused.
+
+- The file must contain the CRL of the CA that issued the certificate of the
+  peer. Without it, the peer is refused.
+- CRLs of higher CAs are optional. A CRL that is in the file must be valid.
+
+.. warning::
+
+   An expired CRL of a higher CA, for example of the root CA, makes the
+   handshake fail for every peer below that CA. Renew it in time, or remove
+   it from the file.
+
+.. versionchanged:: 8.2702.0
+
+   Before, only the CRL of the CA that issued the certificate of the peer was
+   used: a revoked intermediate CA was accepted, and an expired CRL of a
+   higher CA was ignored. With OpenSSL versions before 3.0, only the first
+   CRL in the file was read. There is no switch for the old behavior.
+
+
 PrioritizeSAN
 =============
 

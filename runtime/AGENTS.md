@@ -126,6 +126,8 @@ collection, and process orchestration).
   one property, which reaches the in-place paths, by
   `tests/template-property-chained-transformations.sh` and its YAML twin
   `tests/yaml-template-property-chained-transformations.sh`.
+- `tests/imtcp-tls-ossl-crl-revoked-intermediate.sh` and its YAML companion
+  check that the ossl driver applies CRLs to intermediate CAs as well.
 - The `$NOW` family of system properties (every part, local time and UTC) and
   the `$uptime` format are covered by `tests/now-family-all-parts.sh`
   (libfaketime required).

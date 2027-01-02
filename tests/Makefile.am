@@ -2530,6 +2530,8 @@ TESTS_LIBYAML_IMTCP = \
 TESTS_LIBYAML_IMTCP_OSSL = \
 	yaml-tls-permittedpeer-invalid.sh \
 	yaml-imtcp-tls-ossl-errqueue-isolation.sh \
+	yaml-imtcp-tls-ossl-crl-revoked-intermediate.sh \
+	yaml-sndrcv_tls_ossl_intermediate_ca_chain.sh \
 	yaml-imtcp-tls-ossl-prioritize-san-reject-cn.sh
 
 TESTS_LIBYAML_IMTCP_GNUTLS = \
@@ -2844,6 +2846,10 @@ TESTS_MBEDTLS = \
 TESTS_MBEDTLS_VALGRIND = \
 	imtcp-tls-mbedtls-basic-vg.sh \
 	imtcp-tls-mbedtls-basic-brokenhandshake-vg.sh
+
+# ossl driver tests that receive their messages through imtcp
+TESTS_OSSL_IMTCP = \
+	imtcp-tls-ossl-crl-revoked-intermediate.sh
 
 TESTS_OSSL = \
 	imtcp-tls-ossl-input-2certs.sh \
@@ -3673,6 +3679,7 @@ EXTRA_DIST += $(TESTS_IMTCP_MBEDTLS)
 EXTRA_DIST += $(TESTS_MBEDTLS)
 EXTRA_DIST += $(TESTS_MBEDTLS_VALGRIND)
 EXTRA_DIST += $(TESTS_OSSL)
+EXTRA_DIST += $(TESTS_OSSL_IMTCP)
 EXTRA_DIST += $(TESTS_OSSL_OPENSSL)
 EXTRA_DIST += imtcp-tls-ossl-errqueue-isolation.py
 EXTRA_DIST += override_ossl_shared_curve.c
@@ -5682,6 +5689,9 @@ endif
 
 if ENABLE_OSSL
 TESTS += $(TESTS_OSSL)
+if ENABLE_IMTCP_TESTS
+TESTS += $(TESTS_OSSL_IMTCP)
+endif # ENABLE_IMTCP_TESTS
 
 if ENABLE_OPENSSL
 TESTS += $(TESTS_OSSL_OPENSSL)

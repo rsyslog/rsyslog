@@ -83,7 +83,7 @@ void ocsp_cache_cleanup(void);
 rsRetVal net_ossl_chkpeername(net_ossl_t *pThis, X509 *certpeer, uchar *fromHostIP);
 
 #ifdef ENABLE_WOLFSSL
-static rsRetVal net_ossl_wolfssl_enable_leaf_crl(SSL_CTX *ctx, const char *crlFile) {
+static rsRetVal net_ossl_wolfssl_enable_chain_crl(SSL_CTX *ctx, const char *crlFile) {
     WOLFSSL_CERT_MANAGER *cm;
     DEFiRet;
 
@@ -95,12 +95,12 @@ static rsRetVal net_ossl_wolfssl_enable_leaf_crl(SSL_CTX *ctx, const char *crlFi
 
     /* wolfSSL_X509_STORE_add_crl enables chain-wide CRL checks, while the
      * DER loader does not enable CRL checks at all. Normalize both paths to
-     * OpenSSL's X509_V_FLAG_CRL_CHECK behavior: verify the leaf certificate. */
+     * check the chain consistently. */
     if (wolfSSL_CertManagerDisableCRL(cm) != WOLFSSL_SUCCESS) {
         LogError(0, RS_RET_CRL_INVALID, "wolfSSL: CRL checking could not be reset for CRL '%s'", crlFile);
         ABORT_FINALIZE(RS_RET_CRL_INVALID);
     }
-    if (wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK) != WOLFSSL_SUCCESS) {
+    if (wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECKALL) != WOLFSSL_SUCCESS) {
         LogError(0, RS_RET_CRL_INVALID, "wolfSSL: CRL checking could not be enabled for CRL '%s'", crlFile);
         ABORT_FINALIZE(RS_RET_CRL_INVALID);
     }
@@ -579,7 +579,7 @@ static rsRetVal net_ossl_osslCtxInit(net_ossl_t *pThis, const SSL_METHOD *method
             }
             loaded = 1;
         }
-        CHKiRet(net_ossl_wolfssl_enable_leaf_crl(pThis->ctx, crlFile));
+        CHKiRet(net_ossl_wolfssl_enable_chain_crl(pThis->ctx, crlFile));
         dbgprintf("osslCtxInit: loaded %d CRL(s) from '%s' into wolfSSL CertManager\n", loaded, crlFile);
 #elif OPENSSL_VERSION_NUMBER >= 0x30000000L && !defined(LIBRESSL_VERSION_NUMBER)
         // Get X509_STORE reference
@@ -593,47 +593,18 @@ static rsRetVal net_ossl_osslCtxInit(net_ossl_t *pThis, const SSL_METHOD *method
             net_ossl_lastOpenSSLErrorMsg(NULL, 0, NULL, LOG_ERR, "osslCtxInit", "X509_STORE_load_file");
             ABORT_FINALIZE(RS_RET_CRL_INVALID);
         }
-        X509_STORE_set_flags(store, X509_V_FLAG_CRL_CHECK);
+        if (X509_STORE_set_flags(store, X509_V_FLAG_CRL_CHECK | X509_V_FLAG_CRL_CHECK_ALL) != 1)
+            ABORT_FINALIZE(RS_RET_CRL_INVALID);
 #else
     #if OPENSSL_VERSION_NUMBER >= 0x10002000L
-        // Get X509_STORE reference
         X509_STORE *store = SSL_CTX_get_cert_store(pThis->ctx);
-        // Load the CRL PEM file
-        FILE *fp = fopen(crlFile, "r");
-        if (fp == NULL) {
-            LogError(0, RS_RET_CRL_MISSING,
-                     "Error: CRL could not be accessed. "
-                     "Check at least: 1) file path is correct, 2) file exist, "
-                     "3) permissions are correct, 4) file content is correct. "
-                     "OpenSSL error info may follow in next messages");
-            net_ossl_lastOpenSSLErrorMsg(NULL, 0, NULL, LOG_ERR, "osslCtxInit", "fopen");
-            ABORT_FINALIZE(RS_RET_CRL_MISSING);
-        }
-        X509_CRL *crl = PEM_read_X509_CRL(fp, NULL, NULL, NULL);
-        fclose(fp);
-        if (crl == NULL) {
-            LogError(0, RS_RET_CRL_INVALID,
-                     "Error: Unable to read CRL."
-                     "OpenSSL error info may follow in next messages");
-            net_ossl_lastOpenSSLErrorMsg(NULL, 0, NULL, LOG_ERR, "osslCtxInit", "PEM_read_X509_CRL");
+        /* Load all PEM blocks so each issuer can supply its own list. */
+        X509_LOOKUP *lookup = X509_STORE_add_lookup(store, X509_LOOKUP_file());
+        if (lookup == NULL || X509_load_crl_file(lookup, crlFile, X509_FILETYPE_PEM) <= 0 ||
+            X509_STORE_set_flags(store, X509_V_FLAG_CRL_CHECK | X509_V_FLAG_CRL_CHECK_ALL) != 1) {
+            LogError(0, RS_RET_CRL_INVALID, "Unable to load certificate revocation lists from '%s'", crlFile);
             ABORT_FINALIZE(RS_RET_CRL_INVALID);
         }
-        // Add the CRL to the X509_STORE
-        if (!X509_STORE_add_crl(store, crl)) {
-            LogError(0, RS_RET_CRL_INVALID,
-                     "Error: Unable to add CRL to store."
-                     "OpenSSL error info may follow in next messages");
-            net_ossl_lastOpenSSLErrorMsg(NULL, 0, NULL, LOG_ERR, "osslCtxInit", "X509_STORE_add_crl");
-            X509_CRL_free(crl);
-            ABORT_FINALIZE(RS_RET_CRL_INVALID);
-        }
-        // Set the X509_STORE to the SSL_CTX
-        // SSL_CTX_set_cert_store(pThis->ctx, store);
-        // Enable CRL checking
-        X509_VERIFY_PARAM *param = X509_VERIFY_PARAM_new();
-        X509_VERIFY_PARAM_set_flags(param, X509_V_FLAG_CRL_CHECK);
-        SSL_CTX_set1_param(pThis->ctx, param);
-        X509_VERIFY_PARAM_free(param);
     #else
         LogError(0, RS_RET_SYS_ERR,
                  "Warning: TLS library does not support X509_STORE_load_file"
@@ -2383,6 +2354,11 @@ int net_ossl_verify_callback(int status, X509_STORE_CTX *store) {
                            "certificate expired",
                            depth, szdbgdata1, szdbgdata2, err, X509_verify_cert_error_string(err), fromHost);
                 }
+            } else if (err == X509_V_ERR_UNABLE_TO_GET_CRL && depth > 0) {
+                /* A leaf CRL remains mandatory. Higher issuer lists may be
+                 * absent, but any list supplied must pass validation. */
+                X509_STORE_CTX_set_error(store, X509_V_OK);
+                status = 1;
             } else if (err == X509_V_ERR_CERT_REVOKED) {
                 LogMsg(0, RS_RET_CERT_REVOKED, LOG_ERR,
                        "Certificate REVOKED at depth: %d \n\t"
