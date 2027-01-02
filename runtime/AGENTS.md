@@ -245,6 +245,9 @@ collection, and process orchestration).
   JSON reports with 50000 counters finish in time (python3).
 - `tests/stats-prometheus-ctr-destruct.sh` and its YAML companion:
   `statsobj.c`: the Prometheus renderer uses no counter destructed meanwhile.
+- `tests/segmented-diskqueue-invalid-header-halt.sh`: `segdisk_store.c`: the
+  reader halts once at a segment with an invalid header, keeps the backlog
+  files, and delivers everything after an offline `rsyslog-segqueue` repair.
 - `tests/segmented-da-oversize-record.sh`: `queue.c`: a message too large for a
   segmentedDisk record cannot block the shutdown.
 - `tests/sndrcv_tls_gtls_certless_verifydepth.sh` and its YAML companion:

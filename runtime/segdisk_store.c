@@ -103,6 +103,7 @@ struct segdisk_store_s {
     uint64_t read_segment_id;
     int64_t read_offset;
     segdisk_segment_t *read_segment;
+    uint64_t read_halted_segment; /* nonzero: reader stopped at this segment, see segdiskStoreDequeueBatch() */
     segdisk_segment_t *active;
     segdisk_batch_ctx_t *pending_head;
     segdisk_batch_ctx_t *pending_tail;
@@ -1401,6 +1402,9 @@ rsRetVal segdiskStoreAppend(segdisk_store_t *s, smsg_t *msg, sbool internal, int
 
 sbool segdiskStoreMayHaveData(const segdisk_store_t *s) {
     if (s == NULL) return 0;
+    /* A halted reader has left records behind. The store must stay
+     * non-empty, so that neither shutdown nor idle cleanup removes it. */
+    if (s->read_halted_segment != 0) return 1;
     if (s->delete_first != 0) return 1;
     if (s->read_segment != NULL && s->read_offset < s->read_segment->data_end) return 1;
     if (s->read_segment == NULL && s->read_segment_id != 0 && s->read_segment_id <= s->last_data_segment) return 1;
@@ -1428,6 +1432,7 @@ rsRetVal segdiskStoreDequeueBatch(segdisk_store_t *s, batch_t *batch, int max, i
                      s->queue_name);
         if (s->delete_first != 0) return RS_RET_RETRY;
     }
+    if (s->read_halted_segment != 0) return RS_RET_NO_DATA;
     segdisk_batch_ctx_t *ctx = calloc(1, sizeof(*ctx));
     if (ctx == NULL) return RS_RET_OUT_OF_MEMORY;
     ctx->sequence = s->next_batch_sequence++;
@@ -1460,6 +1465,27 @@ rsRetVal segdiskStoreDequeueBatch(segdisk_store_t *s, batch_t *batch, int max, i
                     ++s->read_segment_id;
                     s->read_offset = SEG_HDR_LEN;
                     continue;
+                }
+                if (r == RS_RET_INVALID_VALUE) {
+                    /* The file is there, but its header or footer is not
+                     * valid. It may still hold records that only the offline
+                     * tool can recover, and skipping it would hand them to
+                     * the segment cleanup. Returning the error would make the
+                     * worker call again at once, without end. So the reader
+                     * stops here: it reports the segment once and from now
+                     * on has no data for the worker, which then waits like
+                     * on an empty queue. Records dequeued earlier in this
+                     * call are still returned. The halt lasts until rsyslog
+                     * is restarted. */
+                    s->read_halted_segment = s->read_segment_id;
+                    ++s->stats.corruption_segments;
+                    LogError(0, RS_RET_INVALID_VALUE,
+                             "%s: segmentedDisk segment %" PRIu64
+                             " has invalid metadata; reading from this queue is halted so that no record is "
+                             "skipped, and no queue file is removed. Stop rsyslog, repair the queue directory "
+                             "with rsyslog-segqueue and start rsyslog again",
+                             s->queue_name, s->read_segment_id);
+                    break;
                 }
                 if (r != RS_RET_OK) {
                     free(ctx);

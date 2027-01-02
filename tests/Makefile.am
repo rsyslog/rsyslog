@@ -302,6 +302,7 @@ TESTS_SEGMENTED_DISK_QUEUE = \
 	segmented-diskqueue-empty-dir.sh \
 	segmented-diskqueue-v1-state.sh \
 	segmented-diskqueue-missing-segment.sh \
+	segmented-diskqueue-invalid-header-halt.sh \
 	segmented-diskqueue-multiple-recovery.sh \
 	segmented-diskqueue-recovery-budget.sh \
 	segmented-diskqueue-multiworker-frontier.sh \

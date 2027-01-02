@@ -288,6 +288,17 @@ record in the segment. A damaged tail of an active segment is recovered lazily.
 Missing or invalid state is not reconstructed automatically; the queue fails
 fast with an offline-recovery diagnostic.
 
+A segment whose header is invalid, or a sealed segment whose footer is invalid,
+is not skipped, because it may hold records that only the offline tool can
+recover. When dequeue reaches such a segment, the queue reports it once, counts
+it in ``corruption.segments`` and stops reading. No queue file is removed. New
+messages are still accepted until the configured queue limits apply, but nothing
+behind the damaged segment is delivered. To continue, stop rsyslog, repair the
+queue directory with :doc:`../reference/tools/rsyslog-segqueue` and start
+rsyslog again. The one exception is an unsealed segment file that ends inside
+its header: it was created by a crash before the header reached the disk,
+cannot hold a record, and is passed over with a warning.
+
 Queue statistics add ``disk.usage``, ``segments``, ``checkpoints``,
 ``replayed``, ``corruption.events``, ``corruption.bytes``,
 ``corruption.records``, ``corruption.segments``, ``retry.overage.bytes``,
