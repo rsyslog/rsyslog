@@ -83,6 +83,7 @@
 #include "ratelimit.h"
 #include "statsobj.h"
 #include "datetime.h"
+#include "atomic.h"
 
 MODULE_TYPE_OUTPUT;
 MODULE_TYPE_NOKEEP;
@@ -142,6 +143,7 @@ typedef struct _instanceData {
     char *networkNamespace;
     int originalNamespace;
     int iRebindInterval; /* rebind interval */
+    sbool bRebindOnHup; /* drop connections/sockets and re-resolve targets after HUP? */
     sbool bKeepAlive;
     int iKeepAliveIntvl;
     int iKeepAliveProbes;
@@ -238,6 +240,7 @@ typedef struct wrkrInstanceData {
     instanceData *pData;
     targetData_t *target;
     int nXmit; /* number of transmissions since last (re-)bind */
+    int rebindPending; /* atomic: HUP asked for a rebind (rebindOnHup) */
     unsigned actualTarget;
     unsigned wrkrID; /* an internal monotonically increasing id for correlating worker messages */
 } wrkrInstanceData_t;
@@ -293,6 +296,7 @@ static struct cnfparamdescr actpdescr[] = {
     {"ipfreebind", eCmdHdlrInt, 0},
     {"maxerrormessages", eCmdHdlrInt, CNFPARAM_DEPRECATED},
     {"rebindinterval", eCmdHdlrInt, 0},
+    {"rebindonhup", eCmdHdlrBinary, 0},
     {"keepalive", eCmdHdlrBinary, 0},
     {"keepalive.probes", eCmdHdlrNonNegInt, 0},
     {"keepalive.time", eCmdHdlrNonNegInt, 0},
@@ -2223,6 +2227,17 @@ BEGINcommitTransaction
         LogMsg(0, RS_RET_PARAM_ERROR, LOG_WARNING, "omfwd: dropped connections due to configured rebind interval");
     }
 
+    /* A HUP only flags the request, see doHUPWrkr. It is served here, on the
+     * worker that owns the connections, in the same way as a rebind by interval.
+     */
+    if (PREFER_LOAD_INT(&pWrkrData->rebindPending)) {
+        PREFER_STORE_INT(&pWrkrData->rebindPending, 0);
+        pWrkrData->nXmit = 0;
+        DestructInstanceData(pWrkrData, 1);
+        LogMsg(0, NO_ERRCODE, LOG_INFO, "omfwd: [wrkr %u] dropped connections to %s:%s after HUP, reconnecting",
+               pWrkrData->wrkrID, pWrkrData->pData->target_name[0], pWrkrData->pData->ports[0]);
+    }
+
     CHKiRet(poolTryResume(pWrkrData));
     countActiveTargets(pWrkrData);
 
@@ -2511,6 +2526,7 @@ static void setInstParamDefaults(instanceData *pData) {
     pData->pszStrmDrvrKeyFile = NULL;
     pData->pszStrmDrvrCertFile = NULL;
     pData->iRebindInterval = 0;
+    pData->bRebindOnHup = 0;
     pData->bKeepAlive = 0;
     pData->iKeepAliveProbes = 0;
     pData->iKeepAliveIntvl = 0;
@@ -2755,6 +2771,8 @@ BEGINnewActInst
             }
         } else if (!strcmp(actpblk.descr[i].name, "rebindinterval")) {
             pData->iRebindInterval = (int)pvals[i].val.d.n;
+        } else if (!strcmp(actpblk.descr[i].name, "rebindonhup")) {
+            pData->bRebindOnHup = (sbool)pvals[i].val.d.n;
         } else if (!strcmp(actpblk.descr[i].name, "keepalive")) {
             pData->bKeepAlive = (int)pvals[i].val.d.n;
         } else if (!strcmp(actpblk.descr[i].name, "keepalive.probes")) {
@@ -3304,6 +3322,16 @@ static void freeConfigVars(void) {
 }
 
 
+BEGINdoHUPWrkr
+    CODESTARTdoHUPWrkr;
+    if (pWrkrData->pData->bRebindOnHup) {
+        /* The worker may be sending right now: only flag the rebind, the
+         * worker does it at the start of its next transaction. */
+        PREFER_STORE_INT(&pWrkrData->rebindPending, 1);
+    }
+ENDdoHUPWrkr
+
+
 BEGINmodExit
     CODESTARTmodExit;
     /* release what we no longer need */
@@ -3335,6 +3363,7 @@ BEGINqueryEtryPt
     CODEqueryEtryPt_STD_CONF2_QUERIES;
     CODEqueryEtryPt_STD_CONF2_setModCnf_QUERIES;
     CODEqueryEtryPt_STD_CONF2_OMOD_QUERIES;
+    CODEqueryEtryPt_doHUPWrkr;
 ENDqueryEtryPt
 
 
