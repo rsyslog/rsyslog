@@ -630,6 +630,33 @@ static rsRetVal create_active(segdisk_store_t *s) {
         free_segment(&seg);
         return r;
     }
+    /* Record that the file exists before it takes a record. Recovery tells a
+     * reservation whose file was never created from a segment that was lost
+     * by this: only the latter is named as the writer segment. The write is
+     * synced only with sync_files, like the records it covers. */
+    const uint64_t old_writer_segment = s->persisted_writer_segment;
+    const int64_t old_writer_end = s->persisted_writer_end;
+    const uint64_t old_writer_sequence = s->persisted_writer_sequence;
+    const uint64_t old_writer_count = s->persisted_writer_count;
+    s->persisted_writer_segment = seg->id;
+    s->persisted_writer_end = SEG_HDR_LEN;
+    s->persisted_writer_sequence = 0;
+    s->persisted_writer_count = 0;
+    r = write_state(s, 0, 1);
+    if (r != RS_RET_OK) {
+        s->persisted_writer_segment = old_writer_segment;
+        s->persisted_writer_end = old_writer_end;
+        s->persisted_writer_sequence = old_writer_sequence;
+        s->persisted_writer_count = old_writer_count;
+        close(fd);
+        unlink(seg->path);
+        s->active_segment = 0;
+        s->first_live_segment = old_first_live;
+        --s->stats.segments;
+        s->stats.bytes -= SEG_HDR_LEN;
+        free_segment(&seg);
+        return r;
+    }
     test_fault(s, SEGDISK_TEST_FAULT_SEGMENT_CREATED);
     s->active = seg;
     s->active_fd = fd;
@@ -1112,6 +1139,59 @@ static rsRetVal advance_completed(segdisk_store_t *s) {
     return RS_RET_OK;
 }
 
+/* A crash between reservation publication and file creation leaves a
+ * segment ID that is consumed but has no file. Later segments get higher IDs,
+ * so the lazy reader would meet the gap and report a lost segment although
+ * nothing was lost. Fill the gap with a sealed segment that holds no record.
+ * The file is written under a name the store never reads and then renamed,
+ * so a second crash cannot leave a truncated segment behind. */
+static rsRetVal create_placeholder_segment(segdisk_store_t *s, const uint64_t id) {
+    char *tmp = segment_path(s, id, "tmp");
+    char *sealed = segment_path(s, id, "seg");
+    if (tmp == NULL || sealed == NULL) {
+        free(tmp);
+        free(sealed);
+        return RS_RET_OUT_OF_MEMORY;
+    }
+    unsigned char b[FOOT_LEN] = {0};
+    memcpy(b, FOOT_MAGIC, 8);
+    put64(b + 8, id);
+    put64(b + 16, 1);
+    put32(b + 44, segdiskCrc32c(b, 44));
+    rsRetVal r = RS_RET_OK;
+    const int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (fd < 0) {
+        r = RS_RET_IO_ERROR;
+    } else {
+        r = write_segment_header(s, fd, id);
+        if (r == RS_RET_OK) r = write_full(fd, b, sizeof(b));
+        if (r == RS_RET_OK && s->cfg.sync_files && sync_file_data(fd) != 0) r = RS_RET_IO_ERROR;
+        if (close(fd) != 0 && r == RS_RET_OK) r = RS_RET_IO_ERROR;
+        if (r == RS_RET_OK && rename(tmp, sealed) != 0) r = RS_RET_IO_ERROR;
+        if (r != RS_RET_OK) unlink(tmp);
+    }
+    /* A placeholder whose directory entry may not be durable is not kept:
+     * the caller then falls back to treating the reservation as not live. */
+    if (r == RS_RET_OK && s->cfg.sync_files && sync_dir(s) != RS_RET_OK) {
+        unlink(sealed);
+        r = RS_RET_IO_ERROR;
+    }
+    free(tmp);
+    free(sealed);
+    return r;
+}
+
+/* The durable state shows whether the file of a reserved segment ever
+ * existed: create_active() names the segment as the writer segment as soon as
+ * the file is there and before it takes a record, and the data and commit
+ * frontiers name the segments that were written and read. Only an ID that
+ * none of them mentions is a reservation that was never used. */
+static sbool reservation_is_unused(const segdisk_store_t *s, const uint64_t id) {
+    if (s->persisted_writer_segment == id) return 0;
+    if (s->committed_segment == id) return 0;
+    return s->last_data_segment < id;
+}
+
 static rsRetVal prepare_existing_active(segdisk_store_t *s) {
     if (s->active_segment == 0) return RS_RET_OK;
     const int64_t accounted_bytes =
@@ -1177,11 +1257,24 @@ static rsRetVal prepare_existing_active(segdisk_store_t *s) {
         if (r == RS_RET_OK && s->last_data_segment < s->active_segment) s->last_data_segment = s->active_segment;
     }
     if (r == RS_RET_FILE_NOT_FOUND) {
-        if (s->stats.segments > 0) --s->stats.segments;
-        if (s->stats.bytes >= accounted_bytes) s->stats.bytes -= accounted_bytes;
         /* Reservation publication can survive a crash before file creation.
-         * The ID remains consumed, but the nonexistent segment is not live. */
-        if (s->first_live_segment == s->active_segment) s->first_live_segment = 0;
+         * The ID remains consumed. If older segments are live, the ID lies
+         * inside the range the reader will walk, so it gets an empty sealed
+         * segment, but only if the state shows that it never held data. A
+         * segment that had data and is gone stays a gap, so that the reader
+         * reports the loss. In that case, and if no older segment is live or
+         * the placeholder cannot be written, the nonexistent segment is not
+         * live. */
+        if (s->first_live_segment != 0 && s->first_live_segment != s->active_segment &&
+            reservation_is_unused(s, s->active_segment) &&
+            create_placeholder_segment(s, s->active_segment) == RS_RET_OK) {
+            s->stats.bytes += (int64_t)(SEG_HDR_LEN + FOOT_LEN) - accounted_bytes;
+            if (s->stats.bytes < 0) s->stats.bytes = 0;
+        } else {
+            if (s->stats.segments > 0) --s->stats.segments;
+            if (s->stats.bytes >= accounted_bytes) s->stats.bytes -= accounted_bytes;
+            if (s->first_live_segment == s->active_segment) s->first_live_segment = 0;
+        }
         r = RS_RET_OK;
     } else if (r == RS_RET_OK && actual_bytes >= 0) {
         s->stats.bytes += actual_bytes - accounted_bytes;

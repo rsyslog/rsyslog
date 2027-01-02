@@ -234,6 +234,8 @@ collection, and process orchestration).
   (prlimit).
 - `tests/segmented-diskqueue-append-failure.sh` and its YAML companion:
   `segdisk_store.c`: a failed append leaves no partial record (prlimit).
+- `tests/segmented-diskqueue-lost-active-segment.sh`: `segdisk_store.c`: the
+  loss of the active segment is reported even before a checkpoint covers it.
 - `tests/segmented-diskqueue-torn-tail.sh` and its YAML companion:
   `segdisk_store.c`: the payload of a torn record is not searched for records.
 - `tests/rscript-function-input-bounds.sh`: `grammar/rainerscript.c`:
