@@ -117,6 +117,9 @@ if ($msg contains "msgnum:") and not ($msg contains "msgnum:00000099:") and not 
   searchIndex="localq" retryfailures="on" retryruleset="es_retry" maxbytes="'$maxbytes'" indextimeout="5000")
 '
 startup
+# Startup internal messages that are still pending when ID99 blocks the
+# dedicated worker would stay in the backend and shift the exact inventory.
+localq_wait_startup_drained "$STATSFILE" "main Q.local"
 injectmsg 99 1
 wait_file_lines "$BE_ENTRY" 1
 tcpflood -m1 -i98
