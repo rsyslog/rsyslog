@@ -688,6 +688,9 @@ rsRetVal gtlsRecordRecv(nsd_gtls_t *const pThis, unsigned int *nextIODirection) 
     lenRcvd = gnutls_record_recv(pThis->sess, pThis->pszRcvBuf, NSD_GTLS_MAX_RCVBUF);
     if (lenRcvd >= 0) {
         DBGPRINTF("gtlsRecordRecv: gnutls_record_recv received %zd bytes\n", lenRcvd);
+        /* An earlier receive that had to wait is done. Otherwise Send() would try to
+         * finish it first and not write until the peer sends more data. */
+        pThis->rtryCall = gtlsRtry_None;
         pThis->lenRcvBuf = lenRcvd;
         pThis->ptrRcvBuf = 0;
 

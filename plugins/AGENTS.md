@@ -223,7 +223,8 @@ the original client payload.
 `tests/imbeats-tls-ack-stall.sh` (run with
 `make check TESTS=imbeats-tls-ack-stall.sh`, or directly via
 `./tests/imbeats-tls-ack-stall.sh`) checks that a TLS client which never reads
-its acknowledgements does not block other clients on the same worker. It covers
+its acknowledgements does not block other clients on the same worker, and that
+a client gets the acknowledgements of several windows on one connection. It covers
 the `Send()` functions of `nsd_ossl.c` and `nsd_gtls.c` and needs a build with
 imbeats, OpenSSL and GnuTLS, plus Python 3.
 

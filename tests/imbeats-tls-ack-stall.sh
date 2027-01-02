@@ -10,9 +10,12 @@
 ## Setup/stimulus: client A uses a tiny receive buffer, pipelines one-event
 ## windows and never reads the ACKs, until its own sends block for 3 s (the
 ## server has stopped reading it because its ACK write stalls).
-## Oracle: client B then sends one window to the same input and must get its
-## ACK within 10 s. Before the fix the single worker spins in Send() for
-## client A and client B never gets an ACK.
+## Oracle: client B then sends three windows to the same input, one after the
+## other on one connection, and must get each ACK within 10 s. Before the fix
+## the single worker spins in Send() for client A and client B never gets an
+## ACK. The second and third window check that the driver forgets that it had to
+## wait for the data: otherwise it tries to read before it writes the ACK,
+## while the client waits for the ACK and sends nothing.
 . ${srcdir:=.}/diag.sh init
 check_command_available python3
 
@@ -78,18 +81,19 @@ else:
 with socket.create_connection(("127.0.0.1", port), timeout=10) as raw_b:
     raw_b.settimeout(10)
     with ctx.wrap_socket(raw_b, server_hostname="localhost") as tls_b:
-        tls_b.sendall(window("second-client-" + drv))
-        ack = b""
-        try:
-            while len(ack) < 6:
-                part = tls_b.recv(6 - len(ack))
-                if not part:
-                    raise SystemExit(drv + ": connection closed before ACK")
-                ack += part
-        except (socket.timeout, TimeoutError):
-            raise SystemExit(drv + ": second client got no ACK within 10 s; worker blocked by stalled ACK write")
-        if ack != b"2A" + struct.pack(">I", 1):
-            raise SystemExit(drv + ": unexpected ACK " + ack.hex())
+        for num in range(1, 4):
+            tls_b.sendall(window("second-client-%s-%d" % (drv, num)))
+            ack = b""
+            try:
+                while len(ack) < 6:
+                    part = tls_b.recv(6 - len(ack))
+                    if not part:
+                        raise SystemExit("%s: connection closed before ACK %d" % (drv, num))
+                    ack += part
+            except (socket.timeout, TimeoutError):
+                raise SystemExit("%s: second client got no ACK for window %d within 10 s" % (drv, num))
+            if ack != b"2A" + struct.pack(">I", 1):
+                raise SystemExit(drv + ": unexpected ACK " + ack.hex())
 raw_a.close()
 print(drv + ": second client ACKed after %d stalled chunks" % sent)
 PY
@@ -100,6 +104,6 @@ done
 
 shutdown_when_empty
 wait_shutdown
-content_check "second-client-ossl"
-content_check "second-client-gtls"
+content_check "second-client-ossl-3"
+content_check "second-client-gtls-3"
 exit_test

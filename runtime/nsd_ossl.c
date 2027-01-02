@@ -268,6 +268,10 @@ rsRetVal osslRecordRecv(nsd_ossl_t *pThis, unsigned *const nextIODirection) {
     lenRcvd = SSL_read(pThis->pNetOssl->ssl, pThis->pszRcvBuf, NSD_OSSL_MAX_RCVBUF);
     if (lenRcvd > 0) {
         DBGPRINTF("osslRecordRecv: SSL_read received %zd bytes\n", lenRcvd);
+        /* An earlier receive that had to wait is done. Otherwise Send() would try to
+         * finish it first and not write until the peer sends more data. */
+        pThis->rtryCall = osslRtry_None;
+        pThis->rtryOsslErr = SSL_ERROR_NONE;
         pThis->lenRcvBuf = lenRcvd;
         pThis->ptrRcvBuf = 0;
 
