@@ -1767,16 +1767,27 @@ finalize_it:
 /****************************************** --END-- TCP SUPPORT FUNCTIONS ***********************************/
 
 
+/* set all legacy $... settings to their defaults. Called at module load and
+ * at the start of every config load, so that no setting is carried over from
+ * one config into the next (config reload).
+ */
 static void initConfigSettings(void) {
+    cs.bKeepAlive = 0;
+    cs.iKeepAliveIntvl = 0;
+    cs.iKeepAliveProbes = 0;
+    cs.iKeepAliveTime = 0;
     cs.bEmitMsgOnClose = 0;
     cs.bEmitMsgOnOpen = 0;
     cs.wrkrMax = DFLT_wrkrMax;
     cs.bSuppOctetFram = 1;
     cs.iAddtlFrameDelim = TCPSRV_NO_ADDTL_DELIMITER;
     cs.maxFrameSize = 200000;
+    cs.iTCPSessMax = 0;
+    free(cs.pszInputName);
     cs.pszInputName = NULL;
+    free(cs.pszBindRuleset);
     cs.pszBindRuleset = NULL;
-    cs.pszInputName = NULL;
+    free(cs.lstnIP);
     cs.lstnIP = NULL;
 }
 
@@ -2215,7 +2226,10 @@ static rsRetVal addListner(modConfData_t __attribute__((unused)) * modConf, inst
     pSrv->iAddtlFrameDelim = inst->iAddtlFrameDelim;
     pSrv->multiLine = inst->multiLine;
     pSrv->socketBacklog = inst->socketBacklog;
+    /* the listener owns the name from here on; a config that is never
+     * activated (config reload) frees it with its instances */
     pSrv->pszLstnPortFileName = inst->pszLstnPortFileName;
+    inst->pszLstnPortFileName = NULL;
     pSrv->maxFrameSize = inst->maxFrameSize;
     pSrv->max_message_size = inst->max_message_size;
     if (inst->max_message_size > glbl.GetMaxLine(runConf)) {
@@ -2931,8 +2945,10 @@ BEGINendCnfLoad
     /* free legacy config vars */
     free(cs.pszInputName);
     free(cs.lstnIP);
+    free(cs.pszBindRuleset);
     cs.pszInputName = NULL;
     cs.lstnIP = NULL;
+    cs.pszBindRuleset = NULL;
 ENDendCnfLoad
 
 
@@ -3018,6 +3034,7 @@ BEGINfreeCnf
     CODESTARTfreeCnf;
     for (inst = pModConf->root; inst != NULL;) {
         free(inst->pszBindPort);
+        free(inst->pszLstnPortFileName);
         free(inst->pszBindPath);
         free(inst->pszBindAddr);
         free(inst->pszBindRuleset);
@@ -3158,6 +3175,7 @@ static rsRetVal resetConfigVariables(uchar __attribute__((unused)) * pp, void __
 BEGINisCompatibleWithFeature
     CODESTARTisCompatibleWithFeature;
     if (eFeat == sFEATURENonCancelInputTermination) iRet = RS_RET_OK;
+    if (eFeat == sFEATURERepeatableConfigLoad) iRet = RS_RET_OK;
 ENDisCompatibleWithFeature
 
 

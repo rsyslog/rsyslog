@@ -173,6 +173,7 @@ ENDmodExit
 BEGINisCompatibleWithFeature
     CODESTARTisCompatibleWithFeature;
     if (eFeat == sFEATURENonCancelInputTermination) iRet = RS_RET_OK;
+    if (eFeat == sFEATURERepeatableConfigLoad) iRet = RS_RET_OK;
 ENDisCompatibleWithFeature
 
 #ifdef OS_LINUX
@@ -727,23 +728,25 @@ ENDactivateCnf
 
 BEGINfreeCnf
     CODESTARTfreeCnf;
-    if (runModConf->logfd != -1) close(runModConf->logfd);
-    free(runModConf->logfile);
-    free(runModConf->pszBindRuleset);
+    /* frees the config handed in: the running one at shutdown, or one that
+     * was loaded but never activated (config reload) */
+    if (pModConf->logfd != -1) close(pModConf->logfd);
+    free(pModConf->logfile);
+    free(pModConf->pszBindRuleset);
 #ifdef ENABLE_IMPSTATS_PUSH
     /* Cleanup push configuration */
-    free(runModConf->pushConfig.url);
-    free(runModConf->pushConfig.labelJob);
-    free(runModConf->pushConfig.labelInstanceValue);
-    free(runModConf->pushConfig.tlsCaFile);
-    free(runModConf->pushConfig.tlsCertFile);
-    free(runModConf->pushConfig.tlsKeyFile);
-    if (runModConf->pushConfig.labels) {
+    free(pModConf->pushConfig.url);
+    free(pModConf->pushConfig.labelJob);
+    free(pModConf->pushConfig.labelInstanceValue);
+    free(pModConf->pushConfig.tlsCaFile);
+    free(pModConf->pushConfig.tlsCertFile);
+    free(pModConf->pushConfig.tlsKeyFile);
+    if (pModConf->pushConfig.labels) {
         size_t i;
-        for (i = 0; i < runModConf->pushConfig.nLabels; i++) {
-            free(runModConf->pushConfig.labels[i]);
+        for (i = 0; i < pModConf->pushConfig.nLabels; i++) {
+            free(pModConf->pushConfig.labels[i]);
         }
-        free(runModConf->pushConfig.labels);
+        free(pModConf->pushConfig.labels);
     }
 #endif
 ENDfreeCnf

@@ -338,7 +338,6 @@ struct modConfData_s {
 };
 static modConfData_t *loadModConf = NULL; /* modConf ptr to use for the current load process */
 static modConfData_t *runModConf = NULL; /* modConf ptr to use for run process */
-static modConfData_t *currModConf = NULL; /* modConf ptr to CURRENT mod conf (run or load) */
 
 
 #ifdef HAVE_INOTIFY_INIT
@@ -450,13 +449,12 @@ static uchar *ATTR_NONNULL(1, 2)
 }
 
 
-static const uchar *getStateFileDir(void) {
+static const uchar *ATTR_NONNULL() getStateFileDir(const modConfData_t *const modConf) {
     const uchar *wrkdir;
-    assert(currModConf != NULL);
-    if (currModConf->stateFileDirectory == NULL) {
-        wrkdir = glblGetWorkDirRaw(currModConf->pConf);
+    if (modConf->stateFileDirectory == NULL) {
+        wrkdir = glblGetWorkDirRaw(modConf->pConf);
     } else {
-        wrkdir = currModConf->stateFileDirectory;
+        wrkdir = modConf->stateFileDirectory;
     }
     return (wrkdir);
 }
@@ -1487,8 +1485,10 @@ static int ATTR_NONNULL() getFullStateFileName(const uchar *const pszstatefile,
     int lenout;
     const uchar *pszstatedir;
 
-    /* Get Raw Workdir, if it is NULL we need to propper handle it */
-    pszstatedir = getStateFileDir();
+    /* Get Raw Workdir, if it is NULL we need to propper handle it. State
+     * files are only handled while the input runs, so this is the running
+     * config, never one that is being loaded (config reload). */
+    pszstatedir = getStateFileDir(runModConf);
 
     /* Construct file name */
     lenout = snprintf((char *)pszout, ilenout, "%s/%s%s%s", (char *)(pszstatedir == NULL ? "." : (char *)pszstatedir),
@@ -2381,7 +2381,6 @@ ENDnewInpInst
 BEGINbeginCnfLoad
     CODESTARTbeginCnfLoad;
     loadModConf = pModConf;
-    currModConf = pModConf;
     pModConf->pConf = pConf;
     /* init our settings */
     loadModConf->opMode = OPMODE_POLLING;
@@ -2404,6 +2403,10 @@ BEGINbeginCnfLoad
     cs.pszFileName = NULL;
     cs.pszFileTag = NULL;
     cs.pszStateFile = NULL;
+    /* sticky across monitors of one config, but not from one config into
+     * the next (config reload) */
+    free(cs.pszBindRuleset);
+    cs.pszBindRuleset = NULL;
     cs.iPollInterval = DFLT_PollInterval;
     cs.iPersistStateInterval = 0;
     cs.iFacility = 128;
@@ -2520,13 +2523,18 @@ BEGINendCnfLoad
     free(cs.pszFileName);
     free(cs.pszFileTag);
     free(cs.pszStateFile);
+    free(cs.pszBindRuleset);
+    cs.pszFileName = NULL;
+    cs.pszFileTag = NULL;
+    cs.pszStateFile = NULL;
+    cs.pszBindRuleset = NULL;
 ENDendCnfLoad
 
 
 BEGINcheckCnf
     instanceConf_t *inst;
     CODESTARTcheckCnf;
-    if (getStateFileDir() == NULL) {
+    if (getStateFileDir(pModConf) == NULL) {
         /* this intentionally is an error message */
         LogError(0, RS_RET_NO_WRKDIR_SET,
                  "imfile: no working or state file directory set, imfile will create "
@@ -2553,7 +2561,6 @@ BEGINactivateCnf
     instanceConf_t *inst;
     CODESTARTactivateCnf;
     runModConf = pModConf;
-    currModConf = pModConf;
     if (runModConf->root == NULL) {
         LogError(0, NO_ERRCODE,
                  "imfile: no file monitors configured, "
@@ -3315,6 +3322,7 @@ ENDafterRun
 BEGINisCompatibleWithFeature
     CODESTARTisCompatibleWithFeature;
     if (eFeat == sFEATURENonCancelInputTermination) iRet = RS_RET_OK;
+    if (eFeat == sFEATURERepeatableConfigLoad) iRet = RS_RET_OK;
 ENDisCompatibleWithFeature
 
 

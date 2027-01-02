@@ -1208,21 +1208,26 @@ rsRetVal logmsgInternal(int iErr, const syslog_pri_t pri, const uchar *const msg
      * permits us to process unmodified config files which otherwise contain a
      * supressor statement.
      */
-    int emit_to_stderr = (ourConf == NULL) ? 1 : (ourConf->globals.bErrMsgToStderr || ourConf->globals.bAllMsgToStderr);
+    /* while a detached config is loaded on this thread (config reload), its
+     * own stderr settings and message budget apply, as they do for the config
+     * of the first load; the budget of the running config stays untouched */
+    rsconf_t *const stderrConf = rsconfLoadIsDetached() ? loadConf : ourConf;
+    int emit_to_stderr =
+        (stderrConf == NULL) ? 1 : (stderrConf->globals.bErrMsgToStderr || stderrConf->globals.bAllMsgToStderr);
     int emit_supress_msg = 0;
     if (Debug == DEBUG_FULL || !doFork) {
         emit_to_stderr = 1;
     }
-    if (ourConf != NULL && ourConf->globals.maxErrMsgToStderr != -1) {
-        if (emit_to_stderr && ourConf->globals.maxErrMsgToStderr != -1 && ourConf->globals.maxErrMsgToStderr) {
-            --ourConf->globals.maxErrMsgToStderr;
-            if (ourConf->globals.maxErrMsgToStderr == 0) emit_supress_msg = 1;
+    if (stderrConf != NULL && stderrConf->globals.maxErrMsgToStderr != -1) {
+        if (emit_to_stderr && stderrConf->globals.maxErrMsgToStderr != -1 && stderrConf->globals.maxErrMsgToStderr) {
+            --stderrConf->globals.maxErrMsgToStderr;
+            if (stderrConf->globals.maxErrMsgToStderr == 0) emit_supress_msg = 1;
         } else {
             emit_to_stderr = 0;
         }
     }
     if (emit_to_stderr || iConfigVerify) {
-        if ((ourConf != NULL && ourConf->globals.bAllMsgToStderr) || pri2sev(pri) == LOG_ERR ||
+        if ((stderrConf != NULL && stderrConf->globals.bAllMsgToStderr) || pri2sev(pri) == LOG_ERR ||
             (iConfigVerify && pri2sev(pri) <= LOG_WARNING))
             fprintf(stderr, "rsyslogd: %s\n", (bufModMsg == NULL) ? (char *)msg : bufModMsg);
     }
