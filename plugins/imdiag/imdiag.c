@@ -9,6 +9,17 @@
  * but we dropped this idea. To learn about rsyslog runtime statistics
  * have a look at impstats.
  *
+ * Concurrency & Locking (timeoutGuard):
+ * - The guard thread is started while the configuration is loaded, before
+ *   rsyslogd forks into the background. Only the process that created it has
+ *   the thread; a daemon child does not.
+ * - timeoutGuardMut and timeoutGuardCond protect timeoutGuardStop between the
+ *   main thread and the guard. A forked child inherits them in an undefined
+ *   state and must not use them.
+ * - timeoutGuardActive and timeoutGuardPid belong to the main thread and need
+ *   no lock. modExit() stops and joins the guard only if timeoutGuardPid is
+ *   the current process.
+ *
  * File begun on 2008-07-25 by RGerhards
  *
  * Copyright 2008-2023 Adiscon GmbH.
@@ -1810,16 +1821,9 @@ static rsRetVal setAbortTimeout(void __attribute__((unused)) * pVal, int timeout
 
     const int iState = pthread_create(&timeoutGuard_thrd, NULL, timeoutGuard, NULL);
     if (iState == 0) {
-        pthread_mutex_lock(&timeoutGuardMut);
         timeoutGuardActive = 1;
         timeoutGuardPid = getpid();
-        pthread_mutex_unlock(&timeoutGuardMut);
     } else {
-        pthread_mutex_lock(&timeoutGuardMut);
-        timeoutGuardStop = 0;
-        timeoutGuardActive = 0;
-        timeoutGuardPid = 0;
-        pthread_mutex_unlock(&timeoutGuardMut);
         abortTimeout = -1;
         LogError(iState, NO_ERRCODE,
                  "imdiag: error enabling timeoutGuard thread -"
@@ -2114,21 +2118,21 @@ ENDafterRun
 
 BEGINmodExit
     CODESTARTmodExit;
-    /* Ask the guard thread to stop and join it before imdiag can be unloaded. */
-    stopTimeoutGuard();
-    pthread_mutex_lock(&timeoutGuardMut);
-    const int joinTimeoutGuard = timeoutGuardActive && timeoutGuardPid == getpid();
-    pthread_mutex_unlock(&timeoutGuardMut);
-    if (joinTimeoutGuard) {
+    /* Ask the guard thread to stop and join it before imdiag can be unloaded.
+     * The guard is started during config load, so after daemonizing only the
+     * parent has it. The child inherits timeoutGuardMut in the state it had at
+     * fork(), possibly locked by the missing thread, and must not touch it.
+     * timeoutGuardActive and timeoutGuardPid are used by the main thread only.
+     */
+    if (timeoutGuardActive && timeoutGuardPid == getpid()) {
         void *dummy;
+        stopTimeoutGuard();
         pthread_join(timeoutGuard_thrd, &dummy);
     }
-    pthread_mutex_lock(&timeoutGuardMut);
     timeoutGuardActive = 0;
     timeoutGuardPid = 0;
     timeoutGuardStop = 0;
     abortTimeout = -1;
-    pthread_mutex_unlock(&timeoutGuardMut);
     if (pOurTcpsrv != NULL) iRet = tcpsrv.Destruct(&pOurTcpsrv);
 
     if (pPermPeersRoot != NULL) {

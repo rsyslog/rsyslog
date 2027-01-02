@@ -48,6 +48,9 @@ EXTRA_DIST += $(TESTS_RSCRIPT_PRI_RANGE)
 # needs the Linux-only liboverride_pselect_delay preload fixture
 TESTS_INTERNAL_MSG_WAKEUP = internal-msg-mainloop-wakeup.sh
 EXTRA_DIST += $(TESTS_INTERNAL_MSG_WAKEUP)
+# needs the Linux-only liboverride_fork_guard_lock preload fixture
+TESTS_IMDIAG_GUARD_FORK = imdiag-daemon-guard-fork.sh
+EXTRA_DIST += $(TESTS_IMDIAG_GUARD_FORK)
 TESTS_IMKLOG_INTERNALMSGFACILITY = imklog-internalmsgfacility.sh
 TESTS_IMKLOG_INTERNALMSGFACILITY_YAML = yaml-imklog-internalmsgfacility.sh
 EXTRA_DIST += $(TESTS_IMKLOG_INTERNALMSGFACILITY) $(TESTS_IMKLOG_INTERNALMSGFACILITY_YAML)
@@ -4073,6 +4076,7 @@ if ENABLE_TESTBENCH
 if ENABLE_IMDIAG
 TESTS += $(TESTS_RANDOM_PLATFORM_LIMIT)
 TESTS += $(TESTS_INTERNAL_MSG_WAKEUP)
+TESTS += $(TESTS_IMDIAG_GUARD_FORK)
 if HAVE_LIBYAML
 if ENABLE_IMTCP_TESTS
 TESTS += $(TESTS_RANDOM_PLATFORM_LIMIT_YAML)
@@ -4228,6 +4232,12 @@ liboverride_recv_imptcp_la_LIBADD = $(DL_LIBS)
 endif
 
 if OS_LINUX
+check_LTLIBRARIES += liboverride_fork_guard_lock.la
+liboverride_fork_guard_lock_la_SOURCES = override_fork_guard_lock.c
+liboverride_fork_guard_lock_la_CFLAGS =
+liboverride_fork_guard_lock_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
+liboverride_fork_guard_lock_la_LIBADD = $(DL_LIBS)
+
 check_LTLIBRARIES += liboverride_pselect_delay.la
 liboverride_pselect_delay_la_SOURCES = override_pselect_delay.c
 liboverride_pselect_delay_la_CFLAGS =
