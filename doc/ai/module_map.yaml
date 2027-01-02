@@ -117,7 +117,9 @@ runtime_queue:
       queue mutex paired with pcondBusy); producers reserve a waiter before
       signaling, and normal or cancellation wait cleanup clears the
       reservation under that mutex. Both wtpAdviseMaxWorkers and
-      wtpWakeupAllWrkr require callers to hold pmutUsr.
+      wtpWakeupAllWrkr require callers to hold pmutUsr. Before waiting at
+      queue.fullDelayMark, producers advise workers under that mutex so a
+      partially submitted batch can drain without a second producer.
     - >-
       Local graph workers record each outer callback outcome before subsequent
       cancellation points. Successful return preserves COMM through slowdown

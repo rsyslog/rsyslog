@@ -5554,6 +5554,10 @@ static rsRetVal doEnqSingleObjContext(qqueue_t *pThis, flowControl_t flowCtlType
                       "doEnqSingleObject: FullDelay mark reached for full "
                       "delayable message - blocking, queue size is %d.\n",
                       pThis->iQueueSize);
+            /* Concurrency & Locking: a multi-submit can reach this mark before
+             * its first worker is advised. Advise under the queue mutex before
+             * the wait releases it, so a worker can drain the accepted prefix. */
+            qqueueAdviseMaxWorkers(pThis);
             timeoutComp(&t, 1000);
             err = pthread_cond_timedwait(&pThis->belowLightDlyWtrMrk, pThis->mut, &t);
             if (err != 0 && err != ETIMEDOUT) {

@@ -3102,6 +3102,7 @@ TESTS_IMFILE_EXTENDED = \
 TESTS_IMFILE = \
 	imfile-basic.sh \
 	imfile-debug-read-print.sh \
+	imfile-queue-fulldelay.sh \
 	imfile-nul-byte-template-options.sh \
 	imfile-basic-legacy.sh \
 	imfile-delay-message.sh \
@@ -3302,7 +3303,8 @@ TESTS_IMFILE_LINK_OWNER_YAML = \
 
 TESTS_IMFILE_YAML = \
 	yaml-imfile-readmode2-empty-replacement.sh \
-	yaml-imfile-multiline.sh
+	yaml-imfile-multiline.sh \
+	yaml-imfile-queue-fulldelay.sh
 
 TESTS_IMFILE_IMPSTATS = \
 	imfile-statistics.sh \

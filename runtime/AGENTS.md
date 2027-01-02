@@ -45,6 +45,10 @@ collection, and process orchestration).
 - Local-graph full-queue input termination and accepted worker handoff have
   deterministic coverage in `tests/local-queue-input-force-term.sh` and
   `tests/local-queue-global-input-force-term.sh` (imdiag and impstats required).
+- First-batch worker startup at the full delay mark is covered by
+  `tests/imfile-queue-fulldelay.sh` and `tests/yaml-imfile-queue-fulldelay.sh`.
+  Both require imfile and imdiag, the latter also requires libyaml. Check all
+  100 IDs before sending TERM, which could release a stalled producer.
 - Classic DA action-queue shutdown persistence with a pinned worker item and
   full primary tier is covered by `tests/queue-shutdown-save-full-inflight.sh`
   (testbench worker-exit hook and impstats required).
