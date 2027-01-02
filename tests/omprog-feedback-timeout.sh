@@ -6,6 +6,15 @@
 # by checking that omprog restarts the program if it does not send the
 # feedback before the configured 'confirmTimeout'. Also tests the
 # keep-alive feature.
+#
+# The program does not confirm message 4 in time, is restarted, and gets that
+# message again. It needs longer than confirmTimeout for message 7, but sends
+# dots meanwhile, which must keep it alive. The exact sequence of messages in
+# the output of the program is the oracle.
+# confirmTimeout must be longer than a busy machine may stall: if the program
+# is late a second time, rsyslog sends all messages of the batch again, which
+# is correct, but not the expected sequence. The times in the program
+# (11.5 and 8 x 1.5 seconds) must stay above confirmTimeout.
 
 . ${srcdir:=.}/diag.sh init
 generate_conf
@@ -22,7 +31,7 @@ template(name="outfmt" type="string" string="%msg%\n")
         name="omprog_action"
         queue.type="Direct"  # the default; facilitates sync with the child process
         confirmMessages="on"
-        confirmTimeout="2000"  # 2 seconds
+        confirmTimeout="10000"  # 10 seconds
         action.resumeInterval="1"
         action.resumeRetryCount="10"
         reportFailures="on"
