@@ -3539,6 +3539,53 @@ static int jsonIsEscapeSeq(const uchar *const pSrc, const size_t pos, const size
     }
 }
 
+/* Rewrite a JSON variable in place, without a copy: rewrite() gets its value
+ * and, if it returns RS_RET_OK, its result replaces that value. It runs under
+ * the mutex of the variable tree, so it must neither log nor access the
+ * message. A missing or null variable, a missing parent included, gives
+ * RS_RET_NOT_FOUND, without a call. The caller must refuse a name whose last
+ * component is an array subscript, such as "!list[0]": as msgAddJSON() does,
+ * this would read the element but write a member of that name. */
+rsRetVal msgRewriteJSON(smsg_t *const pMsg,
+                        msgPropDescr_t *const pProp,
+                        rsRetVal (*const rewrite)(struct json_object *, struct json_object **, void *),
+                        void *const ctx) {
+    struct json_object **jroot;
+    struct json_object *parent = NULL;
+    struct json_object *value;
+    struct json_object *result;
+    uchar *leaf = NULL;
+    pthread_mutex_t *mut = NULL;
+    DEFiRet;
+
+    CHKiRet(getJSONRootAndMutex(pMsg, pProp->id, &jroot, &mut));
+    pthread_mutex_lock(mut);
+#ifdef HAVE_LOGNORM_TURBO
+    if (pProp->id == PROP_CEE && !msgMaterializeTurboJSON(pMsg)) ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
+#endif
+    if (*jroot == NULL) ABORT_FINALIZE(RS_RET_NOT_FOUND);
+    if (pProp->name[1] == '\0') {
+        value = *jroot;
+    } else {
+        leaf = jsonPathGetLeaf(pProp->name, pProp->nameLen);
+        if (jsonPathFindParent(*jroot, pProp->name, leaf, &parent, 0) != RS_RET_OK ||
+            jsonVarExtract(parent, (char *)leaf, &value) == FALSE || value == NULL)
+            ABORT_FINALIZE(RS_RET_NOT_FOUND);
+    }
+    CHKiRet(rewrite(value, &result, ctx));
+    if (parent == NULL) {
+        json_object_put(*jroot);
+        *jroot = result;
+    } else {
+        json_object_object_add(parent, (char *)leaf, result);
+    }
+
+finalize_it:
+    if (mut != NULL) pthread_mutex_unlock(mut);
+    RETiRet;
+}
+
+
 /* Helper for jsonAddVal(), to be called onces we know there are actually
  * json escapes inside the string. If so, this function takes over.
  * Splitting the functions permits us to make some performance optimizations.
@@ -4914,6 +4961,7 @@ static rsRetVal jsonPathFindNext(
     struct json_object *root, uchar *namestart, uchar **name, uchar *leaf, struct json_object **found, int bCreate) {
     uchar namebuf[MAX_VARIABLE_NAME_LEN];
     struct json_object *json;
+    struct json_object *member = NULL;
     size_t i;
     uchar *p = *name;
     DEFiRet;
@@ -4934,7 +4982,10 @@ static rsRetVal jsonPathFindNext(
         }
     } else
         json = root;
-    if (json == NULL) {
+    /* bCreate 2 (reset) also replaces a member that is not an object, not
+     * an array element, even if a member is really named "name[N]" */
+    if (json == NULL || (bCreate == 2 && !json_object_is_type(json, json_type_object) &&
+                         json_object_object_get_ex(root, (char *)namebuf, &member) && member == json)) {
         if (!bCreate) {
             ABORT_FINALIZE(RS_RET_JNAME_INVALID);
         } else {
@@ -5128,7 +5179,7 @@ rsRetVal msgAddJSON(smsg_t *const pM, uchar *name, struct json_object *json, int
             *jroot = json_object_new_object();
         }
         leaf = jsonPathGetLeaf(name, ustrlen(name));
-        iRet = jsonPathFindParent(*jroot, name, leaf, &parent, 1);
+        iRet = jsonPathFindParent(*jroot, name, leaf, &parent, force_reset ? 2 : 1);
         if (iRet == RS_RET_OK && !json_object_is_type(parent, json_type_object)) {
             DBGPRINTF("msgAddJSON: '%s': path does not lead to an object\n", name);
             iRet = RS_RET_INVLD_SETOP;

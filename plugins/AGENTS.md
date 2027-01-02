@@ -133,6 +133,16 @@ support expectations change.
   `tests/mmjsontransform-output-parent.sh` that the missing parents of an
   output are created. `tests/yaml-mmjsontransform-output.sh` checks both,
   and an output in `$.`, through the YAML frontend.
+- mmjsontransform overwriteOnConflict coverage:
+  `tests/mmjsontransform-overwriteonconflict.sh`, its `-vg` wrapper and
+  `tests/yaml-mmjsontransform-overwriteonconflict.sh`;
+  `tests/mmjsontransform-output-global.sh` also checks that the option
+  allows an output in `$/`, and `tests/mmjsontransform-output-subscript.sh`
+  that it refuses an output that is an array element.
+- mmjsontransform in-place coverage: `tests/mmjsontransform-inplace.sh`, its
+  `-vg` wrapper and `tests/mmjsontransform-inplace-shared-tsan.sh` (see also
+  `runtime/AGENTS.md`); `tests/mmjsontransform-input-parent.sh` checks that
+  an input whose parent is missing is left alone, with or without a copy.
 - ommysql reads the MySQL client option files one worker at a time, but
   connects in parallel; `tests/mysql-connect-parallel.sh` checks both with a
   preloaded `mysql_real_connect()` probe. It needs no MySQL server.

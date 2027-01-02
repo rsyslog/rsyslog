@@ -47,5 +47,5 @@ wait_shutdown
 
 export EXPECTED='{ "a": { "b": 1 } }|{ "in": { "a.b": 1 }, "x": { "y": { "a": { "b": 1 } } } }'
 cmp_exact
-content_check "mmjsontransform: output '\$/glob' is a global variable, which is not supported" "$RSYSLOG_DYNNAME.started"
+content_check "mmjsontransform: output '\$/glob' is a global variable, which is only supported with" "$RSYSLOG_DYNNAME.started"
 exit_test

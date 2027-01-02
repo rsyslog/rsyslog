@@ -980,6 +980,7 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	rscript_set_root_type.sh \
 	rscript_reset_root.sh \
 	rscript_unaffected_reset.sh \
+	rscript_reset_parent.sh \
 	rscript_replace_complex.sh \
 	$(TESTS_RSCRIPT_REPLACE_OVERLAP) \
 	rscript_wrap2.sh \
@@ -1189,6 +1190,7 @@ TESTS_DEFAULT_VALGRIND = \
 	rscript-if-chain-snapshot-vg.sh \
 	rscript_reset_root-vg.sh \
 	rscript_parse_json-vg.sh \
+	rscript_reset_parent-vg.sh \
 	rscript_backticks-vg.sh \
 	rscript_backticks_empty_envvar.sh \
 	rscript_backticks_static_text.sh \
@@ -2670,16 +2672,26 @@ TESTS_MMJSONTRANSFORM = \
         mmjsontransform-invalid-input.sh \
         mmjsontransform-parsesuccess.sh \
         mmjsontransform-reportfailures.sh \
-        mmjsontransform-output-global.sh
+        mmjsontransform-output-global.sh \
+        mmjsontransform-output-subscript.sh \
+        mmjsontransform-input-parent.sh
 
 TESTS_MMJSONTRANSFORM_YAML = \
         yaml-mmjsontransform-reportfailures.sh \
-        yaml-mmjsontransform-output.sh
+        yaml-mmjsontransform-output.sh \
+        yaml-mmjsontransform-overwriteonconflict.sh
 
 TESTS_MMJSONTRANSFORM_IMTCP = \
         mmjsontransform-basic.sh \
         mmjsontransform-output-tree.sh \
-        mmjsontransform-output-parent.sh
+        mmjsontransform-output-parent.sh \
+        mmjsontransform-overwriteonconflict.sh \
+        mmjsontransform-inplace.sh \
+        mmjsontransform-inplace-shared-tsan.sh
+
+TESTS_MMJSONTRANSFORM_IMTCP_VALGRIND = \
+        mmjsontransform-overwriteonconflict-vg.sh \
+        mmjsontransform-inplace-vg.sh
 
 TESTS_MMJSONTRANSFORM_LIBYAML = \
         mmjsontransform-policy-basic.sh
@@ -3601,6 +3613,7 @@ EXTRA_DIST += $(TESTS_MMJSONPARSE_IMFILE)
 EXTRA_DIST += $(TESTS_MMJSONTRANSFORM)
 EXTRA_DIST += $(TESTS_MMJSONTRANSFORM_YAML)
 EXTRA_DIST += $(TESTS_MMJSONTRANSFORM_IMTCP)
+EXTRA_DIST += $(TESTS_MMJSONTRANSFORM_IMTCP_VALGRIND)
 EXTRA_DIST += $(TESTS_MMJSONTRANSFORM_MMJSONPARSE)
 EXTRA_DIST += $(TESTS_MMJSONTRANSFORM_LIBYAML)
 EXTRA_DIST += $(TESTS_MMJSONTRANSFORM_WATCH)
@@ -5485,6 +5498,9 @@ TESTS += $(TESTS_MMJSONTRANSFORM_YAML)
 endif
 if ENABLE_IMTCP_TESTS
 TESTS += $(TESTS_MMJSONTRANSFORM_IMTCP)
+if HAVE_VALGRIND
+TESTS += $(TESTS_MMJSONTRANSFORM_IMTCP_VALGRIND)
+endif
 if HAVE_LIBYAML
 TESTS += $(TESTS_MMJSONTRANSFORM_LIBYAML)
 if ENABLE_INOTIFY

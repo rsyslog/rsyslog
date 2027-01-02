@@ -136,3 +136,16 @@ replaces the complete tree, while **set** merges an object into it.
    ``set $!x = 1;`` is then refused, because ``$!`` is no longer an object.
    Use ``unset $!;`` to empty a tree that should be filled again.
 
+**reset** also replaces a parent of the variable that is not an object, while
+**set** leaves that parent as it is and does nothing.
+
+::
+
+   set $!x = 1;
+   reset $!x!y = 2;
+   # results in $! = { "x": { "y": 2 } }
+
+Before version 8.2702.0, **reset** did nothing here, as **set** does. Both
+statements still do nothing when the parent is the whole tree, after
+``reset $! = 1`` for example, or an array element.
+
