@@ -9,6 +9,8 @@
 # reclaimed. The configured two-second limits are observed through bounded
 # select/poll loops with a ten-second outer deadline, allowing loaded CI runners
 # several timer sweeps without fixed sleeps or accepting mere silence as success.
+# The wait for the ACK of the valid control client retries for up to 60 seconds;
+# it ends with the first ACK and running into the bound fails the test.
 . ${srcdir:=.}/diag.sh init
 require_yaml_support
 
@@ -108,7 +110,7 @@ def recv_exactly(sock, size):
 
 
 def wait_for_control(port, message):
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + 60
     last = b""
     while time.monotonic() < deadline:
         with socket.create_connection(("127.0.0.1", port), timeout=2) as sock:

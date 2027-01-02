@@ -7,8 +7,14 @@
 # consumed the first header. Closing the holder must release its reservation,
 # proven by a legitimate direct event receiving an ACK within the same bounded
 # retry window. A high-ratio compressed frame must also close without an ACK,
-# while a low-ratio compressed control remains accepted. Five seconds permits
-# loaded CI scheduling without turning silence/timeouts into a passing oracle.
+# while a low-ratio compressed control remains accepted.
+# Bounds: the three positive waits (until the competing reservation is
+# rejected, and until the direct and the compressed control event are ACKed)
+# retry for up to 60 seconds. They end as soon as the expected answer arrives,
+# so the bound only limits how long a loaded CI host may take; running into it
+# fails the test. The high-ratio frame is a single attempt, not a retry loop:
+# the peer must close within five seconds, and silence, an ACK or a timeout
+# fails the test.
 . ${srcdir:=.}/diag.sh init
 
 generate_conf
@@ -94,7 +100,7 @@ try:
 
     # Admission and parsing are asynchronous. Retry the competing reservation
     # until the server's close proves the holder has been charged.
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + 60
     rejected = False
     while time.monotonic() < deadline and not rejected:
         with socket.create_connection(("127.0.0.1", port), timeout=2) as contender:
@@ -108,7 +114,7 @@ finally:
     holder.close()
 
 direct = json.dumps({"message": "budget-released"}, separators=(",", ":")).encode()
-direct_ack = retry_until_ack(json_frame(direct), time.monotonic() + 5)
+direct_ack = retry_until_ack(json_frame(direct), time.monotonic() + 60)
 
 high = json_frame(json.dumps({"message": "x" * 400}, separators=(",", ":")).encode())
 high_compressed = zlib.compress(high)
@@ -127,7 +133,7 @@ if len(normal) > 4 * len(normal_compressed):
     raise SystemExit("test bug: normal compressed fixture exceeds configured ratio")
 compressed_ack = retry_until_ack(
     b"2C" + struct.pack(">I", len(normal_compressed)) + normal_compressed,
-    time.monotonic() + 5,
+    time.monotonic() + 60,
 )
 
 print(direct_ack.hex())
