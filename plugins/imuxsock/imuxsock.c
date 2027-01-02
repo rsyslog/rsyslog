@@ -566,7 +566,7 @@ static rsRetVal createLogSocket(lstn_t *listener) {
         goto fail;
     }
     if (listener->bUnlink) unlinkSocketPath(listener->sockName);
-    if (listener->bCreatePath) makeFileParentDirs(listener->sockName, path_length, 0755, -1, -1, 0);
+    if (listener->bCreatePath) makeFileParentDirs(listener->sockName, path_length, 0755, -1, -1, 0, 0);
     if (bind(fd, (const struct sockaddr *)&address, (socklen_t)address_length) < 0) {
         error = errno;
         goto fail;

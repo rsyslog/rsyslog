@@ -175,6 +175,11 @@ struct strm_s {
         int fileNotFoundError; /* boolean; if set, report file not found errors, else silently ignore */
         int noRepeatedErrorOutput; /* if a file is missing the Error is only given once */
         sbool bNoFollowFinal; /* if set, do not follow final path component on open */
+        sbool bTrustedLinks; /* if set, open via openTrustedLinks() */
+        /* The next three are set directly by imfile, before the first open: */
+        sbool bLinksByOwner; /* if set, open via openLinksByOwner() (read mode only) */
+        sbool bOwnerRequired; /* if set, only open files that belong to ownerRequired */
+        uid_t ownerRequired;
         int ignoringMsg;
         sbool bPrevMsgSegComplete; /* prevMsgSegment is a complete message; imfile persists it */
         strm_compressionDriver_t compressionDriver;
@@ -233,8 +238,10 @@ BEGINinterface(strm) /* name must also be changed in ENDinterface macro! */
     /* v9 added  2013-04-04 */
     INTERFACEpropSetMeth(strm, cryprov, cryprov_if_t *);
     INTERFACEpropSetMeth(strm, cryprovData, void *);
+    /* v18 added  2026-12-26 */
+    INTERFACEpropSetMeth(strm, bTrustedLinks, int);
 ENDinterface(strm)
-#define strmCURR_IF_VERSION 17 /* increment whenever you change the interface structure! */
+#define strmCURR_IF_VERSION 18 /* increment whenever you change the interface structure! */
     /* V10, 2013-09-10: added new parameter bEscapeLF, changed mode to uint8_t (rgerhards) */
     /* V11, 2015-12-03: added new parameter bReopenOnTruncate */
     /* V12, 2015-12-11: added new parameter trimLineOverBytes, changed mode to uint32_t */
@@ -243,6 +250,7 @@ ENDinterface(strm)
     /* V15, ?? - description missing */
     /* V16, 2026-01-28: added new parameter bSizeLimitCmdPassFileName (rgerhards) */
     /* V17, 2026-06-23: added bNoFollowFinal stream property setter */
+    /* V18, 2026-12-26: added bTrustedLinks stream property setter */
 
 #define strmGetCurrFileNum(pStrm) ((pStrm)->iCurrFNum)
 
@@ -260,6 +268,7 @@ PROTOTYPEpropSetMeth(strm, iFileNumDigits, int);
 PROTOTYPEpropSetMeth(strm, tOperationsMode, int);
 PROTOTYPEpropSetMeth(strm, tOpenMode, mode_t);
 PROTOTYPEpropSetMeth(strm, bNoFollowFinal, int);
+PROTOTYPEpropSetMeth(strm, bTrustedLinks, int);
 PROTOTYPEpropSetMeth(strm, compressionDriver, strm_compressionDriver_t);
 PROTOTYPEpropSetMeth(strm, sType, strmType_t);
 PROTOTYPEpropSetMeth(strm, iZipLevel, int);

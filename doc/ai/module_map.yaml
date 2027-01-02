@@ -266,6 +266,13 @@ runtime_msg:
     - Each owner releases only through MsgReleaseTurboResult while holding the message lock or exclusive access.
     - The uuid property is created on first use by getUUID() under the message mutex (check and creation together); the returned pointer is owned by the message and stays valid for the message's lifetime. Out of memory yields "" with length 0 and nothing is stored, so a later call retries.
 
+symlink-checks:
+  paths: ["runtime/srutils.c", "runtime/srUtils.h"]
+  requires_serialization: false
+  notes:
+    - openTrustedLinks(), openLinksByOwner() and findForeignLink() keep their state on the stack and take no lock; several threads may call them. The only shared variable, bHaveOpenat2, is set via pthread_once().
+    - linkReportCheck() changes the caller's linkReports_t and has no lock of its own. omfile guards its table with mutLinkReports; the imfile table belongs to the input thread.
+
 runtime_stream:
   paths: ["runtime/stream.c", "runtime/stream.h"]
   requires_serialization: true

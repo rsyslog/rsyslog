@@ -18,6 +18,11 @@ will be tricks to get around it. We do not extend it further. A check on the
 text of a path can never be complete, and stricter rules would break
 existing installations.
 
+This is about the path that the sender chooses. Links that another local user
+puts into a log directory are a separate matter: if rsyslogd runs as root and
+such a link does not belong to root, omfile warns about it. In strict mode, or
+with `followSymlinks="off"`, omfile does not follow it.
+
 **How to be safe:** use `secpath-replace` or `securePath="replace"` on every
 message field, or set `global(compatibility.defaults.secure="strict")`. Run
 rsyslogd without root rights where possible.

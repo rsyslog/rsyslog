@@ -2984,6 +2984,18 @@ error_exit() {
 }
 
 
+# Change the owner of symbolic links themselves: chown_link USER LINK...
+# "chown -h" of some versions of uutils coreutils (seen with 0.8.0, Ubuntu
+# 26.04) changes the target instead if it is a directory. These systems have
+# GNU chown as gnuchown.
+chown_link() {
+	if command -v gnuchown >/dev/null 2>&1; then
+		gnuchown -h "$@"
+	else
+		chown -h "$@"
+	fi
+}
+
 # skip a test; do cleanup when we detect it is necessary
 skip_test(){
 	do_cleanup

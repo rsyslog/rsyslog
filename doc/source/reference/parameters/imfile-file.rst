@@ -32,6 +32,13 @@ The file being monitored. It must be an absolute path without macros or
 templates. Wildcards are supported at the file name level. See
 :ref:`WildCards <WildCards>` in the module documentation for details.
 
+.. warning::
+
+   Do not monitor directories in which untrusted accounts may write, if this can
+   be avoided. They decide what is logged. A symbolic link that
+   they create can lead to a file that they may not read. See
+   :ref:`param-imfile-followforeignsymlinks` for how to prevent this.
+
 Input usage
 -----------
 .. _param-imfile-input-file:

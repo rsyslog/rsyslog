@@ -159,6 +159,9 @@ typedef struct s_dynaFileCacheEntry dynaFileCacheEntry;
  * This structure holds the configuration and runtime state for each
  * file output action.
  */
+#define LINK_CHECKED_SIZE 256 /* number of paths for which we remember the last link check */
+#define LINK_CHECKS_PER_SEC 100 /* limits the cost if more paths than that are opened all the time */
+#define LINK_RECHECK_INTERVAL 60 /* seconds, if links are refused */
 typedef struct _instanceData {
     sbool localNumericError; /* retain original numeric domain for local qualification */
     sbool localQualified; /* preopened synchronous stream; cancellation cleanup owns mutWrite */
@@ -169,7 +172,14 @@ typedef struct _instanceData {
     uchar *dynaFileBasePath; /**< normalized constant base path for dynafile templates */
     sbool bPermitDynaFilePathEscape; /**< permit dynafile paths outside the derived base */
     sbool bRestrictDynaFileTplType; /**< reject template types without an inspectable fixed prefix */
+    sbool bLinkRefused; /**< last prepareFile() failed because of a link, already reported (guarded by mutWrite) */
     sbool rel_root_reject_logged; /**< relative-name rejection already logged (guarded by mutWrite) */
+    struct {
+        uint64_t hash; /**< hash of the path, 0 if not used */
+        time_t when; /**< time of the check */
+    } linkChecked[LINK_CHECKED_SIZE]; /**< paths without a reportable link, cleared on HUP (guarded by mutWrite) */
+    time_t linkCheckSec; /**< second to which nLinkChecks applies */
+    int nLinkChecks; /**< number of link checks in this second */
     strm_t *pStrm; /**< our output stream */
     short nInactive; /**< number of minutes not writen (STATIC files only) */
     char bDynamicName; /**< 0 - static name, 1 - dynamic name (with properties) */
@@ -763,6 +773,201 @@ static int getCompatDefaultFollowSymlinks(const rsconf_t *const cnf) {
     return cnf == NULL || cnf->globals.compatDefaultsSecure != COMPAT_DEFAULTS_SECURE_STRICT;
 }
 
+/* FNV-1a, never 0 */
+static uint64_t
+#if defined(__clang__)
+    __attribute__((no_sanitize("unsigned-integer-overflow")))
+#endif
+    hashPath(const uchar *path) {
+    uint64_t hash = 14695981039346656037ULL;
+    for (; *path != '\0'; ++path) hash = (hash ^ *path) * 1099511628211ULL;
+    return hash == 0 ? 1 : hash;
+}
+
+/* What to do if rsyslogd runs as root and a link in the output path does not belong to root */
+typedef enum { LINK_POLICY_FOLLOW, LINK_POLICY_WARN, LINK_POLICY_REFUSE } linkPolicy_t;
+
+/**
+ * @brief Get the policy for links of other users in the output path.
+ *
+ * An explicit followSymlinks decides. Otherwise, the policy follows
+ * global(compatibility.defaults.secure=...): "strict" refuses such links,
+ * "warn" (the default) follows and reports them, "backward-compatible" follows
+ * them silently. The refusal has an effect only while we run as root, see
+ * openTrustedLinks().
+ */
+static linkPolicy_t getLinkPolicy(const instanceData *__restrict__ const pData) {
+    if (pData->bFollowSymlinksExplicit) return pData->bFollowSymlinks ? LINK_POLICY_FOLLOW : LINK_POLICY_REFUSE;
+    if (runModConf == NULL || runModConf->pConf == NULL) return LINK_POLICY_WARN;
+    switch (runModConf->pConf->globals.compatDefaultsSecure) {
+        case COMPAT_DEFAULTS_SECURE_STRICT:
+            return LINK_POLICY_REFUSE;
+        case COMPAT_DEFAULTS_SECURE_BACKWARD_COMPATIBLE:
+            return LINK_POLICY_FOLLOW;
+        case COMPAT_DEFAULTS_SECURE_WARN:
+        default:
+            return LINK_POLICY_WARN;
+    }
+}
+
+/* links that were already reported, for all actions; guarded by mutLinkReports */
+static linkReports_t linkReports;
+static pthread_mutex_t mutLinkReports = PTHREAD_MUTEX_INITIALIZER;
+
+static linkReportResult_t checkLinkReport(const instanceData *__restrict__ const pData, const linkInfo_t *const info) {
+    pthread_mutex_lock(&mutLinkReports);
+    const linkReportResult_t r = linkReportCheck(&linkReports, info, pData, 0);
+    pthread_mutex_unlock(&mutLinkReports);
+    return r;
+}
+
+static void reportLinkLimit(const linkReportResult_t due) {
+    if (due == LINK_REPORT_LAST) {
+        LogMsg(0, RS_RET_FILE_OPEN_ERROR, LOG_WARNING,
+               "omfile: more symbolic links in output paths will not be reported for up to %d minutes",
+               LINK_REPORTS_PERIOD / 60);
+    }
+}
+
+/* the setting that makes us refuse a link, for messages */
+static const char *linkRefusalReason(const instanceData *__restrict__ const pData) {
+    return pData->bFollowSymlinksExplicit ? "followSymlinks=\"off\""
+                                          : "global(compatibility.defaults.secure=\"strict\")";
+}
+
+/**
+ * @brief Report a link in the output path that does not belong to root.
+ *
+ * The messages name the action, the path, the link, its owner, the reason and
+ * what the administrator can do. Names of links can come from other users, so
+ * we do not print a command line that contains one.
+ *
+ * @return 1 if the link must not be followed, else 0
+ */
+static int checkForeignLinks(instanceData *__restrict__ const pData,
+                             const uchar *__restrict__ const fileName,
+                             const linkPolicy_t policy) {
+    linkInfo_t info;
+    char owner[128];
+
+    if (policy == LINK_POLICY_FOLLOW || geteuid() != 0) return 0;
+    /* This check is for the messages only, so a path need not be checked each time
+     * it is opened. That would cost much if the dynafile cache is small. A check
+     * that is left out here is made when the path is opened the next time. If
+     * links are refused, the open itself does that in any case.
+     */
+    const time_t ttNow = time(NULL);
+    const uint64_t hash = hashPath(fileName);
+    const unsigned slot = (unsigned)(hash % LINK_CHECKED_SIZE);
+    if (pData->linkChecked[slot].hash == hash &&
+        (policy == LINK_POLICY_WARN ||
+         (ttNow >= pData->linkChecked[slot].when && ttNow - pData->linkChecked[slot].when < LINK_RECHECK_INTERVAL))) {
+        return 0;
+    }
+    if (pData->linkCheckSec != ttNow) {
+        pData->linkCheckSec = ttNow;
+        pData->nLinkChecks = 0;
+    }
+    if (pData->nLinkChecks >= LINK_CHECKS_PER_SEC) return 0;
+    const int bFound = findForeignLink((const char *)fileName, 0, policy == LINK_POLICY_REFUSE, &info);
+    if (!bFound || policy == LINK_POLICY_WARN) {
+        ++pData->nLinkChecks;
+        pData->linkChecked[slot].hash = hash;
+        pData->linkChecked[slot].when = ttNow;
+    }
+    if (!bFound) return 0;
+
+    const linkReportResult_t due = checkLinkReport(pData, &info);
+    if (due == LINK_REPORT_NO) return policy == LINK_POLICY_REFUSE;
+    if (info.sbLink.st_uid != 0) {
+        snprintf(owner, sizeof(owner), "belongs to user id %ld, not to root", (long)info.sbLink.st_uid);
+    } else {
+        snprintf(owner, sizeof(owner),
+                 "belongs to root, but has %ld names (hard links), so another user may have put it there",
+                 (long)info.sbLink.st_nlink);
+    }
+    if (policy == LINK_POLICY_REFUSE) {
+        LogError(
+            0, RS_RET_FILE_OPEN_ERROR,
+            "omfile: cannot write to '%.300s' (action(type=\"omfile\" %s=\"%.200s\")): symbolic link '%.300s' in this "
+            "path %s. rsyslogd runs as root, so this user could direct log data to any file. The link is refused "
+            "because of %s. To solve this, do one of the following: (1) configure the real path instead of the "
+            "link; (2) if only root can change the directory of the link, make root the owner of the link itself "
+            "(chown -h root), which must have a single name; (3) if you trust all users who can change this path, "
+            "set followSymlinks=\"on\" in this action",
+            fileName, pData->bDynamicName ? "dynaFile" : "file", pData->fname, info.name, owner,
+            linkRefusalReason(pData));
+    } else {
+        LogMsg(
+            0, RS_RET_FILE_OPEN_ERROR, LOG_WARNING,
+            "omfile: writing to '%.300s' (action(type=\"omfile\" %s=\"%.200s\")) via symbolic link '%.300s', which %s. "
+            "rsyslogd runs as root, so this user could direct log data to any file. The link is followed for "
+            "compatibility, but global(compatibility.defaults.secure=\"strict\") refuses it. To solve this, do one "
+            "of the following: (1) configure the real path instead of the link; (2) if only root can change the "
+            "directory of the link, make root the owner of the link itself (chown -h root), which must have a "
+            "single name; (3) if you trust all users who can change this path, set followSymlinks=\"on\" in this "
+            "action, which also ends this warning",
+            fileName, pData->bDynamicName ? "dynaFile" : "file", pData->fname, info.name, owner);
+    }
+    reportLinkLimit(due);
+    return policy == LINK_POLICY_REFUSE;
+}
+
+/**
+ * @brief Report an output file that is itself a link, if such links are refused.
+ *
+ * The open would fail with "too many levels of symbolic links", which does not
+ * tell what to do.
+ *
+ * @return 1 if the output file is a refused link, else 0
+ */
+static int checkFinalLink(const instanceData *__restrict__ const pData, const uchar *__restrict__ const fileName) {
+#ifdef O_NOFOLLOW
+    linkInfo_t info;
+
+    if (pData->bFollowSymlinks) return 0;
+    memset(&info, 0, sizeof(info));
+    if (lstat((const char *)fileName, &info.sbLink) != 0 || !S_ISLNK(info.sbLink.st_mode)) return 0;
+    const linkReportResult_t due = checkLinkReport(pData, &info);
+    if (due != LINK_REPORT_NO) {
+        LogError(0, RS_RET_FILE_OPEN_ERROR,
+                 "omfile: cannot write to '%.300s' (action(type=\"omfile\" %s=\"%.200s\")): the output file is a "
+                 "symbolic link (owner: user id %ld). This is refused because of %s. To solve this, do one of the "
+                 "following: (1) configure the file the link points to instead of the link; (2) if you trust all users "
+                 "who can change this path, set followSymlinks=\"on\" in this action",
+                 fileName, pData->bDynamicName ? "dynaFile" : "file", pData->fname, (long)info.sbLink.st_uid,
+                 linkRefusalReason(pData));
+        reportLinkLimit(due);
+    }
+    return 1;
+#else
+    (void)pData;
+    (void)fileName;
+    return 0;
+#endif
+}
+
+/**
+ * @brief Find out if an access just failed because of a link.
+ *
+ * checkForeignLinks() remembers good paths for some time. If a link appeared
+ * since then, only the access itself refuses it.
+ *
+ * @return 1 if a link was the reason (it is reported then), else 0
+ */
+static int isLinkFailure(instanceData *__restrict__ const pData,
+                         const uchar *__restrict__ const fileName,
+                         const linkPolicy_t policy) {
+    const int eSave = errno;
+    int r = 0;
+    if (policy == LINK_POLICY_REFUSE && (eSave == EPERM || eSave == ELOOP || eSave == EMLINK)) {
+        pData->linkChecked[hashPath(fileName) % LINK_CHECKED_SIZE].hash = 0;
+        r = checkFinalLink(pData, fileName) || checkForeignLinks(pData, fileName, policy);
+    }
+    errno = eSave;
+    return r;
+}
+
 static void warnIfFollowingSymlink(const instanceData *__restrict__ const pData,
                                    const uchar *__restrict__ const fileName) {
     struct stat st;
@@ -772,6 +977,8 @@ static void warnIfFollowingSymlink(const instanceData *__restrict__ const pData,
         return;
     }
     if (lstat((const char *)fileName, &st) == 0 && S_ISLNK(st.st_mode)) {
+        /* checkForeignLinks() reports these with more detail */
+        if (geteuid() == 0 && (st.st_uid != 0 || st.st_nlink > 1)) return;
         LogMsg(0, RS_RET_OK, LOG_WARNING,
                "omfile: following symbolic link output file '%s'; "
                "set action(type=\"omfile\" followSymlinks=\"off\") or "
@@ -799,12 +1006,23 @@ static rsRetVal prepareFile(instanceData *__restrict__ const pData,
                             const int bFailOnOpenErr) {
     int fd;
     char errStr[1024]; /* buffer for strerr() */
+    const linkPolicy_t linkPolicy = getLinkPolicy(pData);
+    const int bTrustedLinks = linkPolicy == LINK_POLICY_REFUSE;
     DEFiRet;
 
     pData->pStrm = NULL;
-    /* Except for the final component (O_NOFOLLOW), links and races in the path
-     * are not checked by design, see doc/security/intended-behavior.md.
+    /* Two separate questions. Which path the sender may name: only the text is
+     * checked, by design, see doc/security/intended-behavior.md. Which links are
+     * followed when that path is opened, see getLinkPolicy().
+     * The check here is for the messages; the open itself refuses links again,
+     * because they can be exchanged in between.
      */
+    pData->bLinkRefused = 0;
+    if (linkPolicy == LINK_POLICY_REFUSE &&
+        (checkFinalLink(pData, newFileName) || checkForeignLinks(pData, newFileName, linkPolicy))) {
+        pData->bLinkRefused = 1;
+        ABORT_FINALIZE(RS_RET_FILE_OPEN_ERROR);
+    }
     if (access((char *)newFileName, F_OK) != 0) {
         /* file does not exist, create it (and eventually parent directories */
         if (pData->bCreateDirs) {
@@ -813,7 +1031,11 @@ static rsRetVal prepareFile(instanceData *__restrict__ const pData,
              * fall through to error handler below.
              */
             if (makeFileParentDirs(newFileName, ustrlen(newFileName), pData->fDirCreateMode, pData->dirUID,
-                                   pData->dirGID, pData->bFailOnChown) != 0) {
+                                   pData->dirGID, pData->bFailOnChown, bTrustedLinks) != 0) {
+                if (isLinkFailure(pData, newFileName, linkPolicy)) {
+                    pData->bLinkRefused = 1;
+                    ABORT_FINALIZE(RS_RET_FILE_OPEN_ERROR);
+                }
                 rs_strerror_r(errno, errStr, sizeof(errStr));
                 parser_errmsg(
                     "omfile: creating parent "
@@ -832,7 +1054,8 @@ static rsRetVal prepareFile(instanceData *__restrict__ const pData,
             openFlags |= O_NOFOLLOW;
         }
 #endif
-        fd = open((char *)newFileName, openFlags, pData->fCreateMode);
+        fd = bTrustedLinks ? openTrustedLinks((const char *)newFileName, openFlags, pData->fCreateMode)
+                           : open((char *)newFileName, openFlags, pData->fCreateMode);
         if (fd != -1) {
             /* check and set uid/gid */
             if (pData->fileUID != (uid_t)-1 || pData->fileGID != (gid_t)-1) {
@@ -850,6 +1073,9 @@ static rsRetVal prepareFile(instanceData *__restrict__ const pData,
                 }
             }
             close(fd); /* close again, as we need a stream further on */
+        } else if (isLinkFailure(pData, newFileName, linkPolicy)) {
+            pData->bLinkRefused = 1;
+            ABORT_FINALIZE(RS_RET_FILE_OPEN_ERROR);
         } else if (bFailOnOpenErr) {
             const int openErrno = errno;
             rs_strerror_r(openErrno, errStr, sizeof(errStr));
@@ -858,6 +1084,7 @@ static rsRetVal prepareFile(instanceData *__restrict__ const pData,
         }
     }
     warnIfFollowingSymlink(pData, newFileName);
+    if (linkPolicy == LINK_POLICY_WARN) checkForeignLinks(pData, newFileName, linkPolicy);
 
     /* the copies below are clumpsy, but there is no way around given the
      * anomalies in dirname() and basename() [they MODIFY the provided buffer...]
@@ -883,6 +1110,7 @@ static rsRetVal prepareFile(instanceData *__restrict__ const pData,
     CHKiRet(strm.SettOperationsMode(pData->pStrm, STREAMMODE_WRITE_APPEND));
     CHKiRet(strm.SettOpenMode(pData->pStrm, pData->fCreateMode));
     CHKiRet(strm.SetbNoFollowFinal(pData->pStrm, !pData->bFollowSymlinks));
+    CHKiRet(strm.SetbTrustedLinks(pData->pStrm, bTrustedLinks));
     CHKiRet(strm.SetcompressionDriver(pData->pStrm, runModConf->compressionDriver));
     CHKiRet(strm.SetCompressionWorkers(pData->pStrm, runModConf->compressionDriver_workers));
     CHKiRet(strm.SetbSync(pData->pStrm, pData->bSyncFile));
@@ -1054,10 +1282,12 @@ static rsRetVal ATTR_NONNULL()
         /* We do no longer care about internal messages. The errmsg rate limiter
          * will take care of too-frequent error messages.
          */
-        parser_errmsg(
-            "Could not open dynamic file '%s' [state %d] - discarding "
-            "message",
-            newFileName, localRet);
+        if (!pData->bLinkRefused) { /* a refused link has its own message, which is not repeated */
+            parser_errmsg(
+                "Could not open dynamic file '%s' [state %d] - discarding "
+                "message",
+                newFileName, localRet);
+        }
         ABORT_FINALIZE(localRet);
     }
 
@@ -2070,6 +2300,7 @@ static rsRetVal resetConfigVariables(uchar __attribute__((unused)) * pp, void __
 BEGINdoHUP
     CODESTARTdoHUP;
     pthread_mutex_lock(&pData->mutWrite);
+    memset(pData->linkChecked, 0, sizeof(pData->linkChecked));
     if (pData->bDynamicName) {
         dynaFileFreeCacheEntries(pData);
     } else {

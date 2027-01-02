@@ -24,6 +24,12 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
+ *
+ * Concurrency & Locking: one input thread owns all monitored objects, their
+ * streams and the text of incomplete records, so these need no lock. Only the
+ * statistics counters are shared with other threads; they are updated through
+ * the statsobj helpers. A message belongs to the core once it has been handed
+ * to the rate limiter.
  */
 #include "config.h"
 #include <stdio.h>
@@ -110,6 +116,7 @@ DEF_IMOD_STATIC_DATA /* must be present, starts static data */
                                   const size_t outlen); /* see siphash.c */
 
 static int bLegacyCnfModGlobalsPermitted; /* are legacy module-global config parameters permitted? */
+static int havePendingLinks = 0; /* if not 0, symlinks must be checked again after this number of seconds */
 static sbool havePendingDeletes = 0; /* set when files await deferred deletion after FILE_DELETE_DELAY */
 /* Set while a scan is caused only by the removal of a file. Each
  * removed file causes such a scan. When many files vanish at once, checking all
@@ -206,6 +213,9 @@ struct act_obj_s {
     char *name; /* full path name of active object */
     char *basename; /* only basename */  // TODO: remove when refactoring rename support
     char *source_name; /* if this object is target of a symlink, source_name is its name (else NULL) */
+    sbool bOwnerRequired; /* the symlink was followed only because its owner, ownerRequired, also owns the target */
+    uid_t ownerRequired;
+    sbool bLinkCheckPending; /* warnForeignLink() must be called again */
     int wd;
 #if defined(OS_SOLARIS) && defined(HAVE_PORT_SOURCE_FILE)
     struct fileinfo *pfinf;
@@ -264,6 +274,7 @@ static uchar *ATTR_NONNULL(1, 2) getStateFileName(const act_obj_t *, uchar *, co
 static int ATTR_NONNULL()
     getFullStateFileName(const uchar *const, const char *const, uchar *const pszout, const size_t ilenout);
 static void ATTR_NONNULL(1) getFileID(act_obj_t *const act);
+static void ATTR_NONNULL() setStreamLinkRule(act_obj_t *const act);
 
 static rsRetVal ATTR_NONNULL(1, 2, 3)
     getRequiredStateJsonField(struct json_object *json, const char *fieldName, struct json_object **out) {
@@ -327,6 +338,8 @@ struct modConfData_s {
     sbool configSetViaV2Method;
     uchar *stateFileDirectory;
     sbool sortFiles;
+    int followForeignSymlinks; /* FOREIGN_LINKS_...; final after activation */
+    sbool bForeignSymlinksExplicit; /* was followForeignSymlinks configured? */
     sbool normalizePath; /* normalize file system pathes (all start with root dir) */
     sbool haveReadTimeouts; /* use special processing if read timeouts exist */
     sbool bHadFileData; /* actually a global variable:
@@ -378,15 +391,11 @@ static prop_t *pInputName = NULL;
 
 /* module-global parameters */
 static struct cnfparamdescr modpdescr[] = {
-    {"pollinginterval", eCmdHdlrPositiveInt, 0},
-    {"readtimeout", eCmdHdlrNonNegInt, 0},
-    {"timeoutgranularity", eCmdHdlrPositiveInt, 0},
-    {"sortfiles", eCmdHdlrBinary, 0},
-    {"statefile.directory", eCmdHdlrString, 0},
-    {"normalizepath", eCmdHdlrBinary, 0},
-    {"mode", eCmdHdlrGetWord, 0},
-    {"deletestateonfilemove", eCmdHdlrBinary, 0},
-    {"maxinotifywatches", eCmdHdlrNonNegInt, 0},
+    {"pollinginterval", eCmdHdlrPositiveInt, 0},       {"readtimeout", eCmdHdlrNonNegInt, 0},
+    {"timeoutgranularity", eCmdHdlrPositiveInt, 0},    {"sortfiles", eCmdHdlrBinary, 0},
+    {"statefile.directory", eCmdHdlrString, 0},        {"normalizepath", eCmdHdlrBinary, 0},
+    {"followforeignsymlinks", eCmdHdlrBinary, 0},      {"mode", eCmdHdlrGetWord, 0},
+    {"deletestateonfilemove", eCmdHdlrBinary, 0},      {"maxinotifywatches", eCmdHdlrNonNegInt, 0},
     {"inotifyfallbackinterval", eCmdHdlrNonNegInt, 0},
 };
 static struct cnfparamblk modpblk = {CNFPARAMBLK_VERSION, sizeof(modpdescr) / sizeof(struct cnfparamdescr), modpdescr};
@@ -510,6 +519,7 @@ static rsRetVal ATTR_NONNULL(1) OLD_openFileWithStateFile(act_obj_t *const act) 
     CHKiRet(obj.Deserialize(&act->pStrm, (uchar *)"strm", psSF, NULL, act));
     free(act->pStrm->pszFName);
     CHKmalloc(act->pStrm->pszFName = ustrdup(act->name));
+    setStreamLinkRule(act);
 
     strm.CheckFileChange(act->pStrm);
     CHKiRet(strm.SeekCurrOffs(act->pStrm));
@@ -798,6 +808,132 @@ static void get_inode_gen(int fd, uint32_t *gen) {
 #endif
 }
 
+/* what to do with symbolic links that openLinksByOwner() does not follow */
+enum { FOREIGN_LINKS_REFUSE = 0, FOREIGN_LINKS_FOLLOW = 1, FOREIGN_LINKS_WARN = 2 };
+
+/* Links that were already reported. Used only by the input thread, so no lock is needed. */
+#define LINK_RECHECK_DELAY 2 /* seconds until a link is checked again and then reported */
+#define LINK_RETRY_DELAY 10 /* seconds until a link that stays refused is checked again */
+static linkReports_t linkReports;
+
+/* Report a link of another user. The messages name the input, the link, the
+ * owners, the reason and what the administrator can do. Names of links come from
+ * other users, so we do not print a command line that contains one.
+ * logrotate and others create a file as root and then give it to its user. If we
+ * see it in between, the owners differ. No event tells us about the change of
+ * the owner, so a link is checked again before we report it. In this case 1 is
+ * returned, else 0. For the same reason, a refused link is also checked again
+ * after it was reported: the administrator may correct the owner.
+ */
+static int ATTR_NONNULL()
+    reportForeignLink(const fs_edge_t *const edge, const char *const name, const linkInfo_t *const info) {
+    const struct stat *const sb = &info->sbLink;
+    const int bRefused = runModConf->followForeignSymlinks == FOREIGN_LINKS_REFUSE;
+    const char *const pattern =
+        (edge->ninst > 0) ? (const char *)edge->instarr[0]->pszFileName : (const char *)edge->path;
+    const char *const linkName = (info->name[0] == '\0') ? name : info->name;
+    char owner[256];
+
+    DBGPRINTF("imfile: symlink '%s' in '%s' belongs to another user\n", linkName, name);
+    const linkReportResult_t due = linkReportCheck(&linkReports, info, NULL, LINK_RECHECK_DELAY);
+    if (due == LINK_REPORT_LATER) {
+        havePendingLinks = LINK_RECHECK_DELAY;
+        return 1;
+    }
+    if (bRefused && havePendingLinks == 0) havePendingLinks = LINK_RETRY_DELAY;
+    if (due == LINK_REPORT_NO) return 0;
+
+    if (info->bParentDir) {
+        snprintf(owner, sizeof(owner),
+                 "belongs to user id %ld and is followed by \"..\" in the path, so this user selects the directory",
+                 (long)sb->st_uid);
+    } else if (info->bTargetOwner) {
+        snprintf(owner, sizeof(owner), "belongs to user id %ld, but its target to user id %ld", (long)sb->st_uid,
+                 (long)info->targetOwner);
+    } else {
+        snprintf(owner, sizeof(owner),
+                 "belongs to user id %ld and has %ld names (hard links), so another user may have put it there",
+                 (long)sb->st_uid, (long)sb->st_nlink);
+    }
+#define LINK_SOLUTIONS                                                                                           \
+    "To solve this, do one of the following: (1) configure the real path in File instead of the link; (2) make " \
+    "the owner of the target the owner of the link, too, or, if only root can change the directory of the "      \
+    "link, make root the owner of the link itself (chown -h), which must have a single name; (3) if you trust "  \
+    "all users who can change this path, set module(load=\"imfile\" followForeignSymlinks=\"on\")"
+    if (bRefused) {
+        LogError(0, RS_RET_NO_FILE_ACCESS,
+                 "imfile: '%.300s' is not monitored (input(type=\"imfile\" file=\"%.200s\")): symbolic link '%.300s' "
+                 "%s. So the log could show a file that this user may not read. The link is refused because of "
+                 "%s. " LINK_SOLUTIONS,
+                 name, pattern, linkName, owner,
+                 runModConf->bForeignSymlinksExplicit ? "module parameter followForeignSymlinks=\"off\""
+                                                      : "global(compatibility.defaults.secure=\"strict\")");
+    } else {
+        LogMsg(0, RS_RET_NO_FILE_ACCESS, LOG_WARNING,
+               "imfile: '%.300s' is monitored (input(type=\"imfile\" file=\"%.200s\")) via symbolic link '%.300s', "
+               "which %s. So the log can show a file that this user may not read. The link is followed for "
+               "compatibility, but global(compatibility.defaults.secure=\"strict\") refuses it. " LINK_SOLUTIONS
+               ", which also ends this warning",
+               name, pattern, linkName, owner);
+    }
+    if (due == LINK_REPORT_LAST) {
+        LogMsg(0, RS_RET_NO_FILE_ACCESS, LOG_WARNING,
+               "imfile: more symbolic links of other users will not be reported for up to %d minutes",
+               LINK_REPORTS_PERIOD / 60);
+    }
+    return 0;
+}
+
+/* Warn if an object is monitored via a link that strict mode would refuse. Only
+ * done if we run as root, because then such a link can lead to any file.
+ */
+static void ATTR_NONNULL() warnForeignLink(act_obj_t *const act) {
+    linkInfo_t info;
+    const char *const name = (act->source_name == NULL) ? act->name : act->source_name;
+
+    act->bLinkCheckPending = 0;
+    if (runModConf->followForeignSymlinks != FOREIGN_LINKS_WARN || geteuid() != 0) return;
+    if (findForeignLink(name, 1, 0, &info)) act->bLinkCheckPending = reportForeignLink(act->edge, name, &info);
+}
+
+/* Open a file system object for monitoring. If links of other users are refused,
+ * links are followed only as described for openLinksByOwner(). The check is part of
+ * the open itself, so nobody can exchange a link after it.
+ * If source is given, the object was found by resolving this link. Then the link
+ * is what must be checked, and it must still lead to the object. If it does not,
+ * OPEN_LINK_CHANGED is returned, which is no error: a later scan finds the new
+ * target. Otherwise returns a descriptor or -1 (errno and info are set).
+ */
+#define OPEN_LINK_CHANGED (-2)
+static int ATTR_NONNULL(1, 3) openMonitored(const char *const name, const char *const source, linkInfo_t *const info) {
+    struct stat sbName, sbFd;
+
+    if (runModConf->followForeignSymlinks != FOREIGN_LINKS_REFUSE) {
+        memset(info, 0, sizeof(*info));
+        return open(name, O_RDONLY | O_CLOEXEC);
+    }
+    if (source == NULL) return openLinksByOwner(name, O_RDONLY | O_CLOEXEC, info);
+
+    /* The target can have been exchanged since its type was checked: do not block on a FIFO. */
+    const int fd = openLinksByOwner(source, O_RDONLY | O_CLOEXEC | O_NONBLOCK, info);
+    if (fd != -1 && (lstat(name, &sbName) != 0 || fstat(fd, &sbFd) != 0 || sbName.st_dev != sbFd.st_dev ||
+                     sbName.st_ino != sbFd.st_ino)) {
+        DBGPRINTF("imfile: symlink '%s' does not lead to '%s' any more\n", source, name);
+        close(fd);
+        havePendingLinks = LINK_RECHECK_DELAY;
+        return OPEN_LINK_CHANGED;
+    }
+    return fd;
+}
+
+/* The stream opens the file itself, and again after a rotation. Must be called
+ * before the stream is used. */
+static void ATTR_NONNULL() setStreamLinkRule(act_obj_t *const act) {
+    act->pStrm->bLinksByOwner = runModConf->followForeignSymlinks == FOREIGN_LINKS_REFUSE;
+    act->pStrm->bOwnerRequired = act->bOwnerRequired;
+    act->pStrm->ownerRequired = act->ownerRequired;
+}
+
 /* add a new file system object if it not yet exists, ignore call
  * if it already does.
  */
@@ -811,6 +947,7 @@ static rsRetVal ATTR_NONNULL(1, 2) act_obj_add(fs_edge_t *const edge,
     char basename[MAXFNAME];
     DEFiRet;
     int fd = -1;
+    linkInfo_t linkInfo;
 
     DBGPRINTF("act_obj_add: edge %p, name '%s' (source '%s')\n", edge, name, source ? source : "---");
 
@@ -827,14 +964,20 @@ static rsRetVal ATTR_NONNULL(1, 2) act_obj_add(fs_edge_t *const edge,
         }
     }
     DBGPRINTF("need to add new active object '%s' in '%s' - checking if accessible\n", name, edge->path);
-    fd = open(name, O_RDONLY | O_CLOEXEC);
+    fd = openMonitored(name, source, &linkInfo);
     if (fd < 0) {
-        if (is_file) {
+        const int bLinkChanged = fd == OPEN_LINK_CHANGED;
+        if (bLinkChanged) {
+            fd = -1; /* nothing to close below */
+        } else if (linkInfo.bRefused) {
+            reportForeignLink(edge, source == NULL ? name : source, &linkInfo);
+        } else if (is_file) {
             LogError(errno, RS_RET_ERR, "imfile: error accessing file '%s'", name);
         } else { /* reporting only in debug for dirs as higher lvl paths are likely blocked by selinux */
             DBGPRINTF("imfile: error accessing directory '%s'", name);
         }
-        ABORT_FINALIZE(RS_RET_NO_FILE_ACCESS);
+        /* process_symlink() must know if the link itself is the reason */
+        ABORT_FINALIZE((linkInfo.bRefused || bLinkChanged) ? RS_RET_NO_FILE_ACCESS : RS_RET_FILE_OPEN_ERROR);
     }
     DBGPRINTF("add new active object '%s' in '%s'\n", name, edge->path);
     CHKmalloc(act = calloc(1, sizeof(act_obj_t)));
@@ -859,6 +1002,8 @@ static rsRetVal ATTR_NONNULL(1, 2) act_obj_add(fs_edge_t *const edge,
     act->file_id[0] = '\0';
     act->file_id_prev[0] = '\0';
     act->is_symlink = is_symlink;
+    act->bOwnerRequired = linkInfo.bOwnerRequired;
+    act->ownerRequired = linkInfo.ownerRequired;
     act->ratelimiter = NULL;
     act->time_to_delete = 0;
     act->last_pending_check = 0;
@@ -899,6 +1044,7 @@ static rsRetVal ATTR_NONNULL(1, 2) act_obj_add(fs_edge_t *const edge,
     }
     act->next = edge->active;
     edge->active = act;
+    warnForeignLink(act);
 finalize_it:
     if (iRet != RS_RET_OK) {
         if (act != NULL) {
@@ -906,7 +1052,7 @@ finalize_it:
             free(act->name);
             free(act);
         }
-        if (fd != -1) {
+        if (fd >= 0) {
             close(fd);
         }
     }
@@ -938,6 +1084,7 @@ static void detect_updates(fs_edge_t *const edge) {
          * that lifetime guarantee.
          */
         const char *const act_name = act->name;
+        if (act->bLinkCheckPending) warnForeignLink(act);
         DBGPRINTF("detect_updates checking active obj '%s'\n", act_name);
         // lstat() has the disadvantage, that we get "deleted" when the name has changed
         // but inode is still the same (like with logrotate)
@@ -1085,7 +1232,11 @@ static rsRetVal ATTR_NONNULL() process_symlink(fs_edge_t *const chld, const char
                target, (chld->is_file) ? "regular file" : "directory");
         ABORT_FINALIZE(RS_RET_ERR); /* caller skips the link itself, too */
     }
-    if (act_obj_add(chld, target, is_file, fileInfo.st_ino, 0, symlink) == RS_RET_OK) {
+    const rsRetVal addRet = act_obj_add(chld, target, is_file, fileInfo.st_ino, 0, symlink);
+    if (addRet == RS_RET_NO_FILE_ACCESS) {
+        ABORT_FINALIZE(addRet); /* link refused and already reported; caller skips the link itself, too */
+    }
+    if (addRet == RS_RET_OK) {
         /* need to watch parent target as well for proper rotation support */
         const char *parent_path;
         size_t parent_len;
@@ -1739,6 +1890,7 @@ static rsRetVal ATTR_NONNULL(1) openFileWithStateFile(act_obj_t *const act) {
 
     DBGPRINTF("opened state file %s for %s\n", pszSFNam, act->name);
     CHKiRet(strm.Construct(&act->pStrm));
+    setStreamLinkRule(act);
 
     json = fjson_object_from_fd(fd);
     if (json == NULL || !fjson_object_is_type(json, fjson_type_object)) {
@@ -1844,6 +1996,7 @@ static rsRetVal openFileWithoutStateFile(act_obj_t *const act) {
     DBGPRINTF("clean startup withOUT state file for '%s'\n", act->name);
     if (act->pStrm != NULL) strm.Destruct(&act->pStrm);
     CHKiRet(strm.Construct(&act->pStrm));
+    setStreamLinkRule(act);
     CHKiRet(strm.SettOperationsMode(act->pStrm, STREAMMODE_READ));
     CHKiRet(strm.SetsType(act->pStrm, STREAMTYPE_FILE_MONITOR));
     CHKiRet(strm.SetFName(act->pStrm, (uchar *)act->name, strlen(act->name)));
@@ -1854,7 +2007,8 @@ static rsRetVal openFileWithoutStateFile(act_obj_t *const act) {
      * when freshStartTail is on.
      */
     if (inst->freshStartTail) {
-        const int fd = open(act->name, O_RDONLY | O_CLOEXEC);
+        /* only the size is needed: use the descriptor that has passed the link check */
+        const int fd = dup(act->fd);
         if (fd >= 0) {
             act->pStrm->iCurrOffs = lseek64(fd, 0, SEEK_END);
             close(fd);
@@ -2395,6 +2549,8 @@ BEGINbeginCnfLoad
     loadModConf->inotifyFallbackInterval = DFLT_INOTIFY_FALLBACK_INTERVAL;
     loadModConf->bInotifyLimitHit = 0;
     loadModConf->normalizePath = 1;
+    loadModConf->followForeignSymlinks = FOREIGN_LINKS_WARN;
+    loadModConf->bForeignSymlinksExplicit = 0;
     loadModConf->sortFiles = GLOB_NOSORT;
     loadModConf->stateFileDirectory = NULL;
     loadModConf->conf_tree = calloc(1, sizeof(fs_node_t));
@@ -2460,6 +2616,9 @@ BEGINsetModCnf
             CHKmalloc(loadModConf->stateFileDirectory = (uchar *)es_str2cstr(pvals[i].val.d.estr, NULL));
         } else if (!strcmp(modpblk.descr[i].name, "normalizepath")) {
             loadModConf->normalizePath = (sbool)pvals[i].val.d.n;
+        } else if (!strcmp(modpblk.descr[i].name, "followforeignsymlinks")) {
+            loadModConf->followForeignSymlinks = pvals[i].val.d.n ? FOREIGN_LINKS_FOLLOW : FOREIGN_LINKS_REFUSE;
+            loadModConf->bForeignSymlinksExplicit = 1;
         } else if (!strcmp(modpblk.descr[i].name, "mode")) {
             if (!es_strconstcmp(pvals[i].val.d.estr, "polling"))
                 loadModConf->opMode = OPMODE_POLLING;
@@ -2559,6 +2718,21 @@ BEGINactivateCnf
                  "imfile: no file monitors configured, "
                  "input not activated.\n");
         ABORT_FINALIZE(RS_RET_NO_RUN);
+    }
+
+    if (!runModConf->bForeignSymlinksExplicit) {
+        switch (runModConf->pConf->globals.compatDefaultsSecure) {
+            case COMPAT_DEFAULTS_SECURE_STRICT:
+                runModConf->followForeignSymlinks = FOREIGN_LINKS_REFUSE;
+                break;
+            case COMPAT_DEFAULTS_SECURE_BACKWARD_COMPATIBLE:
+                runModConf->followForeignSymlinks = FOREIGN_LINKS_FOLLOW;
+                break;
+            case COMPAT_DEFAULTS_SECURE_WARN:
+            default:
+                runModConf->followForeignSymlinks = FOREIGN_LINKS_WARN;
+                break;
+        }
     }
 
     for (inst = runModConf->root; inst != NULL; inst = inst->next) {
@@ -2818,6 +2992,13 @@ done:
 }
 
 
+/* seconds until the tree must be scanned again because of pending deletes or links */
+static int recheckDelay(void) {
+    const int deleteDelay = FILE_DELETE_DELAY + 1;
+    if (havePendingLinks == 0) return deleteDelay;
+    return (havePendingDeletes && deleteDelay < havePendingLinks) ? deleteDelay : havePendingLinks;
+}
+
 /* Monitor files in inotify mode */
 static rsRetVal do_inotify(void) {
     char iobuf[8192];
@@ -2865,8 +3046,8 @@ static rsRetVal do_inotify(void) {
         }
         /* Cap poll() so we wake up to clean up deleted-file FDs even
          * when no inotify events arrive. */
-        if (havePendingDeletes) {
-            const int delete_timeout = (FILE_DELETE_DELAY + 1) * 1000;
+        if (havePendingDeletes || havePendingLinks) {
+            const int delete_timeout = recheckDelay() * 1000;
             if (poll_timeout == -1 || delete_timeout < poll_timeout) {
                 poll_timeout = delete_timeout;
             }
@@ -2892,9 +3073,10 @@ static rsRetVal do_inotify(void) {
             }
             /* poll() timed out — re-check deleted files whose
              * FILE_DELETE_DELAY has now elapsed. */
-            if (havePendingDeletes) {
-                DBGPRINTF("pending deletes exist, running tree walk to re-check\n");
+            if (havePendingDeletes || havePendingLinks) {
+                DBGPRINTF("pending deletes or links exist, running tree walk to re-check\n");
                 havePendingDeletes = 0;
+                havePendingLinks = 0;
                 fs_node_walk(runModConf->conf_tree, poll_tree);
                 last_delete_check = time(NULL);
             }
@@ -2927,11 +3109,12 @@ static rsRetVal do_inotify(void) {
             }
             /* Under sustained event load poll() never times out, so
              * also check here, rate-limited to once per FILE_DELETE_DELAY. */
-            if (havePendingDeletes) {
+            if (havePendingDeletes || havePendingLinks) {
                 time_t now = time(NULL);
-                if (last_delete_check == 0 || last_delete_check + FILE_DELETE_DELAY + 1 <= now) {
-                    DBGPRINTF("pending deletes exist (event path), running tree walk to re-check\n");
+                if (last_delete_check == 0 || last_delete_check + recheckDelay() <= now) {
+                    DBGPRINTF("pending deletes or links exist (event path), running tree walk to re-check\n");
                     havePendingDeletes = 0;
+                    havePendingLinks = 0;
                     fs_node_walk(runModConf->conf_tree, poll_tree);
                     last_delete_check = now;
                 }
@@ -3016,12 +3199,12 @@ static void fen_printevent(int event) {
 static rsRetVal do_fen(void) {
     port_event_t portEvent;
     struct timespec timeout;
+    time_t ttLinkCheck = 0; /* when to check refused links again, 0 if there are none */
     DEFiRet;
 
     /* Set port timeout to 1 second. We need to check for unmonitored files during meantime */
     // TODO: do we need this timeout at all for equality to old code?
     // TODO: do we need it to support the timeout feature!
-    timeout.tv_sec = 300;
     timeout.tv_nsec = 0;
 
     /* create port instance */
@@ -3036,6 +3219,23 @@ static rsRetVal do_fen(void) {
     DBGPRINTF("do_fen ENTER monitoring loop \n");
     while (glbl.GetGlobalInputTermState() == 0) {
         DBGPRINTF("do_fen loop begin... \n");
+        timeout.tv_sec = 300;
+        if (havePendingLinks) {
+            /* Only limit the time we wait for events. Sleeping here would delay all
+             * other files, too. */
+            const time_t ttNow = time(NULL);
+            /* new, now due earlier, or clock was set back */
+            if (ttLinkCheck == 0 || ttLinkCheck > ttNow + havePendingLinks) {
+                ttLinkCheck = ttNow + havePendingLinks;
+            }
+            if (ttNow >= ttLinkCheck) {
+                ttLinkCheck = 0;
+                havePendingLinks = 0;
+                fs_node_walk(runModConf->conf_tree, poll_tree);
+                continue;
+            }
+            timeout.tv_sec = ttLinkCheck - ttNow;
+        }
         /* Loop through events, if there are any */
         while (!port_get(glport, &portEvent, &timeout)) {  // wie inotify-wait
             DBGPRINTF("do_fen: received port event with ");
@@ -3066,6 +3266,7 @@ static rsRetVal do_fen(void) {
             } else {
                 fs_node_walk(act->edge->node, poll_tree);
             }
+            if (havePendingLinks) break; /* the outer loop sets the timeout */
         }
     }
 

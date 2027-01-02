@@ -30,6 +30,9 @@
 
 #include <stdlib.h>
 #include <stdint.h>
+#include <limits.h>
+#include <sys/types.h>
+#include <sys/stat.h>
 
 /* syslog names */
 #ifndef LOG_MAKEPRI
@@ -86,7 +89,43 @@ int makeFileParentDirs(const uchar *const szFile,
                        const mode_t mode,
                        const uid_t uid,
                        const gid_t gid,
-                       const int bFailOnChown);
+                       const int bFailOnChown,
+                       const int bTrustedLinks);
+int openTrustedLinks(const char *path, int flags, mode_t mode);
+/* result of openLinksByOwner() and of findForeignLink() */
+typedef struct linkInfo_s {
+    int bRefused; /* the path was refused because of a link; the fields below describe that link */
+    char name[1024]; /* path of the link; only its name inside its directory where the path is not available */
+    struct stat sbLink; /* its status */
+    int bTargetOwner; /* targetOwner is set; if not, the owner of the target does not matter */
+    uid_t targetOwner; /* owner of the target (or of the next link) */
+    int bParentDir; /* the link itself is fine, but ".." follows it in the path */
+    int bOwnerRequired; /* the path was opened, but only because the file belongs to ownerRequired */
+    uid_t ownerRequired;
+} linkInfo_t;
+int openLinksByOwner(const char *path, int flags, linkInfo_t *info);
+int findForeignLink(const char *path, int bOwnerRule, int bUseOpenat2, linkInfo_t *info);
+/* Limits the number of messages about links, see linkReportCheck(). Must be
+ * zero-initialized. The caller must serialize access. */
+#define LINK_REPORTS_MAX 256
+#define LINK_REPORTS_PERIOD 600 /* seconds */
+#define LINK_REPORTS_MSGS 10 /* max messages per period */
+typedef struct linkReports_s {
+    struct {
+        dev_t dev;
+        ino_t ino;
+        time_t ctime;
+        uid_t targetOwner;
+        const void *user;
+        time_t firstSeen;
+        time_t lastSeen; /* 0: entry not used */
+        sbool bReported;
+    } tab[LINK_REPORTS_MAX];
+    time_t periodStart;
+    int nMsgs;
+} linkReports_t;
+typedef enum { LINK_REPORT_NO, LINK_REPORT_LATER, LINK_REPORT_YES, LINK_REPORT_LAST } linkReportResult_t;
+linkReportResult_t linkReportCheck(linkReports_t *reports, const linkInfo_t *info, const void *user, int delay);
 int execProg(uchar *program, int bWait, uchar *arg1, uchar *arg2);
 void skipWhiteSpace(uchar **pp);
 rsRetVal genFileName(

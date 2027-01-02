@@ -110,6 +110,9 @@ skip yaml-mmfields-numbered.sh
 # omfile directory ownership checks: need an LD_PRELOAD helper; Linux only.
 skip omfile-dirgroup-swap.sh
 skip yaml-omfile-dirgroup-swap.sh
+# omfile links of another user: need root; no portability relevance.
+skip omfile-foreign-links.sh
+skip yaml-omfile-foreign-links.sh
 
 # Redis output: needs a redis-server, no portability relevance.
 skip omhiredis-*
@@ -372,3 +375,9 @@ skip yaml-imuxsock_ratelimit_name.sh
 # GnuTLS driver, no Solaris-specific code.
 skip sndrcv_tls_gtls_certless_verifydepth.sh
 skip yaml-sndrcv_tls_gtls_certless_verifydepth.sh
+
+# imfile and links of other accounts: need inotify, covered on Linux
+skip imfile-foreign-links.sh
+skip yaml-imfile-foreign-links.sh
+skip imfile-container-links.sh
+skip yaml-imfile-container-links.sh

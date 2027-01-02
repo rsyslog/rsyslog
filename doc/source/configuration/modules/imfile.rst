@@ -85,6 +85,10 @@ Module Parameters
      - .. include:: ../../reference/parameters/imfile-timeoutgranularity.rst
         :start-after: .. summary-start
         :end-before: .. summary-end
+   * - :ref:`param-imfile-followforeignsymlinks`
+     - .. include:: ../../reference/parameters/imfile-followforeignsymlinks.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
    * - :ref:`param-imfile-sortfiles`
      - .. include:: ../../reference/parameters/imfile-sortfiles.rst
         :start-after: .. summary-start
@@ -380,6 +384,7 @@ defaults instead.
    ../../reference/parameters/imfile-escapelf-replacement
    ../../reference/parameters/imfile-facility
    ../../reference/parameters/imfile-file
+   ../../reference/parameters/imfile-followforeignsymlinks
    ../../reference/parameters/imfile-freshstarttail
    ../../reference/parameters/imfile-ignoreolderthan
    ../../reference/parameters/imfile-maxbytesperminute
