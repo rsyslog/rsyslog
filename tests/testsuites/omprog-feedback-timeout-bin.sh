@@ -34,9 +34,9 @@ while [[ -n "$line" ]]; do
         printf '\n'
     elif [[ $message == *04* ]]; then
         if [[ $just_started == false ]]; then
-            # Force a restart due to 'confirmTimeout' (2 seconds) exceeded
+            # Force a restart due to 'confirmTimeout' (10 seconds) exceeded
             echo "<= (timeout)" >> $outfile
-            interruptible_sleep 3500
+            interruptible_sleep 11500
             exit 0
         else
             # When the message is retried (just after restart), confirm it correctly
@@ -44,10 +44,10 @@ while [[ -n "$line" ]]; do
             echo "OK"
         fi
     elif [[ $message == *07* ]]; then
-        # Test keep-alive feature for long-running processing (more than 2 seconds)
+        # Test keep-alive feature for long-running processing (more than 'confirmTimeout')
         echo "<= ........OK" >> $outfile
         for i in {1..8}; do
-            ./msleep 500
+            ./msleep 1500
             printf '.'
         done
         printf 'OK\n'
