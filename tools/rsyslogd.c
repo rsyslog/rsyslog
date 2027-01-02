@@ -82,6 +82,7 @@
 #include "cfgfiles.h"
 #include "reload-preflight.h"
 #include "reload-describe.h"
+#include "reload-gate.h"
 
 /* some global vars we need to differentiate between environments,
  * for TZ-related things see
@@ -908,6 +909,30 @@ static rsRetVal msgConsumer(void __attribute__((unused)) * notNeeded, batch_t *p
 }
 
 
+static void msgConsumerGateCleanup(void *const arg) {
+    reloadGateLeave((wti_t *)arg);
+}
+
+/**
+ * @brief Message consumer with the config gate (config.reloadOnHUP="on").
+ *
+ * Same work as msgConsumer(), but each batch enters ruleset processing
+ * through the config gate, so a config change can be applied while no
+ * worker runs ruleset code. Queues get this consumer only when the config
+ * enables it at startup; with "off" or "report" they use msgConsumer() and
+ * nothing of the gate runs. The cleanup handler leaves the gate if the
+ * worker is cancelled inside the batch (queue shutdown).
+ */
+static rsRetVal msgConsumerGated(void *const notNeeded, batch_t *const pBatch, wti_t *const pWti) {
+    rsRetVal iRet;
+    reloadGateEnter(pWti);
+    pthread_cleanup_push(msgConsumerGateCleanup, pWti);
+    iRet = msgConsumer(notNeeded, pBatch, pWti);
+    pthread_cleanup_pop(1);
+    return iRet;
+}
+
+
 /* create a main message queue, now also used for ruleset queues. This function
  * needs to be moved to some other module, but it is considered acceptable for
  * the time being (remember that we want to restructure config processing at large!).
@@ -1043,6 +1068,12 @@ finalize_it:
 
 rsRetVal startMainQueue(qqueue_t *const pQueue) {
     DEFiRet;
+    /* The consumer is chosen here and not in createMainQueue(): ruleset
+     * queues are created while the config is parsed, before global() values
+     * such as config.reloadOnHUP are final. Only "on" uses the gated
+     * consumer; "off" and "report" keep the plain one. A DA child queue
+     * created by qqueueStart() inherits the choice. */
+    pQueue->pConsumer = (runConf->globals.reloadOnHUP == RELOAD_ON_HUP_ON) ? msgConsumerGated : msgConsumer;
     CHKiRet_Hdlr(qqueueStart(pQueue)) {
         /* no queue is fatal, we need to give up in that case... */
         LogError(0, iRet, "could not start (ruleset) main message queue");

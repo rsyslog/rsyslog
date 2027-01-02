@@ -52,6 +52,7 @@
 #include "atomic.h"
 #include "rsconf.h"
 #include "queue_local.h"
+#include "reload-gate.h"
 
 /* static data */
 DEFobjStaticHelpers;
@@ -284,6 +285,7 @@ BEGINobjDestruct(wti) /* be sure to specify the object type also in END and CODE
     assert(pThis->n_deferred_msgs == 0);
     free(pThis->p_deferred_msgs);
     free(pThis->actWrkrInfo);
+    if (pThis->gateSlot != NULL) reloadGateForget(pThis);
     pthread_cond_destroy(&pThis->pcondBusy);
     DESTROY_ATOMIC_HELPER_MUT(pThis->mutIsRunning);
     free(pThis->pszDbgHdr);
