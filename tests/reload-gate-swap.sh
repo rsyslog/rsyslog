@@ -17,6 +17,9 @@
 #  - seq_check: no message is missing. A worker that ran ruleset code while
 #    it should have been stopped would have executed the "stop" body and
 #    discarded its messages.
+#  - the startup warning about the experimental setting is in the log. This is
+#    checked after shutdown, because rsyslogd writes its own messages while it
+#    is already running, so the file can still be missing right after startup.
 # The TSan lane also checks that the body swap is ordered by the gate.
 . ${srcdir:=.}/diag.sh init
 export NUMMESSAGES=40000
@@ -40,7 +43,6 @@ ruleset(name="rs" queue.type="LinkedList" queue.workerThreads="4"
 }
 '
 startup
-content_check 'config.reloadOnHUP="on" is experimental' "$RSYSLOG_DYNNAME.started"
 start_tcpflood_async flood_pid flood_marker -m $NUMMESSAGES
 result=$(echo "reloadGateTest 300 2000" | $TESTTOOL_DIR/diagtalker -p$IMDIAG_PORT) || error_exit $?
 echo "imdiag: $result"
@@ -52,5 +54,6 @@ case "$result" in
 esac
 shutdown_when_empty
 wait_shutdown
+content_check 'config.reloadOnHUP="on" is experimental' "$RSYSLOG_DYNNAME.started"
 seq_check
 exit_test
