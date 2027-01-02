@@ -5,9 +5,21 @@
 # they must reach the headerless error file but not the ruleset action, while
 # regular messages pass. The parser reports the drop via its return code, so
 # this also checks that the main queue consumer does not execute messages it
-# marked as discarded. Wait for the first file to open before rotating it.
-# A completed HUP must redirect the second dropped line to a new file.
+# marked as discarded.
+# The error file that rsyslog creates must have mode 0600 even with umask 022.
+# Wait for it to open before renaming it. Its replacement is created here in
+# advance, with one line and mode 0640: after HUP, rsyslog must append the
+# second dropped line to it and keep its content and mode.
 . ${srcdir:=.}/diag.sh init
+umask 022
+
+check_mode() {
+    mode=$(ls -l "$1" | cut -c1-10)
+    if [ "$mode" != "$2" ]; then
+        echo "FAIL: $1 has mode $mode, expected $2"
+        error_exit 1
+    fi
+}
 
 generate_conf
 add_conf '
@@ -31,6 +43,8 @@ for ((i = 0; i < TB_TIMEOUT_STARTSTOP; ++i)); do
     "$TESTTOOL_DIR/msleep" 100
 done
 mv "$RSYSLOG_OUT_LOG.err" "$RSYSLOG_OUT_LOG.old" || error_exit 1
+echo 'existing line' > "$RSYSLOG_OUT_LOG.err"
+chmod 640 "$RSYSLOG_OUT_LOG.err"
 issue_HUP
 tcpflood -p $TCPFLOOD_PORT -m1 -M "\"second headerless line\""
 tcpflood -p $TCPFLOOD_PORT -m1 -M "\"<13>Oct 11 22:14:15 host tag: normal\""
@@ -42,5 +56,8 @@ check_not_present 'this is not syslog'
 content_check 'normal'
 content_check 'this is not syslog' "$RSYSLOG_OUT_LOG.old"
 check_not_present 'second headerless line'
+content_check 'existing line' "$RSYSLOG_OUT_LOG.err"
 content_check 'second headerless line' "$RSYSLOG_OUT_LOG.err"
+check_mode "$RSYSLOG_OUT_LOG.old" "-rw-------"
+check_mode "$RSYSLOG_OUT_LOG.err" "-rw-r-----"
 exit_test
