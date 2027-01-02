@@ -38,6 +38,18 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+
+/* Concurrency & Locking
+ *
+ * This library has no locks of its own.
+ *
+ * gcryctx (algorithm, mode, key) is set up by one thread. Once files are
+ * opened with it, it is only read and may be shared by several files.
+ *
+ * gcryfile (cipher handle, block state, .encinfo descriptor) belongs to one
+ * stream. The caller must make sure that only one thread uses it at a time;
+ * within rsyslogd the owning stream object does that.
+ */
 #if HAVE_CONFIG_H
     #include "config.h"
 #endif
@@ -346,8 +358,6 @@ static void eiClose(gcryfile gf, off64_t offsLogfile) {
         len = snprintf(offs, sizeof(offs), "%lld", (long long)offsLogfile);
         eiWriteRec(gf, "END:", 4, offs, len);
     }
-    gcry_cipher_close(gf->chd);
-    free(gf->readBuf);
     close(gf->fd);
     gf->fd = -1;
     DBGPRINTF("encryption info file %s: closed\n", gf->eiName);
@@ -362,6 +372,7 @@ rsRetVal gcryfileGetBytesLeftInBlock(gcryfile gf, ssize_t *left) {
     if (gf->bytesToBlkEnd == 0) {
         DBGPRINTF("libgcry: end of current crypto block\n");
         gcry_cipher_close(gf->chd);
+        gf->chd = NULL;
         CHKiRet(rsgcryBlkBegin(gf));
     }
     *left = gf->bytesToBlkEnd;
@@ -417,6 +428,9 @@ int gcryfileDestruct(gcryfile gf, off64_t offsLogfile) {
 
     DBGPRINTF("libgcry: close file %s\n", gf->eiName);
     eiClose(gf, offsLogfile);
+    /* The cipher can be live even when opening the metadata file failed. */
+    if (gf->chd != NULL) gcry_cipher_close(gf->chd);
+    free(gf->readBuf);
     if (gf->bDeleteOnClose) {
         DBGPRINTF("unlink file '%s' due to bDeleteOnClose set\n", gf->eiName);
         unlink((char *)gf->eiName);

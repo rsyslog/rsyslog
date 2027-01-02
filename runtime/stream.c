@@ -35,6 +35,23 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+
+/* Concurrency & Locking
+ *
+ * Without bAsyncWrite a stream has no lock: the caller must make sure that
+ * only one thread uses it at a time.
+ *
+ * With bAsyncWrite, strmConstructFinalize() starts one writer thread.
+ * - mut (recursive) protects the buffer ring (iCnt, iEnq, iDeq, asyncBuf
+ *   slots), bFlushNow, bStopWriter and bSizeLimitReached. notEmpty wakes the
+ *   writer; notFull and isEmpty wake the producer.
+ * - The writer drops mut while it writes a buffer. Until it has taken mut
+ *   again and decremented iCnt, it alone uses fd, iCurrOffs and the
+ *   compression and encryption state. Other threads must wait for iCnt == 0
+ *   (strmWaitAsyncWriterDone()) before they touch these.
+ * - Closing the stream for good stops and joins the writer, which leaves mut
+ *   unlocked. After that no other thread uses the stream.
+ */
 #include "config.h"
 
 #include <stdlib.h>
@@ -1375,6 +1392,10 @@ static rsRetVal strmConstructFinalize(strm_t *pThis) {
 
     assert(pThis != NULL);
 
+    const size_t padding = pThis->cryprov == NULL ? 0 : CRYPROV_MAX_PADDING;
+    if (pThis->sIOBufSize > SIZE_MAX - padding - 128) ABORT_FINALIZE(RS_RET_OUT_OF_MEMORY);
+    const size_t capacity = pThis->sIOBufSize + padding;
+
     pThis->iBufPtrMax = 0; /* results in immediate read request */
     if (pThis->iZipLevel) { /* do we need a zip buf? */
         if (pThis->compressionDriver == STRM_COMPRESS_ZSTD) {
@@ -1399,7 +1420,7 @@ static rsRetVal strmConstructFinalize(strm_t *pThis) {
          * to make sure we can write out everything with a SINGLE api call!
          * We add another 128 bytes to take care of the gzip header and "all eventualities".
          */
-        CHKmalloc(pThis->pZipBuf = (Bytef *)malloc(pThis->sIOBufSize + 128));
+        CHKmalloc(pThis->pZipBuf = (Bytef *)malloc(capacity + 128));
     }
 
     /* if we are set to sync, we must obtain a file handle to the directory for fsync() purposes */
@@ -1437,7 +1458,7 @@ static rsRetVal strmConstructFinalize(strm_t *pThis) {
         pthread_cond_init(&pThis->isEmpty, 0);
         pThis->iCnt = pThis->iEnq = pThis->iDeq = 0;
         for (i = 0; i < STREAM_ASYNC_NUMBUFS; ++i) {
-            CHKmalloc(pThis->asyncBuf[i].pBuf = (uchar *)malloc(pThis->sIOBufSize));
+            CHKmalloc(pThis->asyncBuf[i].pBuf = (uchar *)malloc(capacity));
         }
         pThis->pIOBuf = pThis->asyncBuf[0].pBuf;
         pThis->bStopWriter = 0;
@@ -1445,7 +1466,7 @@ static rsRetVal strmConstructFinalize(strm_t *pThis) {
             DBGPRINTF("ERROR: stream %p cold not create writer thread\n", pThis);
     } else {
         /* we work synchronously, so we need to alloc a fixed pIOBuf */
-        CHKmalloc(pThis->pIOBuf = (uchar *)malloc(pThis->sIOBufSize));
+        CHKmalloc(pThis->pIOBuf = (uchar *)malloc(capacity));
         CHKmalloc(pThis->pIOBuf_truncation = (char *)malloc(pThis->sIOBufSize));
     }
 
@@ -1484,7 +1505,7 @@ BEGINobjDestruct(strm) /* be sure to specify the object type also in END and COD
      * IMPORTANT: we MUST free this only AFTER the ansyncWriter has been stopped, else
      * we get random errors...
      */
-    if (pThis->compressionDriver == STRM_COMPRESS_ZSTD) {
+    if (pThis->compressionDriver == STRM_COMPRESS_ZSTD && pThis->zstd.cctx != NULL) {
         zstdw.Destruct(pThis);
     }
     if (pThis->prevLineSegment) cstrDestruct(&pThis->prevLineSegment);

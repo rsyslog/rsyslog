@@ -74,12 +74,17 @@ collection, and process orchestration).
   `stream.c` size-limit rotation with `asyncWriting="on"`, i.e. that the async
   writer thread survives a rotation. `tests/omfile-sizelimitcmd-many.sh` covers
   the same rotation path with the default synchronous writer.
+- `tests/omfile-gcry-invalid-info-vg.sh` covers `libgcry.c` cleanup when the
+  `.encinfo` file cannot be opened: valgrind must report no lost cipher
+  (libgcrypt required; also with YAML).
 - `runtime_unit_obj_construct` covers the object constructor macros in
   `obj-types.h`: an error in the constructor body must reach the caller of
   `Construct()`, and the caller's pointer must stay untouched.
 - `runtime_unit_net_cmphost` covers the sender comparison in
   `net_cmphost.h`: equal link-local IPv6 addresses on different interfaces
   are different hosts, and the port never matters.
+- `tests/zstd-plain.sh` covers `stream.c` closing an uncompressed file while
+  the zstd driver is selected (zstd required; also with YAML).
 - `tests/lookup-regex-limit.sh` (RainerScript) and
   `tests/yaml-lookup-regex-limit.sh` (YAML) cover the `lookup.c`
   `regex.maxKeyLength` boundary: a key at the limit is still matched, a
@@ -145,6 +150,9 @@ collection, and process orchestration).
 - The `uuid` message property (format, stable per message and across actions,
   unique per message) is covered by `tests/uuid-property.sh` (uuid support
   required).
+- `tests/omfile-gcry-padding.sh` covers the `stream.c` buffer reserve for
+  encryption padding with an `ioBufferSize` that is no multiple of the cipher
+  block size, synchronous and asynchronous (libgcrypt required; also with YAML).
 - JSON variable array subscripts (`$!name[N]`: index, leading zero, past the
   end, empty or non-numeric index, literal fallback) are covered by
   `tests/json-array-index-forms.sh` (mmjsonparse required).
