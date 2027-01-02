@@ -53,6 +53,7 @@
 #include "srUtils.h"
 #include "parserif.h"
 #include "ratelimit.h"
+#include "relp_authmode.h"
 
 MODULE_TYPE_INPUT;
 MODULE_TYPE_NOKEEP;
@@ -461,7 +462,7 @@ static rsRetVal addListner(modConfData_t __attribute__((unused)) * modConf, inst
             relpSrvSetDHBits(pSrv, inst->dhBits);
         }
         relpSrvSetGnuTLSPriString(pSrv, (char *)inst->pristring);
-        if (relpSrvSetAuthMode(pSrv, (char *)inst->authmode) != RELP_RET_OK) {
+        if (relpSrvSetAuthMode(pSrv, relpAuthModeForLibrelp(inst->authmode)) != RELP_RET_OK) {
             LogError(0, RS_RET_RELP_ERR, "imrelp: invalid auth mode '%s'", inst->authmode);
             ABORT_FINALIZE(RS_RET_RELP_ERR);
         }
@@ -506,18 +507,20 @@ finalize_it:
     RETiRet;
 }
 
-/** Warn in secure warn mode when an imrelp listener is configured without TLS. */
-static void warnIfPlainRelpListenerConfigured(const instanceConf_t *const inst) {
+/** Apply compatibility.defaults.secure to the TLS settings of a listener. */
+static rsRetVal checkRelpListenerSecurity(const instanceConf_t *const inst) {
+    DEFiRet;
     if (!inst->bEnableTLS) {
         glblWarnIfInsecureDefault(loadModConf->pConf,
                                   "imrelp input uses tls=\"off\" (plain RELP without TLS); "
                                   "see https://docs.rsyslog.com/doc/faq/tls_mode0_disables_tls.html");
-    } else if (inst->authmode != NULL && strcasecmp((const char *)inst->authmode, "anon") == 0) {
-        glblWarnIfInsecureDefault(
-            loadModConf->pConf,
-            "imrelp uses tls.authmode=\"anon\"; peer identity is not authenticated, so MITM is possible "
-            "(see https://docs.rsyslog.com/doc/faq/tls_anon_auth_mitm.html)");
+    } else {
+        char who[64];
+        snprintf(who, sizeof(who), "imrelp input (port \"%.32s\")",
+                 inst->pszBindPort == NULL ? (const uchar *)"" : inst->pszBindPort);
+        iRet = relpCheckAuthMode(loadModConf->pConf, who, inst->authmode);
     }
+    RETiRet;
 }
 
 
@@ -703,7 +706,7 @@ BEGINnewInpInst
         if (inst->ratelimitBurst == -1) inst->ratelimitBurst = 10000;
     }
 
-    warnIfPlainRelpListenerConfigured(inst);
+    CHKiRet(checkRelpListenerSecurity(inst));
 
     inst->bEnableLstn = -1; /* all ok, ready to start up */
 

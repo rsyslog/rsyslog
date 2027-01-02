@@ -56,7 +56,13 @@ GnuTLS syntax example.
 
 .. code-block:: rsyslog
 
-   input(type="imrelp" port="2514" tls="on" tls.priorityString="NONE:+COMP-DEFLATE")
+   input(type="imrelp" port="2514" tls="on"
+         tls.caCert="/etc/rsyslog/ca.pem"
+         tls.myCert="/etc/rsyslog/cert.pem"
+         tls.myPrivKey="/etc/rsyslog/key.pem"
+         tls.authMode="name"
+         tls.permittedPeer=["client1.example.com", "client2.example.com"]
+         tls.priorityString="NONE:+COMP-DEFLATE")
 
 See also
 --------

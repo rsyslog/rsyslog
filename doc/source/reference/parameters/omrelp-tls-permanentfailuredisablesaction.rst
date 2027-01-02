@@ -53,6 +53,11 @@ Action usage
 .. code-block:: rsyslog
 
    action(type="omrelp" target="centralserv" tls="on"
+          tls.caCert="/etc/rsyslog/ca.pem"
+          tls.myCert="/etc/rsyslog/cert.pem"
+          tls.myPrivKey="/etc/rsyslog/key.pem"
+          tls.authMode="name"
+          tls.permittedPeer="centralserv"
           tls.permanentFailureDisablesAction="off")
 
 YAML usage
@@ -63,6 +68,11 @@ YAML usage
      - type: omrelp
        target: centralserv
        tls: "on"
+       tls.caCert: "/etc/rsyslog/ca.pem"
+       tls.myCert: "/etc/rsyslog/cert.pem"
+       tls.myPrivKey: "/etc/rsyslog/key.pem"
+       tls.authMode: "name"
+       tls.permittedPeer: "centralserv"
        tls.permanentFailureDisablesAction: "off"
 
 See also

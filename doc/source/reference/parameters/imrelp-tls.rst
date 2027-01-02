@@ -32,6 +32,10 @@ is protected against observers. Please note that both the client and the server
 must have set ``tls`` to either "on" or "off". Other combinations lead to
 unpredictable results.
 
+Encryption alone does not tell you who the peer is. Always set
+:ref:`param-imrelp-tls-authmode` together with this parameter, preferably to
+``name``.
+
 *Attention when using GnuTLS 2.10.x or older*
 
 Versions older than GnuTLS 2.10.x may cause a crash (Segfault) under certain
@@ -46,7 +50,12 @@ Input usage
 
 .. code-block:: rsyslog
 
-   input(type="imrelp" port="2514" tls="on")
+   input(type="imrelp" port="2514" tls="on"
+         tls.caCert="/etc/rsyslog/ca.pem"
+         tls.myCert="/etc/rsyslog/cert.pem"
+         tls.myPrivKey="/etc/rsyslog/key.pem"
+         tls.authMode="name"
+         tls.permittedPeer=["client1.example.com", "client2.example.com"])
 
 See also
 --------

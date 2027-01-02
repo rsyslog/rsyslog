@@ -117,6 +117,7 @@ struct globals_s {
     int compatConfigFormatSyslogd; /* policy for classic syslogd PRI selectors */
     int compatConfigFormatProperty; /* policy for classic property-based selector filters */
     int compatDefaultsSecure; /* policy for defaults that affect secure-by-default behavior */
+    int bStrictWouldReject; /* object was accepted that compatDefaultsSecure strict refuses, see glblDoneLoadCnf() */
     int systemdNotifyReadyDelay; /* delay sd_notify READY=1 until opt-in modules report ready */
     int uidDropPriv; /* user-id to which priveleges should be dropped to */
     int gidDropPriv; /* group-id to which priveleges should be dropped to */

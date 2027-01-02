@@ -151,6 +151,15 @@ priority string for the selected librelp TLS backend. It verifies all
 `tests/yaml-sndrcv-relp-tls-prio.sh`, covers the same behavior with YAML
 and requires libyaml and librelp's backend-selector API.
 
+### RELP TLS without tls.authmode
+
+`tests/relp-tls-authmode-unset.sh` checks how imrelp and omrelp treat
+`tls="on"` without `tls.authmode` for each value of
+`global(compatibility.defaults.secure=...)`, also if that `global()` comes last
+or after `$ResetConfigVariables`. The oracle is the exit status of
+`rsyslogd -N1` and the text of its messages; there is no traffic.
+`tests/yaml-relp-tls-authmode-unset.sh` does the same for YAML.
+
 ### imjournal state-file paths
 
 `tests/imjournal-statefile-directory.sh` checks a directory at the configured

@@ -1784,6 +1784,14 @@ rsRetVal glblDoneLoadCnf(void) {
 
     if (loadConf->globals.compatDefaultsSecure == COMPAT_DEFAULTS_SECURE_STRICT) {
         loadConf->globals.bAbortOnUncleanConfig = 1;
+        if (loadConf->globals.bStrictWouldReject) {
+            /* The policy was set after an object had already been checked with the previous one. */
+            LogError(0, RS_RET_PARAM_ERROR,
+                     "configuration refused: global(compatibility.defaults.secure=\"strict\") comes after an input or "
+                     "action that it does not permit. The warnings before this message name each such input or action "
+                     "and what you can do; then start rsyslog again");
+            ABORT_FINALIZE(RS_RET_PARAM_ERROR);
+        }
     } else if (!loadConf->globals.bAbortOnUncleanConfig) {
         glblWarnIfInsecureDefault(loadConf, "global(abortOnUncleanConfig=\"off\")");
     }

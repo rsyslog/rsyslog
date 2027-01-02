@@ -2965,6 +2965,7 @@ TESTS_RELP = \
 	 imrelp-bigmessage.sh \
 	 imrelp_ratelimit_name.sh \
 	 omrelp-invld-tlslib.sh \
+	 relp-tls-authmode-unset.sh \
 	 sndrcv_relp_dflt_pt.sh \
 	 glbl-oversizeMsg-log.sh \
 	 glbl-oversizeMsg-truncate.sh \
@@ -2972,7 +2973,8 @@ TESTS_RELP = \
 
 TESTS_RELP_YAML = \
 	imrelp-persource-ratelimit-policy.sh \
-	 yaml-imrelp-maxDataSize-range.sh
+	 yaml-imrelp-maxDataSize-range.sh \
+	 yaml-relp-tls-authmode-unset.sh
 
 TESTS_RELP_OPENSSL = \
 	 omrelp-tls-ossl-authfail-no-cacert.sh \

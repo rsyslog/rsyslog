@@ -31,6 +31,12 @@ The CA certificate that is being used to verify the client certificates. Has to
 be configured if :ref:`param-imrelp-tls-authmode` is set to ``name`` or
 ``certvalid``.
 
+.. warning::
+
+   This parameter alone does not authenticate the client. A client that sends no
+   certificate can still be accepted. Always set
+   :ref:`param-imrelp-tls-authmode` as well, preferably to ``name``.
+
 Input usage
 -----------
 .. _param-imrelp-input-tls-cacert-usage:
@@ -38,7 +44,12 @@ Input usage
 
 .. code-block:: rsyslog
 
-   input(type="imrelp" port="2514" tls="on" tls.caCert="/etc/rsyslog/ca.pem")
+   input(type="imrelp" port="2514" tls="on"
+         tls.caCert="/etc/rsyslog/ca.pem"
+         tls.myCert="/etc/rsyslog/cert.pem"
+         tls.myPrivKey="/etc/rsyslog/key.pem"
+         tls.authMode="name"
+         tls.permittedPeer=["client1.example.com", "client2.example.com"])
 
 See also
 --------

@@ -60,9 +60,12 @@ Input usage
 
 .. code-block:: rsyslog
 
-   input(type="imrelp" port="2514"
-        tls="on"
-        tls.permittedPeer=["SHA1:0123456789ABCDEF0123456789ABCDEF01234567"])
+   input(type="imrelp" port="2514" tls="on"
+         tls.caCert="/etc/rsyslog/ca.pem"
+         tls.myCert="/etc/rsyslog/cert.pem"
+         tls.myPrivKey="/etc/rsyslog/key.pem"
+         tls.authMode="name"
+         tls.permittedPeer=["client1.example.com", "client2.example.com"])
 
 See also
 --------

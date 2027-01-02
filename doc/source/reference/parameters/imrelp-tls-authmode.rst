@@ -12,7 +12,7 @@ tls.authMode
 
 .. summary-start
 
-Selects the mutual authentication strategy for TLS-secured RELP sessions.
+Selects how the certificates of clients are checked with TLS.
 
 .. summary-end
 
@@ -27,24 +27,65 @@ This parameter applies to :doc:`../../configuration/modules/imrelp`.
 
 Description
 -----------
-Sets the mode used for mutual authentication.
+Selects how the certificate of the client is checked.
 
-Supported values are ``fingerprint``, ``name``, or ``certvalid``.
+.. list-table::
+   :header-rows: 1
+   :widths: 18 52 30
 
-``fingerprint`` mode basically is what SSH does. It does not require a full PKI
-to be present, instead self-signed certs can be used on all peers. Even if a CA
-certificate is given, the validity of the peer cert is NOT verified against it.
-Only the certificate fingerprint counts.
+   * - Value
+     - What is checked
+     - Use
+   * - ``name``
+     - The certificate must be signed by a CA in ``tls.caCert``, and its name
+       must match :ref:`param-imrelp-tls-permittedpeer`.
+     - Recommended
+   * - ``fingerprint``
+     - The fingerprint of the certificate must be listed in
+       :ref:`param-imrelp-tls-permittedpeer`. The CA is not checked, so
+       self-signed certificates work.
+     - Good choice without a PKI
+   * - ``certvalid``
+     - The certificate must be signed by a CA in ``tls.caCert``. Its name is not
+       checked, so any valid certificate of this CA is accepted.
+     - Simpler alternative, weaker than ``name``
+   * - ``anon``
+     - Nothing. The client is not authenticated.
+     - Not recommended
+   * - not set (``none``)
+     - No reliable check. A client without a certificate can be accepted.
+     - Not recommended
 
-In ``name`` mode, certificate validation happens. Here, the matching is done
-against the certificate's subjectAltName and, as a fallback, the subject common
-name. If the certificate contains multiple names, a match on any one of these
-names is considered good and permits the peer to talk to rsyslog.
+In ``name`` mode, the name is compared with the subjectAltName and, as a
+fallback, with the common name of the certificate. One matching name is enough.
 
-``certvalid`` mode validates the remote peer's certificate chain but does not
-check the subject name, so any certificate trusted by the configured CAs is
-accepted. This mode is therefore weaker than ``name`` and typically used only
-when that reduced verification is acceptable.
+``none`` is the state without this parameter. It is not a value you can set.
+
+.. warning::
+
+   ``none`` means that the client is **not authenticated**. This is also true
+   if ``tls.caCert`` is set: a client with a wrong certificate is refused, but a
+   client that sends no certificate at all can be accepted. Any system
+   that reaches the port can then send log messages. The connection is
+   encrypted, but you do not know who is at the other end. ``anon`` has the same
+   risk. Set ``name`` or ``fingerprint``.
+
+If this parameter is not set, the result depends on
+``global(compatibility.defaults.secure=...)``:
+
+- ``warn`` (default): the configuration is accepted, and a warning is logged
+- ``strict``: the configuration is refused, and rsyslog does not start. This is
+  also true if the ``global()`` statement comes after the input.
+- ``backward-compatible``: the configuration is accepted without a warning
+
+An explicit ``anon`` is accepted in all three settings, with a warning in
+``warn``. It exists for setups where the client cannot be authenticated. See
+:doc:`../../faq/tls_anon_auth_mitm`.
+
+.. versionchanged:: 8.2702.0
+
+   The check for a missing mode was added. The value ``anon`` was documented
+   before, but refused as an invalid mode.
 
 Input usage
 -----------
@@ -53,7 +94,12 @@ Input usage
 
 .. code-block:: rsyslog
 
-   input(type="imrelp" port="2514" tls="on" tls.authMode="fingerprint")
+   input(type="imrelp" port="2514" tls="on"
+         tls.caCert="/etc/rsyslog/ca.pem"
+         tls.myCert="/etc/rsyslog/cert.pem"
+         tls.myPrivKey="/etc/rsyslog/key.pem"
+         tls.authMode="name"
+         tls.permittedPeer=["client1.example.com", "client2.example.com"])
 
 See also
 --------

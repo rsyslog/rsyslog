@@ -29,6 +29,12 @@ Description
 -----------
 The CA certificate that can verify the machine certs.
 
+.. warning::
+
+   This parameter alone does not authenticate the server. A server that sends no
+   certificate can still be accepted. Always set
+   :ref:`param-omrelp-tls-authmode` as well, preferably to ``name``.
+
 .. versionadded:: 8.2008.0
 
    With librelp 1.7.0, you can use chained certificates. If using "openssl" as tls.tlslib, we recommend at least OpenSSL Version 1.1 or higher. Chained certificates will also work with OpenSSL Version 1.0.2, but they will be loaded into the main OpenSSL context object making them available to all librelp instances (omrelp/imrelp) within the same process.
@@ -42,7 +48,12 @@ Input usage
 
 .. code-block:: rsyslog
 
-   action(type="omrelp" target="centralserv" tls.caCert="/path/to/ca.pem")
+   action(type="omrelp" target="centralserv" tls="on"
+          tls.caCert="/etc/rsyslog/ca.pem"
+          tls.myCert="/etc/rsyslog/cert.pem"
+          tls.myPrivKey="/etc/rsyslog/key.pem"
+          tls.authMode="name"
+          tls.permittedPeer="centralserv")
 
 See also
 --------

@@ -57,7 +57,13 @@ Input usage
 
 .. code-block:: rsyslog
 
-   action(type="omrelp" target="centralserv" tls.tlscfgcmd="Protocol=ALL,-SSLv3")
+   action(type="omrelp" target="centralserv" tls="on"
+          tls.caCert="/etc/rsyslog/ca.pem"
+          tls.myCert="/etc/rsyslog/cert.pem"
+          tls.myPrivKey="/etc/rsyslog/key.pem"
+          tls.authMode="name"
+          tls.permittedPeer="centralserv"
+          tls.tlscfgcmd="Protocol=ALL,-SSLv3")
 
 See also
 --------
