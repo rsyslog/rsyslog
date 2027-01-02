@@ -87,6 +87,12 @@ skip yaml-imbeats-session-close-logging.sh
 # the module, one loopback window; no Solaris-specific oracle.
 skip imbeats-metadata-non-object.sh
 
+# needs openssl and a python3 TLS server
+skip omrabbitmq-tls-verify.sh
+
+# YAML companion: same oracle as the base test
+skip yaml-omrabbitmq-tls-verify.sh
+
 # imbeats work-queue wait: the forgiveness only exists on the epoll
 # dispatcher, which SunOS does not have, and the test needs several seconds of
 # omtesting sleeps plus timing margins. Covered on Linux.

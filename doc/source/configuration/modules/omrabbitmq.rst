@@ -129,9 +129,32 @@ verify_peer
   :widths: auto
   :class: parameter-table
 
-  "binary", "no", , "off"
+  "binary", "no", , "on"
 
-SSL peer verification
+Check the certificate of the broker. It has an effect only with ``ssl="on"``.
+The certificate must have been issued by a CA in ``ca_cert`` or, if ``ca_cert``
+is not set, by a CA that the system trusts.
+
+.. warning::
+
+   With ``verify_peer="off"``, any certificate is accepted. Everybody who can
+   redirect the connection can then act as the broker, and receives the log
+   messages, the user name and the password. The connection is encrypted, but
+   not protected against this.
+
+rabbitmq-c before 0.8 has only one switch for the checks of the certificate and
+of the name. Both are done if ``verify_peer`` or ``verify_hostname`` is ``on``.
+If it was built with OpenSSL, it checks the certificate even if both are
+``off``.
+
+.. versionchanged:: 8.2702.0
+   The default was ``off`` before, so ``ssl="on"`` alone accepted any
+   certificate. If the certificate of your broker was issued by a private CA or
+   is self-signed, set ``ca_cert``. Otherwise rsyslog does not connect any more,
+   and the action is suspended with the message "cannot connect to server".
+   ``verify_peer="off"`` restores the old behavior, and so does
+   ``global(compatibility.defaults.secure="backward-compatible")`` for all
+   omrabbitmq actions that do not set the parameter.
 
 verify_hostname
 ^^^^^^^^^^^^^^^
@@ -141,9 +164,28 @@ verify_hostname
   :widths: auto
   :class: parameter-table
 
-  "binary", "no", , "off"
+  "binary", "no", , "value of verify_peer"
 
-SSL certificate hostname verification
+Check that the certificate of the broker was issued for the name in ``host``.
+rabbitmq-c compares DNS names only. So ``host`` must be a name in the
+certificate, not an IP address.
+
+.. warning::
+
+   With ``verify_hostname="off"``, the owner of any certificate of a trusted CA
+   can act as the broker. Turn the check off only if ``ca_cert`` names a CA that
+   issues certificates for your brokers alone.
+
+With rabbitmq-c before 0.8, ``verify_hostname="off"`` has no effect while
+``verify_peer`` is ``on``.
+
+.. versionchanged:: 8.2702.0
+   The default was ``off`` before. This also affects configurations that already
+   set ``verify_peer="on"``: the name is now checked, too. If ``host`` is an IP
+   address or a name that is not in the certificate, rsyslog does not connect any
+   more. ``verify_hostname="off"`` restores the old behavior, and so does
+   ``global(compatibility.defaults.secure="backward-compatible")`` for all
+   omrabbitmq actions that do not set the parameter.
 
 ca_cert
 ^^^^^^^
@@ -155,7 +197,13 @@ ca_cert
 
   "string", "no", "file path",
 
-CA certificate to be used for the SSL connection
+File with the CA certificates (PEM) that the certificate of the broker is
+checked against. If it is not set, the CA certificates of the system are used.
+This needs rabbitmq-c 0.14 or later. With older versions, ``ca_cert`` is required
+if ``ssl`` and ``verify_peer`` are on, and rsyslogd logs a warning at startup if
+it is missing. To use the CA certificates of the system there, name their file, for
+example ``/etc/ssl/certs/ca-certificates.crt`` (Debian, Ubuntu) or
+``/etc/pki/tls/certs/ca-bundle.crt`` (Fedora, RHEL).
 
 heartbeat_interval
 ^^^^^^^^^^^^^^^^^^
@@ -421,8 +469,7 @@ SSL enabled connection, with Heartbeat :
            user="guest"
            password="guest"
            ssl="on"
-           verify_peer="off"
-           verify_hostname="off"
+           ca_cert="/etc/rsyslog.d/rabbitmq-ca.pem"
            heartbeat_interval="20"
            exchange="syslog"
            routing_key="syslog.all")
