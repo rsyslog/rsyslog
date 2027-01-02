@@ -8,14 +8,15 @@
 #	apt install snmp libsnmp-dev snmp-mibs-downloader
 #
 # This file is part of the rsyslog project, released under ASL 2.0
+# Send ten numbered traps with a dynamic source through omSNMP.
+# Wait for all ten records before shutdown, then require ten msgnum markers
+# and ten occurrences of the configured source address 8.8.8.8.
 . ${srcdir:=.}/diag.sh init
 export TESTMESSAGES=10
 
 generate_conf
-PORT_SNMP="$(get_free_port)"
-export PORT_SNMP
-# Start SNMP Trap Receiver
-snmp_start_trapreceiver ${PORT_SNMP} ${RSYSLOG_OUT_LOG}
+# Wait for the receiver's own UDP port file before configuring omSNMP.
+snmp_start_trapreceiver 0 "$RSYSLOG_OUT_LOG"
 
 add_conf '
 module(	load="../plugins/imtcp/.libs/imtcp")
@@ -47,8 +48,9 @@ template(name="dynsource" type="list") {
 				)
 '
 startup
-tcpflood -p'$TCPFLOOD_PORT' -m${TESTMESSAGES}
+tcpflood -p"$TCPFLOOD_PORT" -m${TESTMESSAGES}
 
+wait_file_lines --abort-on-oversize "$RSYSLOG_OUT_LOG" "$TESTMESSAGES"
 shutdown_when_empty
 wait_shutdown
 snmp_stop_trapreceiver

@@ -8,14 +8,16 @@
 #	apt install snmp libsnmp-dev
 #
 # This file is part of the rsyslog project, released under ASL 2.0
+# Send messages with an invalid SyslogMessageOID and require rejection.
+# Wait for both the parser failure and the unknown identifier diagnostic
+# before shutdown so a late second diagnostic cannot be cut off by TERM.
+# Check both messages again in the final log.
 . ${srcdir:=.}/diag.sh init
 export TESTMESSAGES=1
 export RSYSLOG_DEBUGLOG="$RSYSLOG_DYNNAME.omsnmp.debuglog"
 generate_conf
-PORT_SNMP="$(get_free_port)"
-export PORT_SNMP
-# Start SNMP Trap Receiver
-snmp_start_trapreceiver ${PORT_SNMP} ${RSYSLOG_OUT_LOG}
+# Wait for the receiver's own UDP port file before configuring omSNMP.
+snmp_start_trapreceiver 0 "$RSYSLOG_OUT_LOG"
 
 add_conf '
 module(	load="../plugins/imtcp/.libs/imtcp")
@@ -38,8 +40,10 @@ template(name="outfmt" type="string" string="%msg:F,58:2%\n")
 				)
 '
 startup
-tcpflood -p'$TCPFLOOD_PORT' -m${TESTMESSAGES}
+tcpflood -p"$TCPFLOOD_PORT" -m${TESTMESSAGES}
 
+wait_content "Parsing SyslogMessageOID failed" "$RSYSLOG_DYNNAME.started"
+wait_content "Unknown Object Identifier" "$RSYSLOG_DYNNAME.started"
 shutdown_when_empty
 wait_shutdown
 snmp_stop_trapreceiver
