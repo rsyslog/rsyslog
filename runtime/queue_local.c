@@ -948,8 +948,8 @@ rsRetVal qqueueLocalStart(qqueue_t *const owner) {
         family->allocationBytes +=
             ((uint64_t)capacity * 2 + batchSize) * sizeof(void *) + sizeof(qqueue_t) + sizeof(wtp_t) + sizeof(wti_t) +
             sizeof(wti_t *) + (uint64_t)batchSize * (sizeof(batch_obj_t) + sizeof(batch_state_t) + sizeof(smsg_t *)) +
-            (uint64_t)runConf->actions.iActionNbr * sizeof(actWrkrInfo_t) + strlen((const char *)fe->pool->pszDbgHdr) +
-            strlen((const char *)fe->pool->pWrkr[0]->pszDbgHdr) + 2;
+            (uint64_t)fe->pool->pWrkr[0]->n_act_wrkr_info * sizeof(actWrkrInfo_t) +
+            strlen((const char *)fe->pool->pszDbgHdr) + strlen((const char *)fe->pool->pWrkr[0]->pszDbgHdr) + 2;
         if (fe->source->pszSpoolDir != NULL)
             family->allocationBytes += strlen((const char *)fe->source->pszSpoolDir) + 1;
     }

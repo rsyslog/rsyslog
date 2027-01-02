@@ -94,6 +94,36 @@ void reloadGateRelease(const int bBumpEpoch);
 unsigned reloadGateEpoch(void);
 
 /**
+ * @brief Number of action numbers every worker table must cover.
+ *
+ * 0 unless config.reloadOnHUP="on"; then the highest action count of any
+ * config since startup. wtiConstructFinalize() sizes new tables from it.
+ */
+int reloadGateActionCapacity(void);
+
+/** @brief At startup with "on": raise the capacity to the running config's action count. */
+void reloadGateNoteActionCount(const int nActions);
+
+/**
+ * @brief Reserve count new action numbers (M4: actions added by a reload).
+ *
+ * Must be called while the gate is held, followed by reloadGateRelease(1):
+ * the epoch bump makes every worker grow its table before its next batch.
+ * Numbers are never reused. Returns the first reserved number.
+ */
+int reloadGateReserveActionNbrs(const int count);
+
+/** @brief Test support (imdiag "reloadGateStatus"): registered slots and their table sizes. */
+rsRetVal reloadGateStatus(const int timeoutMs, char *out, const size_t lenOut);
+
+/**
+ * @brief Test support (imdiag "reloadGateGrowTest"): reserve count numbers
+ *        and bump the epoch; the next failCount table grows fail as if out
+ *        of memory (the worker must wait and retry, not run the batch).
+ */
+rsRetVal reloadGateGrowTest(const int count, const int failCount, const int timeoutMs, char *out, const size_t lenOut);
+
+/**
  * @brief Test support (imdiag "reloadGateTest"): quiesce and release
  *        iterations times; while quiesced every ruleset body of the running
  *        config is replaced by "stop" and then restored.

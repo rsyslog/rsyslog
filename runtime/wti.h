@@ -261,6 +261,10 @@ static inline int ATTR_NONNULL(1) wtiConsumeRestartRequest(wti_t *const pWti) {
 /* prototypes */
 rsRetVal wtiConstruct(wti_t **ppThis);
 rsRetVal wtiConstructFinalize(wti_t *const pThis);
+/* grow actWrkrInfo to at least nEntries (zeroed tail); only the owning
+ * thread, and only while no action number >= the old size can be in use
+ * by it (config gate, reload-gate.c) */
+rsRetVal wtiGrowActWrkrInfo(wti_t *const pThis, const int nEntries);
 rsRetVal wtiDestruct(wti_t **ppThis);
 rsRetVal wtiWorker(wti_t *const pThis);
 rsRetVal wtiSetDbgHdr(wti_t *const pThis, uchar *pszMsg, size_t lenMsg);
