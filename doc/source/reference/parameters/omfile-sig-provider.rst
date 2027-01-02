@@ -36,6 +36,12 @@ Currently there is one signature provider available: ":doc:`ksi_ls12 <../../conf
 Previous signature providers ":doc:`gt <../../configuration/modules/sigprov_gt>`" and
 ":doc:`ksi <../../configuration/modules/sigprov_ksi>`" are deprecated.
 
+The provider keeps its signatures next to each log file, named like the log
+file plus ``.logsig`` (and a ``.logsig.parts`` directory and a ``.ksistate``
+file). With a dynafile, a rendered name that has a path component ending in
+``.logsig``, ``.logsig.parts`` or ``.ksistate`` (in upper or lower case) is
+therefore not written: the message is discarded and an error is logged.
+
 Action usage
 ------------
 

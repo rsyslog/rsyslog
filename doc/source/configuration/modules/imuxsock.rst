@@ -269,6 +269,25 @@ If you want to use it, you must turn it on (via
 
 .. versionadded:: 5.9.4
 
+.. versionchanged:: 8.2702.0
+   The annotation is always placed at the end of the message and always
+   kept: if the message would exceed ``maxMessageSize``, the text sent by the
+   application is shortened so that the annotation fits (without a separate
+   log line), and annotation fields that do not fit at all are left out.
+   Control characters in the annotation values are always escaped, those in
+   the application text as ``parser.escapeControlCharactersOnReceive``
+   requests (on by default). With ``parser.escape8BitCharactersOnReceive="on"`` 8-bit
+   bytes in the annotation values are escaped as well. If
+   ``maxMessageSize`` is too small to hold even the PID/UID/GID part,
+   annotated messages are dropped and an error is logged once.
+
+.. versionchanged:: 8.2702.0
+   Messages received by imuxsock are never treated as legacy compressed
+   (``z``-prefixed) messages, on any local socket and regardless of
+   ``parser.supportCompressionExtension``. Local senders do not use that
+   format; it allowed a sender to hide a forged annotation inside a
+   compressed payload.
+
 .. seealso::
 
    `What are "trusted properties"?

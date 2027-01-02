@@ -22,6 +22,11 @@ core but are compiled directly into the rsyslog binary:
   `tests/yaml-ompipe-module-template.sh` checks the modern actions through YAML.
   `tests/ompipe-default-template.sh` checks the unchanged built-in default when
   no module template is configured.
+- omfile dynafile names and provider files:
+  `tests/omfile-dynafile-cry-statefile.sh` checks that a dynafile cannot take
+  the name of the `.encinfo` file of another one (imtcp required);
+  `tests/omfile-encrypted-names.sh` checks which names stay usable. Both need
+  libgcrypt and have a YAML companion.
 - omusrmsg terminal delivery: `tests/omusrmsg-wall-non-tty.sh` adds utmp
   login records whose terminal name leads to a regular file (through a
   symlink below /dev/shm and a "../" path) and to a real pty; the pty must get

@@ -80,10 +80,9 @@ TESTS_MINITCP_ABORT_RESERVE = minitcpsrv-abort-reserve.sh
 EXTRA_DIST += $(TESTS_MINITCP_ABORT_RESERVE)
 TESTS_IMFILE_FSTAT_RELEVANCE = imfile-fstat-relevance.sh
 EXTRA_DIST += $(TESTS_IMFILE_FSTAT_RELEVANCE)
-TESTS_IMUXSOCK_FIXPID = imuxsock-use-pid-from-system.sh
-TESTS_IMUXSOCK_FIXPID_YAML = yaml-imuxsock-use-pid-from-system.sh
-EXTRA_DIST += $(TESTS_IMUXSOCK_FIXPID) $(TESTS_IMUXSOCK_FIXPID_YAML) \
-	testsuites/yaml-imuxsock-use-pid-from-system.yaml
+TESTS_IMUXSOCK_FIXPID = imuxsock-use-pid-from-system.sh imuxsock-plain-z.sh imuxsock-annotate-z.sh
+TESTS_IMUXSOCK_FIXPID_YAML = yaml-imuxsock-use-pid-from-system.sh yaml-imuxsock-annotate-z.sh
+EXTRA_DIST += $(TESTS_IMUXSOCK_FIXPID) $(TESTS_IMUXSOCK_FIXPID_YAML)
 
 TESTS_IMKLOG_LOGPATH = \
 	imklog-logpath-eof.sh \
@@ -1187,8 +1186,9 @@ TESTS_LIBGCRYPT = \
 	queue-encryption-disk_keyprog-invalid-len.sh \
 	omfile-gcry-padding.sh \
 	queue-encryption-disk_keyprog.sh \
-	queue-encryption-da.sh \
-	diskqueue-write-error-rollback-cry.sh
+	diskqueue-write-error-rollback-cry.sh \
+	omfile-encrypted-names.sh \
+	queue-encryption-da.sh
 
 TESTS_GNUTLS_WRONG_OPT = \
 	tcpflood_wrong_option_output.sh
@@ -1268,6 +1268,9 @@ TESTS_DEFAULT_VALGRIND = \
 	rscript_trim-vg.sh \
 	rscript_split-vg.sh \
 	rscript_append_json-vg.sh
+
+TESTS_LIBGCRYPT_IMTCP = \
+	omfile-dynafile-cry-statefile.sh
 
 TESTS_LIBGCRYPT_VALGRIND = \
 	omfile-gcry-invalid-info-vg.sh \
@@ -3343,6 +3346,7 @@ TESTS_IMFILE_MMNORMALIZE_VALGRIND = \
 
 TESTS_IMBATCHREPORT = \
 	imbatchreport-newline-state.sh \
+	imbatchreport-empty.sh \
 	imbatchreport-multiple-inputs.sh \
 	imbatchreport_errmsg_no_params.sh \
 	imbatchreport_errmsg_glob_not_regular.sh \
@@ -3359,11 +3363,22 @@ TESTS_IMBATCHREPORT = \
 	imbatchreport_delete_success.sh \
 	imbatchreport_delete_structdata.sh \
 	imbatchreport_structdata_nokeys.sh \
+	imbatchreport-bare-key.sh \
 	imbatchreport_rename_success.sh \
+	imbatchreport-keep-existing.sh \
+	imbatchreport-short-read-fd.sh \
+	imbatchreport-read-error.sh \
+	imbatchreport-dir-link.sh \
 	imbatchreport_delete_toolarge.sh \
-	imbatchreport_rename_toolarge.sh
+	imbatchreport_rename_toolarge.sh \
+	imbatchreport-delete-failure.sh \
+	imbatchreport-toolarge-longname.sh \
+	imbatchreport-link-report.sh
 
-TESTS_IMBATCHREPORT_LIBYAML = yaml-imbatchreport-newline-state-yamlonly.sh
+TESTS_IMBATCHREPORT_LIBYAML = \
+	yaml-imbatchreport-newline-state-yamlonly.sh \
+	yaml-imbatchreport-bare-key.sh \
+	yaml-imbatchreport-keep-existing.sh
 TESTS_IMBATCHREPORT_MULTI_LIBYAML = yaml-imbatchreport-multiple-inputs-yamlonly.sh
 
 TESTS_IMBATCHREPORT_VALGRIND = \
@@ -3451,6 +3466,7 @@ EXTRA_DIST += $(TESTS_OMSENDERTRACK_LIBYAML)
 EXTRA_DIST += $(TESTS_LIBZSTD)
 EXTRA_DIST += $(TESTS_LIBZSTD_VALGRIND)
 EXTRA_DIST += $(TESTS_LIBGCRYPT)
+EXTRA_DIST += $(TESTS_LIBGCRYPT_IMTCP)
 EXTRA_DIST += $(TESTS_GNUTLS_WRONG_OPT)
 EXTRA_DIST += $(TESTS_OSSL_WRONG_OPT)
 EXTRA_DIST += $(TESTS_DEFAULT_VALGRIND)
@@ -3890,6 +3906,12 @@ runtime_unit_impcap_metadata_SOURCES = unit/impcap_metadata_test.c ../contrib/im
     ../contrib/impcap/ipv4_parser.c ../contrib/impcap/ipv6_parser.c ../contrib/impcap/tcp_parser.c ../contrib/impcap/udp_parser.c ../contrib/impcap/icmp_parser.c ../contrib/impcap/ftp_parser.c ../contrib/impcap/http_parser.c ../contrib/impcap/dns_parser.c
 runtime_unit_impcap_metadata_CPPFLAGS = $(runtime_unit_linkedlist_CPPFLAGS)
 runtime_unit_impcap_metadata_LDADD = $(LIBFASTJSON_LIBS) $(PTHREADS_LIBS) $(SOL_LIBS)
+check_PROGRAMS += runtime_unit_impcap_dns
+TESTS += runtime_unit_impcap_dns
+runtime_unit_impcap_dns_SOURCES = unit/impcap_dns_test.c
+runtime_unit_impcap_dns_CPPFLAGS = $(runtime_unit_linkedlist_CPPFLAGS)
+runtime_unit_impcap_dns_LDADD = $(LIBFASTJSON_LIBS) $(PTHREADS_LIBS) $(SOL_LIBS)
+
 check_PROGRAMS += runtime_unit_impcap_arp_parser
 TESTS += runtime_unit_impcap_arp_parser
 
@@ -4597,6 +4619,9 @@ endif
 
 if ENABLE_LIBGCRYPT
 TESTS += $(TESTS_LIBGCRYPT)
+if ENABLE_IMTCP_TESTS
+TESTS += $(TESTS_LIBGCRYPT_IMTCP)
+endif # ENABLE_IMTCP_TESTS
 endif # ENABLE_LIBGCRYPT
 if HAVE_VALGRIND
 # note if the same test is added multiple times, it still is only executed once!
@@ -5770,6 +5795,20 @@ if ENABLE_IMPTCP
 TESTS += $(TESTS_IMPTCP_TABESCAPE)
 endif
 
+
+# YAML companions of tests registered above.
+TESTS_CRY_NAMES_YAML = yaml-omfile-encrypted-names.sh
+EXTRA_DIST += $(TESTS_CRY_NAMES_YAML)
+TESTS_CRY_NAMES_IMTCP_YAML = yaml-omfile-dynafile-cry-statefile.sh
+EXTRA_DIST += $(TESTS_CRY_NAMES_IMTCP_YAML)
+if ENABLE_LIBGCRYPT
+if HAVE_LIBYAML
+TESTS += $(TESTS_CRY_NAMES_YAML)
+if ENABLE_IMTCP_TESTS
+TESTS += $(TESTS_CRY_NAMES_IMTCP_YAML)
+endif # ENABLE_IMTCP_TESTS
+endif # HAVE_LIBYAML
+endif # ENABLE_LIBGCRYPT
 
 if ENABLE_OMRULESET
 TESTS += $(TESTS_OMRULESET)

@@ -31,6 +31,13 @@ skip *ossl*
 # TLS malformed-peer input coverage has no TLS token in its basename.
 skip imtcp-permittedpeer-invalid-input.sh
 
+# Encrypted dynafiles and their state files: platform-independent file naming,
+# covered on Linux.
+skip omfile-encrypted-names.sh
+skip yaml-omfile-encrypted-names.sh
+skip omfile-dynafile-cry-statefile.sh
+skip yaml-omfile-dynafile-cry-statefile.sh
+
 # zlib/zstd writers (about 320 s) and sender/receiver round trips (about 300 s).
 skip gzipwr_*
 skip sndrcv_*
@@ -401,3 +408,11 @@ skip imfile-foreign-links.sh
 skip yaml-imfile-foreign-links.sh
 skip imfile-container-links.sh
 skip yaml-imfile-container-links.sh
+# imuxsock: no Solaris-specific code, covered on Linux.
+skip imuxsock-annotate-z.sh
+skip imuxsock-plain-z.sh
+skip yaml-imuxsock-annotate-z.sh
+
+# imbatchreport: no Solaris-specific code, covered on Linux.
+skip imbatchreport-*
+skip yaml-imbatchreport-*

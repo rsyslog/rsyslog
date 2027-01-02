@@ -44,7 +44,16 @@ This module handle those characteristics :
 - action is applied to the file to flag it as treated. Two different actions can be applied: delete or rename the file.
 
 If the file is too large to be handled in the message size defined by rsyslog,
-the file is renamed as a "rejected file". See \$maxMessageSize
+the file is renamed as a "rejected file" and a notice "File too large : <path>"
+is logged instead of the content. See \$maxMessageSize
+
+Report names are chosen by the producers. Control characters in a report
+name are escaped as ``#ooo`` (octal, for example ``#012`` for a line feed)
+in that notice and in the ``$!metadata!filename`` property.
+
+.. versionchanged:: 8.2702.0
+   Control characters in report names are escaped. Earlier versions copied
+   the name unchanged.
 
 **Managing structured data**
 
@@ -84,6 +93,32 @@ Reports
   "string", "yes", "glob definition",   
 
 Glob definition used to identify reports to manage.
+
+Only regular files in the configured directory are processed. A symbolic
+link that matches the glob is ignored and left in place; the report is
+opened without following a link and its identity is checked again before
+it is renamed or deleted. Wildcards are allowed in the file name only; the
+directory part must name an existing directory. A symbolic link in the
+directory path is only followed when it is owned by root or by the user
+rsyslogd runs as, and its target is checked with the same rule; otherwise
+the directory is not polled and an error is logged. On systems without
+``O_PATH`` (not Linux), the directory that contains the link must also belong
+to root or that user, and others must not be able to replace the link there.
+This keeps a producer that owns the parent of its report directory from
+redirecting rsyslogd to another account's files.
+rsyslogd needs read and search (execute) permission on the report
+directory. For the directories above it, search permission is sufficient on
+Linux; other systems also need read permission.
+
+Hard links are not detected: on systems where unprivileged users may create
+hard links to files they do not own (``fs.protected_hardlinks=0``), do not
+use a report directory that untrusted accounts can write to.
+
+.. versionchanged:: 8.2702.0
+   Earlier versions followed all symbolic links, both in the directory
+   path and for files that matched the glob. Configurations that reach the
+   report directory through a link owned by another non-root account must
+   use the real path.
 
 Tag
 ^^^
@@ -168,9 +203,22 @@ Delete
   "string", "no", "<regex> <reject>", 
 
 This parameter informs the module to delete the report to flag it as treated. 
-If the file is too large (or failed to be removed) it is renamed using the
+If the file is too large it is renamed using the
 <regex> to identify part of the file name that has to be replaced it by 
 <reject>. See Examples
+
+If a report cannot be removed (or renamed to <reject>), it stays in place,
+an error is logged and the operation is retried at each polling interval
+without sending the report again (unless the report changes). Other reports
+are still collected. If 1000 reports of an input wait in this way, no
+further report is read until one of them is finished. This is logged as an
+error after a minute, and then every hour.
+A report whose name does not match <regex> is skipped (the error is logged
+once).
+
+.. versionchanged:: 8.2702.0
+   Earlier versions stopped the input after the first report that could not
+   be removed or whose name did not match <regex>.
 
 Rename
 ^^^^^^
@@ -190,6 +238,19 @@ has to be replaced it:
 
 - by <reject> if the file is too large to be sent.
 
+If the new name already exists, it is replaced only when it is a regular
+file owned by the same account as the report. Otherwise, or if the rename
+fails for another reason, the report stays in place, an error is logged and
+the rename is retried at each polling interval without sending the report
+again (unless the report changes). Other reports are still collected.
+If 1000 reports of an input wait in this way, no further report is read until
+one of them is finished. This is logged as an error after a minute, and then
+every hour.
+
+.. versionchanged:: 8.2702.0
+   Earlier versions replaced any existing file with the new name and stopped
+   the input after the first failed rename.
+
 See #Examples
 
 Programkey
@@ -204,6 +265,11 @@ Programkey
 
 The attribute in structured data which contains the rsyslog APPNAME.
 This attribute has to be a String between double quotes ("). 
+It is used only in the form ``key="value"``; a key without ``="`` is
+ignored and the configured tag is kept.
+
+.. versionchanged:: 8.2702.0
+   A bare key no longer selects text behind it as APPNAME.
 
 Timestampkey
 ^^^^^^^^^^^^
@@ -217,6 +283,11 @@ Timestampkey
 
 The attribute in structured data which contains the rsyslog TIMESTAMP.
 This attribute has to be a Number (Unix TimeStamp). 
+It is used only in the form ``key=number``; a key without ``=`` is ignored
+and the file modification time is kept.
+
+.. versionchanged:: 8.2702.0
+   A bare key no longer sets the timestamp to 0 (1970-01-01).
 
 Examples
 ========

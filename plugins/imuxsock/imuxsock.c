@@ -795,15 +795,25 @@ static void fixPID(uchar *bufTAG, int *lenTag, struct ucred *cred) {
 
     lenPID = snprintf(bufPID, sizeof(bufPID), "[%lu]:", (unsigned long)cred->pid);
 
-    for (i = *lenTag - 1; i >= 0 && bufTAG[i] != '['; --i) /*JUST SKIP*/
+    for (i = 0; i < *lenTag && bufTAG[i] != '['; ++i) /*JUST SKIP*/
         ;
 
-    if (i < 0) {
-        i = *lenTag;
+    if (i == *lenTag) {
         if (i > 0 && bufTAG[i - 1] == ':') --i;
     }
 
-    if (i + lenPID > CONF_TAG_MAXSIZE) return; /* do not touch, as things would break */
+    if (i + lenPID > CONF_TAG_MAXSIZE) {
+        /* The kernel PID does not fit. If the sender supplied its own
+         * "[pid]" part, drop it: otherwise the sender-controlled PID would
+         * survive although UsePIDFromSystem is on. A tag without "[" carries
+         * no PID and is left unchanged.
+         */
+        if (i < *lenTag && bufTAG[i] == '[') {
+            bufTAG[i] = '\0';
+            *lenTag = i;
+        }
+        return;
+    }
 
     memcpy(bufTAG + i, bufPID, lenPID);
     *lenTag = i + lenPID;
@@ -891,7 +901,8 @@ static size_t copyescaped(uchar *dstbuf, const uchar *inbuf, const int inlen) {
         if (inbuf[iSrc] == '"' || inbuf[iSrc] == '\\') {
             dstbuf[iDst++] = '\\';
             dstbuf[iDst++] = inbuf[iSrc];
-        } else if (iscntrl((unsigned char)inbuf[iSrc])) {
+        } else if (iscntrl((unsigned char)inbuf[iSrc]) ||
+                   (inbuf[iSrc] > 127 && glbl.GetParserEscape8BitCharactersOnReceive(runConf))) {
             dstbuf[iDst++] = '\\';
             dstbuf[iDst++] = 'x';
             dstbuf[iDst++] = hex[inbuf[iSrc] >> 4];
@@ -911,7 +922,8 @@ static size_t escapedLen(const uchar *inbuf, const int inlen) {
     for (int i = 0; i < inlen; ++i) {
         if (inbuf[i] == '"' || inbuf[i] == '\\') {
             len += 2;
-        } else if (iscntrl((unsigned char)inbuf[i])) {
+        } else if (iscntrl((unsigned char)inbuf[i]) ||
+                   (inbuf[i] > 127 && glbl.GetParserEscape8BitCharactersOnReceive(runConf))) {
             len += 4; /* \xNN */
         } else {
             ++len;
@@ -990,13 +1002,39 @@ static rsRetVal set_socket_payload(
                                          (uintmax_t)cred->pid, (uintmax_t)cred->uid, (uintmax_t)cred->gid);
     if (identity_length < 0 || (size_t)identity_length >= sizeof(identity)) return RS_RET_ERR;
 
+    const int limit = glbl.GetMaxLine(runConf);
     size_t suffix_length = (size_t)identity_length + 1; /* Closing bracket. */
+    if (limit <= 0 || suffix_length + 4 >= (size_t)limit) {
+        /* only touched by the single imuxsock input thread */
+        static int bReported = 0;
+        if (!bReported) {
+            bReported = 1;
+            LogError(0, RS_RET_OVERSIZE_MSG,
+                     "imuxsock: maxMessageSize %d is too small for the annotation; "
+                     "annotated messages are dropped (reported once)",
+                     limit);
+        }
+        return RS_RET_OVERSIZE_MSG;
+    }
     for (size_t i = 0; i < sizeof(props) / sizeof(props[0]); ++i) {
         if (!props[i].present) continue;
         props[i].escaped_length = escapedLen(props[i].bytes, props[i].length);
-        suffix_length += strlen(props[i].plain) + (size_t)props[i].escaped_length;
+        const size_t field_size = strlen(props[i].plain) + props[i].escaped_length;
+        if (suffix_length + field_size + 4 >= (size_t)limit) {
+            props[i].present = 0;
+            continue;
+        }
+        suffix_length += field_size;
     }
-    if (suffix_length >= (size_t)INT_MAX - length) return RS_RET_OVERSIZE_MSG;
+
+    /* Sanitize the sender portion first so expansion cannot displace
+     * the final annotation. All suffix fields are already escaped. */
+    MsgSetRawMsg(msg, (const char *)wire, length);
+    const rsRetVal status = parser.SanitizeMsg(msg);
+    if (status != RS_RET_OK) return status;
+    wire = msg->pszRawMsg;
+    length = msg->iLenRawMsg;
+    if (length > (size_t)limit - suffix_length) length = (size_t)limit - suffix_length;
 
     const size_t total = length + suffix_length;
     uchar local[8192];
@@ -1126,6 +1164,9 @@ static rsRetVal SubmitMsg(uchar *pRcv, int lenRcv, lstn_t *pLstn, struct ucred *
     } else {
         pMsg->msgFlags = pLstn->flags;
     }
+
+    /* The socket payload is already assembled, including local annotations. */
+    pMsg->msgFlags |= NO_LEGACY_Z_DECOMPRESS;
 
     if (pLstn->bUseSpecialParser) {
         /* this is the legacy "log socket" parser which was written on the assumption
