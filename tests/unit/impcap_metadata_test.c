@@ -6,12 +6,14 @@
  * - IPv4 and IPv6 non-first fragments keep their bytes, get no ports and
  *   carry fragment fields;
  * - at most 128 HTTP header fields per record, with a truncation marker
- *   only when fields were dropped.
+ *   only when fields were dropped;
+ * - DNS fields read without unaligned loads (alignment hardening).
  * Oracle: every CHECK must hold; a failed CHECK prints its line and the
  * program exits 1. In sanitizer builds an unaligned load aborts the test. */
 #include "config.h"
 #include <stdlib.h>
 #include <stdio.h>
+#include <string.h>
 #include "contrib/impcap/parsers.h"
 int Debug = 0;
 void r_dbgprintf(const char *srcname, const char *fmt, ...) {
@@ -82,6 +84,18 @@ int main(void) {
     obj = json_object_new_object();
     free(http_parse((const uchar *)http, used, obj));
     CHECK(!fjson_object_object_get_ex(obj, "HTTP_header_fields_truncated", &field));
+    json_object_put(obj);
+    /* DNS data can start at an odd offset (behind a 3-byte LLC header); the
+     * header and question fields must be read without unaligned loads. With
+     * -fsanitize=alignment an unaligned 16-bit load aborts this test. */
+    static unsigned short dnsStore[11];
+    unsigned char *const dns = (unsigned char *)dnsStore + 1;
+    const unsigned char dnsMsg[19] = {0x12, 0x34, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0, 1, 'a', 0, 0, 1, 0, 1};
+    memcpy(dns, dnsMsg, sizeof(dnsMsg));
+    obj = json_object_new_object();
+    free(dns_parse(dns, sizeof(dnsMsg), obj));
+    CHECK(fjson_object_object_get_ex(obj, "DNS_transaction_id", &field) && json_object_get_int(field) == 0x1234);
+    CHECK(fjson_object_object_get_ex(obj, "DNS_QDCOUNT", &field) && json_object_get_int(field) == 1);
     json_object_put(obj);
     return 0;
 }

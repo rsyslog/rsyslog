@@ -50,6 +50,10 @@ skip omudpspoof-invalid-source.sh
 skip omudpspoof-mtu-range.sh
 skip yaml-omudpspoof-*
 
+# gzip writer eviction: platform-independent stream logic, covered on Linux.
+skip gzipwr-evict.sh
+skip yaml-gzipwr-evict.sh
+
 # fmhttp reply-size limit against a loopback HTTP fixture: platform-independent
 # byte counting, covered on Linux in both configuration frontends.
 skip rscript_http_request-replysize.sh
@@ -387,6 +391,10 @@ skip yaml-segmented-diskqueue-append-failure.sh
 
 # YAML companion: same oracle as the base test
 skip yaml-segmented-diskqueue-torn-tail.sh
+
+# YAML companion: same oracle as the base test
+skip yaml-segmented-diskqueue-discard-dequeue.sh
+
 # non-core module, covered on Linux
 skip imtcp-input-validation.sh
 
@@ -416,3 +424,23 @@ skip yaml-imuxsock-annotate-z.sh
 # imbatchreport: no Solaris-specific code, covered on Linux.
 skip imbatchreport-*
 skip yaml-imbatchreport-*
+
+# pmdb2diag: no Solaris-specific code, covered on Linux.
+skip pmdb2diag_tzoff_range.sh
+skip yaml-pmdb2diag_tzoff_range.sh
+
+# rainerscript: no Solaris-specific code, covered on Linux.
+skip rscript_tocef_header_crlf.sh
+
+# stats: no Solaris-specific code, covered on Linux.
+skip stats-legacy-single-line.sh
+skip yaml-stats-legacy-single-line.sh
+skip yaml-imfile-statistics-ctlchar-name.sh
+
+# non-core module, covered on Linux
+skip imbeats-budget-announced-length.sh
+skip yaml-imbeats-budget-announced-length.sh
+
+# impcap: non-core module, covered on Linux
+skip impcap-timestamp.sh
+skip yaml-impcap-timestamp.sh

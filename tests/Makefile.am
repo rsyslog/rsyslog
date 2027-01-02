@@ -303,6 +303,7 @@ TESTS_SEGMENTED_DISK_QUEUE = \
 	segmented-diskqueue-config.sh \
 	segmented-diskqueue.sh \
 	segmented-diskqueue-restart.sh \
+	segmented-diskqueue-discard-dequeue.sh \
 	segmented-diskqueue-ruleset-fallback.sh \
 	segmented-diskqueue-event-properties.sh \
 	segmented-diskqueue-corruption.sh \
@@ -371,7 +372,7 @@ TESTS_SEGMENTED_DISK_QUEUE = \
 	segmented-da-idle-crash-state-unlink.sh \
 	segmented-da-idle-crash-directory.sh
 TESTS_SEGMENTED_DISK_QUEUE_LIBYAML = yaml-segmented-diskqueue.sh yaml-segmented-da-config.sh \
-	yaml-segmented-da-config-errors.sh
+	yaml-segmented-da-config-errors.sh yaml-segmented-diskqueue-discard-dequeue.sh
 TESTS_SEGMENTED_DISK_QUEUE_IMPSTATS = segmented-diskqueue-startup-bounded.sh \
 	segmented-da-idle-dematerialize.sh \
 	segmented-da-idle-timeout-values.sh \
@@ -494,6 +495,7 @@ EXTRA_DIST += $(TESTS_GSSAPI) $(TESTS_GSSAPI_LIBYAML) unit/gss_token_util_test.c
 	testsuites/gssapi-legacy/output-shared.conf
 
 EXTRA_DIST += unit/impcap_arp_parser_test.c
+EXTRA_DIST += impcap-timestamp.sh yaml-impcap-timestamp.sh http.cap
 EXTRA_DIST += unit/imbeats_seq_test.c
 EXTRA_DIST += unit/segdisk_state_test.c
 EXTRA_DIST += unit/queue_spsc_test.c
@@ -912,6 +914,7 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	gzipwr_flushOnTXEnd.sh \
 	gzipwr_large.sh \
 	gzipwr_large_dynfile.sh \
+	gzipwr-evict.sh \
 	gzipwr_hup.sh \
 	dynfile_invld_async.sh \
 	dynfile_invld_sync.sh \
@@ -2189,7 +2192,11 @@ TESTS_IMBEATS_IMPSTATS = \
 	imbeats-compressed-window-overflow.sh \
 	imbeats-compressed-malformed.sh \
 	imbeats-limits-impstats.sh \
-	imbeats-resource-budget.sh
+	imbeats-resource-budget.sh \
+	imbeats-budget-announced-length.sh
+
+TESTS_IMBEATS_IMPSTATS_YAML = \
+	yaml-imbeats-budget-announced-length.sh
 
 TESTS_IMBEATS_YAML = \
 	yaml-imbeats-basic.sh \
@@ -2289,6 +2296,7 @@ TESTS_OMHIREDIS_VALGRIND = \
 	omhiredis-stream-vg.sh
 
 TESTS_IMPSTATS = \
+	stats-legacy-single-line.sh \
 	impstats-hup.sh \
 	impstats-overwrite.sh \
 	impstats-no-overwrite.sh \
@@ -2336,6 +2344,7 @@ TESTS_IMPSTATS_IMTCP_YAML = yaml-stats-prometheus-ctr-destruct.sh
 EXTRA_DIST += $(TESTS_IMPSTATS_IMTCP) $(TESTS_IMPSTATS_IMTCP_YAML)
 
 TESTS_IMPSTATS_YAML = \
+	yaml-stats-legacy-single-line.sh \
 	yaml-stats-prometheus-help-utf8.sh \
 	yaml-perctile-simple.sh
 
@@ -3097,6 +3106,12 @@ TESTS_PMDB2DIAG = \
 	pmdb2diag_parse.sh \
 	pmdb2diag_malformed_tail.sh
 
+TESTS_PMDB2DIAG_IMTCP = \
+	pmdb2diag_tzoff_range.sh
+
+TESTS_PMDB2DIAG_IMTCP_LIBYAML = \
+	yaml-pmdb2diag_tzoff_range.sh
+
 TESTS_PMDB2DIAG_MMANON = \
 	pmdb2diag-mmanon-msgoffset.sh
 
@@ -3335,7 +3350,11 @@ TESTS_IMFILE_YAML = \
 
 TESTS_IMFILE_IMPSTATS = \
 	imfile-statistics.sh \
+	imfile-statistics-ctlchar-name.sh \
 	imfile-truncate-empty-buffer.sh
+
+TESTS_IMFILE_IMPSTATS_YAML = \
+	yaml-imfile-statistics-ctlchar-name.sh
 
 TESTS_IMFILE_VALGRIND = \
 	imfile-basic-vg.sh \
@@ -3460,6 +3479,8 @@ EXTRA_DIST += $(TESTS_ELASTICSEARCH_IMPSTATS)
 EXTRA_DIST += $(TESTS_ELASTICSEARCH_IMFILE)
 EXTRA_DIST += $(TESTS_ELASTICSEARCH_VALGRIND)
 EXTRA_DIST += $(TESTS_DEFAULT)
+TESTS_TOCEF_IMTCP = rscript_tocef_header_crlf.sh
+EXTRA_DIST += $(TESTS_TOCEF_IMTCP)
 EXTRA_DIST += $(TESTS_SKELETONS)
 EXTRA_DIST += $(TESTS_INACTIVE)
 EXTRA_DIST += $(TESTS_MMSNAREPARSE_MINIMAL)
@@ -3604,7 +3625,7 @@ EXTRA_DIST += $(TESTS_IMHTTP)
 EXTRA_DIST += $(TESTS_IMHTTP_VALGRIND)
 EXTRA_DIST += $(TESTS_IMBEATS)
 EXTRA_DIST += $(TESTS_IMBEATS_OPENSSL)
-EXTRA_DIST += $(TESTS_IMBEATS_IMPSTATS)
+EXTRA_DIST += $(TESTS_IMBEATS_IMPSTATS) $(TESTS_IMBEATS_IMPSTATS_YAML)
 EXTRA_DIST += $(TESTS_IMBEATS_YAML)
 EXTRA_DIST += $(TESTS_IMBEATS_ELASTICSEARCH)
 EXTRA_DIST += $(TESTS_OMRABBITMQ)
@@ -3719,6 +3740,7 @@ EXTRA_DIST += $(TESTS_IMDTLS_OMDTLS_VALGRIND)
 EXTRA_DIST += $(TESTS_OMUDPSPOOF) $(TESTS_OMUDPSPOOF_IMTCP)
 EXTRA_DIST += $(TESTS_OMRULESET)
 EXTRA_DIST += $(TESTS_PMDB2DIAG)
+EXTRA_DIST += $(TESTS_PMDB2DIAG_IMTCP) $(TESTS_PMDB2DIAG_IMTCP_LIBYAML)
 EXTRA_DIST += $(TESTS_PMDB2DIAG_MMANON)
 EXTRA_DIST += $(TESTS_PMCISCOIOS)
 EXTRA_DIST += $(TESTS_PMSNARE)
@@ -3726,7 +3748,7 @@ EXTRA_DIST += $(TESTS_PMLASTMSG)
 EXTRA_DIST += $(TESTS_IMFILE_EXTENDED)
 EXTRA_DIST += $(TESTS_IMFILE)
 EXTRA_DIST += $(TESTS_IMFILE_MMNORMALIZE)
-EXTRA_DIST += $(TESTS_IMFILE_IMPSTATS)
+EXTRA_DIST += $(TESTS_IMFILE_IMPSTATS) $(TESTS_IMFILE_IMPSTATS_YAML)
 EXTRA_DIST += $(TESTS_IMFILE_YAML)
 EXTRA_DIST += $(TESTS_IMFILE_LINK_OWNER) $(TESTS_IMFILE_LINK_OWNER_YAML)
 EXTRA_DIST += $(TESTS_IMFILE_VALGRIND)
@@ -3928,6 +3950,10 @@ runtime_unit_impcap_arp_parser_SOURCES = \
 runtime_unit_impcap_arp_parser_CPPFLAGS = \
 	$(runtime_unit_linkedlist_CPPFLAGS)
 runtime_unit_impcap_arp_parser_LDADD = $(LIBFASTJSON_LIBS) $(PTHREADS_LIBS) $(SOL_LIBS)
+
+if ENABLE_TESTBENCH
+TESTS += impcap-timestamp.sh yaml-impcap-timestamp.sh
+endif # ENABLE_TESTBENCH
 endif
 
 if ENABLE_MBEDTLS
@@ -4556,6 +4582,9 @@ endif # if ENABLE_ELASTICSEARCH_TESTS
 
 if ENABLE_DEFAULT_TESTS
 TESTS += $(TESTS_DEFAULT)
+if ENABLE_IMTCP_TESTS
+TESTS += $(TESTS_TOCEF_IMTCP)
+endif # ENABLE_IMTCP_TESTS
 TESTS += $(TESTS_IMUXSOCK_FIXPID)
 if ENABLE_IMKLOG
 if ENABLE_IMKLOG_LINUX
@@ -4755,6 +4784,9 @@ TESTS += $(TESTS_IMFILE_MMNORMALIZE)
 endif
 if ENABLE_IMPSTATS
 TESTS += $(TESTS_IMFILE_IMPSTATS)
+if HAVE_LIBYAML
+TESTS += $(TESTS_IMFILE_IMPSTATS_YAML)
+endif # HAVE_LIBYAML
 endif
 if HAVE_LIBYAML
 TESTS += $(TESTS_IMFILE_YAML)
@@ -5335,6 +5367,9 @@ TESTS += $(TESTS_IMBEATS_OPENSSL)
 endif # ENABLE_OPENSSL
 if ENABLE_IMPSTATS
 TESTS += $(TESTS_IMBEATS_IMPSTATS)
+if HAVE_LIBYAML
+TESTS += $(TESTS_IMBEATS_IMPSTATS_YAML)
+endif # HAVE_LIBYAML
 endif # ENABLE_IMPSTATS
 if HAVE_LIBYAML
 TESTS += $(TESTS_IMBEATS_YAML)
@@ -5470,6 +5505,15 @@ TESTS += $(TESTS_MMRFC5424ADDHMAC)
 endif
 endif
 
+
+# YAML companion of a test registered above.
+TESTS_GZIP_EVICT_YAML = yaml-gzipwr-evict.sh
+EXTRA_DIST += $(TESTS_GZIP_EVICT_YAML)
+if ENABLE_DEFAULT_TESTS
+if HAVE_LIBYAML
+TESTS += $(TESTS_GZIP_EVICT_YAML)
+endif # HAVE_LIBYAML
+endif # ENABLE_DEFAULT_TESTS
 
 if ENABLE_MMRM1STSPACE
 TESTS += $(TESTS_MMRM1STSPACE)
@@ -5827,6 +5871,12 @@ endif
 
 if ENABLE_PMDB2DIAG
 TESTS += $(TESTS_PMDB2DIAG)
+if ENABLE_IMTCP_TESTS
+TESTS += $(TESTS_PMDB2DIAG_IMTCP)
+if HAVE_LIBYAML
+TESTS += $(TESTS_PMDB2DIAG_IMTCP_LIBYAML)
+endif # HAVE_LIBYAML
+endif # ENABLE_IMTCP_TESTS
 if ENABLE_MMANON
 TESTS += $(TESTS_PMDB2DIAG_MMANON)
 endif

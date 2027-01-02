@@ -33,7 +33,13 @@
 #include "config.h"
 #include "parsers.h"
 
-struct arp_header_s {
+/* Packet bytes have no alignment guarantee: pack the header so member
+ * reads are unaligned-safe. The size assert below proves the layout is
+ * the same as without packing (no padding existed). */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wpacked"
+#pragma GCC diagnostic ignored "-Wattributes"
+struct __attribute__((__packed__)) arp_header_s {
     uint16_t hwType;
     uint16_t pType;
     uint8_t hwAddrLen;
@@ -43,6 +49,8 @@ struct arp_header_s {
 };
 
 typedef struct arp_header_s arp_header_t;
+#pragma GCC diagnostic pop
+RS_STATIC_ASSERT(sizeof(arp_header_t) == 8, "arp_header_t layout changed");
 
 static int arp_addr_lengths_available(const arp_header_t *arp_header, int pktSize) {
     const size_t hdrLen = sizeof(*arp_header);

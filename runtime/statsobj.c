@@ -627,6 +627,13 @@ static rsRetVal getStatsLine(statsobj_t *pThis, cstr_t **ppcstr, int8_t bResetCt
     }
     pthread_mutex_unlock(&pThis->mutCtr);
 
+    /* Legacy stats are one physical line per object, even for file names
+     * and dynamic counter names containing control characters. */
+    const size_t length = cstrLen(pcstr);
+    for (size_t idx = 0; idx < length; ++idx) {
+        const uchar ch = pcstr->pBuf[idx];
+        if (ch < 0x20 || ch == 0x7f) pcstr->pBuf[idx] = ' ';
+    }
     cstrFinalize(pcstr);
     *ppcstr = pcstr;
 

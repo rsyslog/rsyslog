@@ -80,19 +80,27 @@ typedef struct __attribute__((__packed__)) ipv6_header_s {
 #endif
 
 /* extension headers */
+/* Only the two leading bytes are read; the options follow inline in the
+ * packet (the former pointer member forced 8-byte alignment). */
 typedef struct hbh_header_s {
     uint8_t nextHeader;
     uint8_t hLength;
-    uint8_t *pOptions;
 } hbh_header_t;
 
+/* Only the two leading bytes are read; the options follow inline in the
+ * packet (the former pointer member forced 8-byte alignment). */
 typedef struct dest_header_s {
     uint8_t nextHeader;
     uint8_t hLength;
-    uint8_t *pOptions;
 } dest_header_t;
 
-typedef struct route_header_s {
+/* Packet bytes have no alignment guarantee: pack the header so member
+ * reads are unaligned-safe. The size assert below proves the layout is
+ * the same as without packing (no padding existed). */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wpacked"
+#pragma GCC diagnostic ignored "-Wattributes"
+typedef struct __attribute__((__packed__)) route_header_s {
     uint8_t nextHeader;
     uint8_t hLength;
     uint8_t rType;
@@ -100,13 +108,23 @@ typedef struct route_header_s {
     uint32_t reserved;
     uint8_t addrs[16];
 } route_header_t;
+#pragma GCC diagnostic pop
+RS_STATIC_ASSERT(sizeof(route_header_t) == 24, "route_header_t layout changed");
 
-typedef struct frag_header_s {
+/* Packet bytes have no alignment guarantee: pack the header so member
+ * reads are unaligned-safe. The size assert below proves the layout is
+ * the same as without packing (no padding existed). */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wpacked"
+#pragma GCC diagnostic ignored "-Wattributes"
+typedef struct __attribute__((__packed__)) frag_header_s {
     uint8_t nextHeader;
     uint8_t reserved;
     uint16_t offsetFlags;
     uint32_t id;
 } frag_header_t;
+#pragma GCC diagnostic pop
+RS_STATIC_ASSERT(sizeof(frag_header_t) == 8, "frag_header_t layout changed");
 
 static inline uint8_t hbh_header_parse(const uchar **packet, int *pktSize) {
     DBGPRINTF("hbh_header_parse\n");

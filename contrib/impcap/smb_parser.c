@@ -54,7 +54,13 @@
 #define SMB2_SETINFO 0x11
 #define SMB2_BREAK 0x12
 
-struct smb_header_s {
+/* Packet bytes have no alignment guarantee: pack the header so member
+ * reads are unaligned-safe. The size assert below proves the layout is
+ * the same as without packing (no padding existed). */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wpacked"
+#pragma GCC diagnostic ignored "-Wattributes"
+struct __attribute__((__packed__)) smb_header_s {
     uint32_t version;
     uint16_t headerLength;
     uint16_t padding1;
@@ -71,6 +77,8 @@ struct smb_header_s {
 };
 
 typedef struct smb_header_s smb_header_t;
+#pragma GCC diagnostic pop
+RS_STATIC_ASSERT(sizeof(smb_header_t) == 64, "smb_header_t layout changed");
 
 static char flagCodes[5] = "RPCS";
 

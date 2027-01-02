@@ -31,6 +31,9 @@ AI agents working in `contrib/` MUST follow the standardized skills in `.agent/s
 - `tests/pmdb2diag-mmanon-msgoffset.sh` (needs imtcp and mmanon) verifies
   that pmdb2diag leaves a valid MSG offset when fed by a network input: the
   exact `%msg%` output after mmanon is the oracle.
+- `tests/pmdb2diag_tzoff_range.sh` and its YAML companion (need imtcp) verify
+  that a record with an impossible time zone offset is kept, but without its
+  timestamp.
 
 ## imhttp regression coverage
 
@@ -90,6 +93,10 @@ count, with 1, 16 and 17 questions.
 - `tests/mmcount-distinct-values.sh` verifies independent counters for distinct
   property values with colliding hashes. Its YAML companion checks action
   parameter parity.
+- `tests/impcap-timestamp.sh` reads the first packet of `tests/http.cap` with
+  impcap and verifies the complete RFC 3339 timestamp, including fractional
+  seconds and offset. Run it with an AddressSanitizer build to also check the
+  size of the timestamp buffer.
 - `tests/mmcount-maxcardinality.sh` verifies that `maxCardinality` bounds the
   number of tracked values, keeps counting already tracked values, and warns
   once. Its YAML companion checks action parameter parity.

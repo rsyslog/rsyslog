@@ -3436,6 +3436,13 @@ done:
 static void cef_escape_header(es_str_t **pOut, const char *s) {
     if (s == NULL) return;
     while (*s != '\0') {
+        if (*s == '\r' || *s == '\n') {
+            /* CEF defines no escape for line breaks in header fields (only
+             * in extension values); a space keeps the record on one line */
+            es_addChar(pOut, ' ');
+            ++s;
+            continue;
+        }
         if (*s == '\\' || *s == '|') es_addChar(pOut, '\\');
         es_addChar(pOut, (unsigned char)*s);
         ++s;
@@ -3453,6 +3460,13 @@ static void cef_escape_header(es_str_t **pOut, const char *s) {
 static void cef_escape_eventclassid(es_str_t **pOut, const char *s) {
     if (s == NULL) return;
     while (*s != '\0') {
+        if (*s == '\r' || *s == '\n') {
+            /* CEF defines no escape for line breaks in header fields (only
+             * in extension values); a space keeps the record on one line */
+            es_addChar(pOut, ' ');
+            ++s;
+            continue;
+        }
         if (*s == '\\' || *s == '|' || *s == '=' || *s == '%' || *s == '#') es_addChar(pOut, '\\');
         es_addChar(pOut, (unsigned char)*s);
         ++s;

@@ -208,6 +208,12 @@ static const char *get_class(uint16_t x) {
  *  This function returns a structure containing the data unprocessed by this parser
  *  or the ones after (as a list of bytes), and the length of this data.
  */
+/* DNS data can start at any offset (an LLC header has odd length): read
+ * 16-bit fields byte by byte instead of through an unaligned pointer. */
+static inline unsigned short int dnsU16(const uchar *p) {
+    return (unsigned short int)((p[0] << 8) | p[1]);
+}
+
 data_ret_t *dns_parse(const uchar *packet, int pktSize, struct json_object *jparent) {
     const uchar *packet_ptr = packet;
     DBGPRINTF("dns_parse\n");
@@ -218,20 +224,13 @@ data_ret_t *dns_parse(const uchar *packet, int pktSize, struct json_object *jpar
     }
     const uchar *end_packet = packet + pktSize;
 
-    /* Union to prevent cast from uchar to smb_header_t */
-    union {
-        unsigned short int *two_bytes;
-        const uchar *pckt;
-    } union_short_int;
-
     /* Get transaction id */
-    union_short_int.pckt = packet_ptr;
-    unsigned short int transaction_id = ntohs(*(union_short_int.two_bytes));
+    unsigned short int transaction_id = dnsU16(packet_ptr);
     // DBGPRINTF("transaction_id = %02x \n", transaction_id);
-    union_short_int.pckt += 2;
+    packet_ptr += 2;
 
     /* Get flags */
-    unsigned short int flags = ntohs(*(union_short_int.two_bytes));
+    unsigned short int flags = dnsU16(packet_ptr);
     // DBGPRINTF("flags = %02x \n", flags);
 
     /* Get response flag */
@@ -255,28 +254,27 @@ data_ret_t *dns_parse(const uchar *packet, int pktSize, struct json_object *jpar
     unsigned short int reply_code = flags & 0b1111;
     // DBGPRINTF("reply_code = %02x \n", reply_code);
 
-    union_short_int.pckt += 2;
+    packet_ptr += 2;
 
     /* Get QDCOUNT */
-    unsigned short int query_count = ntohs(*(union_short_int.two_bytes));
+    unsigned short int query_count = dnsU16(packet_ptr);
     // DBGPRINTF("query_count = %02x \n", query_count);
-    union_short_int.pckt += 2;
+    packet_ptr += 2;
 
     /* Get ANCOUNT */
-    unsigned short int answer_count = ntohs(*(union_short_int.two_bytes));
+    unsigned short int answer_count = dnsU16(packet_ptr);
     // DBGPRINTF("answer_count = %02x \n", answer_count);
-    union_short_int.pckt += 2;
+    packet_ptr += 2;
 
     /* Get NSCOUNT */
-    unsigned short int authority_count = ntohs(*(union_short_int.two_bytes));
+    unsigned short int authority_count = dnsU16(packet_ptr);
     // DBGPRINTF("authority_count = %02x \n", authority_count);
-    union_short_int.pckt += 2;
+    packet_ptr += 2;
 
     /* Get ARCOUNT */
-    unsigned short int additionnal_count = ntohs(*(union_short_int.two_bytes));
+    unsigned short int additionnal_count = dnsU16(packet_ptr);
     // DBGPRINTF("additionnal_count = %02x \n", additionnal_count);
-    union_short_int.pckt += 2;
-    packet_ptr = union_short_int.pckt;
+    packet_ptr += 2;
 
     fjson_object *queries = NULL;
     if ((queries = json_object_new_array()) == NULL) {
@@ -327,18 +325,16 @@ data_ret_t *dns_parse(const uchar *packet, int pktSize, struct json_object *jpar
         /* Register the name in dict */
         json_object_object_add(query, "qname", json_object_new_string(domain_query));
         /* Get QTYPE */
-        union_short_int.pckt = packet_ptr;
-        unsigned short int qtype = ntohs(*(union_short_int.two_bytes));
+        unsigned short int qtype = dnsU16(packet_ptr);
         // DBGPRINTF("qtype = %02x \n", qtype);
         json_object_object_add(query, "qtype", json_object_new_int((int)qtype));
         json_object_object_add(query, "type", json_object_new_string(get_type(qtype)));
-        union_short_int.pckt += 2;
         /* Retrieve QCLASS */
-        unsigned short int qclass = ntohs(*(union_short_int.two_bytes));
+        unsigned short int qclass = dnsU16(packet_ptr + 2);
         // DBGPRINTF("qclass = %02x \n", qclass);
         json_object_object_add(query, "qclass", json_object_new_int((int)qclass));
         json_object_object_add(query, "class", json_object_new_string(get_class(qclass)));
-        packet_ptr = union_short_int.pckt + 2;
+        packet_ptr += 4;
         /* Register the query in json array */
         json_object_array_add(queries, query);
         query_cpt++;

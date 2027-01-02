@@ -422,6 +422,8 @@ mmdblookup is covered by its own tests under `RSYSLOG_TESTBENCH_LOAD_TWICE=1`.
 
 - `tests/mmanon-linear-scan.sh`: the CPU time of mmanon grows linearly with the
   length of a message. Its YAML companion is yaml-mmanon-linear-scan.sh.
+- `tests/imbeats-budget-announced-length.sh` and its YAML companion: imbeats
+  charges a payload to `maxInFlightBytes` as its bytes arrive.
 - `tests/imtcp-input-validation.sh`: imtcp, imptcp, imudp and imbeats do not
   listen for an input with invalid parameters.
 - `tests/imfile-foreign-links.sh` and its YAML companion: imfile follows

@@ -565,10 +565,12 @@ static void strmDrainWrites(strm_t *pThis) {
     if (pThis->tOperationsMode == STREAMMODE_READ) return;
     strmWaitAsyncWriterDone(pThis); /* buffers queued before the flush */
     strmFlushInternal(pThis, 0);
+    /* The flush may have queued the last input to the compressor. */
+    strmWaitAsyncWriterDone(pThis);
     if (pThis->iZipLevel) {
         doZipFinish(pThis);
     }
-    strmWaitAsyncWriterDone(pThis); /* buffers queued by flush and zip finish */
+    strmWaitAsyncWriterDone(pThis); /* buffers queued by zip finish */
 }
 
 
