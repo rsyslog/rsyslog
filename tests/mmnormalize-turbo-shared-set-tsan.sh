@@ -73,9 +73,15 @@ dump_tsan_report() {
 }
 
 startup
-TSAN_REPORT="$TSAN_LOG.$(cat "$RSYSLOG_PIDBASE.pid")"
+# imdiag can be ready before the daemon publishes its PID. An empty
+# suffix would silently miss the report written to log_path.<pid>.
+wait_rsyslog_instance_pid
+TSAN_REPORT="$TSAN_LOG.$(cat "$RSYSLOG_PIDBASE.pid")" || error_exit 1
 trap dump_tsan_report EXIT
 tcpflood -m"$NUMMESSAGES"
+# A completed send can leave bytes in the TCP receive buffer. Wait for
+# the first output stream and still check every stream after shutdown.
+wait_file_lines "$RSYSLOG_OUT_LOG" "$NUMMESSAGES"
 shutdown_when_empty
 wait_shutdown
 if [ -s "$TSAN_REPORT" ]; then
