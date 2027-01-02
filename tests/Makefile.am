@@ -893,6 +893,7 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	diag-core-classification.sh \
 	diag-vg-child-status.sh \
 	imdiag-modern-module-config.sh \
+	imdiag-daemon-guard-fork.sh \
 	imdiag-proper-termination-core-ignore.sh \
 	imdiag-proper-termination-timeoutguard.sh \
 	tcpflood-proper-termination.sh \
@@ -4228,6 +4229,12 @@ liboverride_recv_imptcp_la_LIBADD = $(DL_LIBS)
 endif
 
 if OS_LINUX
+check_LTLIBRARIES += liboverride_fork_guard_lock.la
+liboverride_fork_guard_lock_la_SOURCES = override_fork_guard_lock.c
+liboverride_fork_guard_lock_la_CFLAGS =
+liboverride_fork_guard_lock_la_LDFLAGS = $(TEST_LIBOVERRIDE_LDFLAGS)
+liboverride_fork_guard_lock_la_LIBADD = $(DL_LIBS)
+
 check_LTLIBRARIES += liboverride_pselect_delay.la
 liboverride_pselect_delay_la_SOURCES = override_pselect_delay.c
 liboverride_pselect_delay_la_CFLAGS =

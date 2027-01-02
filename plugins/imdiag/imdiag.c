@@ -1810,16 +1810,9 @@ static rsRetVal setAbortTimeout(void __attribute__((unused)) * pVal, int timeout
 
     const int iState = pthread_create(&timeoutGuard_thrd, NULL, timeoutGuard, NULL);
     if (iState == 0) {
-        pthread_mutex_lock(&timeoutGuardMut);
         timeoutGuardActive = 1;
         timeoutGuardPid = getpid();
-        pthread_mutex_unlock(&timeoutGuardMut);
     } else {
-        pthread_mutex_lock(&timeoutGuardMut);
-        timeoutGuardStop = 0;
-        timeoutGuardActive = 0;
-        timeoutGuardPid = 0;
-        pthread_mutex_unlock(&timeoutGuardMut);
         abortTimeout = -1;
         LogError(iState, NO_ERRCODE,
                  "imdiag: error enabling timeoutGuard thread -"
@@ -2114,21 +2107,21 @@ ENDafterRun
 
 BEGINmodExit
     CODESTARTmodExit;
-    /* Ask the guard thread to stop and join it before imdiag can be unloaded. */
-    stopTimeoutGuard();
-    pthread_mutex_lock(&timeoutGuardMut);
-    const int joinTimeoutGuard = timeoutGuardActive && timeoutGuardPid == getpid();
-    pthread_mutex_unlock(&timeoutGuardMut);
-    if (joinTimeoutGuard) {
+    /* Ask the guard thread to stop and join it before imdiag can be unloaded.
+     * The guard is started during config load, so after daemonizing only the
+     * parent has it. The child inherits timeoutGuardMut in the state it had at
+     * fork(), possibly locked by the missing thread, and must not touch it.
+     * timeoutGuardActive and timeoutGuardPid are used by the main thread only.
+     */
+    if (timeoutGuardActive && timeoutGuardPid == getpid()) {
         void *dummy;
+        stopTimeoutGuard();
         pthread_join(timeoutGuard_thrd, &dummy);
     }
-    pthread_mutex_lock(&timeoutGuardMut);
     timeoutGuardActive = 0;
     timeoutGuardPid = 0;
     timeoutGuardStop = 0;
     abortTimeout = -1;
-    pthread_mutex_unlock(&timeoutGuardMut);
     if (pOurTcpsrv != NULL) iRet = tcpsrv.Destruct(&pOurTcpsrv);
 
     if (pPermPeersRoot != NULL) {
