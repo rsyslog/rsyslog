@@ -766,6 +766,80 @@ static void DTLSReadClient(instanceConf_t *inst, int idx, short revents) {
     }
 }
 
+/* Compare two peer addresses (address family, address and port). */
+static int DTLSSamePeer(const BIO_ADDR *a, const BIO_ADDR *b) {
+    unsigned char rawA[sizeof(struct in6_addr)], rawB[sizeof(struct in6_addr)];
+    size_t lenA = 0, lenB = 0;
+    const int family = BIO_ADDR_family(a);
+
+    if ((family != AF_INET && family != AF_INET6) || family != BIO_ADDR_family(b) ||
+        BIO_ADDR_rawport(a) != BIO_ADDR_rawport(b)) {
+        return 0;
+    }
+    if (!BIO_ADDR_rawaddress(a, rawA, &lenA) || !BIO_ADDR_rawaddress(b, rawB, &lenB)) {
+        return 0;
+    }
+    return lenA == lenB && memcmp(rawA, rawB, lenA) == 0;
+}
+
+/* Returns 1 if a session for this peer exists whose handshake has not yet
+ * finished. A cookie-bearing ClientHello from such a peer is a retransmission
+ * that reached the listen socket before the session socket was connected.
+ */
+static int DTLSHandshakePendingForPeer(instanceConf_t *inst, const BIO_ADDR *client_addr) {
+    BIO_ADDR *peer = BIO_ADDR_new();
+    int found = 0;
+
+    if (peer == NULL) {
+        return 0;
+    }
+    for (int i = 0; i < MAX_DTLS_CLIENTS && !found; ++i) {
+        SSL *ssl = inst->dtlsClients[i]->sslClient;
+        if (ssl != NULL && !SSL_is_init_finished(ssl) && BIO_dgram_get_peer(SSL_get_rbio(ssl), peer) &&
+            DTLSSamePeer(peer, client_addr)) {
+            found = 1;
+        }
+    }
+    BIO_ADDR_free(peer);
+    return found;
+}
+
+/* Drop datagrams from this peer that are queued at the head of the listen
+ * socket. This is called after the session socket has been connected and
+ * before the server answers the ClientHello. From then on the kernel delivers
+ * the peer's datagrams to the session socket, so what is still queued here
+ * was sent before the server answered and can only be a retransmission of the
+ * ClientHello that DTLSv1_listen() has just accepted.
+ */
+static void DTLSDropQueuedFromPeer(instanceConf_t *inst, const BIO_ADDR *client_addr) {
+    unsigned char raw[sizeof(struct in6_addr)];
+    size_t lenRaw = 0;
+
+    if (BIO_ADDR_family(client_addr) != AF_INET || !BIO_ADDR_rawaddress(client_addr, raw, &lenRaw) ||
+        lenRaw != sizeof(struct in_addr)) {
+        return;
+    }
+    for (int i = 0; i < MAX_DTLS_CLIENTS; ++i) {
+        struct sockaddr_in from;
+        socklen_t lenFrom = sizeof(from);
+        char probe;
+
+        memset(&from, 0, sizeof(from));
+        if (recvfrom(inst->sockfd, &probe, sizeof(probe), MSG_PEEK | MSG_DONTWAIT, (struct sockaddr *)&from, &lenFrom) <
+            0) {
+            break;
+        }
+        if (from.sin_family != AF_INET || from.sin_port != BIO_ADDR_rawport(client_addr) ||
+            memcmp(&from.sin_addr, raw, sizeof(struct in_addr)) != 0) {
+            break;
+        }
+        if (recv(inst->sockfd, &probe, sizeof(probe), MSG_DONTWAIT) < 0) {
+            break;
+        }
+        DBGPRINTF("imdtls: dropped retransmitted ClientHello queued on the listen socket\n");
+    }
+}
+
 static void DTLSHandleSessions(instanceConf_t *inst) {
     int clientIdxByPollSlot[MAX_DTLS_CLIENTS + 1];
     struct pollfd fds[MAX_DTLS_CLIENTS + 1];
@@ -917,6 +991,14 @@ static void DTLSHandleSessions(instanceConf_t *inst) {
             ret = DTLSv1_listen(ssl, client_addr);
             if (ret > 0) {
                 dbgprintf("imdtls: DTLSHandleSessions DTLSv1_listen SUCCESS\n");
+                if (DTLSHandshakePendingForPeer(inst, client_addr)) {
+                    /* A second session for the same peer would share the
+                     * address pair of the first one and both handshakes
+                     * would stall until the session timeout. */
+                    DBGPRINTF("imdtls: ignoring retransmitted ClientHello, handshake already in progress\n");
+                    SSL_free(ssl);
+                    break;
+                }
                 // Create new CLIENT socket for communication!
                 int clientfd = socket(BIO_ADDR_family(client_addr), SOCK_DGRAM, 0);
                 if (clientfd < 0) {
@@ -972,6 +1054,8 @@ static void DTLSHandleSessions(instanceConf_t *inst) {
                         SSL_free(ssl);
                         break;
                     }
+
+                    DTLSDropQueuedFromPeer(inst, client_addr);
 
                     // Add to DTLS Clients
                     for (int i = 0; i < MAX_DTLS_CLIENTS; ++i) {

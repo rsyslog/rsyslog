@@ -3001,6 +3001,7 @@ TESTS_IMDTLS = \
 	imdtls-basic-timeout.sh \
 	imdtls-nonblocking-handshake.sh \
 	imdtls-nonblocking-read.sh \
+	imdtls-retransmitted-clienthello.sh \
 	imdtls-error-cert.sh \
 	imdtls-permittedpeer-reject.sh \
 	imdtls-permittedpeer-late-handshake.sh \
@@ -3645,6 +3646,7 @@ TESTS_IMDTLS_CLOSE_NOTIFY_YAML = yaml-imdtls-close-notify-trailing.sh
 EXTRA_DIST += $(TESTS_IMDTLS_CLOSE_NOTIFY_YAML)
 EXTRA_DIST += testsuites/yaml-imdtls-permittedpeer-late-handshake.yaml
 EXTRA_DIST += imdtls-two-flight-proxy.py
+EXTRA_DIST += imdtls-duplicate-datagram-proxy.py
 EXTRA_DIST += imdtls-close-notify-trailing-proxy.py
 EXTRA_DIST += imdtls-permittedpeer-pacing-proxy.py
 EXTRA_DIST += $(TESTS_IMDTLS_VALGRIND)
