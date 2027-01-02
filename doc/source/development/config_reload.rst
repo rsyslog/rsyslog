@@ -298,8 +298,20 @@ M3 - swap primitives, inert when off
    ``reload-gate-off.sh``). A synchronous ``call`` already reads the
    called ruleset's root when it runs (commit af5b1e72f on ``main``), so
    ``reload-gate-swap.sh`` also swaps the body reached through ``call``.
-   M3b: growable action tables, stable action identity and numbers.
-   Benchmark against ``main`` is the exit criterion.
+   M3b: growable action tables and stable action numbers. With ``on`` a
+   process-wide capacity (high water of action numbers) sizes every new
+   worker table; ``reloadGateReserveActionNbrs()`` hands out new numbers
+   while the gate is held (never reused), and the epoch bump on release
+   makes each worker grow its own table on its next gate entry. A worker
+   that cannot grow (out of memory) does not proceed until the table has
+   grown: on a normal entry it leaves the gate, waits and retries; on a
+   nested entry (direct ruleset queue) it keeps its outer entry and waits,
+   which delays a pending reload until its quiesce timeout. It never runs
+   a batch against numbers its table lacks. imdiag
+   ``reloadGateGrowTest``/``reloadGateStatus`` and ``reload-gate-grow.sh``
+   (with fault injection) cover it. Matching old and new actions by
+   identity belongs to M4a. Benchmark against ``main`` is the exit
+   criterion.
 
 M4 - first live reload: ruleset bodies
    M4a: changed bodies of existing rulesets (default ruleset included),

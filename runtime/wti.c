@@ -314,15 +314,20 @@ rsRetVal wtiConstructFinalize(wti_t *pThis) {
 
     ISOBJ_TYPE_assert(pThis, wti);
 
-    DBGPRINTF("%s: finalizing construction of worker instance data (for %d actions)\n", wtiGetDbgHdr(pThis),
-              runConf->actions.iActionNbr);
+    /* With config.reloadOnHUP="on" a reload may have added actions since
+     * startup; reloadGateActionCapacity() is 0 otherwise. */
+    int nActions = runConf->actions.iActionNbr;
+    const int nCapacity = reloadGateActionCapacity();
+    if (nCapacity > nActions) nActions = nCapacity;
+
+    DBGPRINTF("%s: finalizing construction of worker instance data (for %d actions)\n", wtiGetDbgHdr(pThis), nActions);
 
     /* initialize our thread instance descriptor (no concurrency here) */
     pThis->bIsRunning = WRKTHRD_STOPPED;
 
     /* must use calloc as we need zero-init */
-    CHKmalloc(pThis->actWrkrInfo = calloc(runConf->actions.iActionNbr, sizeof(actWrkrInfo_t)));
-    pThis->n_act_wrkr_info = runConf->actions.iActionNbr;
+    CHKmalloc(pThis->actWrkrInfo = calloc(nActions, sizeof(actWrkrInfo_t)));
+    pThis->n_act_wrkr_info = nActions;
 
     if (pThis->pWtp == NULL) {
         dbgprintf("wtiConstructFinalize: pWtp not set, this may be intentional\n");
@@ -334,6 +339,22 @@ rsRetVal wtiConstructFinalize(wti_t *pThis) {
     CHKiRet(batchInit(&pThis->batch, iDeqBatchSize));
     CHKmalloc(pThis->p_deferred_msgs = calloc((size_t)iDeqBatchSize, sizeof(smsg_t *)));
     pThis->n_deferred_msgs = 0;
+
+finalize_it:
+    RETiRet;
+}
+
+
+rsRetVal wtiGrowActWrkrInfo(wti_t *const pThis, const int nEntries) {
+    actWrkrInfo_t *grown;
+    DEFiRet;
+
+    if (nEntries <= pThis->n_act_wrkr_info) FINALIZE;
+    CHKmalloc(grown = realloc(pThis->actWrkrInfo, (size_t)nEntries * sizeof(actWrkrInfo_t)));
+    /* zero-init is required, as in wtiConstructFinalize() */
+    memset(grown + pThis->n_act_wrkr_info, 0, (size_t)(nEntries - pThis->n_act_wrkr_info) * sizeof(actWrkrInfo_t));
+    pThis->actWrkrInfo = grown;
+    pThis->n_act_wrkr_info = nEntries;
 
 finalize_it:
     RETiRet;

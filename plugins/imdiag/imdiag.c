@@ -562,6 +562,56 @@ finalize_it:
     RETiRet;
 }
 
+/* Config gate action tables (testbench only, config.reloadOnHUP="on").
+ * reloadGateGrowTest <count> [fail]: reserve count new action numbers and
+ *   bump the epoch, as a reload that adds actions does; every worker must
+ *   then grow its action table before its next batch. The next <fail> grows
+ *   are failed as if out of memory (fault injection).
+ * reloadGateStatus: registered workers and the smallest/largest table size,
+ *   read while the gate is held.
+ */
+static rsRetVal reload_gate_grow_test(uchar *pszCmd, tcps_sess_t *const sess) {
+    long count;
+    long failCount = 0;
+    char result[256];
+    DEFiRet;
+
+    if (parse_long_arg(&pszCmd, &count) != 0 || count < 1 || count > 100000) {
+        CHKiRet(sendResponse(sess, "ERROR: reloadGateGrowTest needs a count (1..100000)\n"));
+        FINALIZE;
+    }
+    while (*pszCmd == ' ' || *pszCmd == '\t') ++pszCmd;
+    if (*pszCmd != '\0' && *pszCmd != '\n' && *pszCmd != '\r' &&
+        (parse_long_arg(&pszCmd, &failCount) != 0 || failCount > 1000)) {
+        CHKiRet(sendResponse(sess, "ERROR: invalid reloadGateGrowTest fail count (0..1000)\n"));
+        FINALIZE;
+    }
+    while (*pszCmd == ' ' || *pszCmd == '\t' || *pszCmd == '\n' || *pszCmd == '\r') ++pszCmd;
+    if (*pszCmd != '\0') {
+        CHKiRet(sendResponse(sess, "ERROR: too many reloadGateGrowTest arguments\n"));
+        FINALIZE;
+    }
+    if (reloadGateGrowTest((int)count, (int)failCount, 2000, result, sizeof(result)) == RS_RET_OK) {
+        CHKiRet(sendResponse(sess, "%s\n", result));
+    } else {
+        CHKiRet(sendResponse(sess, "ERROR: %s\n", result));
+    }
+finalize_it:
+    RETiRet;
+}
+
+static rsRetVal reload_gate_status(tcps_sess_t *const sess) {
+    char result[256];
+    DEFiRet;
+    if (reloadGateStatus(2000, result, sizeof(result)) == RS_RET_OK) {
+        CHKiRet(sendResponse(sess, "%s\n", result));
+    } else {
+        CHKiRet(sendResponse(sess, "ERROR: %s\n", result));
+    }
+finalize_it:
+    RETiRet;
+}
+
 /* parse one non-negative decimal argument; returns 0 on success, -1 if the
  * word is not a complete number or was truncated by getFirstWord().
  */
@@ -1542,6 +1592,10 @@ static rsRetVal ATTR_NONNULL() OnMsgReceived(tcps_sess_t *const pSess, uchar *co
         CHKiRet(await_hup_count(pszMsg, pSess));
     } else if (!ustrcmp(cmdBuf, UCHAR_CONSTANT("reloadgatetest"))) {
         CHKiRet(reload_gate_test(pszMsg, pSess));
+    } else if (!ustrcmp(cmdBuf, UCHAR_CONSTANT("reloadgategrowtest"))) {
+        CHKiRet(reload_gate_grow_test(pszMsg, pSess));
+    } else if (!ustrcmp(cmdBuf, UCHAR_CONSTANT("reloadgatestatus"))) {
+        CHKiRet(reload_gate_status(pSess));
     } else if (!ustrcmp(cmdBuf, UCHAR_CONSTANT("enabledebug"))) {
         CHKiRet(enableDebug(pSess));
     } else if (!ustrcmp(cmdBuf, UCHAR_CONSTANT("setsegdiskfault"))) {

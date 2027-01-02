@@ -25,6 +25,13 @@
  *   wti_t: a worker that reaches a direct-mode ruleset queue runs it with
  *   the thread's dummy wti_t, and that nested entry must not park while
  *   the outer slot is inside.
+ * - actCapacity: number of action numbers a worker table must cover (high
+ *   water of all configs, 0 unless config.reloadOnHUP="on"). It is raised
+ *   only while the gate is held (reloadGateReserveActionNbrs()), so a
+ *   worker inside the gate never sees it change. Each thread grows its own
+ *   table on gate entry, in the same protocol step where it checks the
+ *   epoch; a thread that cannot grow its table leaves the gate again and
+ *   retries, so it never runs a batch against actions its table lacks.
  * - The slot list (registry) is protected by regMut. A worker adds its slot
  *   on its first batch; wtiDestruct removes it. The reloader scans the list
  *   under regMut.
@@ -78,6 +85,7 @@
 
 struct reloadGateSlot_s {
     int inside; /* number of threads inside through this slot */
+    wti_t *pWti; /* owner (own slots only); read by the reloader only while the gate is held */
     unsigned epoch; /* last epoch the owning thread saw */
     struct reloadGateSlot_s *prev;
     struct reloadGateSlot_s *next;
@@ -93,6 +101,7 @@ static pthread_mutex_t parkMut = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t parkCond = PTHREAD_COND_INITIALIZER;
 static pthread_mutex_t reloaderMut = PTHREAD_MUTEX_INITIALIZER;
 static reloadGateSlot_t fallbackSlot; /* shared, never on slotList */
+static int actCapacity = 0;
 static __thread reloadGateSlot_t *tlsEntered = NULL;
 static __thread int tlsDepth = 0;
 
@@ -107,6 +116,12 @@ static inline void storeGateWord(const unsigned v) {
 }
 static inline void leaveInside(reloadGateSlot_t *const s) {
     __atomic_sub_fetch(&s->inside, 1, __ATOMIC_SEQ_CST);
+}
+static inline int loadCapacity(void) {
+    return __atomic_load_n(&actCapacity, __ATOMIC_SEQ_CST);
+}
+static inline void storeCapacity(const int v) {
+    __atomic_store_n(&actCapacity, v, __ATOMIC_SEQ_CST);
 }
 static inline int loadInside(reloadGateSlot_t *const s) {
     return __atomic_load_n(&s->inside, __ATOMIC_SEQ_CST);
@@ -135,6 +150,18 @@ static inline void leaveInside(reloadGateSlot_t *const s) {
     --s->inside;
     pthread_mutex_unlock(&regMut);
 }
+static inline int loadCapacity(void) {
+    int v;
+    pthread_mutex_lock(&regMut);
+    v = actCapacity;
+    pthread_mutex_unlock(&regMut);
+    return v;
+}
+static inline void storeCapacity(const int v) {
+    pthread_mutex_lock(&regMut);
+    actCapacity = v;
+    pthread_mutex_unlock(&regMut);
+}
 /* called with regMut held (scan) */
 static inline int loadInside(reloadGateSlot_t *const s) {
     return s->inside;
@@ -149,6 +176,22 @@ static inline unsigned enterHandshake(reloadGateSlot_t *const s) {
 }
 #endif
 
+/* ---------- helpers ---------- */
+
+static long long monoMs(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+static void sleepMs(const int ms) {
+    struct timespec ts;
+    ts.tv_sec = ms / 1000;
+    ts.tv_nsec = (long)(ms % 1000) * 1000000L;
+    while (nanosleep(&ts, &ts) == -1 && errno == EINTR) {
+    }
+}
+
 /* ---------- worker side ---------- */
 
 /* First entry of a worker: allocate and register its slot. On out of
@@ -157,6 +200,8 @@ static inline unsigned enterHandshake(reloadGateSlot_t *const s) {
 static reloadGateSlot_t *registerSlot(wti_t *const pWti) {
     reloadGateSlot_t *const s = calloc(1, sizeof(*s));
     if (s == NULL) return &fallbackSlot;
+    s->pWti = pWti;
+    s->epoch = ~0u; /* first entry always checks the action table */
     pthread_mutex_lock(&regMut);
     s->next = slotList;
     if (slotList != NULL) slotList->prev = s;
@@ -177,11 +222,46 @@ static void park(void) {
     pthread_setcancelstate(oldState, NULL);
 }
 
+/* Make pWti's action table cover actCapacity. Called inside the gate, so
+ * actCapacity cannot change meanwhile. Returns 0 on out of memory. */
+static int failGrows = 0; /* test support: fail this many grows; regMut */
+
+static int tableFits(wti_t *const pWti) {
+    const int need = loadCapacity();
+    int inject;
+    if (pWti->n_act_wrkr_info >= need) return 1;
+    pthread_mutex_lock(&regMut);
+    inject = failGrows > 0;
+    if (inject) --failGrows;
+    pthread_mutex_unlock(&regMut);
+    if (inject) return 0;
+    return wtiGrowActWrkrInfo(pWti, need) == RS_RET_OK;
+}
+
+/* out of memory while growing: report once per process, then wait outside */
+static int growFailReported = 0; /* protected by regMut */
+static void tableGrowFailed(void) {
+    int report;
+    pthread_mutex_lock(&regMut);
+    report = !growFailReported;
+    growFailReported = 1;
+    pthread_mutex_unlock(&regMut);
+    if (report) {
+        LogError(0, RS_RET_OUT_OF_MEMORY,
+                 "config gate: out of memory while growing a worker action table; "
+                 "the worker waits and retries");
+    }
+    sleepMs(100); /* cancellation point, the thread is outside the gate */
+}
+
 void reloadGateEnter(wti_t *const pWti) {
     reloadGateSlot_t *s;
     unsigned word;
 
     if (tlsEntered != NULL) { /* nested entry on the same thread: never park */
+        /* The thread is inside through its outer slot, so no reload can
+         * commit until it leaves; waiting here only delays that reload. */
+        while (!tableFits(pWti)) tableGrowFailed();
         ++tlsDepth;
         return;
     }
@@ -189,11 +269,20 @@ void reloadGateEnter(wti_t *const pWti) {
     if (s == NULL) s = registerSlot(pWti);
     for (;;) {
         word = enterHandshake(s);
-        if (!(word & GATE_PENDING)) break;
-        leaveInside(s);
-        park();
+        if (word & GATE_PENDING) {
+            leaveInside(s);
+            park();
+            continue;
+        }
+        /* a new epoch (or the shared fallback slot) may mean new actions */
+        if ((s == &fallbackSlot || s->epoch != (word >> 1)) && !tableFits(pWti)) {
+            leaveInside(s);
+            tableGrowFailed();
+            continue;
+        }
+        break;
     }
-    if (s != &fallbackSlot) s->epoch = word >> 1; /* M3a: nothing to refresh per epoch yet */
+    if (s != &fallbackSlot) s->epoch = word >> 1;
     tlsDepth = 1;
     tlsEntered = s;
 }
@@ -220,20 +309,6 @@ void reloadGateForget(wti_t *const pWti) {
 }
 
 /* ---------- reloader side ---------- */
-
-static long long monoMs(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-}
-
-static void sleepMs(const int ms) {
-    struct timespec ts;
-    ts.tv_sec = ms / 1000;
-    ts.tv_nsec = (long)(ms % 1000) * 1000000L;
-    while (nanosleep(&ts, &ts) == -1 && errno == EINTR) {
-    }
-}
 
 /* clear pending (and bump the epoch), then wake parked workers */
 static void releaseLocked(const int bBumpEpoch) {
@@ -320,6 +395,81 @@ void reloadGateRelease(const int bBumpEpoch) {
 
 unsigned reloadGateEpoch(void) {
     return loadGateWord() >> 1;
+}
+
+int reloadGateActionCapacity(void) {
+    return loadCapacity();
+}
+
+void reloadGateNoteActionCount(const int nActions) {
+    pthread_mutex_lock(&reloaderMut);
+    if (nActions > loadCapacity()) storeCapacity(nActions);
+    pthread_mutex_unlock(&reloaderMut);
+}
+
+int reloadGateReserveActionNbrs(const int count) {
+    /* caller holds the gate (and thereby reloaderMut) */
+    const int first = loadCapacity();
+    storeCapacity(first + count);
+    return first;
+}
+
+/* ---------- status (test support) ---------- */
+
+rsRetVal reloadGateStatus(const int timeoutMs, char *const out, const size_t lenOut) {
+    int nSlots = 0;
+    int minTable = -1;
+    int maxTable = -1;
+    int capacity;
+    DEFiRet;
+
+    /* read other workers' tables only while every one of them is outside */
+    CHKiRet(reloadGateQuiesce(timeoutMs, NULL));
+    capacity = loadCapacity();
+    pthread_mutex_lock(&regMut);
+    for (reloadGateSlot_t *s = slotList; s != NULL; s = s->next) {
+        const int n = s->pWti->n_act_wrkr_info;
+        ++nSlots;
+        if (minTable < 0 || n < minTable) minTable = n;
+        if (n > maxTable) maxTable = n;
+    }
+    pthread_mutex_unlock(&regMut);
+    reloadGateRelease(0);
+
+finalize_it:
+    if (out != NULL && lenOut > 0) {
+        if (iRet == RS_RET_OK) {
+            snprintf(out, lenOut, "reloadGateStatus: slots=%d minTable=%d maxTable=%d capacity=%d epoch=%u", nSlots,
+                     minTable, maxTable, capacity, reloadGateEpoch());
+        } else {
+            snprintf(out, lenOut, "reloadGateStatus: result=%d", (int)iRet);
+        }
+    }
+    RETiRet;
+}
+
+rsRetVal reloadGateGrowTest(
+    const int count, const int failCount, const int timeoutMs, char *const out, const size_t lenOut) {
+    int first = -1;
+    DEFiRet;
+
+    if (runConf == NULL) ABORT_FINALIZE(RS_RET_INTERNAL_ERROR);
+    if (runConf->globals.reloadOnHUP != RELOAD_ON_HUP_ON) ABORT_FINALIZE(RS_RET_CONF_RELOAD_UNSUPPORTED);
+    CHKiRet(reloadGateQuiesce(timeoutMs, NULL));
+    pthread_mutex_lock(&regMut);
+    failGrows = failCount; /* simulated out of memory on the next grows */
+    pthread_mutex_unlock(&regMut);
+    /* what M4 does for new actions: numbers from the high water mark, then
+     * an epoch bump so that every worker grows its table on next entry */
+    first = reloadGateReserveActionNbrs(count);
+    reloadGateRelease(1);
+
+finalize_it:
+    if (out != NULL && lenOut > 0) {
+        snprintf(out, lenOut, "reloadGateGrowTest: count=%d fail=%d first=%d capacity=%d epoch=%u result=%d", count,
+                 failCount, first, loadCapacity(), reloadGateEpoch(), (int)iRet);
+    }
+    RETiRet;
 }
 
 /* ---------- test support ---------- */

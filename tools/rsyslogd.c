@@ -1074,6 +1074,7 @@ rsRetVal startMainQueue(qqueue_t *const pQueue) {
      * consumer; "off" and "report" keep the plain one. A DA child queue
      * created by qqueueStart() inherits the choice. */
     pQueue->pConsumer = (runConf->globals.reloadOnHUP == RELOAD_ON_HUP_ON) ? msgConsumerGated : msgConsumer;
+    if (runConf->globals.reloadOnHUP == RELOAD_ON_HUP_ON) reloadGateNoteActionCount(runConf->actions.iActionNbr);
     CHKiRet_Hdlr(qqueueStart(pQueue)) {
         /* no queue is fatal, we need to give up in that case... */
         LogError(0, iRet, "could not start (ruleset) main message queue");
