@@ -44,4 +44,7 @@ rsRetVal modExitIminternal(void);
 rsRetVal iminternalAddMsg(smsg_t *pMsg);
 rsRetVal iminternalRemoveMsg(smsg_t **ppMsg);
 
+/* in rsyslogd.c: wake the main loop, which processes the queued messages */
+void rsyslogdWakeMainloop(void);
+
 #endif /* #ifndef IMINTERNAL_H_INCLUDED */

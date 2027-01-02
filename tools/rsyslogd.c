@@ -2317,6 +2317,16 @@ void rsyslogdDoDie(int sig) {
 }
 
 
+/* Tell the main loop that a new internal message waits for it. The signal is
+ * sent to the main thread and not to the process: the main thread blocks it while
+ * it is busy, and another thread could take it then, so that the main loop would
+ * sleep although there is work. Can be called from any thread.
+ */
+void rsyslogdWakeMainloop(void) {
+    pthread_kill(mainthread, SIGTTOU);
+}
+
+
 static uint64_t mainloopMonotonicMs(void) {
     struct timespec ts;
 

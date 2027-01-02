@@ -58,6 +58,8 @@ void MsgSetHOSTNAME(smsg_t *msg, const uchar *name, int len) {
     msg->iLenHOSTNAME = len;
 }
 
+void rsyslogdWakeMainloop(void) {}
+
 /* Observe actual contention, without fabricating an EBUSY result. */
 static int observed_trylock(pthread_mutex_t *mutex) {
     int result = pthread_mutex_trylock(mutex);

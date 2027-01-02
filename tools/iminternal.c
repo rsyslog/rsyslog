@@ -34,7 +34,6 @@
 #include <string.h>
 #include <time.h>
 #include <sys/types.h>
-#include <signal.h>
 
 #include "syslogd.h"
 #include "linkedlist.h"
@@ -115,7 +114,7 @@ rsRetVal iminternalAddMsg(smsg_t *pMsg) {
 
     if (PREFER_FETCH_32BIT(bHaveMainQueue)) {
         DBGPRINTF("signaling new internal message via SIGTTOU: '%s'\n", pThis->pMsg->pszRawMsg);
-        kill(glblGetOurPid(), SIGTTOU);
+        rsyslogdWakeMainloop();
     }
 
 finalize_it:

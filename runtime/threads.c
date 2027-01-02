@@ -216,6 +216,13 @@ rsRetVal thrdTerminateAll(void) {
 }
 
 
+/* the signals that input threads block: all except SIGTTIN and SIGSEGV */
+static void thrdFillSigSet(sigset_t *const sigSet) {
+    sigfillset(sigSet);
+    sigdelset(sigSet, SIGTTIN);
+    sigdelset(sigSet, SIGSEGV);
+}
+
 /* This is an internal wrapper around the user thread function. Its
  * purpose is to handle all the necessary housekeeping stuff so that the
  * user function needs not to be aware of the threading calls. The user
@@ -244,11 +251,8 @@ static ATTR_NORETURN void *thrdStarter(void *const arg) {
     }
 #endif
 
-    /* block all signals except SIGTTIN and SIGSEGV */
     sigset_t sigSet;
-    sigfillset(&sigSet);
-    sigdelset(&sigSet, SIGTTIN);
-    sigdelset(&sigSet, SIGSEGV);
+    thrdFillSigSet(&sigSet);
     pthread_sigmask(SIG_BLOCK, &sigSet, NULL);
 
     /* setup complete, we are now ready to execute the user code. We will not
@@ -279,6 +283,10 @@ static ATTR_NORETURN void *thrdStarter(void *const arg) {
 /* Start a new thread and add it to the list of currently
  * executing threads. It is added at the end of the list.
  * rgerhards, 2007-12-14
+ *
+ * Concurrency & Locking: the signals of the main thread are blocked while the
+ * thread is created, because it inherits the mask. The mask of the caller is
+ * restored on all paths. No lock is needed; the mask belongs to the caller.
  */
 rsRetVal thrdCreate(rsRetVal (*thrdMain)(thrdInfo_t *),
                     rsRetVal (*afterRun)(thrdInfo_t *),
@@ -288,6 +296,8 @@ rsRetVal thrdCreate(rsRetVal (*thrdMain)(thrdInfo_t *),
     thrdInfo_t *pThis = NULL;
     int create_error;
     sbool started = 0;
+    sigset_t sigSet;
+    sigset_t savedSet;
 #if defined(_AIX)
     pthread_attr_t aix_attr;
 #endif
@@ -300,9 +310,15 @@ rsRetVal thrdCreate(rsRetVal (*thrdMain)(thrdInfo_t *),
     pThis->pAfterRun = afterRun;
     pThis->bNeedsCancel = bNeedsCancel;
     CHKmalloc(pThis->name = ustrdup(name));
+    /* The new thread inherits our signal mask. Without this, it could take a signal
+     * for the main thread, like SIGTERM, until thrdStarter() sets its mask. The main
+     * loop would then sleep although there is work for it. */
+    thrdFillSigSet(&sigSet);
+    pthread_sigmask(SIG_BLOCK, &sigSet, &savedSet);
 #if defined(_AIX)
     create_error = pthread_attr_init(&aix_attr);
     if (create_error != 0) {
+        pthread_sigmask(SIG_SETMASK, &savedSet, NULL);
         LogError(create_error, RS_RET_ERR, "could not initialize input thread attributes for %s", name);
         ABORT_FINALIZE(RS_RET_ERR);
     }
@@ -312,6 +328,7 @@ rsRetVal thrdCreate(rsRetVal (*thrdMain)(thrdInfo_t *),
 #else
     create_error = pthread_create(&pThis->thrdID, &default_thread_attr, thrdStarter, pThis);
 #endif
+    pthread_sigmask(SIG_SETMASK, &savedSet, NULL);
     if (create_error != 0) {
         LogError(create_error, RS_RET_ERR, "could not create input thread %s", name);
         ABORT_FINALIZE(RS_RET_ERR);
