@@ -36,6 +36,8 @@ librsyslog_la_SOURCES = \
 	reload-preflight.h \
 	reload-describe.c \
 	reload-describe.h \
+	reload-gate.c \
+	reload-gate.h \
 	rsconf.c \
 	rsconf.h \
 	parser.h \
