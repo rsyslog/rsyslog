@@ -695,6 +695,7 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	omfile-followsymlinks-legacy.sh \
 	omfile-dirgroup-swap.sh \
 	omfile-foreign-links.sh \
+	omfile-dirgroup-swap-noread.sh \
 	omfile-null-filename.sh \
 	omfile-whitespace-filename.sh \
 	omfile-read-only.sh \
@@ -1266,6 +1267,7 @@ TESTS_LIBYAML_NET_SENDTIMEOUT = \
 TESTS_LIBYAML = \
 	yaml-omfile-dirgroup-swap.sh \
 	yaml-omfile-foreign-links.sh \
+	yaml-omfile-dirgroup-swap-noread.sh \
 	yaml-imuxsock-annotate-escape.sh \
 	yaml-ompipe-module-template.sh \
 	yaml-imuxsock-timestamp-rewrite.sh \

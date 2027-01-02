@@ -253,25 +253,44 @@ static int chkDirEmpty(const int fd) {
     return (eSave == 0) ? 0 : -1;
 }
 
-/* chownNewDir() for a directory that we may not read. */
+/* chownNewDir() for a directory that we may not read, because the umask removed
+ * the read permission of the owner. It is opened without read access, made
+ * readable for the check and set back to its mode before its owner is changed.
+ * An O_PATH descriptor does not support fchmod(), but the /proc link of that
+ * descriptor refers to the very directory, not to whatever has its name now.
+ * Without /proc, the directory cannot be checked, and nothing is changed.
+ */
 static int chownUnreadableDir(const int fdParent, const char *const name, const uid_t uid, const gid_t gid) {
-#if defined(O_PATH) && defined(AT_EMPTY_PATH)
+#if defined(O_PATH) && defined(__linux__)
     struct stat sb;
+    char procPath[sizeof("/proc/self/fd/") + 3 * sizeof(int)];
     int eSave;
-    const int fd = openat(fdParent, name, O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    int fd = -1;
+    int bReadable = 0;
+    const int fdPath = openat(fdParent, name, O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
 
-    if (fd == -1) return -1;
-    if (fstat(fd, &sb) != 0) goto fail;
+    if (fdPath == -1) return -1;
+    if (fstat(fdPath, &sb) != 0) goto fail;
     if (sb.st_uid != geteuid()) {
         errno = EPERM;
         goto fail;
     }
-    if (fchownat(fd, "", uid, gid, AT_EMPTY_PATH) != 0) goto fail;
+    snprintf(procPath, sizeof(procPath), "/proc/self/fd/%d", fdPath);
+    if (chmod(procPath, (sb.st_mode & 07777) | S_IRUSR) != 0) goto fail;
+    bReadable = 1;
+    if ((fd = openat(fdPath, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC)) == -1) goto fail;
+    if (chkDirEmpty(fd) != 0) goto fail;
+    if (fchmod(fd, sb.st_mode & 07777) != 0) goto fail;
+    bReadable = 0;
+    if (fchown(fd, uid, gid) != 0) goto fail;
+    close(fdPath);
     return fd;
 
 fail:
     eSave = errno;
-    close(fd);
+    if (bReadable) (void)chmod(procPath, sb.st_mode & 07777);
+    if (fd != -1) close(fd);
+    close(fdPath);
     errno = eSave;
     return -1;
 #else
@@ -297,8 +316,7 @@ fail:
  * the owner, the caller must have added S_IRUSR when it created the directory;
  * the bit is removed here again, before the owner is changed.
  * A umask can remove the bit as well. Without root rights the directory cannot
- * be read then. In this case only its owner is checked. This is acceptable,
- * because such a process can only set a group that it belongs to.
+ * be read then, see chownUnreadableDir().
  * Returns the open directory on success, -1 otherwise (errno is set).
  */
 static int chownNewDir(

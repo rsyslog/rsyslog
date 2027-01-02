@@ -9,6 +9,8 @@
  *   replaced by a symbolic link to RSYSLOG_TEST_MKDIR_LINK_TARGET.
  * - One named RSYSLOG_TEST_MKDIR_MOVE_NAME is replaced by the existing
  *   directory RSYSLOG_TEST_MKDIR_MOVE_SOURCE.
+ * - One named RSYSLOG_TEST_MKDIR_NOREAD_NAME loses the read permission of its
+ *   owner, as a umask without that bit would do.
  * Both mkdir() and mkdirat() are wrapped, so the test does not depend on which
  * of them the daemon uses. A replacement that fails leaves the new directory
  * in place, which the test detects.
@@ -38,6 +40,11 @@ static int is_named(const char *const path, const char *const env_name) {
 static void replace_new_dir(const int dirfd, const char *const path) {
     const char *const link_target = getenv("RSYSLOG_TEST_MKDIR_LINK_TARGET");
     const char *const move_source = getenv("RSYSLOG_TEST_MKDIR_MOVE_SOURCE");
+    struct stat sb;
+
+    if (is_named(path, "RSYSLOG_TEST_MKDIR_NOREAD_NAME") && fstatat(dirfd, path, &sb, AT_SYMLINK_NOFOLLOW) == 0) {
+        (void)fchmodat(dirfd, path, sb.st_mode & 07777 & ~S_IRUSR, 0);
+    }
 
     if (link_target != NULL && is_named(path, "RSYSLOG_TEST_MKDIR_LINK_NAME")) {
         if (unlinkat(dirfd, path, AT_REMOVEDIR) == 0 && symlinkat(link_target, dirfd, path) != 0) {
