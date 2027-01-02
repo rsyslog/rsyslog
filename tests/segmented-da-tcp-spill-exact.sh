@@ -70,13 +70,15 @@ if [ $? -ne 0 ] || ! tcpflood_marker_is_valid "$SENDER_MARKER"; then
 	print_tcpflood_marker_file "$SENDER_MARKER"
 	error_exit 1 "tcpflood did not complete cleanly"
 fi
-wait_queueempty
-# Main-queue emptiness may precede completion of batches already owned by DA
-# child workers. Shutdown is the downstream completion barrier and also closes
-# omfwd's TCP stream, allowing the receiver to consume the final records.
+# A finished tcpflood only means that the kernel accepted all records. Several
+# MiB may still wait in the socket buffers, where no queue counter sees them,
+# and a slow imtcp can leave the queues empty between two reads. An empty queue
+# is therefore no proof of completion, and a shutdown at that point discards
+# the unread records. Wait for the receiver instead: it must hold all records
+# before rsyslogd is stopped. The timeout is a liveness ceiling only.
+wait_file_lines --abort-on-oversize "$RECEIVER_FILE" "$NUMMESSAGES" 120
 shutdown_when_empty
 wait_shutdown
-wait_file_lines --abort-on-oversize "$RECEIVER_FILE" "$NUMMESSAGES" 120
 rm -f "$RECEIVER_KEEP_FILE"
 wait "$RECEIVER_PID" || error_exit 1 "minitcpsrv did not exit cleanly"
 cut -d: -f2 "$RECEIVER_FILE" >"$RSYSLOG_OUT_LOG"
