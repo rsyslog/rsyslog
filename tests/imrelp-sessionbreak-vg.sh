@@ -25,6 +25,7 @@ export RS_TESTBENCH_LEAK_CHECK=no
 
 mkdir $RSYSLOG_DYNNAME.workdir
 generate_conf
+hold_listener_port TCPFLOOD_PORT
 add_conf '
 module(load="../plugins/imrelp/.libs/imrelp")
 

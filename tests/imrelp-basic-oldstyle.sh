@@ -1,8 +1,12 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # addd 2018-10-09 by Alorbach, released under ASL 2.0
+#
+# Intent: the legacy statements $ModLoad and $inputrelpserverrun still set up a
+# working RELP listener. Oracle: exact sequence check of all 10000 messages.
 . ${srcdir:=.}/diag.sh init
 generate_conf
+hold_listener_port TCPFLOOD_PORT
 add_conf '
 
 $ModLoad ../plugins/imrelp/.libs/imrelp # Old Style module loading

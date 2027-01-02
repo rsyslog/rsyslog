@@ -1,12 +1,17 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # addd 2019-11-14 by alorbach, released under ASL 2.0
+#
+# Intent: tls.tlscfgcmd reaches OpenSSL. The receiver allows only TLS 1.2 and
+# the sender only TLS 1.1, so the handshake must fail. Oracle: the receiver's
+# debug log has the librelp session error. A failing tcpflood is expected.
 . ${srcdir:=.}/diag.sh init
 require_relpEngineSetTLSLibByName
 export NUMMESSAGES=1000
 export RSYSLOG_DEBUG="debug nologfuncflow noprintmutexaction nostdout"
 export RSYSLOG_DEBUGLOG="$RSYSLOG_DYNNAME.receiver.debuglog"
 generate_conf
+hold_listener_port TCPFLOOD_PORT
 add_conf '
 module(	load="../plugins/imrelp/.libs/imrelp" 
 	tls.tlslib="openssl")
