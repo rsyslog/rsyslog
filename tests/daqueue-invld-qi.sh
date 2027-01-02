@@ -3,6 +3,8 @@
 # Exercise classic DA recovery from a deliberately mangled .qi file. This test
 # inspects classic state directly, so the modern queue configuration pins the
 # classic engine; restart must recover the full sequence, allowing duplicates.
+# Require a queue size exactly one larger before restart. Parallel tests
+# can remove a shared temporary file and leave an ordinary checkpoint.
 # This file is part of the rsyslog project, released under ASL 2.0
 . ${srcdir:=.}/diag.sh init
 skip_platform "SunOS"  "This test currently does not work on all flavors of Solaris."
@@ -38,8 +40,21 @@ injectmsg 0 10000
 shutdown_immediate
 wait_shutdown
 check_mainq_spool
-./mangle_qi -d -q ${RSYSLOG_DYNNAME}.spool/mainq.qi > tmp.qi
-mv tmp.qi ${RSYSLOG_DYNNAME}.spool/mainq.qi
+qi="$RSYSLOG_DYNNAME.spool/mainq.qi"
+mangled="$qi.mangled"
+./mangle_qi -d -q "$qi" > "$mangled" || error_exit 1
+# Check the change itself, including the decimal width at 9 -> 10 etc.
+if ! awk -F: '
+	FNR == 2 && $1 == "+iQueueSize" && $4 ~ /^[0-9]+$/ && $3 == length($4) {
+		if (NR == FNR) original = $4
+		else if (original != "" && $4 == original + 1) changed = 1
+	}
+	END { exit !changed }
+' "$qi" "$mangled"; then
+	echo "mangle_qi did not increment the stored queue size"
+	error_exit 1
+fi
+mv "$mangled" "$qi" || error_exit 1
 
 echo "Enter phase 2, rsyslogd restart"
 
