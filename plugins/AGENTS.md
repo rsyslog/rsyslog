@@ -429,3 +429,10 @@ mmdblookup is covered by its own tests under `RSYSLOG_TESTBENCH_LOAD_TWICE=1`.
   and refuses them in strict mode or with `followForeignSymlinks="off"` (needs root).
 - `tests/imfile-container-links.sh` and its YAML companion: the link layouts of
   Kubernetes and Docker keep working with rotation and restarts.
+
+## imptcp accept errors
+
+`runtime_unit_imptcp_accept` (`tests/unit/imptcp_accept_test.c`) checks
+`plugins/imptcp/accept_retry.h`: which errors of `accept()` pause a listener
+(no free file descriptor or no memory), and that a paused listener is armed
+again once, not before its time. It uses a simulated clock and no sockets.

@@ -10,6 +10,13 @@
  * so it may look a bit "different" from the other modules. We are
  * investigating if removing prefixes can help make code more readable.
  *
+ * Concurrency & Locking:
+ * - The input thread polls; it and the workers process the events. A
+ *   descriptor is armed with EPOLLONESHOT, so only one thread handles it.
+ * - io_q.mut guards the event queue and the time in acceptAfter at which a
+ *   paused listener is armed again. mutSessLst of a server guards its list of
+ *   sessions.
+ *
  * File begun on 2010-08-10 by RGerhards
  *
  * Copyright 2007-2022 Rainer Gerhards and Adiscon GmbH.
@@ -68,6 +75,7 @@
 #endif
 #include "rsyslog.h"
 #include "socket_mode.h"
+#include "accept_retry.h"
 #include "cfsysline.h"
 #include "prop.h"
 #include "dirty.h"
@@ -361,6 +369,7 @@ struct ptcpsess_s {
 struct ptcplstn_s {
     ptcpsrv_t *pSrv; /* our server */
     ptcplstn_t *prev, *next;
+    time_t acceptAfter; /* monotonic seconds, protected by io_q.mut */
     int sock;
     sbool bSuppOctetFram;
     sbool bSPFramingFix;
@@ -1032,12 +1041,13 @@ static rsRetVal ATTR_NONNULL()
     *peerPort = NULL;
     iNewSock = accept(pLstn->sock, (struct sockaddr *)&addr, &addrlen);
     if (iNewSock < 0) {
-        if (CHK_EAGAIN_EWOULDBLOCK || errno == EMFILE) ABORT_FINALIZE(RS_RET_NO_MORE_DATA);
+        const int error = errno;
+        if (CHK_EAGAIN_EWOULDBLOCK) ABORT_FINALIZE(RS_RET_NO_MORE_DATA);
         LogError(errno, RS_RET_ACCEPT_ERR,
                  "imptcp: error accepting connection "
                  "on listen socket %d",
                  pLstn->sock);
-        ABORT_FINALIZE(RS_RET_ACCEPT_ERR);
+        ABORT_FINALIZE(acceptNeedsBackoff(error) ? RS_RET_RETRY : RS_RET_ACCEPT_ERR);
     }
     if (addrlen == 0) {
         LogError(errno, RS_RET_ACCEPT_ERR,
@@ -2505,8 +2515,14 @@ static void processWorkItem(epolld_t *epd) {
 
     switch (epd->typ) {
         case epolld_lstn:
-            /* listener never stops polling (except server shutdown) */
-            lstnActivity((ptcplstn_t *)epd->ptr);
+            if (lstnActivity((ptcplstn_t *)epd->ptr) == RS_RET_RETRY) {
+                struct timespec now = {0};
+                clock_gettime(CLOCK_MONOTONIC, &now);
+                pthread_mutex_lock(&io_q.mut);
+                ((ptcplstn_t *)epd->ptr)->acceptAfter = now.tv_sec + 1;
+                pthread_mutex_unlock(&io_q.mut);
+                continue_polling = 0;
+            }
             break;
         case epolld_sess: {
             ptcpsess_t *const pSess = (ptcpsess_t *)epd->ptr;
@@ -3053,6 +3069,25 @@ BEGINfreeCnf
 ENDfreeCnf
 
 
+/* EPOLLONESHOT holds paused listeners out of the ready set. The poller
+ * revisits them even when there is no traffic on established sessions. */
+static void resumeListeners(void) {
+    static time_t lastScan;
+    struct timespec now = {0};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    if (now.tv_sec == lastScan) return;
+    lastScan = now.tv_sec;
+    pthread_mutex_lock(&io_q.mut);
+    for (ptcpsrv_t *srv = pSrvRoot; srv; srv = srv->pNext) {
+        for (ptcplstn_t *lstn = srv->pLstn; lstn; lstn = lstn->next) {
+            if (acceptResumeDue(&lstn->acceptAfter, now.tv_sec) &&
+                epoll_ctl(epollfd, EPOLL_CTL_MOD, lstn->sock, &lstn->epd->ev) < 0)
+                lstn->acceptAfter = now.tv_sec + 1;
+        }
+    }
+    pthread_mutex_unlock(&io_q.mut);
+}
+
 /* This function is called to gather input.
  */
 BEGINrunInput
@@ -3064,7 +3099,8 @@ BEGINrunInput
     DBGPRINTF("imptcp: now beginning to process input data\n");
     while (glbl.GetGlobalInputTermState() == 0) {
         DBGPRINTF("imptcp going on epoll_wait\n");
-        nEvents = epoll_wait(epollfd, events, sizeof(events) / sizeof(struct epoll_event), -1);
+        nEvents = epoll_wait(epollfd, events, sizeof(events) / sizeof(struct epoll_event), 1000);
+        resumeListeners();
         DBGPRINTF("imptcp: epoll returned %d events\n", nEvents);
         processWorkSet(nEvents, events);
     }

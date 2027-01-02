@@ -33,6 +33,12 @@ this value becomes the default inherited by each ``input()`` instance but
 is not a global maximum. When set inside an input, it applies to that
 listener. A setting of zero or less than zero means no limit.
 
+Without a limit, clients can use all file descriptors that the system allows
+for rsyslogd. Then no new connection is possible, and outputs cannot open
+files or connections either. The listener tries again within about two seconds,
+and existing connections are still served. Set a limit, or restrict the
+connections with a firewall, if hosts that you do not trust can connect.
+
 Module usage
 ------------
 .. _param-imptcp-module-maxsessions:

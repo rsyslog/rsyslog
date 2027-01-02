@@ -1272,6 +1272,8 @@ int getOrdinal(struct syslogTime *ts) {
     }
 
     thistime = syslogTime2time_t(ts);
+    /* Leap seconds belong to the same calendar day. */
+    if (ts->second > 59) thistime -= ts->second - 59;
 
     /* yearInSecs[] holds the last second of each year (Dec 31 23:59:59 UTC).
      * Add one so previousyears is 00:00:00 of the requested year. Without

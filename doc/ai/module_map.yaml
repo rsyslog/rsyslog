@@ -542,6 +542,18 @@ imbeats:
     - Compressed Lumberjack v2 frames are supported and should be tested with Beats compression enabled.
     - A concrete sample container definition lives under packaging/docker/rsyslog/imbeats but is not wired into published container builds yet.
 
+imptcp:
+  paths: ["plugins/imptcp/"]
+  requires_serialization: true
+  locks:
+    - type: mutex
+      field: io_q.mut
+    - type: mutex
+      field: ptcpsrv_s.mutSessLst
+  notes:
+    - The input thread polls; it and the workers process the events. Descriptors are armed with EPOLLONESHOT, so only one thread handles a descriptor.
+    - io_q.mut guards the event queue and ptcplstn_s.acceptAfter. A worker that finds no free file descriptor for accept() sets acceptAfter and does not arm the listener again. Only resumeListeners() on the input thread arms it, when the time has come. epoll_wait() therefore returns at least once per second.
+
 imfifo:
   paths: ["plugins/imfifo/"]
   requires_serialization: true
