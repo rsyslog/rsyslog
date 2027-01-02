@@ -33,6 +33,7 @@
 #include <errno.h>
 #include <unistd.h>
 #include <stdint.h>
+#include "random32.h"
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include "conf.h"
@@ -150,7 +151,7 @@ typedef struct _instanceData {
 
 typedef struct wrkrInstanceData {
     instanceData *pData;
-    unsigned randstatus;
+    uint64_t randstatus;
 } wrkrInstanceData_t;
 
 struct modConfData_s {
@@ -684,12 +685,7 @@ static int isPosByte(const uchar *const __restrict__ buf, const size_t buflen, s
 }
 
 static uint32_t random_u32(wrkrInstanceData_t *pWrkrData) {
-    uint32_t value = 0;
-
-    for (size_t i = 0; i < sizeof(value); ++i) {
-        value = (value << 8) | (uint32_t)(rand_r(&(pWrkrData->randstatus)) & 0xffu);
-    }
-    return value;
+    return mmanonRandom32(&pWrkrData->randstatus);
 }
 
 /**
@@ -1284,7 +1280,7 @@ static void anonipv4(wrkrInstanceData_t *pWrkrData, uchar **msg, int *pLenMsg, i
             return;
         }
 
-        assert(iplen < sizeof(address));
+        if (iplen >= sizeof(address)) return; /* cannot happen with syntax_ipv4(), checked at runtime */
         getip(*msg + offset, iplen, address);
         offset += iplen;
         rs_cstr_copy(caddress, address, sizeof(caddress));
@@ -1352,17 +1348,17 @@ static void code_ipv6_int(struct ipv6_int *ip, wrkrInstanceData_t *pWrkrData, in
         case RANDOMINT:
             if (bits == 128) {
                 for (int i = 0; i < 8; i++) {
-                    tmpRand = (unsigned)(rand_r(&(pWrkrData->randstatus)) & 0xff);
+                    tmpRand = (unsigned)(random_u32(pWrkrData) & 0xff);
                     ip->high <<= 8;
                     ip->high |= tmpRand;
 
-                    tmpRand = (unsigned)(rand_r(&(pWrkrData->randstatus)) & 0xff);
+                    tmpRand = (unsigned)(random_u32(pWrkrData) & 0xff);
                     ip->low <<= 8;
                     ip->low |= tmpRand;
                 }
             } else if (bits > 64) {
                 for (int i = 0; i < 8; i++) {
-                    tmpRand = (unsigned)(rand_r(&(pWrkrData->randstatus)) & 0xff);
+                    tmpRand = (unsigned)(random_u32(pWrkrData) & 0xff);
                     ip->low <<= 8;
                     ip->low |= tmpRand;
                 }
@@ -1371,19 +1367,19 @@ static void code_ipv6_int(struct ipv6_int *ip, wrkrInstanceData_t *pWrkrData, in
                 fullbits = bits / 8;
                 bits = bits % 8;
                 while (fullbits > 0) {
-                    tmpRand = (unsigned)(rand_r(&(pWrkrData->randstatus)) & 0xff);
+                    tmpRand = (unsigned)(random_u32(pWrkrData) & 0xff);
                     randhigh <<= 8;
                     randhigh |= tmpRand;
                     fullbits--;
                 }
-                tmpRand = (unsigned)(rand_r(&(pWrkrData->randstatus)) & ((1u << bits) - 1));
+                tmpRand = (unsigned)(random_u32(pWrkrData) & ((1u << bits) - 1));
                 randhigh <<= bits;
                 randhigh |= tmpRand;
 
                 ip->high |= randhigh;
             } else if (bits == 64) {
                 for (int i = 0; i < 8; i++) {
-                    tmpRand = (unsigned)(rand_r(&(pWrkrData->randstatus)) & 0xff);
+                    tmpRand = (unsigned)(random_u32(pWrkrData) & 0xff);
                     ip->low <<= 8;
                     ip->low |= tmpRand;
                 }
@@ -1391,12 +1387,12 @@ static void code_ipv6_int(struct ipv6_int *ip, wrkrInstanceData_t *pWrkrData, in
                 fullbits = bits / 8;
                 bits = bits % 8;
                 while (fullbits > 0) {
-                    tmpRand = (unsigned)(rand_r(&(pWrkrData->randstatus)) & 0xff);
+                    tmpRand = (unsigned)(random_u32(pWrkrData) & 0xff);
                     randlow <<= 8;
                     randlow |= tmpRand;
                     fullbits--;
                 }
-                tmpRand = (unsigned)(rand_r(&(pWrkrData->randstatus)) & ((1u << bits) - 1));
+                tmpRand = (unsigned)(random_u32(pWrkrData) & ((1u << bits) - 1));
                 randlow <<= bits;
                 randlow |= tmpRand;
 
@@ -2141,7 +2137,7 @@ static int shouldSkipExcludedLiteral(const instanceData *pData,
 
     iplen = 0;
     if (syntax_ipv4(msg, (size_t)remainingLen, &iplen)) {
-        assert(iplen < sizeof(address));
+        if (iplen >= sizeof(address)) return 0;
         getip(msg, iplen, address);
         uint8_t address4Bytes[16] = {0};
         ipv4IntegerToBytes(ipv42num(address), address4Bytes);

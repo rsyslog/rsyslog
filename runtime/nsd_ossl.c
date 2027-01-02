@@ -253,6 +253,9 @@ finalize_it:
  * This function MUST only be called when the local buffer is
  * empty. Calling it otherwise will cause losss of current buffer
  * data.
+ * If the library holds back a part of the record, that part is read right
+ * away and placed directly behind the first one: the socket does not become
+ * readable for data the library has already taken from it.
  * rgerhards, 2008-06-24
  */
 rsRetVal osslRecordRecv(nsd_ossl_t *pThis, unsigned *const nextIODirection) {
@@ -282,16 +285,20 @@ rsRetVal osslRecordRecv(nsd_ossl_t *pThis, unsigned *const nextIODirection) {
 
             /* 2nd read will read missing bytes from the current SSL Packet */
             ERR_clear_error();
-            lenRcvd = SSL_read(pThis->pNetOssl->ssl, pThis->pszRcvBuf + NSD_OSSL_MAX_RCVBUF, iBytesLeft);
+            lenRcvd = SSL_read(pThis->pNetOssl->ssl, pThis->pszRcvBuf + pThis->lenRcvBuf, iBytesLeft);
             if (lenRcvd > 0) {
-                DBGPRINTF("osslRecordRecv: 2nd SSL_read received %zd bytes\n", (NSD_OSSL_MAX_RCVBUF + lenRcvd));
-                pThis->lenRcvBuf = NSD_OSSL_MAX_RCVBUF + lenRcvd;
+                pThis->lenRcvBuf += lenRcvd;
+                DBGPRINTF("osslRecordRecv: 2nd SSL_read received %zd bytes, total %d\n", lenRcvd, pThis->lenRcvBuf);
             } else {
-                goto sslerr;
+                /* Deliver what the first read returned. An error that persists
+                 * is reported by the next call. The error queue belongs to the
+                 * thread, so it must not leak into the next session. */
+                ERR_clear_error();
+                DBGPRINTF("osslRecordRecv: 2nd SSL_read returned %zd, delivering %d bytes\n", lenRcvd,
+                          pThis->lenRcvBuf);
             }
         }
     } else {
-    sslerr:
         err = SSL_get_error(pThis->pNetOssl->ssl, lenRcvd);
         if (err == SSL_ERROR_ZERO_RETURN) {
             DBGPRINTF("osslRecordRecv: SSL_ERROR_ZERO_RETURN received, connection may closed already\n");
