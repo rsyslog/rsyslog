@@ -931,6 +931,12 @@ static int exprListToString(es_str_t **out,
     return 0;
 }
 
+/* set by rsconfTranslateExprToString(): render data the optimizer put into
+ * function nodes (config reload comparison of optimized trees); the
+ * translator itself works on unoptimized trees and never sets it
+ */
+static __thread int renderOptimizedFuncs = 0;
+
 static int exprToString(es_str_t **out, const struct cnfexpr *expr, struct rsconfTranslateWarning_s **warnings) {
     const char *op;
     char nbuf[64];
@@ -994,6 +1000,23 @@ static int exprToString(es_str_t **out, const struct cnfexpr *expr, struct rscon
             if (exprListToString(out, func->nParams, (const struct cnfexpr *const *)func->expr, warnings) != 0 ||
                 estrAppendChar(out, ')') != 0)
                 return -1;
+            if (renderOptimizedFuncs && func->nParams == 0 && func->funcdata != NULL) {
+                /* The optimizer turns facility/severity comparisons into a
+                 * prifilt() without arguments; its predicate is the mask.
+                 * Other argument-less functions with data are unknown here:
+                 * report them as not describable rather than as equal.
+                 */
+                if (es_strbufcmp(func->fname, (const uchar *)"prifilt", sizeof("prifilt") - 1) != 0 ||
+                    es_strlen(func->fname) != sizeof("prifilt") - 1)
+                    return -1;
+                const struct funcData_prifilt *const pf = func->funcdata;
+                if (estrAppendChar(out, '[') != 0) return -1;
+                for (i = 0; i <= LOG_NFACILITIES; ++i) {
+                    snprintf(nbuf, sizeof(nbuf), "%02x", pf->pmask[i]);
+                    if (estrAppendCstr(out, nbuf) != 0) return -1;
+                }
+                return estrAppendChar(out, ']');
+            }
             return 0;
         case S_FUNC_EXISTS:
             if (estrAppendCstr(out, "exists(") != 0) return -1;
@@ -1021,6 +1044,19 @@ static int exprToString(es_str_t **out, const struct cnfexpr *expr, struct rscon
             addWarning(warnings, "translator: unsupported expression node %u", expr->nodetype);
             return -1;
     }
+}
+
+/* Expression to RainerScript text for the config reload comparison
+ * (reload-describe.c). Returns 0 on success, -1 if the expression cannot be
+ * rendered.
+ */
+int rsconfTranslateExprToString(es_str_t **out, const struct cnfexpr *expr) {
+    struct rsconfTranslateWarning_s *warnings = NULL;
+    renderOptimizedFuncs = 1;
+    const int r = exprToString(out, expr, &warnings);
+    renderOptimizedFuncs = 0;
+    warningsDestruct(warnings);
+    return r;
 }
 
 static int nvlstValueToRs(es_str_t **out, const struct nvlst *node) {

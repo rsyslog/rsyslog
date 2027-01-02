@@ -94,6 +94,17 @@ void rsconfTranslateAddUnsupported(const char *source, int line, const char *fmt
     __attribute__((format(printf, 3, 4)));
 
 /**
+ * @brief Render an expression as RainerScript text.
+ *
+ * Used by the config reload comparison (reload-describe.c).
+ *
+ * @param out String to append to (must exist).
+ * @param expr Expression to render.
+ * @return 0 on success, -1 if the expression cannot be rendered.
+ */
+int rsconfTranslateExprToString(es_str_t **out, const struct cnfexpr *expr);
+
+/**
  * @brief Write the translated configuration document.
  *
  * @param path Output path, or "-" for stdout.
