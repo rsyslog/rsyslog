@@ -326,6 +326,10 @@ typedef struct _instanceData {
     unsigned nSingleDone; /* messages delivered by rkSingle, or refused for good */
     unsigned nSingleStalled; /* value of nSingleDone when a wait saw no progress */
     int bSingleStalled;
+    /* The limit above suspended the action, and the message of that call is the
+     * first entry of failedmsg_head. If the core passes the same message again
+     * and the limit holds, it is sent instead of being kept a second time. */
+    int bCapCopyKept;
     time_t tSingleCreateFailed; /* last time that this did not work */
     rd_kafka_topic_t *rktSingle; /* topic handle used last by rkSingle */
     time_t tBatchRefused; /* last time that a refused batch was reported */
@@ -1503,6 +1507,7 @@ static void closeSingleProducer(instanceData *const __restrict__ pData, struct t
     moveMessages(&pData->singleretry_head, &pData->failedmsg_head);
     pData->nSingle = 0;
     pData->bSingleStalled = 0;
+    pData->bCapCopyKept = 0;
     if (nLeft > 0) {
         LogError(0, RS_RET_KAFKA_ERROR,
                  "omkafka: %d messages of refused batches could not be sent again before the close timeout; "
@@ -1933,6 +1938,23 @@ finalize_it:
     RETiRet;
 }
 
+/* Is the first entry of failedmsg_head the copy of this message that doAction
+ * kept when the limit on waiting single messages suspended the action?
+ * Must be called with mut_doAction and read(rkLock).
+ */
+static int ATTR_NONNULL(1, 3, 4) isCapCopyKept(instanceData *const pData,
+                                               const uchar *const key,
+                                               const uchar *const payload,
+                                               const uchar *const topic) {
+    const failedmsg_entry *const etry = SLIST_FIRST(&pData->failedmsg_head);
+
+    if (!pData->bCapCopyKept || etry == NULL || etry->bSingle) return 0;
+    if ((key == NULL) != (etry->key == NULL)) return 0;
+    if (key != NULL && strcmp((const char *)key, (const char *)etry->key)) return 0;
+    return !strcmp((const char *)payload, (const char *)etry->payload) &&
+           !strcmp((const char *)topic, (const char *)etry->topicname);
+}
+
 static rsRetVal checkFailedMessages(instanceData *const __restrict__ pData) {
     failedmsg_entry *fmsgEntry;
     DEFiRet;
@@ -2192,6 +2214,7 @@ BEGINcreateInstance
     pData->tSingleCreateFailed = 0;
     pData->nSingleDone = pData->nSingleStalled = 0;
     pData->bSingleStalled = 0;
+    pData->bCapCopyKept = 0;
     pData->rkSingle = NULL;
     pData->rktSingle = NULL;
     pData->tBatchRefused = 0;
@@ -2386,6 +2409,7 @@ BEGINdoAction
      * sent, slow down here. Otherwise the list would grow without limit. */
     resendSingleMessages(pData);
     iRet = slowDownForSingleMessages(pData);
+    const int bCapped = (iRet != RS_RET_OK);
 
     /* Reprocess failed messages! If the action is suspended, keep the current
      * message as well: without an action queue, the core does not pass it again.
@@ -2393,35 +2417,41 @@ BEGINdoAction
      * than to lose it. */
     if (pData->bResubmitOnFailure) {
         if (iRet == RS_RET_OK) iRet = checkFailedMessages(pData);
+        const uchar *const curKey = pData->dynaKey ? ppString[dynaKeyID] : pData->key;
+        const uchar *const curTopic = pData->dynaTopic ? ppString[dynaTopicID] : pData->topic;
+        /* With an action queue, the core passes the message again after each
+         * suspension by the limit. As long as the limit holds, checkFailedMessages
+         * is not called, so the copy kept last time is still the first entry.
+         * Keeping one more copy and suspending again would add a copy with each
+         * suspension. Instead, the message is sent now, like any other: one copy
+         * more for the limit, which keeping it would have taken as well. This
+         * cannot lose a message: without an action queue, another message with
+         * the same content is sent as well. */
+        if (bCapped && isCapCopyKept(pData, curKey, ppString[0], curTopic)) {
+            DBGPRINTF("omkafka: current MSG was kept at the last suspension, sending it now\n");
+            iRet = RS_RET_OK;
+        }
         if (iRet != RS_RET_OK) {
             DBGPRINTF("omkafka: doAction failed to submit FAILED messages with status %d\n", iRet);
-
-            if (pData->bResubmitOnFailure) {
-                if (pData->dynaKey || pData->key) {
-                    DBGPRINTF(
-                        "omkafka: also adding MSG '%.*s' for topic '%s' key '%s' "
-                        "to failed for RETRY!\n",
-                        (int)(strlen((char *)ppString[0]) - 1), ppString[0],
-                        pData->dynaTopic ? ppString[dynaTopicID] : pData->topic,
-                        pData->dynaKey ? ppString[dynaKeyID] : pData->key);
-                } else {
-                    DBGPRINTF(
-                        "omkafka: also adding MSG '%.*s' for topic '%s' "
-                        "to failed for RETRY!\n",
-                        (int)(strlen((char *)ppString[0]) - 1), ppString[0],
-                        pData->dynaTopic ? ppString[dynaTopicID] : pData->topic);
-                }
-                CHKmalloc(fmsgEntry = failedmsg_entry_construct(
-                              (char *)(pData->dynaKey ? ppString[dynaKeyID] : pData->key),
-                              pData->dynaKey || pData->key
-                                  ? strlen((char *)(pData->dynaKey ? ppString[dynaKeyID] : pData->key))
-                                  : 0,
-                              (char *)ppString[0], strlen((char *)ppString[0]),
-                              (char *)(pData->dynaTopic ? ppString[dynaTopicID] : pData->topic)));
-                SLIST_INSERT_HEAD(&pData->failedmsg_head, fmsgEntry, entries);
+            if (pData->dynaKey || pData->key) {
+                DBGPRINTF(
+                    "omkafka: also adding MSG '%.*s' for topic '%s' key '%s' "
+                    "to failed for RETRY!\n",
+                    (int)(strlen((char *)ppString[0]) - 1), ppString[0], curTopic, curKey);
+            } else {
+                DBGPRINTF(
+                    "omkafka: also adding MSG '%.*s' for topic '%s' "
+                    "to failed for RETRY!\n",
+                    (int)(strlen((char *)ppString[0]) - 1), ppString[0], curTopic);
             }
+            CHKmalloc(fmsgEntry = failedmsg_entry_construct((char *)curKey, curKey ? strlen((char *)curKey) : 0,
+                                                            (char *)ppString[0], strlen((char *)ppString[0]),
+                                                            (char *)curTopic));
+            SLIST_INSERT_HEAD(&pData->failedmsg_head, fmsgEntry, entries);
+            pData->bCapCopyKept = bCapped;
             ABORT_FINALIZE(iRet);
         }
+        pData->bCapCopyKept = 0;
     }
 
     /* support dynamic topic */
