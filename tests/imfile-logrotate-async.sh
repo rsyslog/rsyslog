@@ -5,12 +5,13 @@
 # losing or duplicating records. The exact 10000-record sequence is the oracle;
 # rotations occur during active writes so the final close-flushed tail exercises
 # watch replacement rather than relying on a fixed delay.
-. $srcdir/diag.sh check-inotify-only
+# Require a distinct output ID from the active inode before each of
+# three rotations. A cumulative count alone can include later generations.
+. "${srcdir:=.}/diag.sh" check-inotify-only
 . ${srcdir:=.}/diag.sh init
 check_command_available logrotate
 export NUMMESSAGES=10000
 export RETRIES=50
-export ROTATE_STOP_VISIBLE_LINES=$((NUMMESSAGES - 1000))
 
 # Uncomment fdor debuglogs
 #export RSYSLOG_DEBUG="debug nostdout noprintmutexaction"
@@ -66,20 +67,6 @@ count_rotated_input_lines() {
 	echo "$count"
 }
 
-count_input_lines() {
-	local count=0
-	local lines
-	local file
-
-	for file in $RSYSLOG_DYNNAME.input.log*; do
-		if [ -f "$file" ]; then
-			lines=$(grep -c '^msgnum:' "$file")
-			count=$((count + lines))
-		fi
-	done
-	echo "$count"
-}
-
 wait_inputfilegen_reopen() {
 	local old_inode="$1"
 	local new_inode
@@ -102,7 +89,7 @@ wait_input_nonempty() {
 	local timeoutend=$(( $(date +%s) + RETRIES ))
 
 	while true; do
-		if [ -s "$RSYSLOG_DYNNAME.input.log" ]; then
+		if [ -s "$RSYSLOG_DYNNAME.input.log" ] && grep -q "^msgnum:[0-9]\{8\}:" "$RSYSLOG_DYNNAME.input.log"; then
 			return
 		fi
 		if ! kill -0 "$INPUTFILEGEN_PID" 2>/dev/null; then
@@ -122,12 +109,13 @@ rotate_and_wait_processed() {
 	local expected
 
 	wait_input_nonempty
-	if [ "$(count_input_lines)" -ge "$ROTATE_STOP_VISIBLE_LINES" ]; then
-		echo "inputfilegen is in the final message range, skipping further rotation"
-		return
-	fi
+	local first_id
+	first_id=$(awk -F: 'NR == 1 {print $2; exit}' "$RSYSLOG_DYNNAME.input.log")
+	[[ "$first_id" =~ ^[0-9]{8}$ ]] || error_exit 1 "invalid first ID: $first_id"
+	wait_content "^$first_id$" "$RSYSLOG_OUT_LOG"
+	kill -0 "$INPUTFILEGEN_PID" || error_exit 1 "producer exited before rotation"
 	old_inode=$(ls -i "$RSYSLOG_DYNNAME.input.log" 2>/dev/null | awk '{print $1}')
-	logrotate --state $RSYSLOG_DYNNAME.logrotate.state -f $RSYSLOG_DYNNAME.logrotate
+	logrotate --state $RSYSLOG_DYNNAME.logrotate.state -f $RSYSLOG_DYNNAME.logrotate || error_exit 1
 	wait_inputfilegen_reopen "$old_inode"
 	expected=$(count_rotated_input_lines)
 	if [ "$expected" -gt 1 ]; then
@@ -140,11 +128,17 @@ rotate_and_wait_processed() {
 	fi
 }
 
-./inputfilegen -m $NUMMESSAGES -S 20 -B 25 -I 1000 -f $RSYSLOG_DYNNAME.input.log &
+test_error_exit_handler() {
+    if [ -n "${INPUTFILEGEN_PID:-}" ]; then
+        kill "$INPUTFILEGEN_PID" 2>/dev/null || true
+        wait "$INPUTFILEGEN_PID" 2>/dev/null || true
+    fi
+}
+
+./inputfilegen -R 3 -m $NUMMESSAGES -S 20 -B 25 -I 1000 -f $RSYSLOG_DYNNAME.input.log &
 INPUTFILEGEN_PID=$!
 echo "$INPUTFILEGEN_PID" > $RSYSLOG_DYNNAME.inputfilegen_pid
 
-./msleep 1
 rotate_and_wait_processed
 echo ======================:
 echo ROTATE 1	INPUT FILES:
@@ -164,18 +158,13 @@ echo ======================:
 echo FINAL	INPUT FILES:
 ls -li $RSYSLOG_DYNNAME.input*
 
-# generate more input after logrotate into new logfile
-#./inputfilegen -m $TESTMESSAGES -i $TESTMESSAGES >> $RSYSLOG_DYNNAME.input.1.log
-#ls -l $RSYSLOG_DYNNAME.input*
-
-#msgcount=$((2* TESTMESSAGES))
-#wait_file_lines $RSYSLOG_OUT_LOG $msgcount $RETRIES
-
 if ! wait "$INPUTFILEGEN_PID"; then
+	INPUTFILEGEN_PID=
 	echo "inputfilegen failed"
 	error_exit 1
 fi
 
+INPUTFILEGEN_PID=
 # Output extra information
 echo ======================:
 echo "LINES: $(wc -l "$RSYSLOG_DYNNAME.input.log")"

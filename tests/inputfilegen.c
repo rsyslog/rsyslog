@@ -50,9 +50,9 @@
 #define DEFMSGS 5
 #define NOEXTRADATA -1
 
-static volatile int bHadHUP = 0;
+static volatile sig_atomic_t bHadHUP = 0;
 static void hdlr_sighup(int sig) {
-    fprintf(stderr, "inputfilegen: had hup, sig %d\n", sig);
+    (void)sig;
     bHadHUP = 1;
 }
 static void sighup_enable(void) {
@@ -101,8 +101,10 @@ int main(int argc, char *argv[]) {
     int sleep_msgs = 0; /* messages to xmit between sleeps (if configured) */
     int sleep_hubreopen_ms = 5; /* Wait until new file is being reopened, logrotate may need some time */
     int ctr = 0;
+    int rotations = 0; /* -R reserves a share of the stream for each requested reopen. */
+    int reopened = 0;
 
-    while ((c = getopt(argc, argv, "m:M:i:I:h:d:s:f:S:B:")) != -1) {
+    while ((c = getopt(argc, argv, "m:M:i:I:h:d:s:f:S:B:R:")) != -1) {
         switch (c) {
             case 'm':
                 nmsgs = atoi(optarg);
@@ -125,6 +127,10 @@ int main(int argc, char *argv[]) {
             case 'S':
                 sleep_ms = atoi(optarg);
                 break;
+            case 'R':
+                rotations = atoi(optarg);
+                if (rotations <= 0) ++errflg;
+                break;
             case 'B':
                 sleep_msgs = atoi(optarg);
                 break;
@@ -145,6 +151,7 @@ int main(int argc, char *argv[]) {
                 break;
         }
     }
+    if (rotations > 0 && (strcmp(outputfile, "-") == 0 || rotations >= nmsgs || filesize != -1)) ++errflg;
     if (errflg) {
         fprintf(stderr, "invalid call\n");
         exit(2);
@@ -193,7 +200,19 @@ int main(int argc, char *argv[]) {
             msleep(sleep_ms);
             ctr = 0;
         }
+        /* A slow reader must still get every requested rotation. Allow
+         * earlier HUPs during writes, but do not use up later generations
+         * while waiting for the current one to be observed. Keep the stream
+         * open until the normal postrotate signal, including buffered data. */
+        if (reopened < rotations && i - nmsgstart >= nmsgs * (reopened + 1LL) / (rotations + 1LL)) {
+            for (int poll = 0; !bHadHUP && poll < 9000; ++poll) msleep(10);
+            if (!bHadHUP) {
+                fprintf(stderr, "inputfilegen: timed out waiting for rotation %d\n", reopened + 1);
+                return 1;
+            }
+        }
         if (bHadHUP) {
+            ++reopened;
             fclose(fh_output);
             if (sleep_hubreopen_ms > 0) {
                 /* Extra Sleep so logrotate or whatever can take place */
