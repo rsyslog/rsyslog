@@ -35,6 +35,7 @@
 #include <assert.h>
 #include <string.h>
 #include <errno.h>
+#include <pthread.h>
 #include <unistd.h>
 #include <stdarg.h>
 #include <ctype.h>
@@ -55,6 +56,7 @@
 #include "rsconf.h"
 #include "ratelimit.h"
 #include "dirty.h"
+#include "srUtils.h"
 
 #include "civetweb.h"
 #include <apr_base64.h>
@@ -245,7 +247,10 @@ volatile int exitNow = 0;
 
 struct mg_callbacks callbacks;
 
+enum route_state { ROUTES_STARTING, ROUTES_READY, ROUTES_STOPPING };
+
 typedef struct httpserv_s {
+    enum route_state routes;
     struct mg_context *ctx;
     struct mg_callbacks callbacks;
     const char **civetweb_options;
@@ -433,9 +438,49 @@ static void exit_thread(ATTR_UNUSED const struct mg_context *ctx, ATTR_UNUSED in
     }
 }
 
+/* Concurrency & Locking: mg_start accepts requests during activation, before
+ * the queues exist. Do not allow dispatch to fall through to CivetWeb's
+ * default handler while runInput is still installing the configured routes.
+ * The server owns the state until mg_stop has joined all request threads.
+ * Never call CivetWeb or join a worker while holding this mutex. */
+static pthread_mutex_t routeMutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t routeChanged = PTHREAD_COND_INITIALIZER;
+
+static void setRouteState(httpserv_t *const server, const enum route_state state) {
+    pthread_mutex_lock(&routeMutex);
+    server->routes = state;
+    pthread_cond_broadcast(&routeChanged);
+    pthread_mutex_unlock(&routeMutex);
+}
+
+static int awaitRoutes(struct mg_connection *const conn) {
+    const struct mg_context *const ctx = mg_get_context(conn);
+    httpserv_t *const server = mg_get_user_data(ctx);
+    pthread_mutex_lock(&routeMutex);
+    if (server->routes == ROUTES_STARTING) {
+        /* Bound the wait even if creation of the rsyslog input thread failed.
+         * Use CivetWeb's configured request timeout (default 30 seconds). */
+        pthread_mutex_unlock(&routeMutex);
+        const char *const option = mg_get_option(ctx, "request_timeout_ms");
+        const long timeout = option == NULL ? 0 : strtol(option, NULL, 10);
+        struct timespec until;
+        timeoutComp(&until, timeout > 0 && timeout <= INT_MAX ? timeout : 30000);
+        pthread_mutex_lock(&routeMutex);
+        while (server->routes == ROUTES_STARTING) {
+            if (pthread_cond_timedwait(&routeChanged, &routeMutex, &until) != 0) break;
+        }
+    }
+    const int ready = server->routes == ROUTES_READY;
+    pthread_mutex_unlock(&routeMutex);
+    if (ready) return 0; /* Continue normal CivetWeb routing. */
+    mg_printf(conn, "HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+    return 503;
+}
+
 static void cleanupHttpServer(void) {
     if (s_httpserv != NULL) {
         if (s_httpserv->ctx != NULL) {
+            setRouteState(s_httpserv, ROUTES_STOPPING);
             mg_stop(s_httpserv->ctx);
             s_httpserv->ctx = NULL;
         }
@@ -1587,7 +1632,11 @@ finalize:
 static int runloop(void) {
     dbgprintf("imhttp started.\n");
 
-    /* Register handlers under context lock to avoid civetweb races */
+    /* Debug output during registration can be a cancellation point.
+     * Release the context and publish readiness before honoring a pending
+     * shutdown so that afterRun can join all CivetWeb workers. */
+    int previousCancelState;
+    pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &previousCancelState);
     mg_lock_context(s_httpserv->ctx);
 
     for (instanceConf_t *inst = runModConf->root; inst != NULL; inst = inst->next) {
@@ -1615,6 +1664,8 @@ static int runloop(void) {
     }
 
     mg_unlock_context(s_httpserv->ctx);
+    setRouteState(s_httpserv, ROUTES_READY);
+    pthread_setcancelstate(previousCancelState, NULL);
 
     /* Wait until the server should be closed */
     while (glbl.GetGlobalInputTermState() == 0) {
@@ -2001,7 +2052,9 @@ BEGINactivateCnf
     // callbacks.init_ssl = init_ssl;
     callbacks.init_thread = init_thread;
     callbacks.exit_thread = exit_thread;
-    s_httpserv->ctx = mg_start(&callbacks, NULL, s_httpserv->civetweb_options);
+    callbacks.begin_request = awaitRoutes;
+    s_httpserv->routes = ROUTES_STARTING;
+    s_httpserv->ctx = mg_start(&callbacks, s_httpserv, s_httpserv->civetweb_options);
     /* Check return value: */
     if (s_httpserv->ctx == NULL) {
         LogError(0, RS_RET_INTERNAL_ERROR, "Cannot start CivetWeb - mg_start failed.\n");
@@ -2023,6 +2076,11 @@ ENDactivateCnf
 BEGINfreeCnf
     instanceConf_t *inst, *del;
     CODESTARTfreeCnf;
+    if (pModConf == runModConf) {
+        /* afterRun is not called when the input thread never started. */
+        cleanupHttpServer();
+        runModConf = NULL;
+    }
     for (inst = pModConf->root; inst != NULL;) {
         if (inst->ratelimiter) {
             ratelimitDestruct(inst->ratelimiter);

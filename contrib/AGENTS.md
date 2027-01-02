@@ -116,3 +116,9 @@ exact message bytes against ordinary-space and dedup-off controls.
   transport peer as `fromhost` (omczmq required).
 - `tests/imczmq-frame-limit.sh` and its YAML companion: imczmq refuses frames
   above the message size limit (omczmq required).
+
+## imhttp startup
+
+Run `tests/imhttp-first-request.sh` with imhttp, imdiag and Python 3.
+It posts once as soon as the port file appears and checks the response
+and exact delivered payload after shutdown.

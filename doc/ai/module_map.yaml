@@ -405,6 +405,14 @@ omkinesis:
   notes:
     - Each worker owns its CURL handle; action configuration is immutable.
 
+contrib_imhttp:
+  paths: ["contrib/imhttp/"]
+  requires_serialization: false
+  notes:
+    - The input thread installs the routes once the queues are live.
+    - CivetWeb workers wait for route readiness under routeMutex and release it before dispatch.
+    - Shutdown wakes waiters before mg_stop joins workers and releases the server.
+
 contrib_omhttp:
   paths: ["contrib/omhttp/"]
   requires_serialization: false
