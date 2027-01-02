@@ -256,8 +256,8 @@ static pthread_mutex_t mut_overall_queue_size = PTHREAD_MUTEX_INITIALIZER;
 
 
 /* forward-definitions */
-static rsRetVal doEnqSingleObj(qqueue_t *pThis, flowControl_t flowCtlType, smsg_t *pMsg);
-static rsRetVal doEnqSingleObjContext(qqueue_t *pThis, flowControl_t flowCtlType, smsg_t *pMsg, int sourceRetry);
+static rsRetVal doEnqSingleObjContext(
+    qqueue_t *pThis, flowControl_t flowCtlType, smsg_t *pMsg, int sourceRetry, const int queueLocked);
 static rsRetVal qqueueChkPersist(qqueue_t *pThis, int nUpdates);
 static rsRetVal RateLimiter(qqueue_t *pThis);
 static rsRetVal qqueueChkStopWrkrDA(qqueue_t *pThis);
@@ -2468,14 +2468,19 @@ finalize_it:
     RETiRet;
 }
 
-static rsRetVal qqueueAdd(qqueue_t *pThis, smsg_t *pMsg) {
+static rsRetVal qqueueAdd(qqueue_t *pThis, smsg_t *pMsg, const int queueLocked) {
     assert(pThis != NULL);
 
-    static int msgCnt = 0;
-
     if (pThis->iSmpInterval > 0 && !pThis->local_scope && !(pThis->pqParent != NULL && pThis->pqParent->local_scope)) {
-        msgCnt = (msgCnt + 1) % (pThis->iSmpInterval);
-        if (msgCnt != 0) {
+        /* Concurrency & Locking: use the caller's lock state. An emergency
+         * switch to Direct can change qType after the enqueue path was chosen.
+         * An unlocked submission needs the mutex only to advance this queue's
+         * position. Release it before calling the consumer or dropping the message. */
+        if (!queueLocked) qqueueLock(pThis);
+        const unsigned position = (pThis->sampling_position + 1) % (unsigned)pThis->iSmpInterval;
+        pThis->sampling_position = position;
+        if (!queueLocked) d_pthread_mutex_unlock(pThis->mut);
+        if (position != 0) {
             msgDestruct(&pMsg);
             return RS_RET_OK;
         }
@@ -3401,7 +3406,7 @@ static rsRetVal qqueueCompleteLocalBackend(qqueue_t *const queue, wti_t *const w
                 retryRet = RS_RET_OUT_OF_MEMORY;
             else
 #endif
-                retryRet = qqueueAdd(queue, message);
+                retryRet = qqueueAdd(queue, message, 1);
             if (retryRet != RS_RET_OK) {
                 worker->p_deferred_msgs[worker->n_deferred_msgs++] = message;
                 ++terminal;
@@ -3544,8 +3549,8 @@ static rsRetVal DeleteProcessedBatch(qqueue_t *pThis, wti_t *pWti) {
                     if (localRet != RS_RET_OK) msgDestruct(&retry);
                 }
             } else {
-                localRet =
-                    doEnqSingleObjContext(pThis, eFLOWCTL_NO_DELAY, MsgAddRef(pMsg), pThis->local_graph_conf != NULL);
+                localRet = doEnqSingleObjContext(pThis, eFLOWCTL_NO_DELAY, MsgAddRef(pMsg),
+                                                 pThis->local_graph_conf != NULL, 1);
             }
             ++nEnqueued;
             if (localRet != RS_RET_OK) {
@@ -5486,14 +5491,15 @@ static int graphEnqueueTimeout(const qqueue_t *const queue, const int configured
     return configured < 0 || bounded < configured ? bounded : configured;
 }
 
-static rsRetVal doEnqSingleObj(qqueue_t *pThis, flowControl_t flowCtlType, smsg_t *pMsg) {
-    return doEnqSingleObjContext(pThis, flowCtlType, pMsg, 0);
+static rsRetVal doEnqSingleObjLocked(qqueue_t *pThis, flowControl_t flowCtlType, smsg_t *pMsg) {
+    return doEnqSingleObjContext(pThis, flowCtlType, pMsg, 0, 1);
 }
 
 /* A returned source reference is already accepted. Keep that per-call context
  * across waits; a queue-global bypass flag would also admit external producers
  * while pthread_cond_wait releases the mutex. Other queue policies are unchanged. */
-static rsRetVal doEnqSingleObjContext(qqueue_t *pThis, flowControl_t flowCtlType, smsg_t *pMsg, int sourceRetry) {
+static rsRetVal doEnqSingleObjContext(
+    qqueue_t *pThis, flowControl_t flowCtlType, smsg_t *pMsg, int sourceRetry, const int queueLocked) {
     DEFiRet;
     int err;
     struct timespec t;
@@ -5614,7 +5620,7 @@ static rsRetVal doEnqSingleObjContext(qqueue_t *pThis, flowControl_t flowCtlType
         } else {
             DBGOPRINT((obj_t *)pThis, "doEnqSingleObject: queue FULL - waiting %dms to drain.\n", pThis->toEnq);
             /* Multi-submit and single-message enqueue normally advise workers
-             * only after doEnqSingleObj() returns. If this call blocks first,
+             * only after doEnqSingleObjContext() returns. If this call blocks first,
              * an already-idle worker would never be awakened to make room. */
             qqueueAdviseMaxWorkers(pThis);
             /* FORCE_TERM retains this reference, as in global-only queues.
@@ -5656,7 +5662,7 @@ static rsRetVal doEnqSingleObjContext(qqueue_t *pThis, flowControl_t flowCtlType
     if (pThis->local_graph_closed && !sourceRetry) goto graph_closed;
     if (qqueueLocalIsClosed(pThis)) ABORT_FINALIZE(RS_RET_FORCE_TERM);
     /* and finally enqueue the message */
-    CHKiRet(qqueueAdd(pThis, pMsg));
+    CHKiRet(qqueueAdd(pThis, pMsg, queueLocked));
     /* Queue writers are serialized by pThis->mut, but impstats reads this
      * legacy max-size counter independently. Keep the reader and this write
      * atomic without changing the generic set-max helper's contract. */
@@ -5706,7 +5712,7 @@ rsRetVal qqueueLocalSubmitBackend(qqueue_t *const owner,
     qqueueLocalBackendRoute(owner, count, reason);
     for (size_t i = 0; i < count; ++i) {
         const flowControl_t flow = singleFlowControl < 0 ? messages[i]->flowCtlType : (flowControl_t)singleFlowControl;
-        const rsRetVal ret = doEnqSingleObj(owner, flow, messages[i]);
+        const rsRetVal ret = doEnqSingleObjLocked(owner, flow, messages[i]);
         if (ret == RS_RET_OK) {
             qqueueLocalBackendAdmitted(owner, 1);
             /* A later element may block on capacity: publish each accepted prefix. */
@@ -5760,7 +5766,7 @@ rsRetVal qqueueLocalTransferBackend(qqueue_t *const owner,
                 goto done;
             }
         }
-        ret = qqueueAdd(owner, message);
+        ret = qqueueAdd(owner, message, 1);
         goto done;
     }
     struct timespec now;
@@ -5781,7 +5787,7 @@ rsRetVal qqueueLocalTransferBackend(qqueue_t *const owner,
         ret = RS_RET_TIMED_OUT;
         goto done;
     }
-    ret = qqueueAdd(owner, message);
+    ret = qqueueAdd(owner, message, 1);
     if (ret == RS_RET_OK) qqueueAdviseMaxWorkers(owner);
 done:
     pthread_mutex_unlock(owner->mut);
@@ -5833,7 +5839,7 @@ static rsRetVal qqueueMultiEnqObjNonDirect(qqueue_t *pThis, multi_submit_t *pMul
     pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &iCancelStateSave);
     qqueueLock(pThis);
     for (i = 0; i < pMultiSub->nElem; ++i) {
-        localRet = doEnqSingleObj(pThis, pMultiSub->ppMsgs[i]->flowCtlType, (void *)pMultiSub->ppMsgs[i]);
+        localRet = doEnqSingleObjLocked(pThis, pMultiSub->ppMsgs[i]->flowCtlType, (void *)pMultiSub->ppMsgs[i]);
         if (localRet != RS_RET_OK && localRet != RS_RET_QUEUE_FULL) ABORT_FINALIZE(localRet);
     }
     qqueueChkPersist(pThis, pMultiSub->nElem);
@@ -5885,7 +5891,7 @@ rsRetVal qqueueEnqMsg(qqueue_t *pThis, flowControl_t flowCtlType, smsg_t *pMsg) 
         qqueueLock(pThis);
     }
 
-    CHKiRet(doEnqSingleObj(pThis, flowCtlType, pMsg));
+    CHKiRet(doEnqSingleObjContext(pThis, flowCtlType, pMsg, 0, isNonDirectQ));
 
     qqueueChkPersist(pThis, 1);
 

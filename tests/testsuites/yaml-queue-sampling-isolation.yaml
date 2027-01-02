@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: Apache-2.0
+mainqueue:
+  queue.workerThreads: 1
+
+templates:
+  - name: ids
+    type: string
+    string: "%msg:F,58:2%\n"
+
+rulesets:
+  - name: sampling
+    statements:
+      - if: '$msg contains "msgnum:0000000"'
+        then:
+          - type: omfile
+            file: "@DYNNAME@.equal-a"
+            template: ids
+            queue.type: FixedArray
+            queue.workerThreads: 1
+            queue.samplingInterval: 2
+          - type: omfile
+            file: "@DYNNAME@.equal-b"
+            template: ids
+            queue.type: FixedArray
+            queue.workerThreads: 1
+            queue.samplingInterval: 2
+      - if: '$msg contains "msgnum:0000001"'
+        then:
+          - type: omfile
+            file: "@DYNNAME@.mixed-a"
+            template: ids
+            queue.type: FixedArray
+            queue.workerThreads: 1
+            queue.samplingInterval: 2
+          - type: omfile
+            file: "@DYNNAME@.mixed-b"
+            template: ids
+            queue.type: FixedArray
+            queue.workerThreads: 1
+            queue.samplingInterval: 1

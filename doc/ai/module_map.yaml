@@ -6,6 +6,7 @@ runtime_queue:
   operator_docs:
     - "doc/source/concepts/queues.rst#local-queue-operation"
     - "doc/source/rainerscript/queue_parameters.rst#queue-scope-local"
+    - "doc/source/rainerscript/queue_parameters.rst#queue-samplinginterval"
   paths:
     - "runtime/queue.c"
     - "runtime/queue.h"
@@ -42,6 +43,12 @@ runtime_queue:
       notification use BE-before-FE locking; ordinary successful FE publication
       does not take the BE mutex. This implementation remains subject to the
       staged local-queue qualification gates.
+    - >-
+      Global queues advance their own sampling positions under the queue
+      mutex. Enqueue passes actual lock ownership through admission, even
+      across an emergency mode change. Direct qqueueEnqMsg calls lock only
+      for sampling. Direct batches and synchronous Direct action execution
+      bypass this sampler.
     - >-
       Local sampling and severity discard are logical preadmission policies.
       Enabled policies serialize sequence selection and sample aggregate FE/BE memory
