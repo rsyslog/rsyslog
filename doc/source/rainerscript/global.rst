@@ -529,6 +529,16 @@ The following parameters can be set:
   Emit a warning message when now data has been received from a sender
   within the *senders.timeoutAfter* interval.
 
+- **tls.reportNewConnections** [on/off]
+
+  **Default:** off
+
+  Log an informational message each time an incoming or outgoing OpenSSL TLS
+  connection completes its handshake and passes the configured peer checks.
+  This currently applies only to the OpenSSL stream driver. Anonymous TLS
+  does not authenticate the peer. Enabling this option may significantly
+  increase log volume on systems with many or short-lived connections.
+
 - **senders.reportNew** [on/off] available 8.17.0+
 
   **Default:** off

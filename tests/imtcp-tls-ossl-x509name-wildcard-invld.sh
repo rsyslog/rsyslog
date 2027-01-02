@@ -1,11 +1,13 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # This file is part of the rsyslog project, released under ASL 2.0
+# A rejected peer must report its authorization failure, never a successful TLS session.
 . ${srcdir:=.}/diag.sh init
 export NUMMESSAGES=10
 generate_conf
 add_conf '
-global(	defaultNetstreamDriverCAFile="'$srcdir/tls-certs/ca.pem'"
+global( tls.reportNewConnections="on"
+	defaultNetstreamDriverCAFile="'$srcdir/tls-certs/ca.pem'"
 	defaultNetstreamDriverCertFile="'$srcdir/tls-certs/cert.pem'"
 	defaultNetstreamDriverKeyFile="'$srcdir/tls-certs/key.pem'"
 )
@@ -25,4 +27,5 @@ tcpflood -p'$TCPFLOOD_PORT' -m$NUMMESSAGES -Ttls -x$srcdir/tls-certs/ca.pem -Z$s
 shutdown_when_empty
 wait_shutdown
 content_check --regex "peer name not authorized"
+check_not_present "nsd_ossl: TLS connection successfully established"
 exit_test

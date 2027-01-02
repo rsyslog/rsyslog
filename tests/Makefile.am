@@ -2497,7 +2497,8 @@ TESTS_LIBYAML_IMTCP = \
 TESTS_LIBYAML_IMTCP_OSSL = \
 	yaml-tls-permittedpeer-invalid.sh \
 	yaml-imtcp-tls-ossl-errqueue-isolation.sh \
-	yaml-imtcp-tls-ossl-prioritize-san-reject-cn.sh
+	yaml-imtcp-tls-ossl-prioritize-san-reject-cn.sh \
+	yaml-imtcp-tls-ossl-x509name-wildcard.sh
 
 TESTS_LIBYAML_IMTCP_GNUTLS = \
 	yaml-sndrcv_tls_gtls_certless_verifydepth.sh \
@@ -2831,6 +2832,7 @@ TESTS_OSSL = \
 	tls-permittedpeer-invalid.sh \
 	imtcp-permittedpeer-invalid-input.sh \
 	imtcp-tls-ossl-x509name-wildcard.sh \
+	imtcp-tls-ossl-x509name-wildcard-default.sh \
 	imtcp-tls-ossl-x509name-wildcard-invld.sh \
 	imtcp-tls-ossl-x509name-wildcard-dn.sh \
 	imtcp-tls-ossl-x509name-wildcard-dn-prioritizesan.sh \

@@ -182,6 +182,7 @@ static struct cnfparamdescr cnfparamdescr[] = {
     {"stdlog.channelspec", eCmdHdlrString, 0},
     {"janitor.interval", eCmdHdlrPositiveInt, 0},
     {"config.reloadonhup", eCmdHdlrGetWord, 0},
+    {"tls.reportnewconnections", eCmdHdlrBinary, 0},
     {"senders.reportnew", eCmdHdlrBinary, 0},
     {"senders.reportgoneaway", eCmdHdlrBinary, 0},
     {"senders.timeoutafter", eCmdHdlrPositiveInt, 0},
@@ -1657,6 +1658,8 @@ rsRetVal glblDoneLoadCnf(void) {
                          proto);
             }
             free(proto);
+        } else if (!strcmp(paramblk.descr[i].name, "tls.reportnewconnections")) {
+            loadConf->globals.reportNewTlsConnections = (int)cnfparamvals[i].val.d.n;
         } else if (!strcmp(paramblk.descr[i].name, "senders.reportnew")) {
             loadConf->globals.reportNewSenders = (int)cnfparamvals[i].val.d.n;
         } else if (!strcmp(paramblk.descr[i].name, "senders.reportgoneaway")) {

@@ -147,6 +147,7 @@ mapping of parameter names to values.
      maxmessagesize: 8192
      maxOpenFiles: 2000
      defaultnetstreamdriver: "gtls"
+     tls.reportNewConnections: "off"  # opt-in OpenSSL connection logging
      privdrop.user.name: "syslog"
      privdrop.group.name: "syslog"
 
