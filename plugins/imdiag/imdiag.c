@@ -9,6 +9,17 @@
  * but we dropped this idea. To learn about rsyslog runtime statistics
  * have a look at impstats.
  *
+ * Concurrency & Locking (timeoutGuard):
+ * - The guard thread is started while the configuration is loaded, before
+ *   rsyslogd forks into the background. Only the process that created it has
+ *   the thread; a daemon child does not.
+ * - timeoutGuardMut and timeoutGuardCond protect timeoutGuardStop between the
+ *   main thread and the guard. A forked child inherits them in an undefined
+ *   state and must not use them.
+ * - timeoutGuardActive and timeoutGuardPid belong to the main thread and need
+ *   no lock. modExit() stops and joins the guard only if timeoutGuardPid is
+ *   the current process.
+ *
  * File begun on 2008-07-25 by RGerhards
  *
  * Copyright 2008-2023 Adiscon GmbH.
