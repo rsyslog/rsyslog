@@ -853,6 +853,7 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	omelasticsearch-dynsearch-template.sh \
 	omelasticsearch-maxbytes-boundary.sh \
 	omelasticsearch-bulk-metadata-escape.sh \
+	omelasticsearch-nonbulk-url-encoding.sh \
 	omelasticsearch-dynerrorfile.sh \
 	omelasticsearch-dynerrorfile-secpath-required.sh \
 	omelasticsearch-searchtype-deprecated.sh \
@@ -1885,6 +1886,9 @@ TESTS_OMELASTICSEARCH_RETRY_ITEM = omelasticsearch-retry-malformed-item.sh
 EXTRA_DIST += $(TESTS_OMELASTICSEARCH_RETRY_ITEM)
 TESTS_OMELASTICSEARCH_RETRY_ITEM_YAML = yaml-omelasticsearch-retry-malformed-item.sh
 EXTRA_DIST += $(TESTS_OMELASTICSEARCH_RETRY_ITEM_YAML)
+# The RainerScript base test stands in TESTS_DEFAULT; this is its YAML companion.
+TESTS_OMELASTICSEARCH_URL_ENCODING_YAML = yaml-omelasticsearch-nonbulk-url-encoding.sh
+EXTRA_DIST += $(TESTS_OMELASTICSEARCH_URL_ENCODING_YAML)
 
 TESTS_OMHTTP = \
 	omhttp-auth.sh \
@@ -4614,6 +4618,7 @@ if ENABLE_ELASTICSEARCH
 TESTS += $(TESTS_OMELASTICSEARCH_RETRY_ITEM)
 if HAVE_LIBYAML
 TESTS += $(TESTS_OMELASTICSEARCH_RETRY_ITEM_YAML)
+TESTS += $(TESTS_OMELASTICSEARCH_URL_ENCODING_YAML)
 endif # HAVE_LIBYAML
 endif # ENABLE_ELASTICSEARCH
 

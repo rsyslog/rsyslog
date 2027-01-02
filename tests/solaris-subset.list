@@ -126,6 +126,11 @@ skip omhttpfs-*
 skip omelasticsearch-retry-malformed-item.sh
 skip yaml-omelasticsearch-retry-malformed-item.sh
 
+# omelasticsearch non-bulk URL encoding against a local HTTP stub:
+# platform-neutral module code, covered on Linux.
+skip omelasticsearch-nonbulk-url-encoding.sh
+skip yaml-omelasticsearch-nonbulk-url-encoding.sh
+
 # omazuredce against a refused local proxy: platform-independent retry logic.
 skip omazuredce-offline.sh
 

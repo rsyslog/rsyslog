@@ -29,6 +29,11 @@ Description
 -----------
 Adds a parent ID to each record. The mapping must define a corresponding parent field.
 
+In non-bulk mode, when dynParent is on, the rendered parent ID is
+percent-encoded before it is placed in the request URL as the `parent`
+query value. A static parent value is used exactly as configured and is
+not encoded.
+
 Action usage
 ------------
 .. _param-omelasticsearch-action-parent:

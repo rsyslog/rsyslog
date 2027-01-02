@@ -29,6 +29,13 @@ Description
 -----------
 Name of the target Elasticsearch index. When unset it defaults to `system`.
 
+In non-bulk mode, when dynSearchIndex is on, the rendered index name is
+percent-encoded before it is placed in the request URL, so message-derived
+text cannot change the URL structure; a value that renders to exactly `.`
+or `..` is rejected. A static searchIndex value is used exactly as
+configured and is not encoded, so pre-encoded values (for example
+Elasticsearch date math names) keep working.
+
 Action usage
 ------------
 .. _param-omelasticsearch-action-searchindex:
