@@ -676,6 +676,8 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	omfile-dynafile-relative-root.sh \
 	action-pending-replay.sh \
 	action-multi-error.sh \
+	action-suspended-begin-no-duplicate.sh \
+	action-suspended-begin-datafail-no-duplicate.sh \
 	omfile-normalized-parent.sh \
 	yaml-omfile-normalized-parent.sh \
 	omfile-dyna-flush.sh \
