@@ -80,6 +80,7 @@ cscope.out
 tests/HOSTNAME
 tests/chkseq
 tests/diagtalker
+tests/have_relpEngineSetMaxSessions
 tests/have_relpEngineSetTLSLibByName
 tests/have_relpSrvSetOversizeMode
 tests/have_relpSrvSetTlsConfigCmd

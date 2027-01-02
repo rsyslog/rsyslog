@@ -730,6 +730,7 @@ EXTRA_DIST = \
     source/reference/parameters/imrelp-keepalive-time.rst \
     source/reference/parameters/imrelp-keepalive.rst \
     source/reference/parameters/imrelp-maxdatasize.rst \
+    source/reference/parameters/imrelp-maxsessions.rst \
     source/reference/parameters/imrelp-name.rst \
     source/reference/parameters/imrelp-oversizemode.rst \
     source/reference/parameters/imrelp-port.rst \

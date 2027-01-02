@@ -2948,6 +2948,9 @@ TESTS_RELP = \
 	 imrelp-basic-oldstyle.sh \
 	 imrelp-basic-hup.sh \
 	 imrelp-manyconn.sh \
+	 imrelp-maxsessions.sh \
+	 imrelp-maxsessions-default.sh \
+	 imrelp-maxsessions-range.sh \
 	 imrelp-maxDataSize-error.sh \
 	 imrelp-maxDataSize-range.sh \
 	 imrelp-long-msg.sh \
@@ -2964,7 +2967,8 @@ TESTS_RELP = \
 
 TESTS_RELP_YAML = \
 	imrelp-persource-ratelimit-policy.sh \
-	 yaml-imrelp-maxDataSize-range.sh
+	 yaml-imrelp-maxDataSize-range.sh \
+	 yaml-imrelp-maxsessions.sh
 
 TESTS_RELP_OPENSSL = \
 	 omrelp-tls-ossl-authfail-no-cacert.sh \
@@ -3626,7 +3630,7 @@ EXTRA_DIST += $(TESTS_OSSL_WOLFSSL)
 EXTRA_DIST += $(TESTS_GNUTLS_OPENSSL_INTEROP)
 EXTRA_DIST += $(TESTS_OMUXSOCK)
 EXTRA_DIST += $(TESTS_OMUXSOCK_VALGRIND)
-EXTRA_DIST += $(TESTS_RELP)
+EXTRA_DIST += $(TESTS_RELP) imrelp-maxsessions.py
 # needs the Linux-only liboverride_thread_stack preload fixture
 TESTS_RELP_LINUX = \
 	 omrelp-small-stack.sh
@@ -4255,6 +4259,7 @@ check_PROGRAMS += tcpflood chkseq msleep randomgen \
 	mangle_qi \
 	have_relpSrvSetOversizeMode \
 	have_relpEngineSetTLSLibByName \
+	have_relpEngineSetMaxSessions \
 	have_relpSrvSetTlsConfigCmd \
 	check_relpEngineVersion \
 	test_id
@@ -6022,6 +6027,7 @@ chkseq_SOURCES = chkseq.c
 check_relpEngineVersion = check_relpEngineVersion.c
 have_relpSrvSetOversizeMode = have_relpSrvSetOversizeMode.c
 have_relpEngineSetTLSLibByName = have_relpEngineSetTLSLibByName.c
+have_relpEngineSetMaxSessions = have_relpEngineSetMaxSessions.c
 if ENABLE_RELP
 have_relpEngineSetTLSLibByName_CPPFLAGS = $(RELP_CFLAGS)
 have_relpEngineSetTLSLibByName_LDADD = $(RELP_LIBS)

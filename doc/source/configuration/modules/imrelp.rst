@@ -31,9 +31,11 @@ nits outlined above, is a much more reliable solution than plain TCP
 syslog and so it is highly suggested to use RELP instead of plain TCP.
 Clients send messages to the RELP server via omrelp.
 
-**Note:** Unlike ``imtcp`` and ``imptcp``, ``imrelp`` does **not** support the ``MaxSessions`` parameter.
-It relies on the underlying ``librelp`` library, which does not currently implement a session limit.
-The number of concurrent sessions is limited only by system resources (e.g., file descriptors, memory).
+**Note:** Since version 1.15.0, ``librelp`` accepts at most 500 concurrent sessions over all
+``imrelp`` listeners by default. Connections above the limit are closed right after they are
+accepted. Use the module parameter :ref:`param-imrelp-maxsessions` to change the limit. Older
+``librelp`` versions have no session limit. With them, the number of concurrent sessions is
+limited only by system resources (e.g., file descriptors, memory).
 
 
 Notable Features
@@ -65,6 +67,10 @@ Module Parameters
         :end-before: .. summary-end
    * - :ref:`param-imrelp-tls-tlslib`
      - .. include:: ../../reference/parameters/imrelp-tls-tlslib.rst
+        :start-after: .. summary-start
+        :end-before: .. summary-end
+   * - :ref:`param-imrelp-maxsessions`
+     - .. include:: ../../reference/parameters/imrelp-maxsessions.rst
         :start-after: .. summary-start
         :end-before: .. summary-end
 
@@ -258,6 +264,7 @@ actual deployments. For details, see parameter descriptions.
 
    ../../reference/parameters/imrelp-ruleset
    ../../reference/parameters/imrelp-tls-tlslib
+   ../../reference/parameters/imrelp-maxsessions
    ../../reference/parameters/imrelp-port
    ../../reference/parameters/imrelp-address
    ../../reference/parameters/imrelp-name
