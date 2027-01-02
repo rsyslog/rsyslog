@@ -48,6 +48,9 @@ EXTRA_DIST += $(TESTS_RSCRIPT_PRI_RANGE)
 # needs the Linux-only liboverride_pselect_delay preload fixture
 TESTS_INTERNAL_MSG_WAKEUP = internal-msg-mainloop-wakeup.sh
 EXTRA_DIST += $(TESTS_INTERNAL_MSG_WAKEUP)
+# needs the Linux-only liboverride_fork_guard_lock preload fixture
+TESTS_IMDIAG_GUARD_FORK = imdiag-daemon-guard-fork.sh
+EXTRA_DIST += $(TESTS_IMDIAG_GUARD_FORK)
 TESTS_IMKLOG_INTERNALMSGFACILITY = imklog-internalmsgfacility.sh
 TESTS_IMKLOG_INTERNALMSGFACILITY_YAML = yaml-imklog-internalmsgfacility.sh
 EXTRA_DIST += $(TESTS_IMKLOG_INTERNALMSGFACILITY) $(TESTS_IMKLOG_INTERNALMSGFACILITY_YAML)
@@ -893,7 +896,6 @@ TESTS_DEFAULT = $(TESTS_IMMARK_INTERVAL) \
 	diag-core-classification.sh \
 	diag-vg-child-status.sh \
 	imdiag-modern-module-config.sh \
-	imdiag-daemon-guard-fork.sh \
 	imdiag-proper-termination-core-ignore.sh \
 	imdiag-proper-termination-timeoutguard.sh \
 	tcpflood-proper-termination.sh \
@@ -4074,6 +4076,7 @@ if ENABLE_TESTBENCH
 if ENABLE_IMDIAG
 TESTS += $(TESTS_RANDOM_PLATFORM_LIMIT)
 TESTS += $(TESTS_INTERNAL_MSG_WAKEUP)
+TESTS += $(TESTS_IMDIAG_GUARD_FORK)
 if HAVE_LIBYAML
 if ENABLE_IMTCP_TESTS
 TESTS += $(TESTS_RANDOM_PLATFORM_LIMIT_YAML)
