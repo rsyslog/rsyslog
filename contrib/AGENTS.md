@@ -16,6 +16,14 @@ AI agents working in `contrib/` MUST follow the standardized skills in `.agent/s
 - Changes SHOULD preserve backward compatibility.
 - Use `MODULE_METADATA.yaml` to document third-party dependencies and manual setup.
 
+## Config reload coverage
+
+- `tests/config-load-twice-mm.sh` and `tests/yaml-config-load-twice-mm.sh`
+  include mmtaghostname, mmsequence and mmcount when they are built: their
+  config must load three more times, detached, with the same result as the
+  first load and be freed again (leaks show up in the sanitizer lanes). See
+  "Config reload of message modification modules" in `plugins/AGENTS.md`.
+
 ## pmdb2diag regression coverage
 
 - `tests/pmdb2diag_parse.sh` covers the documented imfile setup;

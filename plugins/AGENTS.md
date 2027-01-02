@@ -397,6 +397,18 @@ not they were used in between.
 `tests/mmanon_ipv6_port.sh` (imtcp required) compares the complete output for
 ports, trailing colons and runs of colons next to abbreviated addresses.
 
+## Config reload of message modification modules
+
+`tests/config-load-twice-mm.sh` and its YAML companion
+`tests/yaml-config-load-twice-mm.sh` (imdiag required) load a config with an
+action of each reload-capable mm* module that was built (mmjsonparse,
+mmnormalize, mmanon, mmutf8fix, mmfields, mmpstrucdata, mmrm1stspace,
+mmjsontransform, and the contrib modules mmtaghostname, mmsequence, mmcount)
+three more times, detached. Oracle: each detached load has the same result,
+summary, per-action settings and messages as the first one and is freed again
+without touching process state (`tests/config-load-twice-common.sh`).
+mmdblookup is covered by its own tests under `RSYSLOG_TESTBENCH_LOAD_TWICE=1`.
+
 ## Regression tests from the hardening work
 
 - `tests/mmanon-linear-scan.sh`: the CPU time of mmanon grows linearly with the

@@ -184,7 +184,9 @@ ENDactivateCnf
 
 BEGINfreeCnf
     CODESTARTfreeCnf;
-    free((void *)runModConf->container);
+    /* the config handed in: the running one at shutdown, or one that was
+     * loaded but never activated (config reload) */
+    free((void *)pModConf->container);
 ENDfreeCnf
 
 
@@ -212,6 +214,7 @@ ENDcreateWrkrInstance
 
 BEGINisCompatibleWithFeature
     CODESTARTisCompatibleWithFeature;
+    if (eFeat == sFEATURERepeatableConfigLoad) iRet = RS_RET_OK;
 ENDisCompatibleWithFeature
 
 

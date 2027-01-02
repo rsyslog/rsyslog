@@ -48,6 +48,9 @@
 #include "hashtable.h"
 
 #define JSON_VAR_NAME "$!mmsequence"
+/* instance defaults; freeInstance frees only values that differ from them */
+static char dfltKey[] = "";
+static char dfltVar[] = JSON_VAR_NAME;
 
 enum mmSequenceModes { mmSequenceRandom, mmSequencePerInstance, mmSequencePerKey };
 
@@ -131,11 +134,15 @@ ENDcreateWrkrInstance
 
 BEGINisCompatibleWithFeature
     CODESTARTisCompatibleWithFeature;
+    if (eFeat == sFEATURERepeatableConfigLoad) iRet = RS_RET_OK;
 ENDisCompatibleWithFeature
 
 
 BEGINfreeInstance
     CODESTARTfreeInstance;
+    /* the defaults are string literals, configured values are allocated */
+    if (pData->pszKey != dfltKey) free(pData->pszKey);
+    if (pData->pszVar != dfltVar) free(pData->pszVar);
 ENDfreeInstance
 
 BEGINfreeWrkrInstance
@@ -148,8 +155,8 @@ static inline void setInstParamDefaults(instanceData *pData) {
     pData->valueFrom = 0;
     pData->valueTo = INT_MAX;
     pData->step = 1;
-    pData->pszKey = (char *)"";
-    pData->pszVar = (char *)JSON_VAR_NAME;
+    pData->pszKey = dfltKey;
+    pData->pszVar = dfltVar;
 }
 
 BEGINnewActInst

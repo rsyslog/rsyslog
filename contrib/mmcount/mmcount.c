@@ -226,12 +226,17 @@ ENDcreateWrkrInstance
 
 BEGINisCompatibleWithFeature
     CODESTARTisCompatibleWithFeature;
+    if (eFeat == sFEATURERepeatableConfigLoad) iRet = RS_RET_OK;
 ENDisCompatibleWithFeature
 
 
 BEGINfreeInstance
     CODESTARTfreeInstance;
     if (pData->ht != NULL) hashtable_destroy(pData->ht, 1);
+    pthread_mutex_destroy(&pData->mut);
+    free(pData->pszAppName);
+    free(pData->pszKey);
+    free(pData->pszValue);
 ENDfreeInstance
 
 
