@@ -15,6 +15,8 @@
 # buffer of maxMessageSize bytes as well. This loses nothing, because the
 # only record is already in the output file when shutdown starts.
 . ${srcdir:=.}/diag.sh init
+# Solaris uses imsolaris. An imklog module file can exist without a kernel input driver.
+skip_platform "SunOS" "imklog is not supported on Solaris"
 require_plugin imklog
 printf 'msgnum:1\n' > "$RSYSLOG_DYNNAME.kmsg"
 generate_conf
