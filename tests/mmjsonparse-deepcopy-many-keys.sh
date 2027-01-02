@@ -16,12 +16,18 @@
 # Oracle: (1) the copy run's last copy holds every member (first and last
 # key via template properties), and (2) the 19 extra copies take less than
 # three times the baseline run. The limit is relative to the baseline
-# because absolute times depend on the build, the platform and the load of
-# the host. With a search per member, one copy costs more than parsing and
-# the extra copies took seven times the baseline or more (gcc -O2);
-# without it they took about half of it at most (ASan). A factor of
-# three leaves room for load that hits only one of the two runs; it is not
-# a performance target.
+# because absolute times depend on the build and the platform. With a
+# search per member, one copy costs more than parsing and the extra copies
+# took seven times the baseline or more (gcc -O2); without it they took
+# about half of it at most (ASan). The factor of three is not a
+# performance target.
+# Measurement: both runs are measured three times, alternating, on the
+# monotonic clock, and the comparison uses the shortest baseline run and
+# the shortest copy run. Load on the host can only make a run longer, so
+# the shortest of several runs is the one least disturbed. A single slow
+# baseline run therefore cannot raise the limit and hide a regression, and
+# a single slow copy run cannot fail the test. All three rounds always run;
+# the test does not stop at the first round that looks good.
 . ${srcdir:=.}/diag.sh init
 check_command_available python3
 export NUMKEYS=10000
@@ -31,9 +37,10 @@ n = int(sys.argv[1])
 sys.stdout.write('@cee:{' + ','.join('\"k%d\":%d' % (i, i) for i in range(n)) + '}\n')
 " "$NUMKEYS" > "$RSYSLOG_DYNNAME.json"
 
-# date has no portable sub-second format
+# date has no portable sub-second format. The monotonic clock is system
+# wide, so values from separate python3 processes can be subtracted.
 now_ms() {
-	python3 -c 'import time; print(int(time.time() * 1000))'
+	python3 -c 'import time; print(int(time.monotonic() * 1000))'
 }
 
 # $1: RainerScript statements to run between parse and output
@@ -63,19 +70,33 @@ if $msg contains "@cee:" then {
 	wait_shutdown
 }
 
-run_once 'set $.c20 = $!;'
-baseline=$elapsed
 export EXPECTED="0 $((NUMKEYS - 1)) OK"
-cmp_exact
-
 copies=
 for i in $(seq 1 20); do copies="$copies set \$.c$i = \$!;"; done
-run_once "$copies"
-cmp_exact
-extra=$(( elapsed - baseline ))
-echo "one copy: $baseline ms, twenty copies: $elapsed ms"
-if [ "$extra" -ge $(( baseline * 3 )) ]; then
-	echo "FAIL: 19 more copies of \$! with $NUMKEYS members took $extra ms, baseline $baseline ms (limit: 3 times)"
+
+# See "Measurement" in the header for why the shortest run of each kind is
+# compared and why there is no early exit.
+best_baseline=
+best_copy=
+for round in 1 2 3; do
+	run_once 'set $.c20 = $!;'
+	cmp_exact
+	baseline=$elapsed
+
+	run_once "$copies"
+	cmp_exact
+	echo "round $round: one copy: $baseline ms, twenty copies: $elapsed ms"
+	if [ -z "$best_baseline" ] || [ "$baseline" -lt "$best_baseline" ]; then
+		best_baseline=$baseline
+	fi
+	if [ -z "$best_copy" ] || [ "$elapsed" -lt "$best_copy" ]; then
+		best_copy=$elapsed
+	fi
+done
+extra=$(( best_copy - best_baseline ))
+echo "shortest runs: one copy: $best_baseline ms, twenty copies: $best_copy ms"
+if [ "$extra" -ge $(( best_baseline * 3 )) ]; then
+	echo "FAIL: 19 more copies of \$! with $NUMKEYS members took $extra ms, baseline $best_baseline ms (limit: 3 times)"
 	error_exit 1
 fi
 exit_test
