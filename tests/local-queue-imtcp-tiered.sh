@@ -43,6 +43,9 @@ if ($msg contains "msgnum:") then
 		asyncWriting="off" flushOnTXEnd="on")
 '
 startup
+# Internal startup diagnostics also enter the BE. A baseline sampled
+# before the start banner can change even after the overflow barrier.
+localq_wait_startup_drained "$STATSFILE" "main Q.local"
 
 tcpflood -m1 -i0
 wait_file_lines "$FE_ENTER" 1
@@ -59,6 +62,9 @@ be_after_overflow=$((be_baseline + 5))
 # Four messages fit the blocked FE; the following five-message submission is
 # deliberately larger than F and must use the shared BE as one whole batch.
 tcpflood -m4 -i1
+# A separate TCP session must not overtake the four filling records.
+localq_wait_stats "$STATSFILE" "main Q.local" \
+    "route.fe.messages=5" "route.be.messages=$be_baseline" "fe.queued.messages=4"
 tcpflood -m5 -i5
 wait_file_lines "$BE_ENTER" 1
 localq_wait_stats "$STATSFILE" "main Q.local" \
