@@ -547,6 +547,7 @@ rsRetVal actionConstructFinalize(action_t *__restrict__ const pThis, struct nvls
 
     /* cache transactional attribute */
     pThis->isTransactional = pThis->pMod->mod.om.supportsTX;
+    pThis->bModKeepsSuspMsg = pThis->pMod->isCompatibleWithFeature(sFEATUREKeepsSuspendedMsg) == RS_RET_OK;
     if (pThis->isTransactional) {
         int i;
         for (i = 0; i < pThis->iNumTpls; ++i) {
@@ -2164,6 +2165,34 @@ void ATTR_NONNULL() actionCommitAllDirect(wti_t *__restrict__ const pWti) {
     }
 }
 
+/**
+ * @brief Pass a message again after a non-transactional action was suspended.
+ *
+ * If doAction() returns RS_RET_SUSPENDED, the message was not processed. An
+ * action queue keeps it and passes it again later. A direct queue has no such
+ * store, so the message must be passed again right here. Otherwise it would be
+ * lost, even with action.resumeRetryCount="-1".
+ *
+ * actionProcessMessage() waits until the module can resume (tryResume() and
+ * action.resumeInterval). It also slows down modules whose tryResume() always
+ * succeeds while doAction() fails, so this loop does not spin. The number of
+ * extra attempts is limited by action.resumeRetryCount. With the default of 0
+ * the message is not passed again.
+ */
+static rsRetVal resubmitSuspendedMsg(action_t *__restrict__ const pAction, wti_t *__restrict__ const pWti) {
+    int retries = 0;
+    rsRetVal iRet = RS_RET_SUSPENDED;
+
+    if (pAction->pQueue->qType != QUEUETYPE_DIRECT || pAction->bModKeepsSuspMsg) return iRet;
+
+    while (iRet == RS_RET_SUSPENDED && !wtiIsShutdownImmediate(pWti) &&
+           (pAction->iResumeRetryCount == -1 || retries < pAction->iResumeRetryCount)) {
+        if (pAction->iResumeRetryCount != -1) ++retries;
+        iRet = actionProcessMessage(pAction, pWti->actWrkrInfo[pAction->iActionNbr].p.nontx.actParams, pWti);
+    }
+    return iRet;
+}
+
 /* process a single message. This is both called if we run from the
  * consumer side of an action queue as well as directly from the main
  * queue thread if the action queue is set to "direct".
@@ -2197,6 +2226,7 @@ static rsRetVal processMsgMain(action_t *__restrict__ const pAction,
     }
 
     iRet = actionProcessMessage(pAction, pWti->actWrkrInfo[pAction->iActionNbr].p.nontx.actParams, pWti);
+    if (iRet == RS_RET_SUSPENDED) iRet = resubmitSuspendedMsg(pAction, pWti);
     if (pAction->bNeedReleaseBatch) releaseDoActionParams(pAction, pWti, 0);
     if (iRet == RS_RET_OK) {
         if (pWti->execState.bDoAutoCommit) iRet = actionCommit(pAction, pWti);

@@ -5998,6 +5998,7 @@ EXTRA_DIST += \
 	testsuites/omprog-single-instance-bin.sh \
 	testsuites/omprog-resume-interval-bin.sh \
 	testsuites/omprog-transactions-bin.sh \
+	pipe_slow_reader.py \
 	omotel_proxy_server.py \
 	otel_collector_find_port.py \
 	testsuites/ommail-sendmail-bin.sh \
