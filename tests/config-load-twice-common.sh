@@ -8,9 +8,11 @@
 # after the first load, rsyslogd loads the config <reloads> more times in the
 # same process, each time detached (as a config reload does it) and freed
 # again. With a third argument, these reloads read that file instead. The
-# output goes to ${LT_LOG}. The run is marked as a config reload check child
-# (RSYSLOG_RELOAD_PREFLIGHT_CHILD), so that, like that child, it leaves the
-# live files of the rsyslogd the test starts next alone (the
+# output goes to ${LT_LOG}. RSYSLOG_DEV_DESCRIBE=1 adds the canonical
+# per-object description of every load and its comparison with the first
+# load (config reload report, M2.6). The run is marked as a config reload
+# check child (RSYSLOG_RELOAD_PREFLIGHT_CHILD), so that, like that child, it
+# leaves the live files of the rsyslogd the test starts next alone (the
 # operatingStateFile, debug.logFile).
 #
 # All files of these helpers live in their own directory ${LT_DIR}, so that
@@ -24,10 +26,10 @@ dev_reload_run() {
 	local n="$2"
 	local log="${LT_LOG}"
 	if [ -n "$3" ]; then
-		RSYSLOG_DEV_LOAD_TWICE="$n" RSYSLOG_DEV_RELOAD_CONF="$3" RSYSLOG_RELOAD_PREFLIGHT_CHILD=1 \
+		RSYSLOG_DEV_DESCRIBE=1 RSYSLOG_DEV_LOAD_TWICE="$n" RSYSLOG_DEV_RELOAD_CONF="$3" RSYSLOG_RELOAD_PREFLIGHT_CHILD=1 \
 			../tools/rsyslogd -C -N1 -M"${RSYSLOG_MODDIR}" -f"${cfg}" >"${log}" 2>&1
 	else
-		RSYSLOG_DEV_LOAD_TWICE="$n" RSYSLOG_RELOAD_PREFLIGHT_CHILD=1 \
+		RSYSLOG_DEV_DESCRIBE=1 RSYSLOG_DEV_LOAD_TWICE="$n" RSYSLOG_RELOAD_PREFLIGHT_CHILD=1 \
 			../tools/rsyslogd -C -N1 -M"${RSYSLOG_MODDIR}" -f"${cfg}" >"${log}" 2>&1
 	fi
 	echo "rsyslogd exit code: $?"
@@ -78,6 +80,9 @@ dev_reload_check_actions() {
 #  - prints the same config summary (rulesets, actions, templates,
 #    modules, parsers) and the same per-action settings,
 #  - emits exactly the same messages,
+#  - is described completely and compares equal to the first load, object
+#    by object (the config reload report must not see changes where there
+#    are none),
 #  - leaves the process-wide state unchanged and is freed again.
 # Any state that a load leaves behind and that changes the next load (stale
 # handlers, module lists, global() parameters, legacy $ settings, ...) shows
@@ -122,6 +127,12 @@ load_twice_verify() {
 			error_exit 1
 		fi
 		dev_reload_check_actions "${log}" "first load" "${log}" "reload $i"
+		if ! grep -q "^rsyslogd: dev: reload $i: description complete$" "${log}" ||
+			! grep -q "^rsyslogd: dev: reload $i: compared: live=0 restart=0: $" "${log}"; then
+			echo "FAIL: reload $i is not described completely or does not compare equal to the first load:"
+			grep "^rsyslogd: dev: \(first load\|reload $i\): \(description\|compared\)" "${log}"
+			error_exit 1
+		fi
 		dev_reload_check_detached "$i"
 		dev_reload_msgs "$i" "${LT_DIR}/msgs$i"
 		if ! cmp -s "${LT_DIR}/msgs0" "${LT_DIR}/msgs$i"; then

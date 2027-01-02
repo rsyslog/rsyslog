@@ -246,6 +246,22 @@ The following parameters can be set:
       the rsyslogd binary could not be executed; nothing is known about the
       configuration in this case
 
+    If the validation succeeded and every module the configuration uses can
+    load a configuration while rsyslog runs, rsyslog then also loads the new
+    configuration inside the running daemon (without using it) and compares
+    it object by object with the running one. The message then names the
+    changes, for example "2 change(s), restart required: global(workdirectory)
+    changed; without restart in a later version: ruleset "remote" changed".
+    Changes to ruleset contents are the ones a later version is planned to
+    apply without a restart; all other changes need a restart. If only
+    comments or formatting changed, the message is "configuration files
+    changed, but the resulting configuration is the same; nothing to apply".
+    If a module cannot load a configuration while rsyslog runs (only some
+    modules can, so far), the message says "object-level report not
+    available" and names the module; the rest of the check is unaffected.
+    Messages the new configuration would emit while it loads (for example
+    warnings) are not logged again by this comparison.
+
     The running configuration is never changed, so a restart is still needed
     to apply a change. The value of ``report`` is to learn at HUP time that
     the configuration on disk is broken, before a restart takes the service
