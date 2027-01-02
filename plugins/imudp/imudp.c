@@ -1596,6 +1596,7 @@ BEGINfreeCnf
     if (pModConf->pAllowedSendersRoot != NULL) {
         net.DestructAllowedSenders(&pModConf->pAllowedSendersRoot);
     }
+    free(pModConf->pszSchedPolicy);
 ENDfreeCnf
 
 
@@ -1736,6 +1737,7 @@ ENDmodExit
 BEGINisCompatibleWithFeature
     CODESTARTisCompatibleWithFeature;
     if (eFeat == sFEATURENonCancelInputTermination) iRet = RS_RET_OK;
+    if (eFeat == sFEATURERepeatableConfigLoad) iRet = RS_RET_OK;
 ENDisCompatibleWithFeature
 
 
