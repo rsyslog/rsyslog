@@ -369,21 +369,29 @@ BEGINcreateWrkrInstance
 ENDcreateWrkrInstance
 
 
+/* free the legacy $mmnormalize... settings and return them to the defaults */
+static void resetLegacyCnf(void) {
+    free(cs.rulebase);
+    free(cs.rule);
+    cs.rulebase = NULL;
+    cs.rule = NULL;
+    cs.bUseRawMsg = 0;
+}
+
+
 BEGINbeginCnfLoad
     CODESTARTbeginCnfLoad;
     loadModConf = pModConf;
     pModConf->pConf = pConf;
+    /* legacy $... settings start from the defaults in every config */
+    resetLegacyCnf();
 ENDbeginCnfLoad
 
 
 BEGINendCnfLoad
     CODESTARTendCnfLoad;
     loadModConf = NULL; /* done loading */
-    /* free legacy config vars */
-    free(cs.rulebase);
-    free(cs.rule);
-    cs.rulebase = NULL;
-    cs.rule = NULL;
+    resetLegacyCnf(); /* settings not used up by an action */
 ENDendCnfLoad
 
 BEGINcheckCnf
@@ -397,11 +405,15 @@ ENDactivateCnf
 
 BEGINfreeCnf
     CODESTARTfreeCnf;
+    /* a load that was aborted before endCnfLoad() may have left legacy
+     * settings behind; configs are loaded and freed one after the other */
+    resetLegacyCnf();
 ENDfreeCnf
 
 
 BEGINisCompatibleWithFeature
     CODESTARTisCompatibleWithFeature;
+    if (eFeat == sFEATURERepeatableConfigLoad) iRet = RS_RET_OK;
 ENDisCompatibleWithFeature
 
 
